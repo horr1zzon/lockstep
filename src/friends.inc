@@ -1448,7 +1448,85 @@ static void saveSample(const BYTE* px, int w, int h, const wchar_t* tag) {
     if (bmp.Save(p, &c, nullptr) == Ok) ++saved;
 }
 
-// снимок полоски внизу справа клиентской области окна игры
+// Снимок части окна игры. Обычно - копия экрана (BitBlt): быстро, но в нее попадает все, что поверх игры,
+// в том числе наши окна. Поэтому, если в нужном месте лежит окно Lockstep (таймер, друзья), берем кадр самой
+// игры через PrintWindow(PW_RENDERFULLCONTENT): DWM отдает содержимое окна игры без окон поверх.
+// Кадр игры кэшируется на 250 мс (за один проход проверок нужен несколько раз). Если так снять не вышло
+// (черный кадр - бывает в эксклюзивном полноэкранном режиме), на 2 минуты возвращаемся к копии экрана.
+#ifndef PW_RENDERFULLCONTENT
+#define PW_RENDERFULLCONTENT 0x00000002
+#endif
+#ifndef PW_CLIENTONLY
+#define PW_CLIENTONLY 0x00000001
+#endif
+struct OwnRectsCtx { RECT r; bool hit; };
+static BOOL CALLBACK ownWinHit(HWND w, LPARAM lp) {
+    OwnRectsCtx* c = (OwnRectsCtx*)lp;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    if (pid != GetCurrentProcessId() || !IsWindowVisible(w) || IsIconic(w)) return TRUE;
+    RECT wr, x;
+    if (GetWindowRect(w, &wr) && IntersectRect(&x, &wr, &c->r)) { c->hit = true; return FALSE; }
+    return TRUE;
+}
+static bool ownWindowOver(const RECT& r) {
+    OwnRectsCtx c = {r, false};
+    EnumWindows(ownWinHit, (LPARAM)&c);
+    return c.hit;
+}
+static ULONGLONG g_pwFailUntil = 0;  // PrintWindow отдал черный кадр - до этого времени не пробуем
+static bool grabGameFrame(HWND gw, int cw, int ch, std::vector<BYTE>*& out) {
+    static std::vector<BYTE> frame;
+    static HWND fw = nullptr;
+    static int fcw = 0, fch = 0;
+    static ULONGLONG at = 0;
+    ULONGLONG now = GetTickCount64();
+    if (now < g_pwFailUntil) return false;
+    if (fw == gw && fcw == cw && fch == ch && now - at < 250 && !frame.empty()) { out = &frame; return true; }
+    HDC sdc = GetDC(nullptr);
+    HDC mdc = CreateCompatibleDC(sdc);
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = cw;
+    bi.bmiHeader.biHeight = -ch;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    bool ok = false;
+    if (dib) {
+        HGDIOBJ old = SelectObject(mdc, dib);
+        ok = PrintWindow(gw, mdc, PW_CLIENTONLY | PW_RENDERFULLCONTENT) != 0;
+        GdiFlush();
+        SelectObject(mdc, old);
+        if (ok) {
+            // черный кадр = снять не удалось; проверяем редкой сеткой
+            const BYTE* b = (const BYTE*)bits;
+            int lit = 0;
+            for (int y = ch / 16; y < ch && !lit; y += ch / 8)
+                for (int x = cw / 16; x < cw; x += cw / 8) {
+                    const BYTE* q = b + ((size_t)y * cw + x) * 4;
+                    if (q[0] > 12 || q[1] > 12 || q[2] > 12) { lit = 1; break; }
+                }
+            if (lit) frame.assign(b, b + (size_t)cw * ch * 4);
+            else ok = false;
+        }
+        DeleteObject(dib);
+    }
+    DeleteDC(mdc);
+    ReleaseDC(nullptr, sdc);
+    if (!ok) {
+        g_pwFailUntil = now + 120000;
+        static ULONGLONG logAt = 0;
+        if (now - logAt > 600000) { logAt = now; logLine(L"снимок игры: PrintWindow не дал кадр - беру копию экрана"); }
+        return false;
+    }
+    fw = gw; fcw = cw; fch = ch; at = now;
+    out = &frame;
+    return true;
+}
+
 // снимок части окна игры: доли от ширины/высоты клиентской области
 static bool grabPart(HWND gw, double fx, double fy, double fw, double fh, int minH, std::vector<BYTE>& px, int& w, int& h, int* cwOut = nullptr) {
     RECT rc;
@@ -1459,7 +1537,23 @@ static bool grabPart(HWND gw, double fx, double fy, double fw, double fh, int mi
     if (cwOut) *cwOut = cw;
     w = (int)(cw * fw);
     h = max(minH, (int)(ch * fh));
-    int x0 = o.x + (int)(cw * fx), y0 = o.y + (int)(ch * fy);
+    int cx0 = (int)(cw * fx), cy0 = (int)(ch * fy);
+    if (cx0 < 0) cx0 = 0;
+    if (cy0 < 0) cy0 = 0;
+    if (cx0 + w > cw) w = cw - cx0;
+    if (cy0 + h > ch) h = ch - cy0;
+    if (w <= 0 || h <= 0) return false;
+    int x0 = o.x + cx0, y0 = o.y + cy0;
+    RECT need = {x0, y0, x0 + w, y0 + h};
+    if (ownWindowOver(need)) {  // поверх нужного места наше окно - снимаем саму игру
+        std::vector<BYTE>* f = nullptr;
+        if (grabGameFrame(gw, cw, ch, f)) {
+            px.resize((size_t)w * h * 4);
+            for (int y = 0; y < h; ++y)
+                memcpy(&px[(size_t)y * w * 4], &(*f)[((size_t)(cy0 + y) * cw + cx0) * 4], (size_t)w * 4);
+            return true;
+        }
+    }
     HDC sdc = GetDC(nullptr);
     HDC mdc = CreateCompatibleDC(sdc);
     BITMAPINFO bi = {};
@@ -1474,7 +1568,6 @@ static bool grabPart(HWND gw, double fx, double fy, double fw, double fh, int mi
     bool ok = false;
     if (dib) {
         HGDIOBJ old = SelectObject(mdc, dib);
-        // без CAPTUREBLT: многослойные окна (наш оверлей) в снимок не попадают
         ok = BitBlt(mdc, 0, 0, w, h, sdc, x0, y0, SRCCOPY) != 0;
         SelectObject(mdc, old);
         if (ok) px.assign((BYTE*)bits, (BYTE*)bits + (size_t)w * h * 4);
