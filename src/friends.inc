@@ -360,7 +360,7 @@ static void accHeartbeat() {
     if (!accLoggedIn()) return;
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
                        ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
-                       (g_gameOn && !g_inMenu && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
+                       (g_gameOn && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
                        "\",\"v\":\"" + u8(APP_VERSION + 1) + "\"}";
     std::string r;
     int code = apiCall(L"POST", L"/a/hb", body, &r);
@@ -2085,8 +2085,9 @@ static DWORD WINAPI raidThread(LPVOID) {
                     // Пустая полоса, пауза в мигании, скрытый интерфейс (карта, инвентарь) нок не снимают.
                     static int okHits = 0;
                     LONG down = g_downed;
+                    int hs = -1;  // -1 - строки отряда не видно (карта, инвентарь, меню)
                     if (!g_inMenu && g_raidHash[0]) {
-                        int hs = healthBarState(gw);
+                        hs = healthBarState(gw);
                         if (hs == 2) { down = 1; okHits = 0; }
                         else if (hs == 0) { if (++okHits >= 2) down = 0; }
                         else okHits = 0;
@@ -2095,8 +2096,9 @@ static DWORD WINAPI raidThread(LPVOID) {
                         logLine(down ? L"рейд: нокнут" : L"рейд: снова на ногах");
                         if (g_accEvt) SetEvent(g_accEvt);  // сразу сообщить друзьям
                     }
-                    // здоровье и броня - для полосок у друзей. Сообщаем серверу при заметном изменении, не чаще раза в 2 с
-                    if (!g_inMenu && g_raidHash[0] && !down) {
+                    // здоровье и броня - для полосок у друзей. Читаем, только когда строка отряда на экране: пока открыты
+                    // карта или инвентарь, полос не видно - держим последние известные значения, а не "0"
+                    if (!g_inMenu && g_raidHash[0] && !down && hs >= 0) {
                         int hp, arF, arN;
                         if (hudVitals(gw, hp, arF, arN)) {
                             // точные значения. От дрожания распознавания: значение принимаем, только если два замера
@@ -2115,7 +2117,7 @@ static DWORD WINAPI raidThread(LPVOID) {
                                 if (g_accEvt) SetEvent(g_accEvt);
                             }
                         }
-                    } else if (g_inMenu || !g_raidHash[0]) InterlockedExchange(&g_hp, -1);
+                    } else if (!g_raidHash[0]) InterlockedExchange(&g_hp, -1);  // рейд кончился - значений нет
                 }
                 std::vector<BYTE> px;
                 int w = 0, h = 0;
@@ -5759,7 +5761,8 @@ static bool vaBusy(const VAnim& a, ULONGLONG now) {
 // обновить состояние по свежим данным; true - идет анимация (нужна частая перерисовка)
 static bool vitUpdate(const FrRow& r, ULONGLONG now) {
     VitFx& v = g_vit[r.id];
-    if (!r.same || r.hp < 0) { v = VitFx(); return false; }
+    if (!r.same) { v = VitFx(); return false; }
+    if (r.hp < 0) return vaBusy(v.hp, now) || vaBusy(v.ar, now);  // данных на миг нет - показываем последние
     vaSet(v.hp, r.hp, now);
     if (r.an != v.an) { v.an = r.an; v.ar = VAnim(); }  // сменил щит - без анимации
     vaSet(v.ar, r.an ? r.ar : 0, now);
@@ -6255,7 +6258,7 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         // в одном рейде "играет с тобой" не пишем - и так видно по золотой строке и рамке "В ТВОЕМ РЕЙДЕ"
         bool noText = r.same && t == T(L"играет с тобой") && kom < 0.5f;
         if (noText) tw = 0, nw = max(20 * k, w - nx - 10 * k - hr);
-        bool vit = r.same && r.hp >= 0 && kom < 0.5f && g_vit[r.id].hp.v >= 0;
+        bool vit = r.same && kom < 0.5f && g_vit[r.id].hp.v >= 0;
         REAL ny = vit ? y - 3.5f * k : y;  // с полосками ник чуть выше, полоски под ним
         drawTextIn(g, r.nick.c_str(), &fn, nickC, RectF(nx, ny, nw, rh));
         if (r.idle) drawZzz(g, nx + min(nw, textW(g, r.nick.c_str(), &fn)) + 3 * k, ny + rh / 2, 10 * k, withA(P.muted, 200));
