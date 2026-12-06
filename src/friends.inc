@@ -1698,8 +1698,8 @@ static int healthBarState(HWND gw) {
 // Здоровье и броня из своей строки отряда (левый нижний угол). Полосы идут с наклоном (перспектива интерфейса):
 // осевая линия полосы ХП - y/H = A2*u^2 + A1*u + A0, где u = x/H; полоса брони - на 0.01876*H выше.
 // Замерено на 2560x1440, интерфейс масштабируется по высоте окна и привязан к левому нижнему углу.
-// ХП - длина белой заливки от левого края (в %, точно); броня - синие блоки на сером (в %, с частью блока). Видов брони три: 4, 7 и 9 блоков,
-// вид определяется по ширине блока. Возвращает false, если полос не видно.
+// ХП - длина белой заливки от левого края (в %, точно); броня - синие блоки на сером/штриховке (в %, с частью блока).
+// Видов брони три: 4, 7 и 9 блоков, вид определяется по расположению зазоров между блоками. Возвращает false, если полос не видно.
 static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
     const double A2 = 0.135259, A1 = -0.158911, A0 = 0.955098, U0 = 0.041696, U1 = 0.282835, DY = 0.018763;
     RECT rc;
@@ -1731,61 +1731,71 @@ static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
     }
     hp = last < 0 ? 0 : (int)lround(100.0 * (last - x0 + 1) / n);
     if (hp > 100) hp = 100;
-    // броня: B - синий блок, g - пустой (серый), остальное - зазор/фон
+    // броня: B - синий, g - пустое место полосы (серое или штриховка "можно вылечить"), остальное - зазор/фон
     std::vector<char> cls(n);
-    int cover = 0, blue = 0, gray = 0;
+    std::vector<float> L(n);  // яркость, усредненная по высоте полосы (сглаживает диагональную штриховку)
+    int cover = 0;
     for (int i = 0; i < n; ++i) {
-        int x = x0 + i, y = yc(x, DY), r = 0, g = 0, b = 0, k = 0;
-        for (int d = -1; d <= 1; ++d) {
+        int x = x0 + i, y = yc(x, DY), r = 0, g = 0, b = 0, k = 0, ls = 0, lk = 0;
+        for (int d = -2; d <= 2; ++d) {
             const BYTE* q = at(x, y + d);
             if (!q) continue;
+            ls += q[0] + q[1] + q[2]; ++lk;
+            if (d < -1 || d > 1) continue;
             b += q[0]; g += q[1]; r += q[2]; ++k;
         }
+        L[i] = lk ? ls / (3.0f * lk) : 0;
         if (!k) { cls[i] = '.'; continue; }
         r /= k; g /= k; b /= k;
         char c = '.';
         if (b > 140 && b - r > 60) c = 'B';
-        else if (abs(r - g) < 22 && abs(b - g) < 32 && g > 45 && g < 115) c = 'g';
+        else if (abs(r - g) < 22 && abs(b - g) < 32 && g > 40 && g < 180) c = 'g';
         cls[i] = c;
         if (c != '.') ++cover;
-        if (c == 'B') ++blue;
-        if (c == 'g') ++gray;
     }
     arF = arN = 0;
-    if (cover * 10 >= n * 8) {  // полоса брони есть
-        std::vector<int> runs;
-        char cur = 0;
-        int ln = 0;
-        for (int i = 0; i <= n; ++i) {
-            char c = i < n ? cls[i] : '#';
-            if (c == cur) { ++ln; continue; }
-            if ((cur == 'B' || cur == 'g') && ln >= n / 20) runs.push_back(ln);
-            cur = c;
-            ln = 1;
-        }
-        if (!runs.empty()) {
-            std::sort(runs.begin(), runs.end());
-            int med = runs[runs.size() / 2];
-            static const int kinds[3] = {4, 7, 9};
-            int best = 7;
-            double bd = 1e9;
-            for (int N : kinds) {
-                double d = fabs(med - (double)n / N);
-                if (d < bd) { bd = d; best = N; }
+    // вид щита - по зазорам между блоками: их места (доли длины полосы) замерены для 4, 7 и 9 блоков.
+    // Зазор отличается по яркости от соседей с обеих сторон; верный вид дает заметно больший отклик.
+    static const float G4[] = {0.2464f, 0.5f, 0.7536f};
+    static const float G7[] = {0.1383f, 0.2824f, 0.428f, 0.572f, 0.7176f, 0.8617f};
+    static const float G9[] = {0.1052f, 0.219f, 0.3314f, 0.4438f, 0.5562f, 0.6686f, 0.7824f, 0.8948f};
+    const float* gaps[3] = {G4, G7, G9};
+    const int kinds[3] = {4, 7, 9};
+    int dd = max(3, n * 4 / 347);
+    float score[3];
+    for (int t = 0; t < 3; ++t) {
+        float sum = 0;
+        for (int gi = 0; gi < kinds[t] - 1; ++gi) {
+            int c = (int)lround(gaps[t][gi] * n);
+            float best = 0;
+            for (int d = -1; d <= 1; ++d) {
+                int cc = c + d;
+                if (cc - dd < 0 || cc + dd >= n) continue;
+                best = max(best, fabsf(L[cc] - (L[cc - dd] + L[cc + dd]) / 2));
             }
-            arN = best;
-            // точно, с частью блока: по каждому блоку - доля синего внутри него (края у зазоров не берем:
-            // на светлом фоне зазор между блоками похож на серый пустой блок)
-            int m = max(3, n / 60);
-            double sum = 0;
-            for (int bi = 0; bi < best; ++bi) {
-                int b0 = bi * n / best + m, b1 = (bi + 1) * n / best - m, nb = 0, cnt = 0;
-                for (int i = b0; i < b1; ++i, ++cnt) nb += cls[i] == 'B';
-                if (cnt > 0) sum += (double)nb / cnt;
-            }
-            arF = (int)lround(100.0 * sum / best);
-            if (arF > 100) arF = 100;
+            sum += best;
         }
+        score[t] = sum / (kinds[t] - 1);
+    }
+    int bt = 0;
+    for (int t = 1; t < 3; ++t) if (score[t] > score[bt]) bt = t;
+    float second = 0;
+    for (int t = 0; t < 3; ++t) if (t != bt) second = max(second, score[t]);
+    if (cover * 10 >= n * 8 && score[bt] >= 25 && score[bt] >= 2 * second) {  // полоса брони есть
+        int N = kinds[bt];
+        arN = N;
+        // точно, с частью блока: по каждому блоку - доля синего между зазорами (края у зазоров не берем)
+        int m = max(3, n / 60);
+        double sum = 0;
+        for (int bi = 0; bi < N; ++bi) {
+            int b0 = bi == 0 ? m / 2 : (int)lround(gaps[bt][bi - 1] * n) + m;
+            int b1 = bi == N - 1 ? n - m / 2 : (int)lround(gaps[bt][bi] * n) - m;
+            int nb = 0, cnt = 0;
+            for (int i = b0; i < b1; ++i, ++cnt) nb += cls[i] == 'B';
+            if (cnt > 0) sum += (double)nb / cnt;
+        }
+        arF = (int)lround(100.0 * sum / N);
+        if (arF > 100) arF = 100;
     }
     return true;
 }
