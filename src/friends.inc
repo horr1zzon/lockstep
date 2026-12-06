@@ -5371,7 +5371,7 @@ static bool rowFxUpdate(const std::wstring& key, bool same, bool down, ULONGLONG
     if (!same) f.sameT0 = 0;
     if (down && !f.down) { f.downT0 = now; f.upT0 = 0; }
     if (!down && f.down) { f.downT0 = 0; f.upT0 = now; }
-    if (!down && !same && key != L"#me") f.upT0 = 0;  // вышел из рейда - без анимации подъема
+    if (!down && !same) f.upT0 = 0;  // вышел из рейда - без анимации подъема
     f.same = same;
     f.down = down;
     return (f.sameT0 && now - f.sameT0 < FX_SAME) || f.down || (f.upT0 && now - f.upT0 < FX_KO);
@@ -5788,17 +5788,14 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         RectF av(10 * k, y0 + 3 * k, rh - 6 * k, rh - 6 * k);
         Color rc = statC(me);
         Color ring = frRowColor(P, me);
-        // свой нокаут - временно показываем и в своей строке (для проверки распознавания)
-        RectF mfr(floorf(5 * k) + 0.5f, floorf(y0 + 1.5f * k) + 0.5f, floorf((g_pnDock && unlocked ? w - 32 * k : w - 5 * k) - 5 * k), floorf(rh - 3 * k));
-        REAL hr = rowFxDraw(g, mfr, k, g_rowFx[L"#me"], false, sameC, fxNow);
+        REAL hr = 0;
         REAL tr = w - (g_pnDock && unlocked ? 38 : 12) * k - hr;  // справа может быть значок цепочки
         frAvatar(g, P, me.av, me.nick, av, &ring, false);
         std::wstring t = frStText(me);
         REAL tw = min(150 * k, w * 0.5f), nx = av.GetRight() + 7 * k;
         REAL nw = max(20 * k, w - nx - tw - (g_pnDock && unlocked ? 36 : 10) * k - hr);
         drawTextIn(g, me.nick.c_str(), &fn, nickC, RectF(nx, y0, nw, rh));
-        float kom = rowFxKo(g_rowFx[L"#me"], fxNow);
-        Color mc = fxMix(rc, Color(255, 255, 255, 255), kom);
+        Color mc = rc;
         drawTextIn(g, t.c_str(), &fs, mc, RectF(tr - tw, y0, tw, rh), 2);
         fillCircle(g, mc, tr - min(tw, textW(g, t.c_str(), &fs)) - 6 * k, y0 + rh / 2, 2.8f * k);
         Pen sp(P.dark ? Color(28, 255, 255, 255) : Color(22, 0, 0, 0), 1.0f);
@@ -6140,7 +6137,6 @@ static void stripTick(ULONGLONG now) {
     // эффекты строк: состояние "в одном рейде"/"нокнут", рамка "В твоем рейде" и раскладка строк
     bool fxBusy = false;
     for (auto& r : rows) fxBusy |= rowFxUpdate(r.id, r.same != 0, r.same && r.down && r.st == 2, now);
-    fxBusy |= rowFxUpdate(L"#me", false, frMe().down != 0, now);
     fxBusy |= grpLayoutUpdate(rows, now);  // сортирует rows: сначала те, кто с тобой в рейде
     g_rowFxBusy = fxBusy;
     int w = (int)(280 * k);  // статус вида "в сети (играет с тобой)" - шире
@@ -6200,7 +6196,7 @@ static void stripTick(ULONGLONG now) {
         accLock();
         sig += L"me:" + g_accNick + L"|" + g_accAvatar + L"|";
         accUnlock();
-        sig += frStText(me) + (me.down ? L"!" : L"") + L";";
+        sig += frStText(me) + L";";
         sig += L"lk" + std::to_wstring(g_lookGen);
     }
     sig += std::to_wstring(total) + L"/" + std::to_wstring(w) + L"x" + std::to_wstring(h) + L"@" + std::to_wstring(cfg.theme) + L"/" +
