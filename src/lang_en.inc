@@ -50,7 +50,7 @@
 {L"Фон", L"Background"},
 {L"Цвет фона карточки. Прозрачность фона - ползунком справа от круга.", L"Card background color. Background transparency - the slider to the right of the wheel."},
 {L"Рамка", L"Border"},
-{L"Тонкая рамка вокруг закрепленного оверлея.", L"Thin border around the locked overlay."},
+{L"Рамка вокруг оверлея таймера. Когда оверлей откреплен, она толще - так видно режим.", L"Border around the timer overlay. When the overlay is unlocked, it is thicker so you can see the mode."},
 {L"Полоса минуты", L"Minute bar"},
 {L"Заполнение полосы прогресса минуты.", L"Fill of the minute progress bar."},
 {L"Дорожка полосы", L"Bar track"},

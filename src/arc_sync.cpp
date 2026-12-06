@@ -49,7 +49,7 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.6.2";
+static const wchar_t* APP_VERSION = L"v2.6.3";
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -1170,7 +1170,7 @@ static const ElemDef ELEM[E_COUNT] = {
      L"Статус под ником в окне \"Друзья\". Без своего цвета окрашен по статусу: зеленый - в игре, синий - в сети, серый - не в сети."},
     {L"flhead", L"Заголовки групп", nullptr, 12, 1, 0, L"Названия групп в окне \"Друзья\": \"ИЗБРАННЫЕ\", \"В ИГРЕ\", \"В СЕТИ\" и т.д."},
     {L"bg", L"Фон", nullptr, 0, 0, 0, L"Цвет фона карточки. Прозрачность фона - ползунком справа от круга."},
-    {L"border", L"Рамка", nullptr, 0, 0, 0, L"Тонкая рамка вокруг закрепленного оверлея."},
+    {L"border", L"Рамка", nullptr, 0, 0, 0, L"Рамка вокруг оверлея таймера. Когда оверлей откреплен, она толще - так видно режим."},
     {L"bar", L"Полоса минуты", nullptr, 0, 0, 0, L"Заполнение полосы прогресса минуты."},
     {L"track", L"Дорожка полосы", nullptr, 0, 0, 0, L"Фон под полосой прогресса."},
     {L"warn", L"Цвет \"готовься\"", nullptr, 0, 0, 0, L"Цвет цифр и полосы за 5 секунд до секунды старта."},
@@ -1390,6 +1390,61 @@ static void styleToCode(wchar_t* out, size_t n) {
     out[o] = 0;
 }
 
+// Код стиля применяется во всех разделах. Если в коде нет настроек какого-то раздела (например, код сделан
+// в "Оверлее друзей", а вставлен в "Оверлей таймера"), раздел получает оформление по смыслу из другого:
+// основной текст -> основной текст, второстепенный -> второстепенный, фон -> фон, рамка -> рамка.
+// Переносятся шрифт, размер, жирный/курсив и цвет; сам текст надписей - нет.
+enum { R_NONE, R_MAIN, R_SUB, R_HEAD, R_BG, R_BORDER, R_SAME };
+static int elRole(int e) {
+    switch (e) {
+    case E_DIGITS: case E_TENTHS: case E_FR_NICK: case E_FL_NICK: return R_MAIN;
+    case E_HINT: case E_START: case E_FR_STAT: case E_FL_STAT: return R_SUB;
+    case E_FR_HEAD: case E_FL_HEAD: return R_HEAD;
+    case E_BG: case E_FR_BG: case E_FL_BG: return R_BG;
+    case E_BORDER: case E_FR_BORDER: return R_BORDER;
+    case E_FR_SAME: case E_FL_SAME: return R_SAME;
+    }
+    return R_NONE;  // название, подпись, статус NTP, полосы, цвета "готовься"/"жми", нокаут - только свои
+}
+static void styleAdapt(const bool* has) {
+    bool secHas[3] = {};
+    for (int e = 0; e < E_COUNT; ++e)
+        if (has[e] && e != E_TITLE && e != E_BY) secHas[elSec(e)] = true;
+    // откуда брать для пустого раздела: оверлей друзей и список друзей похожи - сначала друг из друга
+    static const int pref[3][2] = {{1, 2}, {2, 0}, {1, 0}};
+    for (int t = 0; t < 3; ++t) {
+        if (secHas[t]) continue;
+        int src = -1;
+        for (int i = 0; i < 2 && src < 0; ++i)
+            if (secHas[pref[t][i]]) src = pref[t][i];
+        if (src < 0) continue;
+        auto find = [&](int role) {
+            for (int e = 0; e < E_COUNT; ++e)
+                if (has[e] && elSec(e) == src && elRole(e) == role) return e;
+            return -1;
+        };
+        for (int e = 0; e < E_COUNT; ++e) {
+            int r = elRole(e);
+            if (elSec(e) != t || r == R_NONE) continue;
+            int from = find(r);
+            if (from < 0 && r == R_HEAD) from = find(R_SUB);  // у таймера нет заголовка - берем второстепенный текст
+            if (from < 0 && (r == R_HEAD || r == R_SUB)) from = find(R_MAIN);
+            if (from < 0) continue;
+            const Look& a = g_look[from];
+            Look& l = g_look[e];
+            bool text = r == R_MAIN || r == R_SUB || r == R_HEAD;
+            if (text) {
+                wcscpy(l.font, a.font);
+                l.size = a.size;
+                l.bold = a.bold;
+                l.italic = a.italic;
+            }
+            l.hasColor = a.hasColor;
+            l.color = a.color;
+        }
+    }
+}
+
 static bool styleFromCode(const wchar_t* code) {
     while (*code == L' ' || *code == L'\r' || *code == L'\n') ++code;
     if (wcsncmp(code, L"ARCSYNC1:", 9) != 0) return false;
@@ -1415,6 +1470,7 @@ static bool styleFromCode(const wchar_t* code) {
     static wchar_t plain[8192];
     if (!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, plain, 8192)) return false;
     for (int e = 0; e < E_COUNT; ++e) lookReset(e);
+    bool has[E_COUNT] = {};
     wchar_t* save = nullptr;
     for (wchar_t* line = wcstok_s(plain, L"\n", &save); line; line = wcstok_s(nullptr, L"\n", &save)) {
         wchar_t* f[7] = {};
@@ -1439,8 +1495,10 @@ static bool styleFromCode(const wchar_t* code) {
             l.italic = _wtoi(f[5]) ? 1 : 0;
             ARGB c;
             if (f[6][0] && parseHex(f[6], c)) { l.hasColor = 1; l.color = c; }
+            has[e] = !lookIsDefault(e);
         }
     }
+    styleAdapt(has);
     return true;
 }
 
@@ -1653,8 +1711,8 @@ static void paintOverlay(Graphics& g) {
         LinearGradientBrush lb(PointF(0, 0), PointF(0, (REAL)H + 1), top, bot);
         Pen pen(&lb, 1.0f);
         g.DrawPath(&pen, &card);
-    } else {
-        Pen pen(P.accent, max(1.5f, X(1.5f)));
+    } else {  // открепленный - рамка толще, чтобы видно режим; свой цвет рамки действует и здесь
+        Pen pen(g_look[E_BORDER].hasColor ? lookColor(E_BORDER) : P.accent, max(1.5f, X(1.5f)));
         g.DrawPath(&pen, &card);
     }
 

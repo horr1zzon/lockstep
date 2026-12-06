@@ -50,7 +50,7 @@
 {L"Фон", L"Hintergrund"},
 {L"Цвет фона карточки. Прозрачность фона - ползунком справа от круга.", L"Hintergrundfarbe der Karte. Transparenz des Hintergrunds - der Regler rechts vom Farbrad."},
 {L"Рамка", L"Rahmen"},
-{L"Тонкая рамка вокруг закрепленного оверлея.", L"Dünner Rahmen um das fixierte Overlay."},
+{L"Рамка вокруг оверлея таймера. Когда оверлей откреплен, она толще - так видно режим.", L"Rahmen um das Timer-Overlay. Ist das Overlay gelöst, ist er dicker, damit der Modus erkennbar ist."},
 {L"Полоса минуты", L"Minutenbalken"},
 {L"Заполнение полосы прогресса минуты.", L"Füllung des Minuten-Fortschrittsbalkens."},
 {L"Дорожка полосы", L"Balkenspur"},
