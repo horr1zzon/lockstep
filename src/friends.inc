@@ -1529,11 +1529,16 @@ static bool grabGameFrame(HWND gw, int cw, int ch, std::vector<BYTE>*& out) {
     }
     fw = gw; fcw = cw; fch = ch; at = now;
     out = &frame;
+    static bool logged = false;
+    if (!logged) { logged = true; logLine(L"снимок игры: PrintWindow работает (%dx%d)", cw, ch); }
     return true;
 }
 
 // снимок части окна игры: доли от ширины/высоты клиентской области
-static bool grabPart(HWND gw, double fx, double fy, double fw, double fh, int minH, std::vector<BYTE>& px, int& w, int& h, int* cwOut = nullptr) {
+// gameOnly - всегда кадр самой игры (PrintWindow), даже если поверх ничего нашего нет: так в снимок не попадут
+// и чужие окна поверх игры (Discord, браузер, другие оверлеи). Если игра так не снимается - копия экрана.
+static bool grabPart(HWND gw, double fx, double fy, double fw, double fh, int minH, std::vector<BYTE>& px, int& w, int& h, int* cwOut = nullptr,
+                     bool gameOnly = false) {
     RECT rc;
     if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return false;
     POINT o = {0, 0};
@@ -1550,7 +1555,7 @@ static bool grabPart(HWND gw, double fx, double fy, double fw, double fh, int mi
     if (w <= 0 || h <= 0) return false;
     int x0 = o.x + cx0, y0 = o.y + cy0;
     RECT need = {x0, y0, x0 + w, y0 + h};
-    if (ownWindowOver(need)) {  // поверх нужного места наше окно - снимаем саму игру
+    if (gameOnly || ownWindowOver(need)) {  // снимаем саму игру: так нужно или поверх лежит наше окно
         std::vector<BYTE>* f = nullptr;
         if (grabGameFrame(gw, cw, ch, f)) {
             px.resize((size_t)w * h * 4);
@@ -1625,7 +1630,7 @@ static int healthBarState(HWND gw) {
     double W = rc.right, H = rc.bottom;
     std::vector<BYTE> px;
     int w = 0, h = 0;
-    if (!grabPart(gw, 0.035 * H / W, 0.875, 0.255 * H / W, 0.085, 20, px, w, h)) return -1;
+    if (!grabPart(gw, 0.035 * H / W, 0.875, 0.255 * H / W, 0.085, 20, px, w, h, nullptr, true)) return -1;  // нок - только по кадру игры
     auto count = [&](double y0f, double y1f, double x0f, double x1f, int kind) {  // доли в пределах снимка
         int x0 = (int)(w * x0f), x1 = (int)(w * x1f), y0 = (int)(h * y0f), y1 = (int)(h * y1f), n = 0;
         for (int y = y0; y < y1; ++y)
@@ -1659,7 +1664,7 @@ static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
     const double gx = 0.03, gy = 0.885, gw_ = 0.26, gh = 0.08;  // снимаем с запасом: x 0.03H..0.29H, y 0.885H..0.965H
     std::vector<BYTE> px;
     int w = 0, h = 0;
-    if (!grabPart(gw, gx * Hd / Wd, gy, gw_ * Hd / Wd, gh, 20, px, w, h)) return false;
+    if (!grabPart(gw, gx * Hd / Wd, gy, gw_ * Hd / Wd, gh, 20, px, w, h, nullptr, true)) return false;  // ХП и броня - только по кадру игры
     int ox = (int)(Wd * (gx * Hd / Wd)), oy = (int)(Hd * gy);
     auto at = [&](int x, int y) -> const BYTE* {
         x -= ox; y -= oy;
