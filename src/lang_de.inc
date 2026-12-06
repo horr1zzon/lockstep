@@ -712,3 +712,7 @@
 {L"Обводка строки друга, который нокнут в одном рейде с вами.", L"Rahmen der Zeile eines Freundes, der im selben Raid wie du niedergeschlagen ist."},
 {L"Фон строки нокнутого друга. Прозрачность - ползунком справа от круга.", L"Hintergrund der Zeile eines niedergeschlagenen Freundes. Transparenz - Regler rechts vom Farbkreis."},
 {L"Значок разбитого сердца справа в строке нокнутого друга.", L"Symbol mit gebrochenem Herz rechts in der Zeile eines niedergeschlagenen Freundes."},
+{L"Вырезать", L"Ausschneiden"},
+{L"Копировать", L"Kopieren"},
+{L"Вставить", L"Einfügen"},
+{L"Выделить все", L"Alles auswählen"},

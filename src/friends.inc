@@ -3143,6 +3143,46 @@ static int appMenu(HWND owner, const std::vector<PopItem>& items) {
     return popRun(owner, pt.x + 2, pt.y + 2, w, h);
 }
 
+// Меню правой кнопки у полей ввода - в стиле программы вместо стандартного меню Windows.
+// Подключается к каждому полю через edMenu(); работает и с клавиши меню / Shift+F10.
+static LRESULT CALLBACK edMenuProc(HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+    if (m == WM_CONTEXTMENU) {
+        SetFocus(w);
+        DWORD a = 0, b = 0;
+        SendMessageW(w, EM_GETSEL, (WPARAM)&a, (LPARAM)&b);
+        LONG_PTR st = GetWindowLongPtrW(w, GWL_STYLE);
+        bool sel = b > a, ro = (st & ES_READONLY) != 0, pw = (st & ES_PASSWORD) != 0;
+        bool undo = SendMessageW(w, EM_CANUNDO, 0, 0) != 0, clip = IsClipboardFormatAvailable(CF_UNICODETEXT) != 0;
+        std::vector<PopItem> it(8);
+        it[0].text = T(L"Отменить");     it[0].disabled = ro || !undo;
+        it[1].sep = true;
+        it[2].text = T(L"Вырезать");     it[2].disabled = ro || !sel || pw;
+        it[3].text = T(L"Копировать");   it[3].disabled = !sel || pw;
+        it[4].text = T(L"Вставить");     it[4].disabled = ro || !clip;
+        it[5].text = T(L"Удалить");      it[5].disabled = ro || !sel;
+        it[6].sep = true;
+        it[7].text = T(L"Выделить все"); it[7].disabled = GetWindowTextLengthW(w) == 0;
+        int r = appMenu(GetAncestor(w, GA_ROOT), it);
+        if (IsWindow(w)) {
+            SetFocus(w);
+            switch (r) {
+            case 0: SendMessageW(w, WM_UNDO, 0, 0); break;
+            case 2: SendMessageW(w, WM_CUT, 0, 0); break;
+            case 3: SendMessageW(w, WM_COPY, 0, 0); break;
+            case 4: SendMessageW(w, WM_PASTE, 0, 0); break;
+            case 5: SendMessageW(w, WM_CLEAR, 0, 0); break;
+            case 7: SendMessageW(w, EM_SETSEL, 0, -1); break;
+            }
+        }
+        return 0;
+    }
+    if (m == WM_NCDESTROY) RemoveWindowSubclass(w, edMenuProc, id);
+    return DefSubclassProc(w, m, wp, lp);
+}
+static void edMenu(HWND ed) {
+    if (ed) SetWindowSubclass(ed, edMenuProc, 77, 0);
+}
+
 // подтверждение в стиле программы по центру окна-владельца
 static bool appConfirm(HWND owner, const std::wstring& title, const std::wstring& text, const std::wstring& ok, bool danger) {
     g_pop.kind = 2;
@@ -3727,6 +3767,7 @@ static void showFriends() {
     dlgFrame(g_frWnd, P);
     auto mk = [&](int limit) {
         HWND e = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, g_frWnd, nullptr, g_inst, nullptr);
+        edMenu(e);
         SendMessageW(e, WM_SETFONT, (WPARAM)g_frFont, TRUE);
         SendMessageW(e, EM_LIMITTEXT, limit, 0);
         SetWindowSubclass(e, frEditProc, 1, 0);
@@ -4230,6 +4271,7 @@ static void frShowAdd() {
     if (!g_adWnd) return;
     dlgFrame(g_adWnd, pal());
     g_adEd = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, g_adWnd, nullptr, g_inst, nullptr);
+    edMenu(g_adEd);
     SendMessageW(g_adEd, WM_SETFONT, (WPARAM)g_frFont, TRUE);
     SendMessageW(g_adEd, EM_LIMITTEXT, 20, 0);
     SetWindowSubclass(g_adEd, adEditProc, 1, 0);
@@ -4890,6 +4932,7 @@ static LRESULT CALLBACK pfAboutProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT
 static void pfAboutStart() {
     if (g_pfAboutEd || !g_pfWnd) return;
     g_pfAboutEd = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN, 0, 0, 10, 10, g_pfWnd, nullptr, g_inst, nullptr);
+    edMenu(g_pfAboutEd);
     SendMessageW(g_pfAboutEd, WM_SETFONT, (WPARAM)g_frFont, TRUE);
     SendMessageW(g_pfAboutEd, EM_LIMITTEXT, 200, 0);
     SetWindowSubclass(g_pfAboutEd, pfAboutProc, 1, 0);

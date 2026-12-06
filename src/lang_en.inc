@@ -712,3 +712,7 @@
 {L"Обводка строки друга, который нокнут в одном рейде с вами.", L"Border of the row of a friend who is downed in the same raid as you."},
 {L"Фон строки нокнутого друга. Прозрачность - ползунком справа от круга.", L"Background of a downed friend's row. Transparency - the slider right of the wheel."},
 {L"Значок разбитого сердца справа в строке нокнутого друга.", L"Broken heart icon on the right of a downed friend's row."},
+{L"Вырезать", L"Cut"},
+{L"Копировать", L"Copy"},
+{L"Вставить", L"Paste"},
+{L"Выделить все", L"Select all"},

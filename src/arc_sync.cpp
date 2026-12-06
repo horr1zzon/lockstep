@@ -49,7 +49,7 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.6.3";
+static const wchar_t* APP_VERSION = L"v2.6.4";
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -451,6 +451,7 @@ static void syncStatus(wchar_t* out, size_t n, Color& c, bool brief = false) {
 // lockstep.log рядом с config.ini: запуск, регистрация горячих клавиш, их срабатывания.
 static wchar_t g_logPath[MAX_PATH];
 
+static void edMenu(HWND ed);  // меню правой кнопки у полей ввода в стиле программы (friends.inc)
 static void logLine(const wchar_t* fmt, ...) {
     if (!g_logPath[0]) return;
     wchar_t body[512];
@@ -5500,6 +5501,7 @@ static void showProfileDialog(HWND owner) {
         SendMessageW(ed, WM_SETFONT, (WPARAM)g_profFont, TRUE);
         SendMessageW(ed, EM_LIMITTEXT, i ? 20 : 30, 0);
         SetWindowSubclass(ed, profEditProc, 1, 0);
+        edMenu(ed);
         (i ? g_profEdNick : g_profEdName) = ed;
     }
     profValidate();
@@ -5695,6 +5697,7 @@ static bool textDialog(HWND owner, int mode, const wchar_t* title, const wchar_t
     if (cue) SendMessageW(g_tdEd, EM_SETCUEBANNER, TRUE, (LPARAM)T(cue));
     SendMessageW(g_tdEd, EM_SETSEL, 0, -1);
     SetWindowSubclass(g_tdEd, tdEditProc, 3, 0);
+    edMenu(g_tdEd);
     g_tdDone = false;
     if (owner) EnableWindow(owner, FALSE);
     ShowWindow(g_td, SW_SHOWNORMAL);
@@ -7427,6 +7430,7 @@ static void showFeedbackDialog(HWND owner) {
         SendMessageW(ed, WM_SETFONT, (WPARAM)g_profFont, TRUE);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
         SetWindowSubclass(ed, fbEditProc, 2, 0);
+        edMenu(ed);
         if (multi) SetWindowTheme(ed, P.dark ? L"DarkMode_Explorer" : nullptr, nullptr);
         return ed;
     };
@@ -7544,6 +7548,8 @@ static void openSettings() {
                                (HMENU)(INT_PTR)IDC_EDTEXT, g_inst, nullptr);
     g_edHex = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, g_set,
                               (HMENU)(INT_PTR)IDC_EDHEX, g_inst, nullptr);
+    edMenu(g_edText);
+    edMenu(g_edHex);
     SendMessageW(g_edText, WM_SETFONT, (WPARAM)g_ctlFont, TRUE);
     SendMessageW(g_edHex, WM_SETFONT, (WPARAM)g_ctlFont, TRUE);
     SendMessageW(g_edText, EM_LIMITTEXT, 95, 0);
