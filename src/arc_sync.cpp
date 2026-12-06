@@ -49,7 +49,7 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.6.5";
+static const wchar_t* APP_VERSION = L"v2.6.6";
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -1145,7 +1145,7 @@ enum {
     E_FR_NICK, E_FR_STAT, E_FR_HEAD,  // оверлей друзей (панель поверх игры)
     E_FL_NICK, E_FL_STAT, E_FL_HEAD, E_TEXT_COUNT,  // список друзей (окно "Друзья")
     E_BG = E_TEXT_COUNT, E_BORDER, E_BAR, E_TRACK, E_WARN, E_GO, E_ST1, E_ST2, E_ST3, E_ST4, E_GEAR, E_FRBTN,
-    E_FR_BG, E_FR_BORDER, E_FR_SAME, E_FR_KOBORDER, E_FR_KOBG, E_FR_KOHEART, E_FL_BG, E_FL_SAME, E_COUNT
+    E_FR_BG, E_FR_BORDER, E_FR_SAME, E_FR_KOBORDER, E_FR_KOBG, E_FR_KOHEART, E_FR_HP, E_FR_ARMOR, E_FL_BG, E_FL_SAME, E_COUNT
 };
 
 struct ElemDef {
@@ -1195,12 +1195,14 @@ static const ElemDef ELEM[E_COUNT] = {
     {L"frkoborder", L"Нокаут: обводка", nullptr, 0, 0, 0, L"Обводка строки друга, который нокнут в одном рейде с вами."},
     {L"frkobg", L"Нокаут: фон", nullptr, 0, 0, 0, L"Фон строки нокнутого друга. Прозрачность - ползунком справа от круга."},
     {L"frkoheart", L"Нокаут: сердце", nullptr, 0, 0, 0, L"Значок разбитого сердца справа в строке нокнутого друга."},
+    {L"frhp", L"Здоровье", nullptr, 0, 0, 0, L"Полоса здоровья друга в одном рейде с вами. Когда здоровья мало (30% и меньше), она красная."},
+    {L"frarmor", L"Броня", nullptr, 0, 0, 0, L"Блоки брони друга в одном рейде с вами: 4, 7 или 9 - смотря какой щит надет."},
     {L"flbg", L"Фон окна", nullptr, 0, 0, 0, L"Фон окна \"Друзья\". Без своего цвета - как у всей программы."},
     {L"flsame", L"\"Играет с тобой\"", nullptr, 0, 0, 0, L"Подсветка друга, который в одном рейде с вами (по умолчанию золотая)."},
 };
 // раздел настройки элемента: 0 - оверлей таймера, 1 - оверлей друзей (панель поверх игры), 2 - список друзей (окно)
 static int elSec(int e) {
-    if ((e >= E_FR_NICK && e <= E_FR_HEAD) || (e >= E_FR_BG && e <= E_FR_KOHEART)) return 1;
+    if ((e >= E_FR_NICK && e <= E_FR_HEAD) || (e >= E_FR_BG && e <= E_FR_ARMOR)) return 1;
     if ((e >= E_FL_NICK && e <= E_FL_HEAD) || e >= E_FL_BG) return 2;
     return 0;
 }
@@ -1266,6 +1268,8 @@ static Color lookDefault(int e) {
     case E_FR_KOBORDER: return P.bad;
     case E_FR_KOBG: return withA(P.bad, 230);
     case E_FR_KOHEART: return Color(255, 255, 255, 255);
+    case E_FR_HP: return Color(255, 242, 244, 248);
+    case E_FR_ARMOR: return Color(255, 74, 163, 255);
     case E_FL_NICK: return P.text;
     case E_FL_STAT: return P.go;
     case E_FL_HEAD: return P.muted;

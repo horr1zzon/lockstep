@@ -229,7 +229,7 @@ static void accLoadToken() {
 }
 
 // ---------- состояние ----------
-struct FrRow { std::wstring id, nick, extra, av, sid; int st = 0, same = 0, seen = 0, idle = 0, loc = 0, ss = 0, rt = -1, down = 0; };  // down - нокнут  // rt - минут в рейде  // ss - статус Steam: 2 не беспокоить, 3/4 нет на месте  // loc: 1 - Сперанца, 2 - рейд
+struct FrRow { std::wstring id, nick, extra, av, sid; int st = 0, same = 0, seen = 0, idle = 0, loc = 0, ss = 0, rt = -1, down = 0, hp = -1, ar = 0, an = 0; };  // hp 0..100 (-1 нет данных), ar/an - целых блоков брони / всего блоков (0 - брони нет)  // down - нокнут  // rt - минут в рейде  // ss - статус Steam: 2 не беспокоить, 3/4 нет на месте  // loc: 1 - Сперанца, 2 - рейд
 struct AccLink { std::wstring p, name; };
 static std::vector<FrRow> g_fr, g_frIn, g_frOut, g_frSug;
 static std::vector<AccLink> g_accLinks;
@@ -261,6 +261,7 @@ static volatile LONG g_inMenu = 0;        // компас не виден >= 45 
 static bool g_compassEver = false;        // компас хоть раз нашелся (иначе проверку не применяем)
 static ULONGLONG g_compassMiss = 0;       // сколько мс подряд компаса нет (только пока игра на экране)
 static ULONGLONG g_compLast = 0;          // когда последний раз видели компас (0 - с запуска программы ни разу)
+static volatile LONG g_hp = -1, g_arF = 0, g_arN = 0;  // свое здоровье (0..100, -1 неизвестно) и броня: целых блоков / всего (0 - нет)
 static volatile LONG g_downed = 0;        // нокнут: своя полоса здоровья пустая/красная (мигает)
 static volatile LONG g_polygon = 0;       // код есть, компас есть, а таймера рейда нет - Учебный полигон
 static ULONGLONG g_timerLast = 0;         // когда последний раз видели таймер рейда (обратный отсчет под компасом)
@@ -319,6 +320,9 @@ static void parseRows(const JV& arr, std::vector<FrRow>& out) {
         r.idle = x[L"idle"].num();
         r.loc = x[L"loc"].num();
         r.down = x[L"down"].num();
+        r.hp = x[L"hp"].t ? (int)x[L"hp"].num() : -1;
+        r.ar = x[L"ar"].num();
+        r.an = x[L"an"].num();
         r.ss = x[L"ss"].num();
         r.rt = x[L"rt"].t ? (int)x[L"rt"].num() : -1;
         if (r.st && (r.ss == 3 || r.ss == 4)) r.idle = 1;  // "нет на месте" в Steam - как АФК
@@ -355,7 +359,8 @@ static void accFetchMe() {
 static void accHeartbeat() {
     if (!accLoggedIn()) return;
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
-                       ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
+                       ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
+                       (g_gameOn && !g_inMenu && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
                        "\",\"v\":\"" + u8(APP_VERSION + 1) + "\"}";
     std::string r;
     int code = apiCall(L"POST", L"/a/hb", body, &r);
@@ -1641,6 +1646,91 @@ static int healthBarState(HWND gw) {
     return barR >= 0.03 ? 2 : 1;
 }
 
+// Здоровье и броня из своей строки отряда (левый нижний угол). Полосы идут с наклоном (перспектива интерфейса):
+// осевая линия полосы ХП - y/H = A2*u^2 + A1*u + A0, где u = x/H; полоса брони - на 0.01876*H выше.
+// Замерено на 2560x1440, интерфейс масштабируется по высоте окна и привязан к левому нижнему углу.
+// ХП - длина белой заливки от левого края; броня - синие блоки на сером. Видов брони три: 4, 7 и 9 блоков,
+// вид определяется по ширине блока. Возвращает false, если полос не видно.
+static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
+    const double A2 = 0.135259, A1 = -0.158911, A0 = 0.955098, U0 = 0.041696, U1 = 0.282835, DY = 0.018763;
+    RECT rc;
+    if (!GetClientRect(gw, &rc) || rc.bottom < 360 || rc.right < 640) return false;
+    double Wd = rc.right, Hd = rc.bottom;
+    const double gx = 0.03, gy = 0.885, gw_ = 0.26, gh = 0.08;  // снимаем с запасом: x 0.03H..0.29H, y 0.885H..0.965H
+    std::vector<BYTE> px;
+    int w = 0, h = 0;
+    if (!grabPart(gw, gx * Hd / Wd, gy, gw_ * Hd / Wd, gh, 20, px, w, h)) return false;
+    int ox = (int)(Wd * (gx * Hd / Wd)), oy = (int)(Hd * gy);
+    auto at = [&](int x, int y) -> const BYTE* {
+        x -= ox; y -= oy;
+        if (x < 0 || y < 0 || x >= w || y >= h) return nullptr;
+        return &px[((size_t)y * w + x) * 4];
+    };
+    auto yc = [&](int x, double dy) { double u = x / Hd; return (int)lround((A2 * u * u + A1 * u + A0 - dy) * Hd); };
+    int x0 = (int)(Hd * U0), x1 = (int)(Hd * U1), n = x1 - x0 + 1;
+    if (n < 50) return false;
+    // ХП: белая заливка от левого края (допускаем разрывы в пару пикселей)
+    int last = -1, gap = 0, maxGap = max(3, (int)(Hd * 4 / 1439));
+    for (int x = x0; x <= x1; ++x) {
+        bool white = false;
+        for (int d = -1; d <= 1 && !white; ++d) {
+            const BYTE* q = at(x, yc(x, 0) + d);
+            if (q && min(q[0], min(q[1], q[2])) > 200) white = true;
+        }
+        if (white) { last = x; gap = 0; }
+        else if (++gap > maxGap) break;
+    }
+    hp = last < 0 ? 0 : (int)lround(100.0 * (last - x0 + 1) / n);
+    if (hp > 100) hp = 100;
+    // броня: B - синий блок, g - пустой (серый), остальное - зазор/фон
+    std::vector<char> cls(n);
+    int cover = 0, blue = 0, gray = 0;
+    for (int i = 0; i < n; ++i) {
+        int x = x0 + i, y = yc(x, DY), r = 0, g = 0, b = 0, k = 0;
+        for (int d = -1; d <= 1; ++d) {
+            const BYTE* q = at(x, y + d);
+            if (!q) continue;
+            b += q[0]; g += q[1]; r += q[2]; ++k;
+        }
+        if (!k) { cls[i] = '.'; continue; }
+        r /= k; g /= k; b /= k;
+        char c = '.';
+        if (b > 140 && b - r > 60) c = 'B';
+        else if (abs(r - g) < 22 && abs(b - g) < 32 && g > 45 && g < 115) c = 'g';
+        cls[i] = c;
+        if (c != '.') ++cover;
+        if (c == 'B') ++blue;
+        if (c == 'g') ++gray;
+    }
+    arF = arN = 0;
+    if (cover * 10 >= n * 8) {  // полоса брони есть
+        std::vector<int> runs;
+        char cur = 0;
+        int ln = 0;
+        for (int i = 0; i <= n; ++i) {
+            char c = i < n ? cls[i] : '#';
+            if (c == cur) { ++ln; continue; }
+            if ((cur == 'B' || cur == 'g') && ln >= n / 20) runs.push_back(ln);
+            cur = c;
+            ln = 1;
+        }
+        if (!runs.empty()) {
+            std::sort(runs.begin(), runs.end());
+            int med = runs[runs.size() / 2];
+            static const int kinds[3] = {4, 7, 9};
+            int best = 7;
+            double bd = 1e9;
+            for (int N : kinds) {
+                double d = fabs(med - (double)n / N);
+                if (d < bd) { bd = d; best = N; }
+            }
+            arN = best;
+            arF = blue + gray ? (int)lround((double)blue / (blue + gray) * best) : 0;
+        }
+    }
+    return true;
+}
+
 // Таймер рейда: обратный отсчет "28:08" под компасом. Есть всегда в обычном рейде, нет на Учебном полигоне.
 // Ищем двоеточие (две точки друг над другом) и по две цифры слева и справа. Белый текст на любом фоне - по контрасту.
 static bool raidTimerVisible(HWND gw) {
@@ -1946,6 +2036,25 @@ static DWORD WINAPI raidThread(LPVOID) {
                         logLine(down ? L"рейд: нокнут" : L"рейд: снова на ногах");
                         if (g_accEvt) SetEvent(g_accEvt);  // сразу сообщить друзьям
                     }
+                    // здоровье и броня - для полосок у друзей. Сообщаем серверу при заметном изменении, не чаще раза в 2 с
+                    if (!g_inMenu && g_raidHash[0] && !down) {
+                        int hp, arF, arN;
+                        if (hudVitals(gw, hp, arF, arN)) {
+                            hp = (hp + 2) / 5 * 5;  // шаг 5%
+                            // g_hp/g_arF/g_arN - то, что уходит на сервер: меняем только при заметной разнице,
+                            // иначе мелкие колебания распознавания давали бы запись в базу на каждом сигнале
+                            static ULONGLONG sentAt = 0;
+                            int sentHp = g_hp, sentAr = g_arF, sentAn = g_arN;
+                            if ((sentHp < 0 || abs(hp - sentHp) >= 10 || arF != sentAr || arN != sentAn || (hp != sentHp && (hp == 0 || hp == 100))) &&
+                                now - sentAt >= 2000) {
+                                InterlockedExchange(&g_hp, hp);
+                                InterlockedExchange(&g_arF, arF);
+                                InterlockedExchange(&g_arN, arN);
+                                sentAt = now;
+                                if (g_accEvt) SetEvent(g_accEvt);
+                            }
+                        }
+                    } else if (g_inMenu || !g_raidHash[0]) InterlockedExchange(&g_hp, -1);
                 }
                 std::vector<BYTE> px;
                 int w = 0, h = 0;
@@ -5968,9 +6077,34 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         // нокнут: надпись и точка плавно становятся белыми
         float kom = rowFxKo(g_rowFx[r.id], fxNow);
         Color stc = fxMix(statC(r), Color(255, 255, 255, 255), kom), dotc = fxMix(rc, Color(255, 255, 255, 255), kom);
-        drawTextIn(g, t.c_str(), &fs, stc, RectF(w - 12 * k - tw - hr, y, tw, rh), 2);
-        // точка статуса - слева от надписи, на одной линии с ней (цвет статуса - всегда по состоянию)
-        fillCircle(g, dotc, w - 12 * k - hr - min(tw, textW(g, t.c_str(), &fs)) - 6 * k, y + rh / 2, 2.8f * k);
+        if (r.same && r.hp >= 0 && kom < 0.5f) {
+            // в одном рейде: вместо "играет с тобой" - броня и здоровье (как в игре: блоки брони сверху, полоса ХП снизу)
+            REAL xr = w - 12 * k - hr, cy = y + rh / 2;
+            wchar_t hn[8];
+            swprintf(hn, 8, L"%d", r.hp);
+            bool low = r.hp <= 30;
+            Color hpc = low && !g_look[E_FR_HP].hasColor ? P.bad : lookColor(E_FR_HP);
+            Font fv(g_ffSemi, 10.5f * k, g_semiStyle, UnitPixel);
+            drawTextIn(g, hn, &fv, low ? P.bad : nickC, RectF(xr - 24 * k, y, 24 * k, rh), 2);
+            REAL bw = 66 * k, bx = xr - 28 * k - bw;
+            Color empty(P.dark ? 34 : 40, 255, 255, 255);
+            if (r.an > 0) {
+                REAL gap = 1.5f * k, sw = (bw - gap * (r.an - 1)) / r.an, ay = cy - 4.5f * k;
+                for (int i = 0; i < r.an; ++i) {
+                    SolidBrush sb(i < r.ar ? lookColor(E_FR_ARMOR) : empty);
+                    g.FillRectangle(&sb, bx + i * (sw + gap), ay, sw, 3 * k);
+                }
+            }
+            REAL hy = r.an > 0 ? cy + 0.5f * k : cy - 2 * k, hh = r.an > 0 ? 4 * k : 5 * k;
+            SolidBrush eb(empty);
+            g.FillRectangle(&eb, bx, hy, bw, hh);
+            SolidBrush hb(hpc);
+            if (r.hp > 0) g.FillRectangle(&hb, bx, hy, max(1.5f * k, bw * r.hp / 100.0f), hh);
+        } else {
+            drawTextIn(g, t.c_str(), &fs, stc, RectF(w - 12 * k - tw - hr, y, tw, rh), 2);
+            // точка статуса - слева от надписи, на одной линии с ней (цвет статуса - всегда по состоянию)
+            fillCircle(g, dotc, w - 12 * k - hr - min(tw, textW(g, t.c_str(), &fs)) - 6 * k, y + rh / 2, 2.8f * k);
+        }
         y += rh;
     }
 }
@@ -6334,7 +6468,7 @@ static void stripTick(ULONGLONG now) {
     std::wstring sig;
     if (g_grpN) sig += L"grp" + std::to_wstring(g_grpN) + L";";
     if (fxBusy) sig += L"fx" + std::to_wstring(now / 33) + L";";
-    for (auto& r : rows) sig += r.nick + L"|" + frStText(r) + (r.same && r.down ? L"!" : L"") + L";";
+    for (auto& r : rows) sig += r.nick + L"|" + frStText(r) + (r.same && r.down ? L"!" : L"") + L"/" + std::to_wstring(r.hp) + L"." + std::to_wstring(r.ar) + L"." + std::to_wstring(r.an) + L";";
     {
         FrRow me = frMe();
         accLock();
