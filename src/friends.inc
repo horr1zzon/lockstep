@@ -1821,7 +1821,8 @@ static DWORD WINAPI raidThread(LPVOID) {
                     if (menuHits >= 2) { menu = 1; why = stash ? L"хранилище" : L"логотип меню"; }
                     // в Сперанце после рейда в углу висит прежний код, а логотипа на экране может не быть:
                     // компаса не было полторы минуты с начала рейда / последнего раза - значит, не в рейде
-                    else if (!menu && g_raidHash[0] && !g_raidManual && now - max(compLast, g_raidStartAt) > 90000) { menu = 1; why = L"компаса нет 1,5 мин"; }
+                    // пока нокнут, компаса может не быть сколько угодно - это не выход из рейда
+                    else if (!menu && g_raidHash[0] && !g_raidManual && !g_downed && now - max(compLast, g_raidStartAt) > 90000) { menu = 1; why = L"компаса нет 1,5 мин"; }
                     // обратно в рейд - только если компас виден 2 проверки подряд (одиночное совпадение бывает и в меню)
                     else if (menu && compHits >= 2) { menu = 0; why = L"компас виден"; }
                     if (InterlockedExchange(&g_inMenu, menu) != menu) {
@@ -1837,18 +1838,17 @@ static DWORD WINAPI raidThread(LPVOID) {
                         logLine(poly ? L"рейд: таймера рейда нет - Учебный полигон" : L"рейд: таймер рейда виден - обычный рейд");
                         if (g_accEvt) SetEvent(g_accEvt);
                     }
-                    // нокнут: полоса здоровья мигает красным/пустым. Красное - сразу "нокнут"; пустое держит состояние,
-                    // пока красное было не раньше 2,5 с назад (низкое здоровье без нокаута красным не мигает)
-                    static ULONGLONG redAt = 0, hudAt = 0;
+                    // нокнут: полоса здоровья мигает красным/пустым. Красное - сразу "нокнут".
+                    // Снимаем нок только когда подняли (в полосе снова есть здоровье - 2 проверки подряд) или рейд кончился.
+                    // Пустая полоса, пауза в мигании, скрытый интерфейс (карта, инвентарь) нок не снимают.
+                    static int okHits = 0;
                     LONG down = g_downed;
                     if (!g_inMenu && g_raidHash[0]) {
                         int hs = healthBarState(gw);
-                        if (hs >= 0) hudAt = now;
-                        if (hs == 2) { redAt = now; down = 1; }
-                        else if (hs == 0) down = 0;
-                        else if (hs == 1 && now - redAt > 2500) down = 0;
-                        else if (hs < 0 && now - hudAt > 4000) down = 0;  // интерфейса отряда долго нет - не держим
-                    } else down = 0;
+                        if (hs == 2) { down = 1; okHits = 0; }
+                        else if (hs == 0) { if (++okHits >= 2) down = 0; }
+                        else okHits = 0;
+                    } else { down = 0; okHits = 0; }
                     if (InterlockedExchange(&g_downed, down) != down) {
                         logLine(down ? L"рейд: нокнут" : L"рейд: снова на ногах");
                         if (g_accEvt) SetEvent(g_accEvt);  // сразу сообщить друзьям
@@ -6136,7 +6136,14 @@ static void stripTick(ULONGLONG now) {
     REAL k = panelK();
     // эффекты строк: состояние "в одном рейде"/"нокнут", рамка "В твоем рейде" и раскладка строк
     bool fxBusy = false;
-    for (auto& r : rows) fxBusy |= rowFxUpdate(r.id, r.same != 0, r.same && r.down && r.st == 2, now);
+    // нок друга держим до подъема: короткий сбой "в одном рейде" (распознавание кода, сеть) анимацию не обрывает
+    static std::map<std::wstring, ULONGLONG> sameAt;
+    for (auto& r : rows) {
+        if (r.same) sameAt[r.id] = now;
+        auto it = sameAt.find(r.id);
+        bool sameHold = r.same || (it != sameAt.end() && now - it->second < 15000);
+        fxBusy |= rowFxUpdate(r.id, r.same != 0, sameHold && r.down && r.st == 2, now);
+    }
     fxBusy |= grpLayoutUpdate(rows, now);  // сортирует rows: сначала те, кто с тобой в рейде
     g_rowFxBusy = fxBusy;
     int w = (int)(280 * k);  // статус вида "в сети (играет с тобой)" - шире
