@@ -285,7 +285,11 @@ static bool hintShown();
 static const int OV_HINT_H = 14;  // высота строки подсказки
 static int baseH() { return cfg.compact ? COMPACT_H : BASE_H + (hintShown() ? OV_HINT_H : 0); }
 
-static const Pal& pal() { return cfg.theme == 1 ? PAL_LIGHT : PAL_DARK; }
+// Тема "Темная/Светлая" - только для окон программы. Оверлеи (таймер и друзья поверх игры) всегда в своем
+// темном оформлении: пока рисуется оверлей, действует OvPal и pal() отдает темную палитру.
+static int g_ovPal = 0;
+struct OvPal { OvPal() { ++g_ovPal; } ~OvPal() { --g_ovPal; } };
+static const Pal& pal() { return g_ovPal || cfg.theme != 1 ? PAL_DARK : PAL_LIGHT; }
 
 static HINSTANCE g_inst;
 static HWND g_hwnd, g_set, g_ovTip;
@@ -293,8 +297,8 @@ static HICON g_iconBig, g_iconSmall;
 static ULONG_PTR g_gdipToken;
 static Bitmap* g_logo;
 static int W, H;
-static RECT g_gearRect;
-static bool g_gearDown = false;
+static RECT g_gearRect, g_frBtnRect;  // шестеренка и кнопка списка друзей на оверлее
+static bool g_gearDown = false, g_frBtnDown = false;
 static bool g_hidden = false;      // скрыт вручную
 static bool g_gameHidden = false;  // скрыт, потому что игра не на переднем плане
 static ULONGLONG g_lastGameCheck = 0;
@@ -1137,7 +1141,7 @@ enum {
     E_TITLE, E_BY, E_HINT, E_DIGITS, E_TENTHS, E_STATUS, E_START,
     E_FR_NICK, E_FR_STAT, E_FR_HEAD,  // оверлей друзей (панель поверх игры)
     E_FL_NICK, E_FL_STAT, E_FL_HEAD, E_TEXT_COUNT,  // список друзей (окно "Друзья")
-    E_BG = E_TEXT_COUNT, E_BORDER, E_BAR, E_TRACK, E_WARN, E_GO, E_ST1, E_ST2, E_ST3, E_ST4, E_GEAR,
+    E_BG = E_TEXT_COUNT, E_BORDER, E_BAR, E_TRACK, E_WARN, E_GO, E_ST1, E_ST2, E_ST3, E_ST4, E_GEAR, E_FRBTN,
     E_FR_BG, E_FR_BORDER, E_FR_SAME, E_FR_KOBORDER, E_FR_KOBG, E_FR_KOHEART, E_FL_BG, E_FL_SAME, E_COUNT
 };
 
@@ -1181,6 +1185,7 @@ static const ElemDef ELEM[E_COUNT] = {
     {L"stripe3", L"Полоса 3", nullptr, 0, 0, 0, L"Третья декоративная полоса."},
     {L"stripe4", L"Полоса 4", nullptr, 0, 0, 0, L"Дальняя от угла декоративная полоса."},
     {L"gear", L"Шестеренка", nullptr, 0, 0, 0, L"Значок настроек в правом верхнем углу."},
+    {L"frbtn", L"Кнопка друзей", nullptr, 0, 0, 0, L"Значок слева от шестеренки - открывает список друзей. Виден, когда оверлей откреплен."},
     {L"frbg", L"Фон панели", nullptr, 0, 0, 0, L"Фон панели друзей. Прозрачность - ползунком справа от круга."},
     {L"frborder", L"Рамка панели", nullptr, 0, 0, 0, L"Тонкая рамка вокруг панели друзей."},
     {L"frsame", L"\"Играет с тобой\"", nullptr, 0, 0, 0, L"Цвет друга, который в одном рейде с вами (по умолчанию золотой)."},
@@ -1228,7 +1233,7 @@ static bool lookIsDefault(int e) {
 }
 
 static Color lookDefault(int e) {
-    const Pal& P = pal();
+    const Pal& P = elSec(e) == 2 ? pal() : PAL_DARK;  // оверлеи не зависят от темы, окно "Друзья" - зависит
     switch (e) {
     case E_TITLE: return P.text;
     case E_BY: return P.muted;
@@ -1248,6 +1253,7 @@ static Color lookDefault(int e) {
     case E_ST3: return P.warn;
     case E_ST4: return P.bad;
     case E_GEAR: return P.muted;
+    case E_FRBTN: return P.text;
     case E_FR_NICK: return P.text;
     case E_FR_STAT: return P.go;
     case E_FR_HEAD: return P.muted;
@@ -1715,7 +1721,29 @@ static void drawTextFit(Graphics& g, const wchar_t* s, Font* f, const Color& c, 
     drawTextIn(g, s, &f2, c, r, h);
 }
 
+// Значок "друзья": два силуэта (голова + плечи), задний меньше и прозрачнее. r - половина размера значка.
+static void drawFriendsIcon(Graphics& g, REAL cx, REAL cy, REAL r, Color c) {
+    auto person = [&](REAL x, REAL y, REAL s, Color col) {
+        SolidBrush b(col);
+        REAL hr = s * 0.34f;                        // голова
+        g.FillEllipse(&b, x - hr, y - s * 0.62f - hr, hr * 2, hr * 2);
+        GraphicsPath p;                             // плечи - полукруг с плоским низом
+        REAL sw = s * 0.78f, top = y - s * 0.12f;
+        p.AddArc(x - sw, top, sw * 2, s * 1.5f, 180.0f, 180.0f);
+        p.CloseFigure();
+        Region clip(RectF(x - sw - 1, top - 1, sw * 2 + 2, y + s * 0.62f - top + 1));
+        Region old;
+        g.GetClip(&old);
+        g.SetClip(&clip, CombineModeIntersect);
+        g.FillPath(&b, &p);
+        g.SetClip(&old);
+    };
+    person(cx + r * 0.42f, cy - r * 0.05f, r * 0.78f, withA(c, (BYTE)(c.GetA() * 0.55f)));  // сзади справа
+    person(cx - r * 0.22f, cy + r * 0.12f, r * 0.98f, c);
+}
+
 static void paintOverlay(Graphics& g) {
+    OvPal ovp;
     const Pal& P = pal();
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
@@ -1805,6 +1833,7 @@ static void paintOverlay(Graphics& g) {
         if (g_look[E_STATUS].hasColor) sc = lookColor(E_STATUS);
         fillCircle(g, sc, W - X(11), X(11), X(3.5f));
         g_gearRect = {0, 0, 0, 0};
+        g_frBtnRect = {0, 0, 0, 0};
         drawGoFlash(g, card, nowT);
         return;
     }
@@ -1818,7 +1847,16 @@ static void paintOverlay(Graphics& g) {
     // шапка: логотип и название
     drawLogo(g, X(11), X(8), X(20));
     expandText(lookText(E_TITLE), t, 192);
-    drawTextFit(g, t, oFont[E_TITLE], lookColor(E_TITLE), RectF(X(37), X(10), W - X(80), X(15)), 0);
+    REAL titleMax = W - X(cfg.locked ? 80 : 104);  // справа шестеренка и кнопка друзей
+    drawTextFit(g, t, oFont[E_TITLE], lookColor(E_TITLE), RectF(X(37), X(10), titleMax, X(15)), 0);
+    {   // версия программы - мелко справа от названия
+        REAL tw = min(textW(g, t, oFont[E_TITLE]), titleMax);
+        Font vf(g_ffUI, X(7.5f), FontStyleRegular, UnitPixel);
+        const wchar_t* ver = APP_VERSION;
+        REAL vx = X(37) + tw + X(5), vw = textW(g, ver, &vf);
+        if (vx + vw < X(37) + titleMax + X(20))
+            drawTextIn(g, ver, &vf, withA(lookColor(E_TITLE), 120), RectF(vx, X(11.5f), vw + X(4), X(13)), 0);
+    }
 
     // шестеренка - только в режиме перемещения (закрепленный оверлей ее все равно не нажмет)
     if (!cfg.locked) {
@@ -1829,8 +1867,15 @@ static void paintOverlay(Graphics& g) {
         g.DrawEllipse(&pen, gcx - gr, gcy - gr, gr * 2, gr * 2);
         Color gearC = g_look[E_GEAR].hasColor ? lookColor(E_GEAR) : P.text;
         drawIcon(g, 0xE713, L"⚙", oIcon, oFont[E_STATUS], gearC, RectF(gcx - gr, gcy - gr, gr * 2, gr * 2));
+        // кнопка списка друзей - слева от шестеренки, такой же круг
+        REAL fcx = gcx - gr * 2 - X(5);
+        g_frBtnRect = {(LONG)(fcx - gr - X(2)), (LONG)(gcy - gr - X(2)), (LONG)(fcx + gr + X(2)), (LONG)(gcy + gr + X(2))};
+        fillCircle(g, P.card, fcx, gcy, gr);
+        g.DrawEllipse(&pen, fcx - gr, gcy - gr, gr * 2, gr * 2);
+        drawFriendsIcon(g, fcx, gcy, gr * 0.62f, g_look[E_FRBTN].hasColor ? lookColor(E_FRBTN) : P.text);
     } else {
         g_gearRect = {0, 0, 0, 0};
+        g_frBtnRect = {0, 0, 0, 0};
     }
 
     // подсказка: в режиме перемещения, первые запуски и если сочетание занято
@@ -2068,7 +2113,7 @@ static void raiseTopmost(UINT extra = 0) {
 }
 
 // всплывающие подсказки на оверлее (только в открепленном виде)
-enum { TIP_GEAR = 1, TIP_HINT, TIP_DIGITS, TIP_BAR, TIP_STATUS, TIP_TARGET, TIP_COUNT };
+enum { TIP_GEAR = 1, TIP_HINT, TIP_DIGITS, TIP_BAR, TIP_STATUS, TIP_TARGET, TIP_FRIENDS, TIP_COUNT };
 
 // подсказки в стиле приложения: темная (или светлая) карточка, свой шрифт, отступы, скругление
 static HFONT g_tipFont;
@@ -2107,7 +2152,7 @@ static HWND makeTooltip(HWND owner, bool dark) {
 }
 
 static void ovTipsInit() {
-    g_ovTip = makeTooltip(g_hwnd, pal().dark);
+    g_ovTip = makeTooltip(g_hwnd, true);  // оверлей всегда темный
     if (!g_ovTip) return;
     static const wchar_t* texts[TIP_COUNT] = {
         nullptr,
@@ -2120,6 +2165,7 @@ static void ovTipsInit() {
         L"Зеленый (до 50 мс) - отлично, желтый - терпимо.\n"
         L"\"нет NTP\" - нет интернета или закрыт UDP-порт 123; тогда используются часы ПК и синхронность не гарантируется.",
         nullptr,
+        L"Список друзей.",
     };
     static wchar_t targetTip[700];
     swprintf(targetTip, 700, T(L"%ls\n\nЗначок динамика - звуковой отсчет включен."), T(HELP_TARGET));
@@ -2151,6 +2197,7 @@ static void ovTipsRects() {
     }
     int hy = hintShown() ? OV_HINT_H : 0;
     if (!cfg.locked) r[TIP_GEAR] = {W - px(32), px(6), W - px(6), px(30)};
+    if (!cfg.locked) r[TIP_FRIENDS] = {W - px(57), px(6), W - px(33), px(30)};
     if (hy) r[TIP_HINT] = {px(12), px(30), W - px(10), px(45)};
     r[TIP_DIGITS] = {px(12), px(34 + hy), W - px(12), px(84 + hy)};
     r[TIP_BAR] = {px(14), px(84 + hy), W - px(12), px(96 + hy)};
@@ -3887,7 +3934,7 @@ static const TutStep TUT[] = {
     {PG_TIMER, 220, 404, 640, 166, L"Оверлей",
      L"Размер и видимость карточки таймера, компактный режим - только секунды и полоса."},
     {PG_LOOK, 532, 12, 252, 46, L"Тема",
-     L"Темная или светлая тема для оверлея и этого окна."},
+     L"Темная или светлая тема для окон программы. Оверлеи поверх игры не меняются."},
     {PG_LOOK, 220, 64, 220, 508, L"Элементы оверлея",
      L"Каждую надпись и каждый цвет оверлея можно настроить. Выберите элемент в списке - справа появится его редактор."},
     {PG_LOOK, 452, 64, 408, 158, L"Текст и шрифт",
@@ -4406,6 +4453,7 @@ static void applyPreset(int i) {
         col(E_BAR, 0xFF2DE2E6); col(E_TRACK, 0xFF2A1E3A); col(E_WARN, 0xFFFFE14F); col(E_GO, 0xFF39FF88);
         col(E_ST1, 0xFF2DE2E6); col(E_ST2, 0xFFFF4FD8); col(E_ST3, 0xFF9B5CFF); col(E_ST4, 0xFFFFE14F);
         col(E_GEAR, 0xFF2DE2E6);
+        col(E_FRBTN, 0xFF2DE2E6);
         break;
     case 2:  // Минимал
         col(E_TITLE, 0xFFB8C0CC); col(E_DIGITS, 0xFFFFFFFF); col(E_BG, 0xD8101318); col(E_BORDER, 0x00000000);
@@ -4418,6 +4466,7 @@ static void applyPreset(int i) {
         col(E_BAR, 0xFFFF8A3D); col(E_TRACK, 0xFF3A2A1E); col(E_WARN, 0xFFFFCF7A); col(E_GO, 0xFF8FD16A);
         col(E_ST1, 0xFFFF8A3D); col(E_ST2, 0xFFFFCF7A); col(E_ST3, 0xFFE85D3A); col(E_ST4, 0xFF8FD16A);
         col(E_GEAR, 0xFFFFCF7A);
+        col(E_FRBTN, 0xFFFFCF7A);
         wcscpy(g_look[E_DIGITS].font, L"Consolas");
         wcscpy(g_look[E_TENTHS].font, L"Consolas");
         break;
@@ -4478,7 +4527,7 @@ static void previewVisual() {
     }
     if (cfg.scale != g_pend.scale) setScaleCenteredRaw(g_pend.scale);
     else renderOverlay();
-    if (themeChanged) tipTheme(g_ovTip, pal().dark);
+    (void)themeChanged;  // подсказки оверлея всегда темные, как сам оверлей
     if (themeChanged && g_set) {
         tipTheme(g_setTip, spal().dark);
         setWindowFrameTheme(g_set, spal());
@@ -8091,7 +8140,7 @@ static bool cursorOnGear() {
     POINT p;
     GetCursorPos(&p);
     ScreenToClient(g_hwnd, &p);
-    return PtInRect(&g_gearRect, p) != 0;
+    return PtInRect(&g_gearRect, p) != 0 || PtInRect(&g_frBtnRect, p) != 0;
 }
 
 static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -8244,6 +8293,11 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetCapture(hwnd);
             return 0;
         }
+        if (PtInRect(&g_frBtnRect, p)) {
+            g_frBtnDown = true;
+            SetCapture(hwnd);
+            return 0;
+        }
         if (!cfg.locked) {
             int e = hitEdges(p);
             if (e) {
@@ -8307,7 +8361,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_resizeEdges = 0;
             cfgSave();
         }
-        g_gearDown = false;
+        g_gearDown = g_frBtnDown = false;
         return 0;
     case WM_LBUTTONUP: {
         if (g_resizeEdges) {
@@ -8321,6 +8375,12 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ReleaseCapture();
             POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
             if (PtInRect(&g_gearRect, p)) openSettings();
+        }
+        if (g_frBtnDown) {
+            g_frBtnDown = false;
+            ReleaseCapture();
+            POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+            if (PtInRect(&g_frBtnRect, p)) showFriends();
         }
         return 0;
     }

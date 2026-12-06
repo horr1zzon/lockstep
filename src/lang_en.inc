@@ -718,3 +718,7 @@
 {L"Выделить все", L"Select all"},
 {L"В этом коде нет изменений, общих с открытым разделом (цвета текста, шрифт, фон, рамка)", L"This code has no changes shared with the open section (text colors, font, background, border)"},
 {L"Изменения перенесены в открытый раздел. Чтобы оставить их, нажмите \"Сохранить\" в настройках", L"Changes applied to the open section. To keep them, press \"Save\" in settings"},
+{L"Список друзей.", L"Friends list."},
+{L"Кнопка друзей", L"Friends button"},
+{L"Значок слева от шестеренки - открывает список друзей. Виден, когда оверлей откреплен.", L"Icon to the left of the gear - opens the friends list. Visible when the overlay is unlocked."},
+{L"Темная или светлая тема для окон программы. Оверлеи поверх игры не меняются.", L"Dark or light theme for the program windows. Overlays on top of the game do not change."},

@@ -5840,6 +5840,7 @@ static void grpFrameDraw(Graphics& g, int w, REAL k, Font& font, ULONGLONG now) 
 }
 
 static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, int w, int h, REAL k, bool unlocked) {
+    OvPal ovp;  // оверлей друзей не зависит от темы программы
     ULONGLONG fxNow = GetTickCount64();
     const Pal& P = pal();
     g.SetSmoothingMode(SmoothingModeAntiAlias);
