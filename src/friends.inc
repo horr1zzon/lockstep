@@ -1519,8 +1519,52 @@ static bool grabGameFrame(HWND gw, int cw, int ch, std::vector<BYTE>*& out) {
         }
         DeleteObject(dib);
     }
+    // Проверка "кадр живой": на части игр (DirectX 12) PrintWindow отдает застывший старый кадр - тогда ХП и нок
+    // перестают меняться. Сверяем середину кадра с тем, что сейчас на экране (снято сразу же, в тот же момент).
+    // Три расхождения подряд - кадр устарел, 10 минут снимаем экран.
+    static int staleHits = 0;
+    bool stale = false;
+    if (ok) {
+        POINT o = {0, 0};
+        ClientToScreen(gw, &o);
+        int sx = cw * 2 / 5, sy = ch * 2 / 5, sw = cw / 5, sh = ch / 5;
+        RECT need = {o.x + sx, o.y + sy, o.x + sx + sw, o.y + sy + sh};
+        if (sw > 16 && sh > 16 && !ownWindowOver(need) && GetForegroundWindow() == gw) {
+            BITMAPINFO b2 = bi;
+            b2.bmiHeader.biWidth = sw;
+            b2.bmiHeader.biHeight = -sh;
+            void* sb = nullptr;
+            HBITMAP d2 = CreateDIBSection(sdc, &b2, DIB_RGB_COLORS, &sb, nullptr, 0);
+            if (d2) {
+                HGDIOBJ old = SelectObject(mdc, d2);
+                if (BitBlt(mdc, 0, 0, sw, sh, sdc, need.left, need.top, SRCCOPY)) {
+                    GdiFlush();
+                    long long diff = 0, cnt = 0;
+                    for (int y = 0; y < sh; y += 6)
+                        for (int x = 0; x < sw; x += 6) {
+                            const BYTE* p1 = (const BYTE*)sb + ((size_t)y * sw + x) * 4;
+                            const BYTE* p2 = &frame[((size_t)(sy + y) * cw + sx + x) * 4];
+                            diff += abs(p1[0] - p2[0]) + abs(p1[1] - p2[1]) + abs(p1[2] - p2[2]);
+                            ++cnt;
+                        }
+                    int md = cnt ? (int)(diff / (cnt * 3)) : 0;
+                    staleHits = md > 28 ? staleHits + 1 : 0;
+                    stale = staleHits >= 3;
+                }
+                SelectObject(mdc, old);
+                DeleteObject(d2);
+            }
+        }
+    }
     DeleteDC(mdc);
     ReleaseDC(nullptr, sdc);
+    if (stale) {
+        staleHits = 0;
+        g_pwFailUntil = now + 600000;
+        frame.clear();
+        logLine(L"снимок игры: PrintWindow отдает застывший кадр - 10 мин беру копию экрана");
+        return false;
+    }
     if (!ok) {
         g_pwFailUntil = now + 120000;
         static ULONGLONG logAt = 0;
@@ -2066,6 +2110,8 @@ static DWORD WINAPI raidThread(LPVOID) {
                                 InterlockedExchange(&g_arF, arF);
                                 InterlockedExchange(&g_arN, arN);
                                 sentAt = now;
+                                static ULONGLONG logAt = 0;
+                                if (now - logAt > 5000) { logAt = now; logLine(L"здоровье: %d%%, броня %d%% (%d блоков)", hp, arF, arN); }
                                 if (g_accEvt) SetEvent(g_accEvt);
                             }
                         }
