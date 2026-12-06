@@ -716,3 +716,5 @@
 {L"Копировать", L"Kopieren"},
 {L"Вставить", L"Einfügen"},
 {L"Выделить все", L"Alles auswählen"},
+{L"В этом коде нет изменений, общих с открытым разделом (цвета текста, шрифт, фон, рамка)", L"Dieser Code enthält keine Änderungen, die zum geöffneten Bereich passen (Textfarben, Schrift, Hintergrund, Rahmen)"},
+{L"Изменения перенесены в открытый раздел. Чтобы оставить их, нажмите \"Сохранить\" в настройках", L"Änderungen in den geöffneten Bereich übernommen. Zum Behalten in den Einstellungen \"Speichern\" drücken"},

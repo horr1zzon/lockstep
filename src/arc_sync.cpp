@@ -1362,9 +1362,12 @@ static void lookSave() {
 // код стиля: оформление одной строкой, чтобы поделиться с друзьями
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-static void styleToCode(wchar_t* out, size_t n) {
+// sec - раздел "Внешнего вида", из которого скопирован код (-1 - весь стиль, например "Мои стили").
+// Строку "#sec" старые версии пропускают (в ней меньше 7 полей).
+static void styleToCode(wchar_t* out, size_t n, int sec = -1) {
     static wchar_t plain[8192];
     plain[0] = 0;
+    if (sec >= 0) swprintf(plain, 8192, L"#sec\t%d\n", sec);
     for (int e = 0; e < E_COUNT; ++e) {
         const Look& l = g_look[e];
         if (lookIsDefault(e)) continue;
@@ -1446,7 +1449,23 @@ static void styleAdapt(const bool* has) {
     }
 }
 
-static bool styleFromCode(const wchar_t* code) {
+// Перенос настроек одного элемента на другой из другого раздела: только то, что в источнике изменено
+// (шрифт, размер, жирный, курсив, цвет). Текст надписей не переносится.
+static bool lookTransfer(int to, int from, const Look& a) {
+    Look& l = g_look[to];
+    bool any = false;
+    if (a.font[0]) { wcscpy(l.font, a.font); any = true; }
+    if (a.size != 100) { l.size = a.size; any = true; }
+    if (a.bold != ELEM[from].defBold) { l.bold = a.bold; any = true; }
+    if (a.italic) { l.italic = 1; any = true; }
+    if (a.hasColor) { l.hasColor = 1; l.color = a.color; any = true; }
+    return any;
+}
+
+// Результат: 0 - не код стиля, 1 - применен весь стиль, 2 - перенесен из другого раздела в раздел targetSec,
+// 3 - код из другого раздела, но общих с targetSec настроек в нем нет (ничего не изменено).
+// targetSec - раскрытый раздел "Внешнего вида" (-1 - применить весь стиль как есть).
+static int styleFromCode(const wchar_t* code, int targetSec = -1) {
     while (*code == L' ' || *code == L'\r' || *code == L'\n') ++code;
     if (wcsncmp(code, L"ARCSYNC1:", 9) != 0) return false;
     code += 9;
@@ -1470,10 +1489,14 @@ static bool styleFromCode(const wchar_t* code) {
     utf8[o] = 0;
     static wchar_t plain[8192];
     if (!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, plain, 8192)) return false;
+    static Look backup[E_COUNT];
+    memcpy(backup, g_look, sizeof(g_look));
     for (int e = 0; e < E_COUNT; ++e) lookReset(e);
     bool has[E_COUNT] = {};
+    int srcSec = -1;
     wchar_t* save = nullptr;
     for (wchar_t* line = wcstok_s(plain, L"\n", &save); line; line = wcstok_s(nullptr, L"\n", &save)) {
+        if (!wcsncmp(line, L"#sec\t", 5)) { srcSec = _wtoi(line + 5); if (srcSec < 0 || srcSec > 2) srcSec = -1; continue; }
         wchar_t* f[7] = {};
         int nf = 0;
         wchar_t* p = line;
@@ -1499,8 +1522,33 @@ static bool styleFromCode(const wchar_t* code) {
             has[e] = !lookIsDefault(e);
         }
     }
-    styleAdapt(has);
-    return true;
+    if (srcSec < 0 || targetSec < 0 || srcSec == targetSec) {
+        styleAdapt(has);  // весь стиль; пустые в коде разделы - по смыслу из других
+        return 1;
+    }
+    // Код скопирован в другом разделе: остальное оформление не трогаем, в раздел targetSec переносим
+    // изменения из раздела srcSec по общим параметрам (см. elRole).
+    static Look src[E_COUNT];
+    memcpy(src, g_look, sizeof(g_look));
+    memcpy(g_look, backup, sizeof(g_look));
+    auto find = [&](int role) {
+        for (int e = 0; e < E_COUNT; ++e)
+            if (has[e] && elSec(e) == srcSec && elRole(e) == role) return e;
+        return -1;
+    };
+    bool any = false;
+    for (int e = 0; e < E_COUNT; ++e) {
+        int r = elRole(e);
+        if (elSec(e) != targetSec || r == R_NONE) continue;
+        int from = find(r);
+        if (from < 0 && r == R_HEAD) from = find(R_SUB);  // у таймера нет заголовка - второстепенный текст
+        if (from < 0) continue;
+        bool text = r == R_MAIN || r == R_SUB || r == R_HEAD;
+        Look a = src[from];
+        if (!text) { a.font[0] = 0; a.size = 100; a.bold = ELEM[from].defBold; a.italic = 0; }  // у фона/рамки только цвет
+        any |= lookTransfer(e, from, a);
+    }
+    return any ? 2 : 3;
 }
 
 // шрифты элементов
@@ -4701,7 +4749,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     }
     case W_COPYSTYLE: {
         static wchar_t code[12000];
-        styleToCode(code, 12000);
+        styleToCode(code, 12000, g_lookSec >= 0 ? g_lookSec : elSec(g_selEl));  // помечаем раздел - для переноса в другой
         clipSet(code);
         setMsg(L"Код стиля скопирован - отправьте его друзьям");
         break;
@@ -5548,13 +5596,19 @@ static void tdSubmit() {
     while (!t.empty() && iswspace(t[0])) t.erase(0, 1);
     if (g_tdMode == 0) {
         if (t.empty()) { g_tdStatus = T(L"Вставьте код в поле (Ctrl+V)"); g_tdStatusBad = true; }
-        else if (styleFromCode(t.c_str())) {
-            syncHsvFrom(lookColor(g_selEl).GetValue());
-            refreshControls();
-            lookChanged(true);
-            g_tdStatus = T(L"Стиль применен. Чтобы оставить его, нажмите \"Сохранить\" в настройках");
-            g_tdStatusBad = false;
-            g_tdOk = true;
+        else if (int res = styleFromCode(t.c_str(), g_lookSec >= 0 ? g_lookSec : elSec(g_selEl))) {
+            if (res == 3) {
+                g_tdStatus = T(L"В этом коде нет изменений, общих с открытым разделом (цвета текста, шрифт, фон, рамка)");
+                g_tdStatusBad = true;
+            } else {
+                syncHsvFrom(lookColor(g_selEl).GetValue());
+                refreshControls();
+                lookChanged(true);
+                g_tdStatus = T(res == 2 ? L"Изменения перенесены в открытый раздел. Чтобы оставить их, нажмите \"Сохранить\" в настройках"
+                                        : L"Стиль применен. Чтобы оставить его, нажмите \"Сохранить\" в настройках");
+                g_tdStatusBad = false;
+                g_tdOk = true;
+            }
         } else { g_tdStatus = T(L"Это не код стиля Lockstep - проверьте, что скопировали его целиком"); g_tdStatusBad = true; }
         InvalidateRect(g_td, nullptr, FALSE);
         return;

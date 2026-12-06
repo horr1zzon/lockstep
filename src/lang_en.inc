@@ -716,3 +716,5 @@
 {L"Копировать", L"Copy"},
 {L"Вставить", L"Paste"},
 {L"Выделить все", L"Select all"},
+{L"В этом коде нет изменений, общих с открытым разделом (цвета текста, шрифт, фон, рамка)", L"This code has no changes shared with the open section (text colors, font, background, border)"},
+{L"Изменения перенесены в открытый раздел. Чтобы оставить их, нажмите \"Сохранить\" в настройках", L"Changes applied to the open section. To keep them, press \"Save\" in settings"},
