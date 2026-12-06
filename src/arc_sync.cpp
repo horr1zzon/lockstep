@@ -49,7 +49,7 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.6.0";
+static const wchar_t* APP_VERSION = L"v2.6.1";
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -2088,8 +2088,10 @@ static void layout() {
     renderOverlay();
 }
 
-// Меняет масштаб, сохраняя центр по горизонтали и верхний край
-static void setScaleCentered(int s) {
+static void ovSyncPend();  // размер/видимость сменили на самом оверлее - подтянуть в открытые настройки
+
+// Меняет масштаб, сохраняя центр по горизонтали и верхний край (без синхронизации с окном настроек - для предпросмотра)
+static void setScaleCenteredRaw(int s) {
     if (s < 60) s = 60;
     if (s > 400) s = 400;
     if (s == cfg.scale) return;
@@ -2098,6 +2100,12 @@ static void setScaleCentered(int s) {
     makeOverlayFonts();
     cfg.x = cx - px(baseW()) / 2;
     layout();
+}
+// Масштаб изменен с самого оверлея (клавиши, колесико): окно настроек должно знать новый размер,
+// иначе "Применить"/"Сохранить" вернут старый
+static void setScaleCentered(int s) {
+    setScaleCenteredRaw(s);
+    ovSyncPend();
 }
 
 static int hitEdges(POINT p) {
@@ -2162,6 +2170,14 @@ struct Pending {
 };
 
 static Pending g_pend, g_snap;     // правка в окне; g_snap - примененное состояние (для "Отмены")
+// Размер и видимость меняются и на самом оверлее, пока открыты настройки. Переносим их в g_pend/g_snap,
+// чтобы "Применить"/"Сохранить"/"Отмена" не откатывали их к значениям на момент открытия окна.
+static void ovSyncPend() {
+    if (!g_set) return;
+    g_pend.scale = g_snap.scale = cfg.scale;
+    g_pend.opacity = g_snap.opacity = cfg.opacity;
+    InvalidateRect(g_set, nullptr, FALSE);
+}
 static Look g_snapLook[E_COUNT];
 static int g_sDpi = 96;
 static int g_page = PG_ACCOUNT;
@@ -4353,7 +4369,7 @@ static void previewVisual() {
         cfg.x = cx - px(baseW()) / 2;
         layout();
     }
-    if (cfg.scale != g_pend.scale) setScaleCentered(g_pend.scale);
+    if (cfg.scale != g_pend.scale) setScaleCenteredRaw(g_pend.scale);
     else renderOverlay();
     if (themeChanged) tipTheme(g_ovTip, pal().dark);
     if (themeChanged && g_set) {
@@ -7561,6 +7577,7 @@ static void doAction(int a) {
         cfg.opacity += (a == A_STRONGER) ? 5 : -5;
         if (cfg.opacity < 30) cfg.opacity = 30;
         if (cfg.opacity > 100) cfg.opacity = 100;
+        ovSyncPend();
         swprintf(buf, 64, T(L"видимость %d%%"), cfg.opacity);
         flash(buf);
         break;
@@ -8148,6 +8165,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             swprintf(b, 64, T(L"размер %d%%"), cfg.scale);
             flash(b, 1200);
             layout();
+            ovSyncPend();
         }
         return 0;
     }
