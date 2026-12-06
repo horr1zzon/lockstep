@@ -49,7 +49,7 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.6.4";
+static const wchar_t* APP_VERSION = L"v2.6.5";
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -69,7 +69,7 @@ static const int BASE_W = 240, BASE_H = 126, COMPACT_W = 150, COMPACT_H = 62;
 enum { WM_TRAY = WM_APP + 1, WM_OPEN_SETTINGS = WM_APP + 2, WM_UPD_RESULT = WM_APP + 3, WM_UPD_READY = WM_APP + 4 };
 enum { TIMER_FRAME = 1, TIMER_HOLD = 2, TIMER_HKRETRY = 3 };
 enum { EDGE_L = 1, EDGE_R = 2, EDGE_T = 4, EDGE_B = 8 };
-enum { ID_FRIENDS = 160 };
+enum { ID_FRIENDS = 160, ID_HIDETIMER, ID_HIDEFR };
 enum { ID_SETTINGS = 100, ID_FEEDBACK = 150, ID_LOCK, ID_HIDE, ID_SOUND, ID_RESYNC, ID_AUTOSTART, ID_QUIT, ID_TARGET = 200, ID_POS0 = 300 };
 
 // палитры
@@ -109,7 +109,7 @@ static void accStart();
 // действия и горячие клавиши
 
 enum {
-    A_LOCK, A_HIDE, A_SOUND, A_RESYNC, A_BIGGER, A_SMALLER,
+    A_LOCK, A_HIDE, A_HIDETIMER, A_SOUND, A_RESYNC, A_BIGGER, A_SMALLER,
     A_FAINTER, A_STRONGER, A_FRIENDS, A_SETTINGS, A_QUIT, A_COUNT
 };
 
@@ -123,14 +123,15 @@ struct Action {
 static const UINT CA = MOD_CONTROL | MOD_ALT;
 static Action g_act[A_COUNT] = {
     {L"lock", L"Свободное перемещение/изменение", CA, 'L', 0, 0},
-    {L"hide", L"Скрыть / показать", CA, 'H', 0, 0},
+    {L"hide", L"Скрыть / показать все", CA, 'H', 0, 0},
+    {L"hidetimer", L"Скрыть / показать таймер", CA, 'T', 0, 0},
     {L"sound", L"Звуковой отсчет", CA, 'B', 0, 0},
     {L"resync", L"Синхронизировать время", CA, 'S', 0, 0},
     {L"bigger", L"Размер больше", CA, VK_UP, 0, 0},
     {L"smaller", L"Размер меньше", CA, VK_DOWN, 0, 0},
     {L"fainter", L"Прозрачность -", CA, VK_LEFT, 0, 0},
     {L"stronger", L"Прозрачность +", CA, VK_RIGHT, 0, 0},
-    {L"friends", L"Друзья поверх игры", CA, 'F', 0, 0},
+    {L"friends", L"Скрыть / показать друзей", CA, 'F', 0, 0},
     {L"settings", L"Настройки программы", CA, 'O', 0, 0},
     {L"quit", L"Закрыть программу", CA, 'Q', 0, 0},
 };
@@ -146,7 +147,8 @@ static const wchar_t* HELP_ACT[A_COUNT] = {
     L"Включает и выключает свободное перемещение/изменение оверлея.\n"
     L"Включено - оверлей можно перетаскивать мышью, а размер менять, потянув за край или колесиком мыши.\n"
     L"Выключено - оверлей закреплен: клики проходят сквозь него в игру, фокус он не забирает.",
-    L"Полностью убирает оверлей с экрана. Вернуть - тем же сочетанием или двойным кликом по значку Lockstep в трее.",
+    L"Убирает с экрана оба оверлея - таймер и друзей. Вернуть - тем же сочетанием или двойным кликом по значку Lockstep в трее.",
+    L"Прячет и показывает только оверлей таймера. Оверлей друзей остается на месте.",
     L"Включает и выключает звуковой отсчет: три коротких сигнала перед секундой старта и длинный - на ней.",
     L"Заново сверяет время с серверами точного времени (NTP). Lockstep и так делает это сам каждые 5 минут - "
     L"вручную нужно, если погрешность на оверлее стала большой.",
@@ -156,7 +158,7 @@ static const wchar_t* HELP_ACT[A_COUNT] = {
     L"за 2 с скорость нарастает до максимума.\nНа 100% размер ненадолго задерживается - так легко вернуть исходный.",
     L"Оверлей становится бледнее (шаг 5%), чтобы меньше закрывать игру.",
     L"Оверлей становится плотнее и заметнее (шаг 5%).",
-    L"Показывает и прячет отдельное окно со списком друзей в сети поверх игры: кто в игре и кто в одном рейде с вами.\n"
+    L"Прячет и показывает только оверлей друзей поверх игры (кто в игре и кто в одном рейде с вами). Таймер остается на месте.\n"
     L"Окно двигается отдельно от таймера: включите свободное перемещение и перетащите его мышью.",
     L"Открывает окно настроек программы.",
     L"Полностью закрывает Lockstep, значок в трее тоже исчезнет.",
@@ -299,7 +301,8 @@ static Bitmap* g_logo;
 static int W, H;
 static RECT g_gearRect, g_frBtnRect;  // шестеренка и кнопка списка друзей на оверлее
 static bool g_gearDown = false, g_frBtnDown = false;
-static bool g_hidden = false;      // скрыт вручную
+static bool g_hidden = false;      // скрыт вручную (оба оверлея)
+static bool g_timerHidden = false; // скрыт только оверлей таймера
 static bool g_gameHidden = false;  // скрыт, потому что игра не на переднем плане
 static ULONGLONG g_lastGameCheck = 0;
 static int g_lastSec = -1, g_lastTenth = -1;
@@ -2079,7 +2082,7 @@ static void startFade(double to, ULONGLONG now) {
 }
 
 static void updateVisibility(ULONGLONG now) {
-    bool want = !g_hidden && !g_gameHidden && accLoggedIn();  // без входа через Steam оверлей не показывается
+    bool want = !g_hidden && !g_timerHidden && !g_gameHidden && accLoggedIn();  // без входа через Steam оверлей не показывается
     if (want) {
         if (!IsWindowVisible(g_hwnd)) {
             g_fade = 0;
@@ -2842,7 +2845,7 @@ static void pageKeys(UI& u) {
     RectF kc(SF(CX), SF(64), SF(CWID), SF(548));
     uiCard(u, kc, L"ДЕЙСТВИЯ И СОЧЕТАНИЯ", W_HELPKEYS, HELP_HOTKEYS);
     for (int i = 0; i < A_COUNT; ++i) {
-        REAL y = kc.Y + SF(46) + i * SF(40);
+        REAL y = kc.Y + SF(46) + i * SF(37);
         RectF lab(kc.X + SF(20), y, SF(330), SF(34));
         uiLabel(u, g_act[i].label, lab);
         uiHelp(u, W_HELP0 + i, lab.X + textW(g, g_act[i].label, sBody) + SF(8), y + SF(17), HELP_ACT[i]);
@@ -7715,6 +7718,12 @@ static void doAction(int a) {
         break;
     case A_HIDE:
         g_hidden = !g_hidden;
+        if (!g_hidden) g_timerHidden = false;  // "показать все" возвращает и таймер
+        updateVisibility(GetTickCount64());
+        break;
+    case A_HIDETIMER:
+        g_timerHidden = !g_timerHidden;
+        if (!g_timerHidden) g_hidden = false;
         updateVisibility(GetTickCount64());
         break;
     case A_SOUND:
@@ -7786,7 +7795,7 @@ struct MHit { RectF r; int cmd; int row; };
 static HWND g_tm;
 static bool g_tmDone = false, g_tmAuto = false;
 static int g_tmHot = -1, g_tmAlpha = 0, g_tmCmd = 0, g_tmRows = 0, g_tmHits = 0;
-static MRow g_tmRow[16];
+static MRow g_tmRow[24];
 static MHit g_tmHit[40];
 static const REAL TM_W = 340, TM_HEAD = 58, TM_ROW = 36, TM_SEP = 9, TM_PAD = 6;
 
@@ -7800,6 +7809,8 @@ static bool tmOn(int cmd) {
     switch (cmd) {
     case ID_LOCK: return !cfg.locked;
     case ID_HIDE: return g_hidden;
+    case ID_HIDETIMER: return g_timerHidden;
+    case ID_HIDEFR: return !g_frCfgStrip;
     case ID_SOUND: return cfg.sound != 0;
     case ID_AUTOSTART: return g_tmAuto;
     }
@@ -7952,6 +7963,8 @@ static bool tmExec(int cmd) {
     switch (cmd) {
     case ID_LOCK: doAction(A_LOCK); return false;
     case ID_HIDE: doAction(A_HIDE); return false;
+    case ID_HIDETIMER: doAction(A_HIDETIMER); return false;
+    case ID_HIDEFR: doAction(A_FRIENDS); return false;
     case ID_SOUND: doAction(A_SOUND); return false;
     case ID_AUTOSTART:
         setAutostart(!autostartEnabled());
@@ -8064,7 +8077,9 @@ static void showMenu() {
     add(MK_ITEM, ID_FEEDBACK, -1, L"Обратная связь...", 0xE8BD);
     add(MK_SEP, 0, -1, nullptr, 0);
     add(MK_TOGGLE, ID_LOCK, A_LOCK, L"Свободное перемещение", 0xE7C2);
-    add(MK_TOGGLE, ID_HIDE, A_HIDE, L"Скрыть оверлей", 0xED1A);
+    add(MK_TOGGLE, ID_HIDE, A_HIDE, L"Скрыть все оверлеи", 0xED1A);
+    add(MK_TOGGLE, ID_HIDETIMER, A_HIDETIMER, L"Скрыть таймер", 0xE916);
+    add(MK_TOGGLE, ID_HIDEFR, A_FRIENDS, L"Скрыть друзей", 0xE716);
     add(MK_TOGGLE, ID_SOUND, A_SOUND, L"Звуковой отсчет", 0xE767);
     add(MK_ITEM, ID_RESYNC, A_RESYNC, L"Синхронизировать время", 0xE895);
     add(MK_TARGET, 0, -1, L"Секунда старта", 0xE916);
