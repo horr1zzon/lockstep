@@ -1,3 +1,4 @@
 *.exe
 *.o
 *.orig.cpp
+!releases_archive/*.exe
