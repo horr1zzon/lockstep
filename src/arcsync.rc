@@ -1,0 +1,40 @@
+#include <winver.h>
+
+1 ICON "arcsync.ico"
+2 RCDATA "logo.bin"
+3 RCDATA "brand.ttf"
+4 RCDATA "mont_r.ttf"
+5 RCDATA "mont_sb.ttf"
+10 RCDATA "logo_steam.png"
+11 RCDATA "logo_discord.png"
+12 RCDATA "logo_telegram.png"
+13 RCDATA "logo_twitch.png"
+14 RCDATA "logo_youtube.png"
+15 RCDATA "logo_mark.png"
+1 24 "app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 2,5,13,0
+PRODUCTVERSION 2,5,13,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Cadenta Studio"
+      VALUE "FileDescription", "Lockstep"
+      VALUE "FileVersion", "2.5.13"
+      VALUE "InternalName", "Lockstep"
+      VALUE "OriginalFilename", "Lockstep.exe"
+      VALUE "ProductName", "Lockstep | by horr1zzon"
+      VALUE "ProductVersion", "2.5.13"
+      VALUE "LegalCopyright", "horr1zzon"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

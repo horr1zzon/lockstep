@@ -1,0 +1,6 @@
+Шрифты в Lockstep
+=================
+Montserrat (c) The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
+Unbounded  (c) The Unbounded Project Authors (https://github.com/googlefonts/unbounded)
+Лицензия: SIL Open Font License 1.1 - https://openfontlicense.org
+Шрифты встроены в программу в виде подмножества (латиница + кириллица).
