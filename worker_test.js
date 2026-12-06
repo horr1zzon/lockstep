@@ -1575,11 +1575,11 @@ async function aHeartbeat(req, acc, db, env) {
   const loc = game ? Math.max(0, Math.min(3, b.loc | 0)) : 0;  // где в игре: 0 - неизвестно, 1 - Сперанца (меню), 2 - рейд, 3 - Учебный полигон
   const raid = /^[0-9a-f]{64}$/.test(String(b.raid || "")) ? b.raid : "";
   const down = game && loc >= 2 && b.down ? 1 : 0;  // нокнут (полоса здоровья мигает красным)
-  // здоровье (0..100, шаг 5) и броня (целых блоков / всего: 4, 7 или 9; 0 - брони нет) - только в рейде
+  // здоровье 0..100% и броня 0..100% (an - блоков у щита: 4, 7 или 9; 0 - брони нет) - точно, только в рейде
   const inRaidNow = game && loc >= 2;
-  const hp = inRaidNow && Number.isFinite(+b.hp) ? Math.max(0, Math.min(100, Math.round(+b.hp / 5) * 5)) : null;
+  const hp = inRaidNow && Number.isFinite(+b.hp) ? Math.max(0, Math.min(100, Math.round(+b.hp))) : null;
   const an = hp !== null && [4, 7, 9].includes(b.an | 0) ? b.an | 0 : 0;
-  const ar = an ? Math.max(0, Math.min(an, b.ar | 0)) : 0;
+  const ar = an ? Math.max(0, Math.min(100, b.ar | 0)) : 0;
   const ver = clean(b.v, 16);
   // в меню (ESC, свернул игру, Сперанца) программа присылает пустой код. Рейд при этом не заканчиваем:
   // держим прежний код и время начала - вернется в тот же рейд, и у друзей время не сбросится на 0.

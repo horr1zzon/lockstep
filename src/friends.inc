@@ -229,7 +229,7 @@ static void accLoadToken() {
 }
 
 // ---------- состояние ----------
-struct FrRow { std::wstring id, nick, extra, av, sid; int st = 0, same = 0, seen = 0, idle = 0, loc = 0, ss = 0, rt = -1, down = 0, hp = -1, ar = 0, an = 0; };  // hp 0..100 (-1 нет данных), ar/an - целых блоков брони / всего блоков (0 - брони нет)  // down - нокнут  // rt - минут в рейде  // ss - статус Steam: 2 не беспокоить, 3/4 нет на месте  // loc: 1 - Сперанца, 2 - рейд
+struct FrRow { std::wstring id, nick, extra, av, sid; int st = 0, same = 0, seen = 0, idle = 0, loc = 0, ss = 0, rt = -1, down = 0, hp = -1, ar = 0, an = 0; };  // hp 0..100 (-1 нет данных), ar - броня 0..100%, an - блоков у щита (4/7/9, 0 - брони нет)  // down - нокнут  // rt - минут в рейде  // ss - статус Steam: 2 не беспокоить, 3/4 нет на месте  // loc: 1 - Сперанца, 2 - рейд
 struct AccLink { std::wstring p, name; };
 static std::vector<FrRow> g_fr, g_frIn, g_frOut, g_frSug;
 static std::vector<AccLink> g_accLinks;
@@ -261,7 +261,7 @@ static volatile LONG g_inMenu = 0;        // компас не виден >= 45 
 static bool g_compassEver = false;        // компас хоть раз нашелся (иначе проверку не применяем)
 static ULONGLONG g_compassMiss = 0;       // сколько мс подряд компаса нет (только пока игра на экране)
 static ULONGLONG g_compLast = 0;          // когда последний раз видели компас (0 - с запуска программы ни разу)
-static volatile LONG g_hp = -1, g_arF = 0, g_arN = 0;  // свое здоровье (0..100, -1 неизвестно) и броня: целых блоков / всего (0 - нет)
+static volatile LONG g_hp = -1, g_arF = 0, g_arN = 0;  // свое здоровье 0..100% (-1 неизвестно), броня 0..100% и блоков у щита (0 - брони нет)
 static volatile LONG g_downed = 0;        // нокнут: своя полоса здоровья пустая/красная (мигает)
 static volatile LONG g_polygon = 0;       // код есть, компас есть, а таймера рейда нет - Учебный полигон
 static ULONGLONG g_timerLast = 0;         // когда последний раз видели таймер рейда (обратный отсчет под компасом)
@@ -1649,7 +1649,7 @@ static int healthBarState(HWND gw) {
 // Здоровье и броня из своей строки отряда (левый нижний угол). Полосы идут с наклоном (перспектива интерфейса):
 // осевая линия полосы ХП - y/H = A2*u^2 + A1*u + A0, где u = x/H; полоса брони - на 0.01876*H выше.
 // Замерено на 2560x1440, интерфейс масштабируется по высоте окна и привязан к левому нижнему углу.
-// ХП - длина белой заливки от левого края; броня - синие блоки на сером. Видов брони три: 4, 7 и 9 блоков,
+// ХП - длина белой заливки от левого края (в %, точно); броня - синие блоки на сером (в %, с частью блока). Видов брони три: 4, 7 и 9 блоков,
 // вид определяется по ширине блока. Возвращает false, если полос не видно.
 static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
     const double A2 = 0.135259, A1 = -0.158911, A0 = 0.955098, U0 = 0.041696, U1 = 0.282835, DY = 0.018763;
@@ -1725,7 +1725,17 @@ static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
                 if (d < bd) { bd = d; best = N; }
             }
             arN = best;
-            arF = blue + gray ? (int)lround((double)blue / (blue + gray) * best) : 0;
+            // точно, с частью блока: по каждому блоку - доля синего внутри него (края у зазоров не берем:
+            // на светлом фоне зазор между блоками похож на серый пустой блок)
+            int m = max(3, n / 60);
+            double sum = 0;
+            for (int bi = 0; bi < best; ++bi) {
+                int b0 = bi * n / best + m, b1 = (bi + 1) * n / best - m, nb = 0, cnt = 0;
+                for (int i = b0; i < b1; ++i, ++cnt) nb += cls[i] == 'B';
+                if (cnt > 0) sum += (double)nb / cnt;
+            }
+            arF = (int)lround(100.0 * sum / best);
+            if (arF > 100) arF = 100;
         }
     }
     return true;
@@ -2040,13 +2050,13 @@ static DWORD WINAPI raidThread(LPVOID) {
                     if (!g_inMenu && g_raidHash[0] && !down) {
                         int hp, arF, arN;
                         if (hudVitals(gw, hp, arF, arN)) {
-                            hp = (hp + 2) / 5 * 5;  // шаг 5%
-                            // g_hp/g_arF/g_arN - то, что уходит на сервер: меняем только при заметной разнице,
-                            // иначе мелкие колебания распознавания давали бы запись в базу на каждом сигнале
+                            // точные значения. От дрожания распознавания: значение принимаем, только если два замера
+                            // подряд (через 0,5 с) совпали с точностью до 1%; на сервер - не чаще раза в секунду
+                            static int pHp = -9, pAr = -9, pAn = -9;
                             static ULONGLONG sentAt = 0;
-                            int sentHp = g_hp, sentAr = g_arF, sentAn = g_arN;
-                            if ((sentHp < 0 || abs(hp - sentHp) >= 10 || arF != sentAr || arN != sentAn || (hp != sentHp && (hp == 0 || hp == 100))) &&
-                                now - sentAt >= 2000) {
+                            bool stable = abs(hp - pHp) <= 1 && abs(arF - pAr) <= 1 && arN == pAn;
+                            pHp = hp; pAr = arF; pAn = arN;
+                            if (stable && (hp != g_hp || arF != g_arF || arN != g_arN) && now - sentAt >= 1000) {
                                 InterlockedExchange(&g_hp, hp);
                                 InterlockedExchange(&g_arF, arF);
                                 InterlockedExchange(&g_arN, arN);
@@ -5655,92 +5665,101 @@ static void fxGlint(Graphics& g, const RectF& fr, REAL rad, float p, const Color
 }
 
 // ---- полоски здоровья и брони друга (вариант А: под ником) ----
-// Урон: заливка быстро (0,15 с) опускается до нового значения, потерянный кусок остается светло-красным "следом",
-//   0,4 с держится и вспыхивает, потом за 0,5 с стекает к заливке.
-// Лечение: заливка плавно (0,6 с) растет, прибавка подсвечена зеленым и гаснет за 0,9 с, по полосе пробегает блик.
-// Броня: потерянный блок вспыхивает белым и тает (0,45 с), новый - вспыхивает и наливается цветом (0,35 с).
+// Значения точные (0..100%). Броня рисуется по блокам щита (4/7/9), неполный блок - частично заполнен.
+// Урон: заливка быстро (0,15 с) опускается, потерянный кусок остается "следом" (у ХП светло-красный, у брони белый),
+//   0,4 с держится, потом за 0,5 с стекает к заливке.
+// Лечение / починка брони: заливка плавно (0,6 с) растет, прибавка подсвечена (ХП - зеленым, броня - белым) и гаснет
+//   за 0,9 с; по полосе ХП пробегает блик.
 // Мало здоровья (30% и меньше): полоса красная и мягко пульсирует.
-struct VitFx {
-    int hp = -1, ar = -1, an = 0;
-    float from = 0;                    // значение, с которого началась анимация
+struct VAnim {
+    int v = -1;
+    float from = 0;
     ULONGLONG dmgT = 0, healT = 0;
-    ULONGLONG arLost[9] = {}, arGain[9] = {};
 };
+struct VitFx { VAnim hp, ar; int an = 0; };
 static std::map<std::wstring, VitFx> g_vit;
-static const ULONGLONG VIT_DROP = 150, VIT_HOLD = 400, VIT_DRAIN = 500, VIT_HEAL = 600, VIT_HEALGLOW = 900, VIT_ARLOST = 450, VIT_ARGAIN = 350;
-static float vitFill(const VitFx& v, ULONGLONG now) {  // текущая заливка 0..100
-    if (v.dmgT && now - v.dmgT < VIT_DROP) return v.from + (v.hp - v.from) * fxEase(fx01((float)(now - v.dmgT) / VIT_DROP));
-    if (v.healT && now - v.healT < VIT_HEAL) {
-        float t = fx01((float)(now - v.healT) / VIT_HEAL);
-        return v.from + (v.hp - v.from) * (1 - (1 - t) * (1 - t) * (1 - t));
+static const ULONGLONG VIT_DROP = 150, VIT_HOLD = 400, VIT_DRAIN = 500, VIT_HEAL = 600, VIT_HEALGLOW = 900;
+static float vaFill(const VAnim& a, ULONGLONG now) {
+    if (a.dmgT && now - a.dmgT < VIT_DROP) return a.from + (a.v - a.from) * fxEase(fx01((float)(now - a.dmgT) / VIT_DROP));
+    if (a.healT && now - a.healT < VIT_HEAL) {
+        float t = fx01((float)(now - a.healT) / VIT_HEAL);
+        return a.from + (a.v - a.from) * (1 - (1 - t) * (1 - t) * (1 - t));
     }
-    return (float)v.hp;
+    return (float)a.v;
 }
-static float vitTrail(const VitFx& v, ULONGLONG now) {  // красный след урона
-    if (!v.dmgT) return -1;
-    ULONGLONG t = now - v.dmgT;
-    if (t < VIT_HOLD) return v.from;
-    if (t < VIT_HOLD + VIT_DRAIN) return v.from + (v.hp - v.from) * fxEase((float)(t - VIT_HOLD) / VIT_DRAIN);
+static float vaTrail(const VAnim& a, ULONGLONG now) {
+    if (!a.dmgT) return -1;
+    ULONGLONG t = now - a.dmgT;
+    if (t < VIT_HOLD) return a.from;
+    if (t < VIT_HOLD + VIT_DRAIN) return a.from + (a.v - a.from) * fxEase((float)(t - VIT_HOLD) / VIT_DRAIN);
     return -1;
+}
+static void vaSet(VAnim& a, int nv, ULONGLONG now) {
+    if (a.v < 0) { a.v = nv; a.from = (float)nv; return; }
+    if (nv == a.v) return;
+    float cur = vaFill(a, now), tr = vaTrail(a, now);
+    if (nv < a.v) { a.from = tr >= 0 ? max(tr, cur) : cur; a.dmgT = now; a.healT = 0; }
+    else { a.from = cur; a.healT = now; a.dmgT = 0; }
+    a.v = nv;
+}
+static bool vaBusy(const VAnim& a, ULONGLONG now) {
+    return (a.dmgT && now - a.dmgT < VIT_HOLD + VIT_DRAIN) || (a.healT && now - a.healT < VIT_HEALGLOW);
 }
 // обновить состояние по свежим данным; true - идет анимация (нужна частая перерисовка)
 static bool vitUpdate(const FrRow& r, ULONGLONG now) {
     VitFx& v = g_vit[r.id];
     if (!r.same || r.hp < 0) { v = VitFx(); return false; }
-    if (v.hp < 0) { v.hp = r.hp; v.ar = r.ar; v.an = r.an; v.from = (float)r.hp; return false; }
-    if (r.hp != v.hp) {
-        float cur = vitFill(v, now), tr = vitTrail(v, now);
-        if (r.hp < v.hp) { v.from = tr >= 0 ? max(tr, cur) : cur; v.dmgT = now; v.healT = 0; }
-        else { v.from = cur; v.healT = now; v.dmgT = 0; }
-        v.hp = r.hp;
-    }
-    if (r.an != v.an) { v.an = r.an; v.ar = r.ar; memset(v.arLost, 0, sizeof(v.arLost)); memset(v.arGain, 0, sizeof(v.arGain)); }
-    else if (r.ar != v.ar) {
-        for (int i = min(r.ar, v.ar); i < max(r.ar, v.ar) && i < 9; ++i) (r.ar < v.ar ? v.arLost : v.arGain)[i] = now;
-        v.ar = r.ar;
-    }
-    bool busy = (v.dmgT && now - v.dmgT < VIT_HOLD + VIT_DRAIN) || (v.healT && now - v.healT < VIT_HEALGLOW) || v.hp <= 30;
-    for (int i = 0; i < 9; ++i) busy |= (v.arLost[i] && now - v.arLost[i] < VIT_ARLOST) || (v.arGain[i] && now - v.arGain[i] < VIT_ARGAIN);
-    return busy;
+    vaSet(v.hp, r.hp, now);
+    if (r.an != v.an) { v.an = r.an; v.ar = VAnim(); }  // сменил щит - без анимации
+    vaSet(v.ar, r.an ? r.ar : 0, now);
+    return vaBusy(v.hp, now) || vaBusy(v.ar, now) || v.hp.v <= 30;
 }
 // полоски в прямоугольнике bar (по ширине - вся область под ником)
 static void vitDraw(Graphics& g, const Pal& P, const RectF& bar, REAL k, const FrRow& r, ULONGLONG now) {
     VitFx& v = g_vit[r.id];
-    if (v.hp < 0) return;
+    if (v.hp.v < 0) return;
     Color empty(P.dark ? 38 : 44, 255, 255, 255);
     Color arC = lookColor(E_FR_ARMOR), white(255, 255, 255, 255);
     REAL hpH = 3 * k, arH = 2.5f * k, gap = 1.2f * k;
     REAL hy = bar.GetBottom() - hpH;
-    if (v.an > 0) {  // броня: блоки
+    if (v.an > 0) {  // броня: блоки щита, значение 0..100% раскладывается по блокам
         REAL ay = hy - gap - arH, bg = 1.5f * k, sw = (bar.Width - bg * (v.an - 1)) / v.an;
-        for (int i = 0; i < v.an; ++i) {
-            RectF b(bar.X + i * (sw + bg), ay, sw, arH);
-            SolidBrush eb(empty);
-            g.FillRectangle(&eb, b);
-            float lost = v.arLost[i] ? fx01((float)(now - v.arLost[i]) / VIT_ARLOST) : 1;
-            float gain = v.arGain[i] ? fx01((float)(now - v.arGain[i]) / VIT_ARGAIN) : 1;
-            if (i < v.ar) {  // целый блок; только что появился - вспышка белым, наливается цветом
-                SolidBrush fb(fxMix(white, arC, gain));
-                g.FillRectangle(&fb, b);
-            } else if (lost < 1) {  // только что потерян - вспышка белым и тает
-                Color c = fxMix(white, arC, fx01(lost * 3));
-                SolidBrush fb(fxA(c, 1 - fxEase(lost)));
-                g.FillRectangle(&fb, b);
+        // закрасить часть [p0, p1] (в процентах) по блокам
+        auto paint = [&](float p0, float p1, const Color& c) {
+            if (p1 <= p0) return;
+            SolidBrush b(c);
+            for (int i = 0; i < v.an; ++i) {
+                float b0 = 100.0f * i / v.an, b1 = 100.0f * (i + 1) / v.an;
+                float a0 = max(p0, b0), a1 = min(p1, b1);
+                if (a1 <= a0) continue;
+                REAL x = bar.X + i * (sw + bg);
+                g.FillRectangle(&b, RectF(x + sw * (a0 - b0) / (b1 - b0), ay, sw * (a1 - a0) / (b1 - b0), arH));
             }
+        };
+        paint(0, 100, empty);
+        float f = vaFill(v.ar, now), tr = vaTrail(v.ar, now);
+        if (tr > f) {  // потерянная броня: белая вспышка, тает вместе со следом
+            float t = fx01((float)(now - v.ar.dmgT) / (VIT_HOLD + VIT_DRAIN));
+            paint(f, tr, fxA(fxMix(white, arC, fx01(t * 2)), 1 - 0.6f * t));
+        }
+        paint(0, f, arC);
+        if (v.ar.healT && now - v.ar.healT < VIT_HEALGLOW) {  // починка: прибавка вспыхивает белым и наливается цветом
+            float t = (float)(now - v.ar.healT) / VIT_HEALGLOW;
+            paint(v.ar.from, f, fxA(white, 0.8f * (1 - fxEase(t))));
         }
     }
     // здоровье
     SolidBrush eb(empty);
     g.FillRectangle(&eb, RectF(bar.X, hy, bar.Width, hpH));
-    bool low = v.hp <= 30;
+    bool low = v.hp.v <= 30;
     Color hpc = low && !g_look[E_FR_HP].hasColor ? P.bad : lookColor(E_FR_HP);
     if (low) {  // мягкая пульсация, период 1,2 с
         float ph = (float)(now % 1200) / 1200.0f;
         hpc = fxMix(hpc, white, 0.25f * (0.5f - 0.5f * cosf(ph * 6.2832f)));
     }
-    float fill = vitFill(v, now), tr = vitTrail(v, now);
+    float fill = vaFill(v.hp, now), tr = vaTrail(v.hp, now);
     if (tr > fill) {  // след урона: сначала вспышка, потом светло-красный
-        ULONGLONG t = now - v.dmgT;
+        ULONGLONG t = now - v.hp.dmgT;
         Color tc = fxMix(white, Color(255, 255, 120, 110), fx01((float)t / 120.0f));
         SolidBrush tb(fxA(tc, t < VIT_HOLD ? 0.95f : 0.8f));
         g.FillRectangle(&tb, RectF(bar.X + bar.Width * fill / 100, hy, bar.Width * (tr - fill) / 100, hpH));
@@ -5749,9 +5768,9 @@ static void vitDraw(Graphics& g, const Pal& P, const RectF& bar, REAL k, const F
         SolidBrush hb(hpc);
         g.FillRectangle(&hb, RectF(bar.X, hy, max(1.5f * k, bar.Width * fill / 100), hpH));
     }
-    if (v.healT && now - v.healT < VIT_HEALGLOW) {  // прибавка подсвечена зеленым, по заливке - блик
-        float t = (float)(now - v.healT) / VIT_HEALGLOW;
-        REAL x0 = bar.X + bar.Width * v.from / 100, x1 = bar.X + bar.Width * fill / 100;
+    if (v.hp.healT && now - v.hp.healT < VIT_HEALGLOW) {  // прибавка подсвечена зеленым, по заливке - блик
+        float t = (float)(now - v.hp.healT) / VIT_HEALGLOW;
+        REAL x0 = bar.X + bar.Width * v.hp.from / 100, x1 = bar.X + bar.Width * fill / 100;
         if (x1 > x0) {
             SolidBrush gb(fxA(P.go, 0.85f * (1 - fxEase(t))));
             g.FillRectangle(&gb, RectF(x0, hy, x1 - x0, hpH));
@@ -6185,7 +6204,7 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         // в одном рейде "играет с тобой" не пишем - и так видно по золотой строке и рамке "В ТВОЕМ РЕЙДЕ"
         bool noText = r.same && t == T(L"играет с тобой") && kom < 0.5f;
         if (noText) tw = 0, nw = max(20 * k, w - nx - 10 * k - hr);
-        bool vit = r.same && r.hp >= 0 && kom < 0.5f && g_vit[r.id].hp >= 0;
+        bool vit = r.same && r.hp >= 0 && kom < 0.5f && g_vit[r.id].hp.v >= 0;
         REAL ny = vit ? y - 3.5f * k : y;  // с полосками ник чуть выше, полоски под ним
         drawTextIn(g, r.nick.c_str(), &fn, nickC, RectF(nx, ny, nw, rh));
         if (r.idle) drawZzz(g, nx + min(nw, textW(g, r.nick.c_str(), &fn)) + 3 * k, ny + rh / 2, 10 * k, withA(P.muted, 200));
