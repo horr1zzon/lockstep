@@ -6,7 +6,7 @@
 Lockstep (бывший Arc Sync) — оверлей-таймер 0–59 для ARC Raiders с аккаунтами, друзьями, профилями и определением «в рейде / в Сперанце».
 - Студия: Cadenta Studio, cadentastudio.com
 - API (прод): https://api.cadentastudio.com (Cloudflare Worker + D1)
-- Релизы: GitHub `horr1zzon/arcsync-releases`
+- Релизы: GitHub `horr1zzon/lockstep_prod_releases` (до 06.12.2026 назывался arcsync-releases; старые версии ≤2.5.12 ходят по старому адресу через редирект GitHub)
   - `releases/Lockstep-Setup_vX.exe`
   - `latest.json` (по нему программа проверяет обновления)
   - README со ссылкой на последнюю версию
@@ -35,7 +35,7 @@ cd <nsis-dir> && makensis -V2 installer.nsi   # -> Lockstep-Setup.exe
 - `installer.nsi`: VERSION и VIProductVersion
 
 ## Публикация (только после слова пользователя «заливай»)
-1. Скопировать установщик в `arcsync-releases/releases/Lockstep-Setup_vX.exe`, сделать commit и push.
+1. Скопировать установщик в `lockstep_prod_releases/releases/Lockstep-Setup_vX.exe`, сделать commit и push.
 2. Проверить загрузку: скачать файл (curl с `?t=$RANDOM`) и сверить sha256 с локальным.
 3. Только после этого обновить `latest.json` (версию и ссылку) и ссылку в README, затем commit и push.
 4. GitHub CDN отдаёт обновление с задержкой около 3–5 минут, даже с cache-bust. Программа подхватит новую версию не сразу.
@@ -66,7 +66,7 @@ cd <nsis-dir> && makensis -V2 installer.nsi   # -> Lockstep-Setup.exe
 
 ## Правила работы
 - Отвечать по-русски, прямо и по делу, цены в KZT.
-- Не пушить в `arcsync-releases` без явного «заливай» для этой версии.
+- Не пушить в `lockstep_prod_releases` без явного «заливай» для этой версии.
 - Секреты (Discord Client Secret, Steam API key, ADMIN_KEY, ссылка на экспорт D1) не просить в чат и не выводить.
 - Предпросмотр анимаций делать на canvas без `roundRect` (в превью он не работает) и со `setInterval`.
 - Исходники держать в приватном репозитории `horr1zzon/lockstep` и пушить после каждого изменения.

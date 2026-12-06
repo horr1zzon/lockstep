@@ -2993,7 +2993,7 @@ static void pageLook(UI& u) {
 //   {"version": "2.2.1", "url": "https://raw.githubusercontent.com/.../ArcSync-Setup_v2.4.0.exe", "notes": "..."}
 // Программа сравнивает версию и по согласию скачивает установщик, ставит его тихо поверх и перезапускается.
 // Формат ответа GitHub Releases API (tag_name, browser_download_url, body) тоже понимается.
-static const wchar_t* UPD_API = L"https://raw.githubusercontent.com/horr1zzon/arcsync-releases/main/latest.json";
+static const wchar_t* UPD_API = L"https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/latest.json";
 #ifdef TEST_BUILD
 #ifdef DBG_LOCAL
 static const wchar_t* TEST_STATS_URL = L"http://localhost:8787";  // только для проверки у разработчика
