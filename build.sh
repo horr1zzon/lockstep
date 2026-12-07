@@ -2,7 +2,7 @@
 # Сборка установщика: ./build.sh  -> out/Lockstep-Setup_v<версия>.exe (Linux, mingw-w64 + NSIS)
 set -e
 cd "$(dirname "$0")/src"
-VER=$(grep -o 'APP_VERSION L"v[0-9.]*"' arc_sync.cpp | grep -o '[0-9][0-9.]*')
+VER=$(grep -o 'APP_VERSION = L"v[0-9.]*"' arc_sync.cpp | grep -o '[0-9][0-9.]*[0-9]')
 N=/tmp/lockstep_nsis; rm -rf $N; mkdir -p $N ../out
 x86_64-w64-mingw32-windres arcsync.rc -O coff -o /tmp/arcsync_res.o
 x86_64-w64-mingw32-g++ -O2 -std=c++17 -municode -mwindows -DUNICODE -D_UNICODE arc_sync.cpp /tmp/arcsync_res.o -o /tmp/rel_sym.exe -static \
