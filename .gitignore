@@ -2,3 +2,4 @@
 *.o
 *.orig.cpp
 !releases_archive/*.exe
+out/
