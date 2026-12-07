@@ -795,10 +795,10 @@ static bool grabGameFrame(HWND gw, int cw, int ch, std::vector<BYTE>*& out) {
 }
 
 // снимок части окна игры: доли от ширины/высоты клиентской области
-// gameOnly - всегда кадр самой игры (PrintWindow), даже если поверх ничего нашего нет: так в снимок не попадут
-// и чужие окна поверх игры (Discord, браузер, другие оверлеи). Если игра так не снимается - копия экрана.
+// gameOnly (по умолчанию для всех проверок) - кадр самой игры (PrintWindow): в снимок не попадают ни наши окна,
+// ни чужие поверх игры (Discord, браузер, другие оверлеи). Если игра так не снимается или кадр застыл - копия экрана.
 static bool grabPart(HWND gw, double fx, double fy, double fw, double fh, int minH, std::vector<BYTE>& px, int& w, int& h, int* cwOut = nullptr,
-                     bool gameOnly = false) {
+                     bool gameOnly = true) {
     RECT rc;
     if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return false;
     POINT o = {0, 0};
