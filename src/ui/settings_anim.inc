@@ -1,0 +1,667 @@
+// --- анимация интерфейса настроек ---
+// Наведение, нажатие и переключатели плавно догоняют свое состояние; смена вкладки - короткий fade + сдвиг.
+static int g_tut = -1;  // шаг обучения (-1 - не идет)
+static const int ANIM_IDS = 1024;
+static float g_hovA[ANIM_IDS];          // 0..1 подсветка наведения
+static float g_onA[ANIM_IDS];           // 0..1 положение переключателя
+static signed char g_onT[ANIM_IDS];     // цель переключателя (-1 - еще не видели)
+static int g_pressId = 0;
+static bool g_pressDown = false;
+static float g_pressA = 0;
+static float g_tabA = 0;                // плавающая позиция выделения вкладки
+static ULONGLONG g_pageT = 0;           // момент смены вкладки
+static ULONGLONG g_animLast = 0;
+static const int PAGE_ANIM_MS = 220;
+
+static void animReset() {
+    memset(g_hovA, 0, sizeof(g_hovA));
+    memset(g_onT, -1, sizeof(g_onT));
+    g_pressA = 0;
+    g_pressDown = false;
+    g_animLast = 0;
+}
+static REAL hovAmt(int id) { return id > 0 && id < ANIM_IDS ? g_hovA[id] : 0; }
+static REAL pressAmt(int id) { return id == g_pressId ? g_pressA : 0; }
+static REAL easeOut(REAL t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 - (1 - t) * (1 - t) * (1 - t); }
+static REAL pageAnim() { return easeOut((REAL)(GetTickCount64() - g_pageT) / PAGE_ANIM_MS); }
+
+// один шаг; true - что-то еще движется
+static bool animStep(int page) {
+    ULONGLONG now = GetTickCount64();
+    float dt = g_animLast ? (float)(now - g_animLast) / 1000.0f : 0.016f;
+    if (dt > 0.1f) dt = 0.1f;
+    g_animLast = now;
+    float kH = 1 - expf(-dt / 0.055f), kT = 1 - expf(-dt / 0.045f), kP = 1 - expf(-dt / (g_pressDown ? 0.03f : 0.07f));
+    bool act = false;
+    for (int i = 1; i < ANIM_IDS; ++i) {
+        float t = g_hover == i ? 1.0f : 0.0f;
+        float d = t - g_hovA[i];
+        if (fabsf(d) > 0.004f) { g_hovA[i] += d * kH; act = true; }
+        else g_hovA[i] = t;
+        if (g_onT[i] >= 0) {
+            float d2 = g_onT[i] - g_onA[i];
+            if (fabsf(d2) > 0.004f) { g_onA[i] += d2 * kT; act = true; }
+            else g_onA[i] = g_onT[i];
+        }
+    }
+    float pt = g_pressDown ? 1.0f : 0.0f;
+    if (fabsf(pt - g_pressA) > 0.004f) { g_pressA += (pt - g_pressA) * kP; act = true; }
+    else g_pressA = pt;
+    float tb = (float)tabPos(page) - g_tabA;
+    if (fabsf(tb) > 0.003f) { g_tabA += tb * (1 - expf(-dt / 0.06f)); act = true; }
+    else g_tabA = (float)tabPos(page);
+    if (now - g_pageT < (ULONGLONG)PAGE_ANIM_MS + 20) act = true;
+    return act;
+}
+
+static void animKick() {
+    if (g_set) SetTimer(g_set, 3, 15, nullptr);
+}
+
+static void hoverFill(Graphics& g, int id, const RectF& r, REAL rad, const Color& hov) {
+    REAL h = hovAmt(id);
+    if (h > 0.01f) fillRound(g, withA(hov, (BYTE)(hov.GetA() * h)), r, rad);
+}
+// нажатие: кнопка чуть "проседает"
+static RectF pressed(int id, const RectF& r) {
+    REAL k = pressAmt(id) * SF(1.6f);
+    return RectF(r.X + k, r.Y + k * 0.8f, r.Width - 2 * k, r.Height - 1.6f * k);
+}
+static Color mixC(const Color& a, const Color& b, REAL t) {
+    auto m = [&](BYTE x, BYTE y) { return (BYTE)(x + (y - x) * t); };
+    return Color(m(a.GetA(), b.GetA()), m(a.GetR(), b.GetR()), m(a.GetG(), b.GetG()), m(a.GetB(), b.GetB()));
+}
+
+static bool uiRegion(UI& u, int id, const RectF& r) {
+    if (u.mode == UI_HIT && r.Contains((REAL)u.pt.x, (REAL)u.pt.y)) u.hit = id;
+    return g_hover == id;
+}
+
+static void drawTextWrap(Graphics& g, const wchar_t* s, Font* f, const Color& c, const RectF& r) {
+    s = T(s);
+    StringFormat sf;
+    sf.SetLineAlignment(StringAlignmentNear);
+    SolidBrush b(c);
+    g.DrawString(s, -1, f, r, &sf, &b);
+}
+
+static const wchar_t* g_helpTip = nullptr;  // подсказка "?" под курсором - рисуется поверх всего в конце кадра
+static RectF g_helpTipR;
+static void drawHelpTip(Graphics& g, const Pal& P, REAL cw, REAL ch) {
+    if (!g_helpTip) return;
+    Font* f = sSmall;
+    REAL w = SF(300);
+    RectF lay(0, 0, w - SF(24), SF(400));
+    RectF box;
+    StringFormat sf;
+    g.MeasureString(g_helpTip, -1, f, lay, &sf, &box);
+    REAL h = box.Height + SF(20);
+    REAL x = g_helpTipR.X + g_helpTipR.Width / 2 - w / 2, y = g_helpTipR.GetBottom() + SF(8);
+    x = max(SF(8), min(cw - w - SF(8), x));
+    if (y + h > ch - SF(8)) y = g_helpTipR.Y - h - SF(8);
+    RectF r(x, y, w, h);
+    fillRound(g, Color(90, 0, 0, 0), RectF(r.X, r.Y + SF(3), r.Width, r.Height), SF(10));
+    fillRound(g, P.card, r, SF(10));
+    glassCard(g, P, r, SF(10), 250);
+    SolidBrush tb(P.text);
+    g.DrawString(g_helpTip, -1, f, RectF(r.X + SF(12), r.Y + SF(10), w - SF(24), h - SF(20)), &sf, &tb);
+}
+static void uiHelp(UI& u, int id, REAL x, REAL cy, const wchar_t* text) {
+    const Pal& P = spal();
+    REAL d = SF(15);
+    RectF r(x, cy - d / 2, d, d);
+    bool hot = uiRegion(u, id, r);
+    if (u.mode == UI_TIPS && g_tipCount < 40 && g_tut < 0) g_tips[g_tipCount++] = {id, r, T(text)};
+    if (u.mode != UI_PAINT) return;
+    // "?" в стиле программы: стеклянный кружок; при наведении - акцентный, рядом своя подсказка
+    REAL a = hovAmt(id);
+    Color fillc = mixC(P.dark ? Color(28, 255, 255, 255) : Color(20, 0, 0, 0), withA(P.accent, 60), a);
+    SolidBrush hb(fillc);
+    u.g->FillEllipse(&hb, r);
+    Pen pen(mixC(P.dark ? Color(70, 255, 255, 255) : Color(60, 0, 0, 0), P.accent, a), 1.0f);
+    u.g->DrawEllipse(&pen, r.X + 0.5f, r.Y + 0.5f, d - 1.0f, d - 1.0f);
+    drawTextIn(*u.g, L"?", sCap, mixC(P.muted, P.text, a), RectF(r.X, r.Y + SF(0.5f), d, d), 1);
+    if (hot) { g_helpTip = T(text); g_helpTipR = r; }
+}
+
+static void uiCard(UI& u, const RectF& r, const wchar_t* title, int helpId, const wchar_t* help) {
+    const Pal& P = spal();
+    if (u.mode == UI_PAINT) {
+        glassCard(*u.g, P, r, SF(14));
+        if (title) drawTextIn(*u.g, title, sCap, P.muted, RectF(r.X + SF(16), r.Y + SF(14), r.Width - SF(32), SF(16)));
+    }
+    if (helpId && title) uiHelp(u, helpId, r.X + SF(16) + textW(*u.g, title, sCap) + SF(7), r.Y + SF(22), help);
+}
+
+static void uiLabel(UI& u, const wchar_t* s, const RectF& r, bool muted = false, Font* f = nullptr) {
+    if (u.mode != UI_PAINT) return;
+    const Pal& P = spal();
+    drawTextIn(*u.g, s, f ? f : sBody, muted ? P.muted : P.text, r);
+}
+
+static void uiToggle(UI& u, int id, const RectF& r, bool on) {
+    const Pal& P = spal();
+    uiRegion(u, id, r);
+    if (u.mode != UI_PAINT) return;
+    if (g_onT[id] < 0) g_onA[id] = on ? 1.0f : 0.0f;  // первый показ - без анимации
+    g_onT[id] = on ? 1 : 0;
+    REAL a = g_onA[id];
+    // включен - зеленый #046A23, выключен - темно-красный #470702 (непрозрачность F6)
+    Color onC(0xF6, 0x04, 0x6A, 0x23), offC(0xF6, 0x47, 0x07, 0x02);
+    Color off = mixC(offC, Color(0xF6, 0x6A, 0x12, 0x0C), hovAmt(id) * 0.6f);
+    fillRound(*u.g, mixC(off, onC, a), r, r.Height / 2);
+    REAL kd = r.Height - SF(6);
+    REAL kx = r.X + SF(3) + (r.Width - SF(6) - kd) * a;
+    fillCircle(*u.g, Color(255, 255, 255, 255), kx + kd / 2, r.Y + r.Height / 2, kd / 2);
+}
+
+static void uiSegmented(UI& u, int idBase, const RectF& r, const wchar_t* const* labels, int n, int sel,
+                        Font* f = nullptr) {
+    const Pal& P = spal();
+    REAL iw = (r.Width - SF(6)) / n;
+    if (u.mode == UI_PAINT) {
+        fillRound(*u.g, P.bg, r, SF(8));
+        strokeRound(*u.g, P.border, 1.0f, r, SF(8));
+    }
+    for (int i = 0; i < n; ++i) {
+        RectF ir(r.X + SF(3) + i * iw, r.Y + SF(3), iw, r.Height - SF(6));
+        bool hot = uiRegion(u, idBase + i, ir);
+        if (u.mode != UI_PAINT) continue;
+        if (i == sel) premiumBtn(*u.g, P, pressed(idBase + i, ir), SF(6), 1, hovAmt(idBase + i));
+        else hoverFill(*u.g, idBase + i, pressed(idBase + i, ir), SF(6), P.hover);
+        drawTextIn(*u.g, labels[i], f ? f : sSemi, i == sel ? CARBON_TEXT : (hot ? P.text : P.muted), ir, 1);
+    }
+}
+
+// Кнопка своего цвета (нижняя панель настроек); при наведении чуть светлее
+static void uiColorButton(UI& u, int id, const RectF& r, const wchar_t* label, Color bg, Color fg) {
+    bool hot = uiRegion(u, id, r);
+    if (u.mode != UI_PAINT) return;
+    auto lift = [&](BYTE c) { return (BYTE)(c + (255 - c) * 12 / 100); };
+    (void)hot;
+    (void)lift;
+    RectF pr = pressed(id, r);
+    premiumBtn(*u.g, spal(), pr, SF(8), 1, hovAmt(id), bg);
+    (void)fg;
+    drawTextIn(*u.g, label, sSemi, CARBON_TEXT, pr, 1);
+}
+
+// kind: 0 обычная, 1 главная, 2 "призрачная", 3 переключатель (on - подсвечена)
+static void uiButton(UI& u, int id, const RectF& rIn, const wchar_t* label, int kind, wchar_t icon = 0,
+                     bool on = false, Font* f = nullptr) {
+    const Pal& P = spal();
+    bool hot = uiRegion(u, id, rIn);
+    if (u.mode != UI_PAINT) return;
+    RectF r = pressed(id, rIn);
+    REAL h = hovAmt(id);
+    Font* tf = f ? f : sSemi;
+    Color tc = P.text;
+    if (kind == 1) {
+        premiumBtn(*u.g, P, r, SF(10), 1, h);  // главная - акцентная
+        tc = CARBON_TEXT;
+    } else if (kind == 0 || kind == 3) {
+        if (kind == 3 && on) {
+            premiumBtn(*u.g, P, r, SF(10), 4, h);  // включенная - акцентный тон
+            tc = CARBON_TEXT;
+        } else {
+            premiumBtn(*u.g, P, r, SF(10), 0, h);  // обычная
+            tc = CARBON_TEXT;
+        }
+    } else {
+        hoverFill(*u.g, id, r, SF(8), P.hover);
+        tc = hot ? P.text : P.muted;
+    }
+    if (icon && label && label[0]) {
+        REAL tw = textW(*u.g, label, tf);
+        REAL iw = SF(16), gap = SF(6);
+        REAL x0 = r.X + (r.Width - (iw + gap + tw)) / 2;
+        drawIcon(*u.g, icon, L"↺", sIcon, tf, tc, RectF(x0, r.Y, iw, r.Height));
+        drawTextIn(*u.g, label, tf, tc, RectF(x0 + iw + gap, r.Y, tw + SF(4), r.Height));
+    } else if (icon) {
+        drawIcon(*u.g, icon, label ? label : L"", sIcon, tf, tc, r);
+    } else {
+        drawTextIn(*u.g, label, tf, tc, r, 1);
+    }
+}
+
+static void uiSlider(UI& u, int id, const RectF& r, int val, int lo, int hi, RectF* store) {
+    const Pal& P = spal();
+    if (store) *store = r;
+    bool hot = uiRegion(u, id, r) || g_drag == id;
+    if (u.mode != UI_PAINT) return;
+    REAL cy = r.Y + r.Height / 2;
+    RectF tr(r.X + SF(8), cy - SF(2), r.Width - SF(16), SF(4));
+    fillRound(*u.g, P.track, tr, SF(2));
+    REAL t = (REAL)(val - lo) / (hi - lo);
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+    REAL kx = tr.X + tr.Width * t;
+    fillRound(*u.g, P.accent, RectF(tr.X, tr.Y, kx - tr.X, tr.Height), SF(2));
+    REAL kr = hot ? SF(8.5f) : SF(7.5f);
+    fillCircle(*u.g, Color(255, 255, 255, 255), kx, cy, kr);
+    Pen pen(P.accent, SF(2));
+    u.g->DrawEllipse(&pen, kx - kr, cy - kr, kr * 2, kr * 2);
+}
+
+static int sliderValue(const RectF& r, int x, int lo, int hi) {
+    REAL tx = r.X + SF(8), tw = r.Width - SF(16);
+    REAL t = ((REAL)x - tx) / tw;
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+    return lo + (int)lround(t * (hi - lo));
+}
+
+static void drawChecker(Graphics& g, const RectF& r, REAL cell) {
+    SolidBrush a(Color(255, 200, 200, 200)), b(Color(255, 255, 255, 255));
+    g.FillRectangle(&b, r);
+    for (REAL y = r.Y; y < r.GetBottom(); y += cell)
+        for (REAL x = r.X; x < r.GetRight(); x += cell)
+            if (((int)((x - r.X) / cell) + (int)((y - r.Y) / cell)) % 2)
+                g.FillRectangle(&a, x, y, min(cell, r.GetRight() - x), min(cell, r.GetBottom() - y));
+}
+
+static void drawSwatch(Graphics& g, const RectF& r, const Color& c, REAL rad, bool outline) {
+    const Pal& P = spal();
+    GraphicsPath p;
+    roundPath(p, r.X, r.Y, r.Width, r.Height, rad);
+    GraphicsState st = g.Save();
+    Region rg(&p);
+    g.SetClip(&rg, CombineModeIntersect);
+    if (c.GetA() < 255) drawChecker(g, r, SF(5));
+    SolidBrush b(c);
+    g.FillRectangle(&b, r);
+    g.Restore(st);
+    if (outline) {
+        Pen pen(P.chipEdge, 1.0f);
+        g.DrawPath(&pen, &p);
+    }
+}
+
+// клавиши-"чипы" одного действия; во время захвата - пунктирная рамка
+static void uiChip(UI& u, int i, const RectF& area) {
+    const Pal& P = spal();
+    int id = W_CHIP0 + i;
+    bool hot = uiRegion(u, id, area);
+    if (u.mode != UI_PAINT) return;
+    Graphics& g = *u.g;
+    if (g_cap == i) {
+        fillRound(g, withA(P.accent, P.dark ? 28 : 22), area, SF(7));
+        strokeRound(g, P.accent, SF(1.3f), area, SF(7), true);
+        wchar_t live[64] = L"";
+        if (GetKeyState(VK_CONTROL) < 0) wcscat(live, L"Ctrl + ");
+        if (GetKeyState(VK_MENU) < 0) wcscat(live, L"Alt + ");
+        if (GetKeyState(VK_SHIFT) < 0) wcscat(live, L"Shift + ");
+        if (live[0]) wcscat(live, L"...");
+        else wcscpy(live, L"Нажмите сочетание...");
+        drawTextIn(g, live, sSemi, P.accent, area, 1);
+        return;
+    }
+    (void)hot;
+    hoverFill(g, id, area, SF(7), P.hover);
+    UINT vk = g_pend.vk[i], mods = g_pend.mods[i];
+    if (!vk) {
+        drawTextIn(g, L"не назначено", sBody, P.muted, RectF(area.X, area.Y, area.Width - SF(8), area.Height), 2);
+        return;
+    }
+    bool conflict = g_hkFailed[i] && vk == g_act[i].vk && mods == g_act[i].mods;
+    wchar_t parts[5][32];
+    int n = hotkeyParts(mods, vk, parts);
+    REAL kh = SF(24), pad = SF(8), gap = SF(4);
+    REAL widths[5], total = 0;
+    for (int k = 0; k < n; ++k) {
+        widths[k] = max(textW(g, parts[k], sKey) + pad * 2, kh);
+        total += widths[k] + (k ? gap : 0);
+    }
+    REAL x = area.GetRight() - SF(4) - total;
+    REAL y = area.Y + (area.Height - kh) / 2;
+    for (int k = 0; k < n; ++k) {
+        RectF kr(x, y, widths[k], kh);
+        fillRound(g, conflict ? P.bad : P.chipEdge, kr, SF(6));
+        fillRound(g, P.chip, RectF(kr.X + 1, kr.Y + 1, kr.Width - 2, kr.Height - SF(3)), SF(5));
+        drawTextIn(g, parts[k], sKey, P.text, RectF(kr.X, kr.Y, kr.Width, kr.Height - SF(2)), 1);
+        x += widths[k] + gap;
+    }
+    if (conflict) {
+        REAL cw = textW(g, L"занято", sSmall);
+        drawTextIn(g, L"занято", sSmall, P.bad, RectF(area.GetRight() - SF(10) - total - cw - SF(6), area.Y, cw + SF(2), area.Height));
+    }
+}
+
+// рамка-"поле" под нативный EDIT/COMBOBOX
+static void uiFieldBox(UI& u, const RectF& r, HWND ctl) {
+    if (u.mode != UI_PAINT) return;
+    const Pal& P = spal();
+    fillRound(*u.g, P.chip, r, SF(7));
+    strokeRound(*u.g, ctl && GetFocus() == ctl ? P.accent : P.chipEdge, 1.0f, r, SF(7));
+}
+
+// прямоугольники нативных контролов на вкладке "Внешний вид"
+static REAL edX0() { return SF(CX + 232); }
+static RectF rcTextBox() { return RectF(edX0() + SF(84), SF(110), SF(308), SF(30)); }
+static RectF rcFontBox() { return RectF(edX0() + SF(84), SF(148), SF(232), SF(30)); }
+static RectF rcHexBox() { return RectF(edX0() + SF(122), SF(226), SF(104), SF(30)); }
+
+// вкладки
+
+static void pageKeys(UI& u) {
+    const Pal& P = spal();
+    Graphics& g = *u.g;
+    RectF kc(SF(CX), SF(64), SF(CWID), SF(548));
+    uiCard(u, kc, L"ДЕЙСТВИЯ И СОЧЕТАНИЯ", W_HELPKEYS, HELP_HOTKEYS);
+    for (int i = 0; i < A_COUNT; ++i) {
+        REAL y = kc.Y + SF(46) + i * SF(37);
+        RectF lab(kc.X + SF(20), y, SF(330), SF(34));
+        uiLabel(u, g_act[i].label, lab);
+        uiHelp(u, W_HELP0 + i, lab.X + textW(g, g_act[i].label, sBody) + SF(8), y + SF(17), HELP_ACT[i]);
+        uiChip(u, i, RectF(kc.GetRight() - SF(16) - SF(220), y + SF(2), SF(220), SF(30)));
+    }
+    if (u.mode == UI_PAINT) {
+        RectF hr(kc.X + SF(20), kc.GetBottom() - SF(38), kc.Width - SF(40), SF(24));
+        if (g_capErr[0]) drawTextIn(g, g_capErr, sSmall, P.bad, hr);
+        else drawTextIn(g, L"Клик по сочетанию - изменить | Esc - отмена | Backspace - очистить", sSmall, P.muted, hr);
+    }
+}
+
+static void pageTimer(UI& u) {
+    const Pal& P = spal();
+    Graphics& g = *u.g;
+    RectF tc(SF(CX), SF(64), SF(CWID), SF(326));
+    uiCard(u, tc, L"ТАЙМЕР И ЗВУК", 0, nullptr);
+    RectF lab(tc.X + SF(20), tc.Y + SF(42), SF(260), SF(24));
+    uiLabel(u, L"Секунда старта", lab);
+    uiHelp(u, W_HELPTARGET, lab.X + textW(g, L"Секунда старта", sBody) + SF(8), lab.Y + SF(12), HELP_TARGET);
+    static const wchar_t* segs[4] = {L":00", L":15", L":30", L":45"};
+    int sel = g_pend.target % 15 == 0 ? g_pend.target / 15 : -1;
+    uiSegmented(u, W_SEG0, RectF(tc.X + SF(20), tc.Y + SF(72), SF(240), SF(34)), segs, 4, sel);
+    RectF sm(tc.X + SF(276), tc.Y + SF(72), SF(34), SF(34));
+    RectF sv(sm.GetRight(), sm.Y, SF(50), SF(34));
+    RectF sp(sv.GetRight(), sm.Y, SF(34), SF(34));
+    bool hm = uiRegion(u, W_STEPM, sm), hp = uiRegion(u, W_STEPP, sp);
+    if (u.mode == UI_PAINT) {
+        RectF box(sm.X, sm.Y, sp.GetRight() - sm.X, sm.Height);
+        fillRound(g, P.bg, box, SF(8));
+        strokeRound(g, P.border, 1.0f, box, SF(8));
+        hoverFill(g, W_STEPM, pressed(W_STEPM, RectF(sm.X + SF(3), sm.Y + SF(3), sm.Width - SF(4), sm.Height - SF(6))), SF(6), P.hover);
+        hoverFill(g, W_STEPP, pressed(W_STEPP, RectF(sp.X + SF(1), sp.Y + SF(3), sp.Width - SF(4), sp.Height - SF(6))), SF(6), P.hover);
+        drawIcon(g, 0xE738, L"-", sIcon, sSemi, hm ? P.text : P.muted, sm);
+        drawIcon(g, 0xE710, L"+", sIcon, sSemi, hp ? P.text : P.muted, sp);
+        wchar_t v[8];
+        swprintf(v, 8, L":%02d", g_pend.target);
+        drawTextIn(g, v, sSemi, sel < 0 ? P.accent : P.text, sv, 1);
+    }
+    RectF sl(tc.X + SF(20), tc.Y + SF(122), SF(300), SF(30));
+    uiLabel(u, L"Звуковой отсчет 3-2-1", sl);
+    uiHelp(u, W_HELPSOUND, sl.X + textW(g, L"Звуковой отсчет 3-2-1", sBody) + SF(8), sl.Y + SF(15), HELP_SOUND);
+    uiToggle(u, W_SOUND, RectF(tc.GetRight() - SF(20) - SF(44), sl.Y + SF(4), SF(44), SF(22)), g_pend.sound != 0);
+    {
+        RectF ls(tc.X + SF(20), tc.Y + SF(162), SF(140), SF(34));
+        uiLabel(u, L"Звук", ls);
+        uiHelp(u, W_HELPSNDSTYLE, ls.X + textW(g, L"Звук", sBody) + SF(8), ls.Y + SF(17),
+               L"Тембр сигналов отсчета. Короткий сигнал звучит на трех последних секундах, длинный - на секунде старта. "
+               L"Нажмите на плитку, чтобы услышать звук старта, или \"Проверить\" - весь отсчет 3-2-1.");
+        // сетка 3x3: клик выбирает стиль и сразу проигрывает сигнал старта
+        REAL gx = tc.X + SF(180), gw = tc.Width - SF(180) - SF(20), gap = SF(6);
+        REAL tw = (gw - 2 * gap) / 3, th = SF(30);
+        for (int i = 0; i < snd::STYLE_COUNT; ++i) {
+            RectF tr(gx + (i % 3) * (tw + gap), ls.Y + (i / 3) * (th + gap), tw, th);
+            uiButton(u, W_SNDSTYLE0 + i, tr, snd::STYLE_NAMES[i], 3, 0, g_pend.soundStyle == i, sSmallSemi);
+        }
+        RectF lv(tc.X + SF(20), tc.Y + SF(274), SF(140), SF(34));
+        uiLabel(u, L"Громкость", lv);
+        uiSlider(u, W_VOLUME, RectF(tc.X + SF(180), lv.Y, tc.Width - SF(180) - SF(200), SF(34)), g_pend.volume, 0, 100, &g_rcVolume);
+        if (u.mode == UI_PAINT) {
+            wchar_t v[16];
+            swprintf(v, 16, L"%d%%", g_pend.volume);
+            drawTextIn(g, v, sSemi, P.text, RectF(tc.GetRight() - SF(20) - SF(170), lv.Y, SF(50), SF(34)), 2);
+        }
+        uiButton(u, W_TESTSND, RectF(tc.GetRight() - SF(20) - SF(110), lv.Y, SF(110), SF(34)), L"Проверить", 0);
+    }
+
+    RectF oc(SF(CX), SF(404), SF(CWID), SF(166));
+    uiCard(u, oc, L"ОВЕРЛЕЙ", W_HELPOVERLAY, HELP_OVERLAY);
+    const wchar_t* names[2] = {L"Размер", L"Видимость"};
+    for (int k = 0; k < 2; ++k) {
+        REAL y = oc.Y + SF(44) + k * SF(40);
+        uiLabel(u, names[k], RectF(oc.X + SF(20), y, SF(150), SF(32)));
+        RectF sr(oc.X + SF(180), y, oc.Width - SF(180) - SF(90), SF(32));
+        int val = k == 0 ? g_pend.scale : g_pend.opacity;
+        if (k == 0) uiSlider(u, W_SCALE, sr, val, 60, 400, &g_rcScale);
+        else uiSlider(u, W_OPAC, sr, val, 30, 100, &g_rcOpac);
+        if (u.mode == UI_PAINT) {
+            wchar_t v[16];
+            swprintf(v, 16, L"%d%%", val);
+            drawTextIn(g, v, sSemi, P.text, RectF(oc.GetRight() - SF(20) - SF(60), y, SF(60), SF(32)), 2);
+        }
+    }
+    RectF cl(oc.X + SF(20), oc.Y + SF(124), SF(300), SF(30));
+    uiLabel(u, L"Компактный режим", cl);
+    uiHelp(u, W_HELPCOMPACT, cl.X + textW(g, L"Компактный режим", sBody) + SF(8), cl.Y + SF(15),
+           L"Маленький оверлей: только секунды, полоса минуты и точка статуса синхронизации. Меньше закрывает игру. "
+           L"Настройки в этом режиме открываются через Ctrl+Alt+O или меню значка в трее.");
+    uiToggle(u, W_COMPACT, RectF(oc.GetRight() - SF(20) - SF(44), cl.Y + SF(4), SF(44), SF(22)), g_pend.compact != 0);
+}
+
+static void pageLook(UI& u) {
+    const Pal& P = spal();
+    Graphics& g = *u.g;
+    // тема - справа от заголовка
+    static const wchar_t* themes[2] = {L"Темная", L"Светлая"};
+    uiSegmented(u, W_THEME0, RectF(SF(CX + CWID - 300), SF(18), SF(210), SF(34)), themes, 2, g_pend.theme);
+    uiHelp(u, W_HELPTHEME, SF(CX + CWID - 322), SF(35), HELP_THEME);
+
+    // список элементов: раскрывающиеся разделы - оверлей таймера, оверлей друзей, список друзей
+    RectF lc(SF(CX), SF(64), SF(220), SF(508));
+    uiCard(u, lc, nullptr, 0, nullptr);
+    static const wchar_t* secs[3] = {L"Оверлей таймера", L"Оверлей друзей", L"Список друзей"};
+    REAL ly = lc.Y + SF(8);
+    for (int sec = 0; sec < 3; ++sec) {
+        bool open = g_lookSec == sec;
+        RectF hr(lc.X + SF(8), ly, lc.Width - SF(16), SF(32));
+        bool hh = uiRegion(u, W_LOOKSEC0 + sec, hr);
+        if (u.mode == UI_PAINT) {
+            if (open) fillRound(g, withA(P.accent, P.dark ? 28 : 20), hr, SF(7));
+            else hoverFill(g, W_LOOKSEC0 + sec, hr, SF(7), P.hover);
+            Pen cp(open ? P.accent : (hh ? P.text : P.muted), SF(1.6f));
+            cp.SetStartCap(LineCapRound);
+            cp.SetEndCap(LineCapRound);
+            REAL sx = hr.X + SF(14), sy = hr.Y + hr.Height / 2;
+            if (open) { g.DrawLine(&cp, sx - SF(4), sy - SF(2), sx, sy + SF(2)); g.DrawLine(&cp, sx, sy + SF(2), sx + SF(4), sy - SF(2)); }
+            else { g.DrawLine(&cp, sx - SF(2), sy - SF(4), sx + SF(2), sy); g.DrawLine(&cp, sx + SF(2), sy, sx - SF(2), sy + SF(4)); }
+            drawTextFit(g, secs[sec], sSemi, open || hh ? P.text : P.muted, RectF(hr.X + SF(28), hr.Y, hr.Width - SF(34), hr.Height), 0);
+            // точка: в разделе есть измененные элементы
+            bool changed = false;
+            for (int e = 0; e < E_COUNT; ++e)
+                if (elSec(e) == sec && !isLockedEl(e) && !lookIsDefault(e)) changed = true;
+            if (changed) fillCircle(g, P.accent, hr.GetRight() - SF(9), sy, SF(3));
+        }
+        ly += SF(36);
+        if (!open) continue;
+        for (int pass = 0; pass < 2; ++pass) {
+            if (u.mode == UI_PAINT) drawTextIn(g, pass ? L"ЦВЕТА" : L"ТЕКСТ", sCap, P.muted, RectF(lc.X + SF(18), ly, SF(150), SF(16)));
+            ly += SF(18);
+            for (int e = 0; e < E_COUNT; ++e) {
+                if (isLockedEl(e) || elSec(e) != sec || isTextEl(e) == (pass == 1)) continue;
+                if (e >= E_ST1 && e <= E_ST4) continue;  // декоративные полосы старого оформления - на оверлее больше не рисуются
+                REAL y = ly;
+                ly += SF(24);
+                RectF row(lc.X + SF(12), y, lc.Width - SF(20), SF(23));
+                bool hot = uiRegion(u, W_EL0 + e, row);
+                if (u.mode != UI_PAINT) continue;
+                if (e == g_selEl) fillRound(g, withA(P.accent, P.dark ? 55 : 40), row, SF(6));
+                else hoverFill(g, W_EL0 + e, row, SF(6), P.hover);
+                drawSwatch(g, RectF(row.X + SF(8), y + SF(5), SF(13), SF(13)), lookColor(e), SF(6.5f), true);
+                drawTextFit(g, ELEM[e].name, e == g_selEl ? sSemi : sBody, e == g_selEl ? P.text : (hot ? P.text : P.muted),
+                            RectF(row.X + SF(30), y, row.Width - SF(46), SF(23)), 0);
+                if (!lookIsDefault(e)) fillCircle(g, P.accent, row.GetRight() - SF(9), y + SF(11.5f), SF(3));
+            }
+            ly += SF(6);
+        }
+        ly += SF(6);
+    }
+
+    // редактор выбранного элемента
+    REAL x0 = edX0();
+    RectF ec(x0, SF(64), SF(408), SF(508));
+    uiCard(u, ec, nullptr, 0, nullptr);
+    int e = g_selEl;
+    if (u.mode == UI_PAINT) drawTextIn(g, ELEM[e].name, sH2, P.text, RectF(x0 + SF(16), SF(74), SF(260), SF(26)));
+    uiHelp(u, W_HELPELEM, x0 + SF(16) + textW(g, ELEM[e].name, sH2) + SF(8), SF(87), ELEM[e].help);
+    uiButton(u, W_ELRESET, RectF(x0 + SF(408 - 16 - 104), SF(72), SF(104), SF(30)), L"Сбросить", 2, 0xE72C);
+
+    if (isTextEl(e)) {
+        if (ELEM[e].defText) {
+            uiLabel(u, L"Текст", RectF(x0 + SF(16), SF(110), SF(64), SF(30)), true);
+            uiFieldBox(u, rcTextBox(), g_edText);
+        } else if (u.mode == UI_PAINT) {
+            drawTextIn(g, L"Текст у этого элемента живой - меняется только вид", sSmall, P.muted,
+                       RectF(x0 + SF(16), SF(110), SF(376), SF(30)));
+        }
+        uiLabel(u, L"Шрифт", RectF(x0 + SF(16), SF(148), SF(64), SF(30)), true);
+        if (u.mode == UI_PAINT) {
+            RectF fb = rcFontBox();
+            fillRound(g, P.chip, fb, SF(7));
+        }
+        uiButton(u, W_BOLD, RectF(x0 + SF(324), SF(148), SF(32), SF(30)), L"Ж", 3, 0, g_look[e].bold != 0);
+        uiButton(u, W_ITALIC, RectF(x0 + SF(360), SF(148), SF(32), SF(30)), L"К", 3, 0, g_look[e].italic != 0);
+        uiLabel(u, L"Размер", RectF(x0 + SF(16), SF(186), SF(64), SF(30)), true);
+        uiSlider(u, W_ELSIZE, RectF(x0 + SF(76), SF(186), SF(260), SF(30)), g_look[e].size, 40, 250, &g_rcElSize);
+        if (u.mode == UI_PAINT) {
+            wchar_t v[16];
+            swprintf(v, 16, L"%d%%", g_look[e].size);
+            drawTextIn(g, v, sSemi, P.text, RectF(x0 + SF(336), SF(186), SF(56), SF(30)), 2);
+        }
+    } else if (u.mode == UI_PAINT) {
+        drawTextWrap(g, ELEM[e].help, sBody, P.muted, RectF(x0 + SF(16), SF(114), SF(376), SF(96)));
+    }
+
+    // цвет
+    uiLabel(u, L"Цвет", RectF(x0 + SF(16), SF(226), SF(64), SF(30)), true);
+    uiHelp(u, W_HELPCOLOR, x0 + SF(16) + textW(g, L"Цвет", sBody) + SF(6), SF(241),
+           L"Круг - оттенок и насыщенность, левый ползунок - яркость, правый - прозрачность.\n"
+           L"Код цвета можно скопировать и вставить в другой элемент.\n"
+           L"Пипетка: зажмите ее и проведите по любому месту экрана - даже по игре - отпустите на нужном цвете.");
+    Color cur = lookColor(e);
+    if (u.mode == UI_PAINT) drawSwatch(g, RectF(x0 + SF(84), SF(226), SF(30), SF(30)), cur, SF(7), true);
+    uiFieldBox(u, rcHexBox(), g_edHex);
+    uiButton(u, W_CCOPY, RectF(x0 + SF(232), SF(226), SF(50), SF(30)), L"Копир.", 0, 0, false, sSmallSemi);
+    uiButton(u, W_CPASTE, RectF(x0 + SF(286), SF(226), SF(50), SF(30)), L"Встав.", 0, 0, false, sSmallSemi);
+    {
+        RectF er(x0 + SF(340), SF(226), SF(52), SF(30));
+        bool hot = uiRegion(u, W_EYE, er) || g_drag == W_EYE;
+        if (u.mode == UI_PAINT) {
+            if (g_drag == W_EYE) fillRound(g, withA(P.accent, 60), er, SF(8));
+            else hoverFill(g, W_EYE, er, SF(8), P.hover);
+            strokeRound(g, g_drag == W_EYE ? P.accent : P.chipEdge, 1.0f, er, SF(8));
+            // значок пипетки
+            Pen pen(hot || g_drag == W_EYE ? P.accent : P.text, SF(2.2f));
+            pen.SetStartCap(LineCapRound);
+            pen.SetEndCap(LineCapRound);
+            REAL cx = er.X + er.Width / 2, cy = er.Y + er.Height / 2;
+            g.DrawLine(&pen, cx - SF(7), cy + SF(7), cx + SF(2), cy - SF(2));
+            fillCircle(g, hot || g_drag == W_EYE ? P.accent : P.text, cx + SF(4.5f), cy - SF(4.5f), SF(3.6f));
+        }
+    }
+
+    // круговая палитра
+    REAL ws = SF(168);
+    RectF wr(x0 + SF(16), SF(268), ws, ws);
+    g_rcWheel = wr;
+    uiRegion(u, W_WHEEL, wr);
+    if (u.mode == UI_PAINT) {
+        buildWheel((int)ws);
+        if (g_wheelBmp) g.DrawImage(g_wheelBmp, wr);
+        if (g_vv < 1) fillCircle(g, Color((BYTE)lround((1 - g_vv) * 255), 0, 0, 0), wr.X + ws / 2, wr.Y + ws / 2, ws / 2 - 0.5f);
+        REAL R = ws / 2, ang = (REAL)(g_hh * 3.14159265 / 180.0);
+        REAL mx = wr.X + R + cosf(ang) * (REAL)g_ss * R, my = wr.Y + R + sinf(ang) * (REAL)g_ss * R;
+        Pen p1(Color(255, 255, 255, 255), SF(2.5f)), p2(Color(160, 0, 0, 0), SF(1));
+        g.DrawEllipse(&p2, mx - SF(8), my - SF(8), SF(16), SF(16));
+        g.DrawEllipse(&p1, mx - SF(7), my - SF(7), SF(14), SF(14));
+    }
+    // яркость
+    RectF vr(x0 + SF(196), SF(268), SF(16), ws);
+    g_rcVal = vr;
+    uiRegion(u, W_VAL, vr);
+    RectF ar(x0 + SF(222), SF(268), SF(16), ws);
+    g_rcAlpha = ar;
+    uiRegion(u, W_ALPHA, ar);
+    if (u.mode == UI_PAINT) {
+        BYTE r, gg, b;
+        hsvToRgb(g_hh, g_ss, 1, r, gg, b);
+        {
+            GraphicsPath p;
+            roundPath(p, vr.X, vr.Y, vr.Width, vr.Height, SF(8));
+            LinearGradientBrush lb(PointF(vr.X, vr.Y - 1), PointF(vr.X, vr.GetBottom() + 1), Color(255, r, gg, b), Color(255, 0, 0, 0));
+            g.FillPath(&lb, &p);
+            Pen pe(P.chipEdge, 1.0f);
+            g.DrawPath(&pe, &p);
+        }
+        {
+            GraphicsPath p;
+            roundPath(p, ar.X, ar.Y, ar.Width, ar.Height, SF(8));
+            GraphicsState st = g.Save();
+            Region rg(&p);
+            g.SetClip(&rg, CombineModeIntersect);
+            drawChecker(g, ar, SF(4));
+            BYTE r2, g2, b2;
+            hsvToRgb(g_hh, g_ss, g_vv, r2, g2, b2);
+            LinearGradientBrush lb(PointF(ar.X, ar.Y - 1), PointF(ar.X, ar.GetBottom() + 1), Color(255, r2, g2, b2), Color(0, r2, g2, b2));
+            g.FillRectangle(&lb, ar);
+            g.Restore(st);
+            Pen pe(P.chipEdge, 1.0f);
+            g.DrawPath(&pe, &p);
+        }
+        REAL vy = vr.Y + (REAL)(1 - g_vv) * vr.Height, ay = ar.Y + (1 - g_aa / 255.0f) * ar.Height;
+        Pen pk(Color(255, 255, 255, 255), SF(2)), pd(Color(160, 0, 0, 0), 1.0f);
+        g.DrawRectangle(&pd, vr.X - SF(3), vy - SF(3.5f), vr.Width + SF(6), SF(7));
+        g.DrawRectangle(&pk, vr.X - SF(2), vy - SF(2.5f), vr.Width + SF(4), SF(5));
+        g.DrawRectangle(&pd, ar.X - SF(3), ay - SF(3.5f), ar.Width + SF(6), SF(7));
+        g.DrawRectangle(&pk, ar.X - SF(2), ay - SF(2.5f), ar.Width + SF(4), SF(5));
+    }
+    // недавние и палитра
+    if (u.mode == UI_PAINT) {
+        drawTextIn(g, L"НЕДАВНИЕ", sCap, P.muted, RectF(x0 + SF(252), SF(266), SF(140), SF(16)));
+        drawTextIn(g, L"ПАЛИТРА", sCap, P.muted, RectF(x0 + SF(252), SF(352), SF(140), SF(16)));
+    }
+    for (int i = 0; i < 16; ++i) {
+        bool pal = i >= 8;
+        int k = i % 8;
+        REAL sx = x0 + SF(252) + (k % 4) * SF(35), sy = (pal ? SF(370) : SF(284)) + (k / 4) * SF(32);
+        RectF r(sx, sy, SF(27), SF(27));
+        ARGB c = pal ? PALETTE[k] : g_recent[k];
+        if (!pal && !c) {
+            if (u.mode == UI_PAINT) strokeRound(g, P.border, 1.0f, r, SF(6), true);
+            continue;
+        }
+        bool hot = uiRegion(u, W_SW0 + i, r);
+        if (u.mode == UI_PAINT) {
+            drawSwatch(g, r, Color(c), SF(6), true);
+            if (hot) strokeRound(g, P.accent, SF(2), r, SF(6));
+        }
+    }
+
+    // ко всему тексту
+    uiLabel(u, L"Ко всему тексту:", RectF(x0 + SF(16), SF(448), SF(120), SF(28)), true, sSmall);
+    uiHelp(u, W_HELPALL, x0 + SF(16) + textW(g, L"Ко всему тексту:", sSmall) + SF(4), SF(462),
+           L"Применяет настройку выбранного элемента ко всем надписям оверлея (кроме названия и подписи): шрифт, цвет или размер и начертание "
+           L"(жирный/курсив).");
+    uiButton(u, W_ALLFONT, RectF(x0 + SF(140), SF(448), SF(70), SF(28)), L"Шрифт", 0, 0, false, sSmallSemi);
+    uiButton(u, W_ALLCOLOR, RectF(x0 + SF(214), SF(448), SF(64), SF(28)), L"Цвет", 0, 0, false, sSmallSemi);
+    uiButton(u, W_ALLSTYLE, RectF(x0 + SF(282), SF(448), SF(110), SF(28)), L"Размер и стиль", 0, 0, false, sSmallSemi);
+
+    // готовые стили
+    uiLabel(u, L"Стили:", RectF(x0 + SF(16), SF(486), SF(56), SF(28)), true, sSmall);
+    static const wchar_t* pre[5] = {L"Стандарт", L"Неон", L"Минимал", L"Ретро", L"Контраст"};
+    for (int i = 0; i < 5; ++i)
+        uiButton(u, W_PRE0 + i, RectF(x0 + SF(66) + i * SF(65.2f), SF(486), SF(62), SF(28)), pre[i], 0, 0, false, sSmallSemi);
+
+    // код стиля
+    uiButton(u, W_COPYSTYLE, RectF(x0 + SF(16), SF(524), SF(124), SF(32)), L"Копировать код", 0, 0, false, sSmallSemi);
+    uiButton(u, W_PASTESTYLE, RectF(x0 + SF(146), SF(524), SF(112), SF(32)), L"Вставить код", 0, 0, false, sSmallSemi);
+    uiButton(u, W_MYSTYLES, RectF(x0 + SF(264), SF(524), SF(112), SF(32)), L"Мои стили", 1, 0, false, sSmallSemi);
+    uiHelp(u, W_HELPSHARE, x0 + SF(390), SF(540),
+           L"Код стиля - все ваше оформление (таймер и панель друзей) одной строкой. Скопируйте его и отправьте друзьям: они нажмут "
+           L"\"Вставить код\" и вставят его - и оверлей у всей пати будет выглядеть одинаково.\n"
+           L"\"Мои стили\" - до 10 своих оформлений со своими названиями, переключаются в один клик.");
+}
+
+

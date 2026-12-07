@@ -1,0 +1,259 @@
+// ---------- стиль "Стекло": фон окон (сдержанная аврора + зерно + виньетка) и стеклянные карточки ----------
+struct BgCache { Bitmap* bmp; int w, h; bool dark; COLORREF acc, bgc; ULONGLONG used; };
+static BgCache g_bgc[4] = {};
+static void drawAppBg(Graphics& g, int w, int h, const Pal& P) {
+    if (w <= 0 || h <= 0) return;
+    COLORREF acc = RGB(P.accent.GetR(), P.accent.GetG(), P.accent.GetB()), bgc = RGB(P.bg.GetR(), P.bg.GetG(), P.bg.GetB());
+    BgCache* e = nullptr;
+    for (auto& c : g_bgc)
+        if (c.bmp && c.w == w && c.h == h && c.dark == P.dark && c.acc == acc && c.bgc == bgc) e = &c;
+    if (!e) {  // нет в кэше - строим на месте самой старой записи (окна разных размеров не мешают друг другу)
+        e = &g_bgc[0];
+        for (auto& c : g_bgc)
+            if (!c.bmp || c.used < e->used) e = &c;
+        delete e->bmp;
+        e->bmp = new Bitmap(w, h, PixelFormat32bppARGB);
+        e->w = w;
+        e->h = h;
+        e->dark = P.dark;
+        e->acc = acc;
+        e->bgc = bgc;
+        Bitmap* bmpNew = e->bmp;
+        BitmapData bd;
+        Rect lr(0, 0, w, h);
+        if (bmpNew->LockBits(&lr, ImageLockModeWrite, PixelFormat32bppARGB, &bd) == Ok) {
+            const Color& b = P.bg;
+            const Color& a = P.accent;
+            unsigned rnd = 12345;
+            auto blob = [](float x, float y, float cx, float cy, float rx, float ry) {
+                float dx = (x - cx) / rx, dy = (y - cy) / ry;
+                return expf(-(dx * dx + dy * dy));
+            };
+            float k1 = P.dark ? 0.10f : 0.06f, k2 = P.dark ? 0.07f : 0.04f, k3 = P.dark ? 0.04f : 0.03f;
+            for (int y = 0; y < h; ++y) {
+                DWORD* row = (DWORD*)((BYTE*)bd.Scan0 + (size_t)y * bd.Stride);
+                for (int x = 0; x < w; ++x) {
+                    float b1 = blob((float)x, (float)y, w * 0.15f, -h * 0.06f, w * 0.6f, h * 0.24f + 60);
+                    float b2 = blob((float)x, (float)y, w * 0.92f, h * 0.02f, w * 0.45f, h * 0.18f + 50);
+                    float b3 = blob((float)x, (float)y, w * 0.5f, h * 1.08f, w * 0.7f, h * 0.2f + 50);
+                    rnd = rnd * 1664525u + 1013904223u;
+                    float gr = ((rnd >> 24) / 255.0f - 0.5f) * (P.dark ? 5.0f : 4.0f);
+                    float vx = (x - w / 2.0f) / (w * 0.75f), vy = (y - h / 2.0f) / (h * 0.75f);
+                    float vg = vx * vx + vy * vy - 0.35f;
+                    vg = vg < 0 ? 0 : vg > 1 ? 1 : vg;
+                    vg *= P.dark ? -6.0f : -4.0f;
+                    float r = b.GetR() + a.GetR() * (b1 * k1 + b3 * k3) + 110 * b2 * k2 + gr + vg;
+                    float gg = b.GetG() + a.GetG() * (b1 * k1 + b3 * k3) + 90 * b2 * k2 + gr + vg;
+                    float bb = b.GetB() + a.GetB() * (b1 * k1 + b3 * k3) + 255 * b2 * k2 + gr + vg;
+                    auto cl = [](float v) { return (DWORD)(v < 0 ? 0 : v > 255 ? 255 : v); };
+                    row[x] = 0xFF000000u | (cl(r) << 16) | (cl(gg) << 8) | cl(bb);
+                }
+            }
+            bmpNew->UnlockBits(&bd);
+        }
+    }
+    e->used = GetTickCount64();
+    g.DrawImage(e->bmp, 0, 0, w, h);
+}
+
+// стеклянная карточка: полупрозрачная заливка + тонкая рамка, ярче сверху и гаснет книзу
+static void glassCard(Graphics& g, const Pal& P, const RectF& r, REAL rad, BYTE alpha = 0) {
+    Color c = P.card;
+    fillRound(g, Color(alpha ? alpha : (BYTE)(P.dark ? 175 : 215), c.GetR(), c.GetG(), c.GetB()), r, rad);
+    GraphicsPath p;
+    roundPath(p, r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1, rad);
+    LinearGradientBrush lb(PointF(0, r.Y - 1), PointF(0, r.GetBottom() + 1),
+                           P.dark ? Color(46, 255, 255, 255) : Color(40, 0, 0, 0), P.dark ? Color(12, 255, 255, 255) : Color(18, 0, 0, 0));
+    Pen pen(&lb, 1.0f);
+    g.DrawPath(&pen, &p);
+}
+
+// --- кнопка "Карбон": общий стиль всех кнопок программы ---
+// Темная карбоновая текстура, тонкая световая грань сверху, черная кромка и тень. Слева - цветная полоса-индикатор
+// со свечением (цвет = смысл кнопки); при наведении (hot 0..1) полоса растекается на всю кнопку полупрозрачной заливкой.
+// kind: 0 обычная (серая полоса), 1 главная (акцент), 2 опасная (красная), 3 зеленая, 4 включенная (акцент + тон), 5 неактивная
+// custom - свой цвет полосы (зеленая "Сохранить", фирменные Steam/Discord...)
+static Color liftC(const Color& c, int d) {
+    auto f = [d](BYTE v) { int x = v + d; return (BYTE)(x < 0 ? 0 : x > 255 ? 255 : x); };
+    return Color(c.GetA(), f(c.GetR()), f(c.GetG()), f(c.GetB()));
+}
+static const Color CARBON_TEXT(255, 236, 239, 245);  // текст на карбоне - светлый в любой теме
+static Color carbonText(int kind) { return kind == 5 ? Color(255, 120, 128, 142) : CARBON_TEXT; }
+static Color carbonBar(const Pal& P, int kind, Color custom) {
+    if (custom.GetA()) return Color(255, custom.GetR(), custom.GetG(), custom.GetB());
+    return kind == 1 || kind == 4 ? P.accent : kind == 2 ? P.bad : kind == 3 ? Color(255, 61, 220, 132) : Color(255, 142, 153, 173);
+}
+// плавность наведения для всех кнопок: значение тянется к цели за ~350 мс (как в превью: полоса растекается не спеша).
+// Окна перерисовываются главным таймером, пока что-то движется (g_btnAnimAt).
+struct BtnAnim { REAL cur, tgt; ULONGLONG t; };
+static std::map<long long, BtnAnim> g_btnAnim;
+static volatile ULONGLONG g_btnAnimAt = 0;
+static REAL btnAnimate(const RectF& r, int kind, REAL target) {
+    long long key = ((long long)((int)(r.X + r.Width / 2) >> 2) << 36) ^ ((long long)((int)(r.Y + r.Height / 2) >> 2) << 14) ^ ((long long)((int)r.Width >> 3) << 4) ^ kind;
+    ULONGLONG now = GetTickCount64();
+    auto it = g_btnAnim.find(key);
+    if (it == g_btnAnim.end()) {
+        if (g_btnAnim.size() > 600) g_btnAnim.clear();
+        g_btnAnim[key] = {target, target, now};
+        return target;
+    }
+    BtnAnim& a = it->second;
+    if (a.cur == a.tgt) a.t = now;  // стояло - отсчет с этого кадра (без рывка)
+    a.tgt = target;
+    REAL dt = (REAL)(now - a.t) / 350.0f;
+    a.t = now;
+    if (a.cur < target) a.cur = min(target, a.cur + dt);
+    else if (a.cur > target) a.cur = max(target, a.cur - dt);
+    if (a.cur != target) g_btnAnimAt = now;
+    return a.cur;
+}
+// Единый стиль кнопок программы ("Прицел"), см. ниже.
+static void premiumBtn(Graphics& g, const Pal& P, const RectF& r, REAL rad, int kind, REAL hot = 0, Color custom = Color(0, 0, 0, 0)) {
+    if (r.Width < 2 || r.Height < 2) return;
+    hot = hot < 0 ? 0 : hot > 1 ? 1 : hot;
+    if (kind == 5) hot = 0;
+    hot = btnAnimate(r, kind, hot);
+    REAL e = 1 - (1 - hot) * (1 - hot) * (1 - hot);
+    // сглаживание - в любом окне, откуда бы ни рисовали
+    SmoothingMode smOld = g.GetSmoothingMode();
+    PixelOffsetMode poOld = g.GetPixelOffsetMode();
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    // стиль "Прицел": плоская темная плашка, тонкая рамка, цветные уголки слева-сверху и справа-снизу.
+    // При наведении уголки разъезжаются в полную рамку, плашка чуть подкрашивается цветом кнопки.
+    REAL u = r.Height / 36.0f;
+    if (u < 0.6f) u = 0.6f;
+    (void)rad;
+    Color bc = kind == 5 ? Color(255, 0x2E, 0x35, 0x42)
+             : (kind == 0 && !custom.GetA()) ? Color(255, 0x6B, 0x75, 0x88) : carbonBar(P, kind, custom);
+    REAL fr = kind == 4 ? 1.0f : e;  // включенная - рамка собрана всегда
+    {
+        SolidBrush base(Color(255, 0x1A, 0x20, 0x2B));
+        g.FillRectangle(&base, r);
+        BYTE ta = (BYTE)(kind == 5 ? 0 : kind == 4 ? 46 + 20 * e : 31 * e);
+        if (ta) {
+            SolidBrush tint(withA(bc, ta));
+            g.FillRectangle(&tint, r);
+        }
+        Pen kp(Color(255, 0x26, 0x2C, 0x38), 1.0f);
+        g.DrawRectangle(&kp, r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1);
+    }
+    {
+        REAL pw = max(1.5f, 2 * u);
+        Pen bp(bc, pw);
+        bp.SetLineJoin(LineJoinMiter);
+        bp.SetStartCap(LineCapFlat);
+        bp.SetEndCap(LineCapFlat);
+        REAL o = pw / 2, L0 = 7 * u;
+        REAL x0 = r.X + o, y0 = r.Y + o, x1 = r.GetRight() - o, y1 = r.GetBottom() - o;
+        REAL hl = L0 + (x1 - x0 - L0) * fr, vl = L0 + (y1 - y0 - L0) * fr;
+        if (fr >= 0.999f) {
+            g.DrawRectangle(&bp, x0, y0, x1 - x0, y1 - y0);
+        } else {
+            PointF tl[3] = {PointF(x0, y0 + vl), PointF(x0, y0), PointF(x0 + hl, y0)};
+            PointF brp[3] = {PointF(x1, y1 - vl), PointF(x1, y1), PointF(x1 - hl, y1)};
+            g.DrawLines(&bp, tl, 3);
+            g.DrawLines(&bp, brp, 3);
+        }
+    }
+    g.SetSmoothingMode(smOld);
+    g.SetPixelOffsetMode(poOld);
+}
+
+static void drawTextIn(Graphics& g, const wchar_t* s, Font* f, const Color& c, const RectF& r, int h = 0) {
+    s = T(s);
+    StringFormat sf(typoFormat());
+    sf.SetAlignment(h == 0 ? StringAlignmentNear : (h == 1 ? StringAlignmentCenter : StringAlignmentFar));
+    sf.SetLineAlignment(StringAlignmentCenter);
+    sf.SetTrimming(StringTrimmingEllipsisCharacter);
+    SolidBrush b(c);
+    g.DrawString(s, -1, f, r, &sf, &b);
+}
+
+// Текст по базовой линии (для цифр таймера)
+static void drawTextBaseline(Graphics& g, const wchar_t* s, Font* f, const Color& c, REAL x, REAL baseline) {
+    FontFamily& fam = *famOf(f);
+    INT st = f->GetStyle();
+    UINT16 em = fam.GetEmHeight(st);
+    REAL asc = em ? f->GetSize() * fam.GetCellAscent(st) / em : f->GetSize() * 0.8f;
+    SolidBrush b(c);
+    g.DrawString(s, -1, f, PointF(x, baseline - asc), typoFormat(), &b);
+}
+
+static void drawIcon(Graphics& g, wchar_t glyph, const wchar_t* fallback, Font* iconFont, Font* textFont,
+                     const Color& c, const RectF& r) {
+    wchar_t s[2] = {glyph, 0};
+    if (iconFont) drawTextIn(g, s, iconFont, c, r, 1);
+    else drawTextIn(g, fallback, textFont, c, r, 1);
+}
+
+static void drawMark(Graphics& g, REAL x, REAL y, REAL size);
+static void drawLogo(Graphics& g, REAL x, REAL y, REAL size) {
+    if (!g_logo || size <= 0) return;
+    InterpolationMode im = g.GetInterpolationMode();
+    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    g.DrawImage(g_logo, RectF(x, y, size, size), 0, 0, (REAL)LOGO_SRC, (REAL)LOGO_SRC, UnitPixel);
+    g.SetInterpolationMode(im);
+}
+
+// Фирменные полосы Lockstep: четыре диагональные "гоночные" полосы цветов таймера
+// (синий - ход, зеленый - "жми", желтый - "готовься", красный - ошибка), срезающие угол под 45°.
+// k - угол карточки; a и b - единичные векторы вдоль двух сторон угла внутрь карточки;
+// d0 - расстояние первой полосы от угла (по сторонам), band - толщина, step - шаг между полосами.
+static void drawStripes(Graphics& g, const Color* cols, PointF k, PointF a, PointF b, REAL d0, REAL band, REAL step,
+                        GraphicsPath* clip) {
+    GraphicsState st = g.Save();
+    if (clip) {
+        Region rg(clip);
+        g.SetClip(&rg, CombineModeIntersect);
+    }
+    REAL pad = band * 2;
+    for (int i = 0; i < 4; ++i) {
+        if (cols[i].GetA() == 0) continue;
+        REAL d = d0 + i * step * 1.41421356f;
+        PointF p1(k.X + b.X * (d + pad) - a.X * pad, k.Y + b.Y * (d + pad) - a.Y * pad);
+        PointF p2(k.X + a.X * (d + pad) - b.X * pad, k.Y + a.Y * (d + pad) - b.Y * pad);
+        Pen pen(cols[i], band);
+        pen.SetStartCap(LineCapFlat);
+        pen.SetEndCap(LineCapFlat);
+        g.DrawLine(&pen, p1, p2);
+    }
+    g.Restore(st);
+}
+
+static void loadLogo() {
+    HRSRC r = FindResourceW(g_inst, MAKEINTRESOURCEW(IDR_LOGO), (LPCWSTR)RT_RCDATA);
+    if (!r) return;
+    HGLOBAL gl = LoadResource(g_inst, r);
+    BYTE* data = gl ? (BYTE*)LockResource(gl) : nullptr;
+    if (!data || SizeofResource(g_inst, r) < (DWORD)(LOGO_SRC * LOGO_SRC * 4)) return;
+    g_logo = new Bitmap(LOGO_SRC, LOGO_SRC, LOGO_SRC * 4, PixelFormat32bppPARGB, data);
+}
+
+// Темные/светлые контекстные меню (недокументированный uxtheme, Windows 10 1903+; на старых - без эффекта)
+static void setMenuTheme(bool dark) {
+    static HMODULE ux = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!ux) return;
+    typedef int(WINAPI * SetPAM)(int);
+    typedef void(WINAPI * Flush)();
+    SetPAM set = (SetPAM)(void*)GetProcAddress(ux, MAKEINTRESOURCEA(135));
+    Flush fl = (Flush)(void*)GetProcAddress(ux, MAKEINTRESOURCEA(136));
+    if (set) set(dark ? 2 : 3);  // 2 = ForceDark, 3 = ForceLight
+    if (fl) fl();
+}
+
+// Темный/светлый заголовок окна и скругления (Windows 11; на Windows 10 - частично)
+static void setWindowFrameTheme(HWND w, const Pal& P) {
+    BOOL dark = P.dark ? TRUE : FALSE;
+    if (FAILED(DwmSetWindowAttribute(w, 20, &dark, sizeof(dark))))  // DWMWA_USE_IMMERSIVE_DARK_MODE
+        DwmSetWindowAttribute(w, 19, &dark, sizeof(dark));         // старые сборки Windows 10
+    int corner = 2;                                                 // DWMWCP_ROUND
+    DwmSetWindowAttribute(w, 33, &corner, sizeof(corner));
+    COLORREF cap = RGB(P.bg.GetR(), P.bg.GetG(), P.bg.GetB());
+    COLORREF txt = RGB(P.text.GetR(), P.text.GetG(), P.text.GetB());
+    COLORREF brd = RGB(P.border.GetR(), P.border.GetG(), P.border.GetB());
+    DwmSetWindowAttribute(w, 35, &cap, sizeof(cap));  // DWMWA_CAPTION_COLOR
+    DwmSetWindowAttribute(w, 36, &txt, sizeof(txt));  // DWMWA_TEXT_COLOR
+    DwmSetWindowAttribute(w, 34, &brd, sizeof(brd));  // DWMWA_BORDER_COLOR
+}
+

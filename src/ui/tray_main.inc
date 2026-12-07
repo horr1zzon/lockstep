@@ -1,0 +1,813 @@
+
+static void trayAdd() {
+    g_nid = {};
+    g_nid.cbSize = sizeof(g_nid);
+    g_nid.hWnd = g_hwnd;
+    g_nid.uID = 1;
+    g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    g_nid.uCallbackMessage = WM_TRAY;
+    g_nid.hIcon = g_iconSmall;
+    trayTipText(g_nid.szTip, 128);
+    Shell_NotifyIconW(NIM_ADD, &g_nid);
+}
+
+static void quitApp() {
+    cfgSave();
+    statsStop();
+    if (g_set) DestroyWindow(g_set);
+    Shell_NotifyIconW(NIM_DELETE, &g_nid);
+    DestroyWindow(g_hwnd);
+}
+
+static void doAction(int a) {
+    wchar_t buf[64];
+    switch (a) {
+    case A_LOCK:
+        cfg.locked = !cfg.locked;
+        logLine(L"%ls", cfg.locked ? L"закреплен" : L"откреплен");
+        flash(cfg.locked ? L"закреплен" : L"свободное перемещение");
+        applyStyle();
+        layout();  // подсказка и шестеренка появляются только в режиме перемещения
+        break;
+    case A_HIDE:
+        g_hidden = !g_hidden;
+        if (!g_hidden) g_timerHidden = false;  // "показать все" возвращает и таймер
+        updateVisibility(GetTickCount64());
+        break;
+    case A_HIDETIMER:
+        g_timerHidden = !g_timerHidden;
+        if (!g_timerHidden) g_hidden = false;
+        updateVisibility(GetTickCount64());
+        break;
+    case A_SOUND:
+        cfg.sound = !cfg.sound;
+        flash(cfg.sound ? L"звук вкл" : L"звук выкл");
+        break;
+    case A_RESYNC:
+        InterlockedExchange(&g_synced, 0);
+        InterlockedExchange(&g_syncing, 1);
+        SetEvent(g_wake);
+        flash(L"синхронизация...", 1200);
+        break;
+    case A_BIGGER:
+    case A_SMALLER:
+        // короткое нажатие - шаг 1%; удержание дольше 0,3 с - плавно (см. TIMER_HOLD)
+        setScaleCentered(cfg.scale + ((a == A_BIGGER) ? 1 : -1));
+        swprintf(buf, 64, T(L"размер %d%%"), cfg.scale);
+        flash(buf);
+        g_holdAction = a;
+        g_holdVk = g_lastHotkeyVk ? g_lastHotkeyVk : g_act[a].vk;
+        g_holdStart = g_holdLast = GetTickCount64();
+        g_holdRepeating = false;
+        SetTimer(g_hwnd, TIMER_HOLD, 30, nullptr);
+        break;
+    case A_FAINTER:
+    case A_STRONGER:
+        cfg.opacity += (a == A_STRONGER) ? 5 : -5;
+        if (cfg.opacity < 30) cfg.opacity = 30;
+        if (cfg.opacity > 100) cfg.opacity = 100;
+        ovSyncPend();
+        swprintf(buf, 64, T(L"видимость %d%%"), cfg.opacity);
+        flash(buf);
+        break;
+    case A_FRIENDS:
+        friendsPanelToggle();
+        break;
+    case A_SETTINGS:
+        openSettings();
+        return;
+    case A_QUIT:
+        quitApp();
+        return;
+    }
+    cfgSave();
+    renderOverlay();
+}
+
+// Быстрые позиции: на том мониторе, где сейчас оверлей
+static void moveToPosition(int k) {
+    MONITORINFO mi = {};
+    mi.cbSize = sizeof(mi);
+    GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &mi);
+    RECT a = mi.rcWork;
+    int mg = px(16);
+    int cx = (a.left + a.right - W) / 2;
+    int xs[3] = {a.left + mg, cx, a.right - W - mg};
+    cfg.x = xs[k % 3];
+    cfg.y = k < 3 ? a.top + mg : a.bottom - H - mg;
+    layout();
+    cfgSave();
+}
+
+// --- меню значка в трее в стиле приложения ---
+// Свое всплывающее окно вместо системного меню: шапка с версией и точностью времени, иконки, переключатели,
+// секунда старта и позиция на экране - прямо в меню, без подменю. Переключатели меню не закрывают.
+enum { MK_ITEM, MK_TOGGLE, MK_SEP, MK_TARGET, MK_POS };
+struct MRow { int kind, cmd, act; const wchar_t* text; wchar_t icon; bool danger; };
+struct MHit { RectF r; int cmd; int row; };
+static HWND g_tm;
+static bool g_tmDone = false, g_tmAuto = false;
+static int g_tmHot = -1, g_tmAlpha = 0, g_tmCmd = 0, g_tmRows = 0, g_tmHits = 0;
+static MRow g_tmRow[24];
+static MHit g_tmHit[40];
+static const REAL TM_W = 340, TM_HEAD = 58, TM_ROW = 36, TM_SEP = 9, TM_PAD = 6;
+
+static REAL tmRowH(const MRow& r) { return r.kind == MK_SEP ? TM_SEP : r.kind == MK_POS ? 44 : TM_ROW; }
+static REAL tmHeight() {
+    REAL h = TM_HEAD + TM_PAD;
+    for (int i = 0; i < g_tmRows; ++i) h += tmRowH(g_tmRow[i]);
+    return h + TM_PAD;
+}
+static bool tmOn(int cmd) {
+    switch (cmd) {
+    case ID_LOCK: return !cfg.locked;
+    case ID_HIDE: return g_hidden;
+    case ID_HIDETIMER: return g_timerHidden;
+    case ID_HIDEFR: return !g_frCfgStrip;
+    case ID_SOUND: return cfg.sound != 0;
+    case ID_AUTOSTART: return g_tmAuto;
+    }
+    return false;
+}
+static void tmDrawIcon(Graphics& g, wchar_t ic, REAL x, REAL cy, const Color& c) {
+    if (!g_ffIcon || !ic) return;
+    Font f(g_ffIcon, PS(15), FontStyleRegular, UnitPixel);
+    wchar_t s[2] = {ic, 0};
+    drawTextIn(g, s, &f, c, RectF(x, cy - PS(12), PS(24), PS(24)), 1);
+}
+static void tmToggle(Graphics& g, const Pal& P, REAL x, REAL cy, bool on, bool hot) {
+    RectF tr(x, cy - PS(9), PS(32), PS(18));
+    fillRound(g, on ? Color(0xF6, 0x04, 0x6A, 0x23) : (hot ? Color(0xF6, 0x6A, 0x12, 0x0C) : Color(0xF6, 0x47, 0x07, 0x02)), tr, PS(9));
+    SolidBrush kb(Color(255, 255, 255, 255));
+    REAL kd = PS(12), kx = on ? tr.GetRight() - PS(3) - kd : tr.X + PS(3);
+    g.FillEllipse(&kb, kx, cy - kd / 2, kd, kd);
+}
+// раскладка + отрисовка (g == nullptr - только посчитать области нажатия)
+static void tmLayout(Graphics* g) {
+    const Pal& P = pal();
+    g_tmHits = 0;
+    Font fi(g_ffUI, PS(14), FontStyleRegular, UnitPixel), fk(g_ffUI, PS(12.5f), FontStyleRegular, UnitPixel),
+        fc(g_ffSemi, PS(12.5f), g_semiStyle, UnitPixel);
+    if (g) {
+        RECT rc;
+        GetClientRect(g_tm, &rc);
+        drawAppBg(*g, rc.right, rc.bottom, P);  // меню трея - тот же фон "Стекло"
+        LinearGradientBrush fb(PointF(0, -1), PointF(0, (REAL)rc.bottom + 1), P.dark ? Color(60, 255, 255, 255) : Color(50, 0, 0, 0),
+                               P.dark ? Color(14, 255, 255, 255) : Color(20, 0, 0, 0));
+        Pen bp(&fb, 1.0f);
+        g->DrawRectangle(&bp, 0.5f, 0.5f, (REAL)rc.right - 1.0f, (REAL)rc.bottom - 1.0f);
+        // шапка
+        drawLogo(*g, PS(14), PS(13), PS(32));
+        Font fh(g_ffSemi, PS(15), g_semiStyle, UnitPixel), fs(g_ffUI, PS(12), FontStyleRegular, UnitPixel);
+        drawTextIn(*g, L"Lockstep", &fh, P.text, RectF(PS(56), PS(11), PS(200), PS(20)));
+        wchar_t sub[96];
+        if (g_synced) swprintf(sub, 96, T(L"%ls · точное время ±%ld мс"), APP_VERSION, (long)g_errMs);
+        else swprintf(sub, 96, T(L"%ls · нет связи с NTP"), APP_VERSION);
+        REAL dx = PS(56);
+        SolidBrush db(g_synced ? P.go : P.warn);
+        g->FillEllipse(&db, dx, PS(37), PS(7), PS(7));
+        drawTextIn(*g, sub, &fs, P.muted, RectF(dx + PS(12), PS(31), PS(260), PS(18)));
+        SolidBrush lb(P.border);
+        g->FillRectangle(&lb, PS(1), PS(TM_HEAD) - PS(1), PS(TM_W) - PS(2), PS(1));
+    }
+    REAL y = PS(TM_HEAD + TM_PAD), x0 = PS(TM_PAD), x1 = PS(TM_W - TM_PAD);
+    for (int i = 0; i < g_tmRows; ++i) {
+        const MRow& r = g_tmRow[i];
+        REAL h = PS(tmRowH(r)), cy = y + h / 2;
+        if (r.kind == MK_SEP) {
+            if (g) {
+                SolidBrush lb(P.border);
+                g->FillRectangle(&lb, x0 + PS(8), cy, x1 - x0 - PS(16), PS(1));
+            }
+            y += h;
+            continue;
+        }
+        RectF rr(x0, y + PS(1), x1 - x0, h - PS(2));
+        bool rowHit = r.kind == MK_ITEM || r.kind == MK_TOGGLE;
+        int hitIdx = g_tmHits;
+        if (rowHit && g_tmHits < 40) g_tmHit[g_tmHits++] = {rr, r.cmd, i};
+        bool hot = rowHit && g_tmHot == hitIdx;
+        if (g && rowHit) {  // у "Секунды старта" и "Позиции" название рисуется ниже, вместе с их кнопками (иначе текст был дважды)
+            if (hot) fillRound(*g, r.danger ? withA(P.bad, 34) : P.hover, rr, PS(8));
+            Color tc = r.danger ? P.bad : P.text;
+            tmDrawIcon(*g, r.icon, x0 + PS(8), cy, r.danger ? P.bad : (hot ? P.accent : P.muted));
+            REAL kr = x1 - PS(10);
+            if (r.kind == MK_TOGGLE) {
+                tmToggle(*g, P, kr - PS(32), cy, tmOn(r.cmd), hot);
+                kr -= PS(42);
+            }
+            if (r.act >= 0 && g_act[r.act].vk) {
+                wchar_t name[64];
+                hotkeyName(g_act[r.act].mods, g_act[r.act].vk, name, 64);
+                REAL nw = min(PS(130), textW(*g, name, &fk));
+                drawTextIn(*g, name, &fk, withA(P.muted, 200), RectF(kr - nw, y, nw + PS(2), h), 2);
+                kr -= nw + PS(10);
+            }
+            REAL tx = x0 + (g_ffIcon ? PS(40) : PS(14));
+            drawTextFit(*g, r.text, &fi, tc, RectF(tx, y, kr - tx - PS(4), h), 0);  // все место до переключателя/клавиш
+        }
+        if (r.kind == MK_TARGET) {  // секунда старта: 4 кнопки
+            REAL cw = PS(38), gap = PS(4), cx = x1 - PS(6) - 4 * cw - 3 * gap;
+            if (g) {
+                tmDrawIcon(*g, r.icon, x0 + PS(8), cy, P.muted);
+                REAL tx = x0 + (g_ffIcon ? PS(40) : PS(14));
+                drawTextFit(*g, r.text, &fi, P.text, RectF(tx, y, cx - tx - PS(8), h), 0);
+            }
+            for (int k = 0; k < 4; ++k) {
+                RectF cr(cx + k * (cw + gap), cy - PS(13), cw, PS(26));
+                int hi = g_tmHits;
+                if (g_tmHits < 40) g_tmHit[g_tmHits++] = {cr, ID_TARGET + k * 15, i};
+                if (g) {
+                    bool on = cfg.target == k * 15, hh = g_tmHot == hi;
+                    premiumBtn(*g, P, cr, PS(7), on ? 1 : 0, hh ? 1.0f : 0.0f);
+                    wchar_t lbl[8];
+                    swprintf(lbl, 8, L":%02d", k * 15);
+                    drawTextIn(*g, lbl, &fc, CARBON_TEXT, cr, 1);
+                }
+            }
+        }
+        if (r.kind == MK_POS) {  // позиция: мини-экран 3x2
+            REAL cw = PS(30), chh = PS(16), gap = PS(4), gx = x1 - PS(6) - 3 * cw - 2 * gap, gy = cy - chh - gap / 2;
+            if (g) {
+                tmDrawIcon(*g, r.icon, x0 + PS(8), cy, P.muted);
+                REAL tx = x0 + (g_ffIcon ? PS(40) : PS(14));
+                drawTextFit(*g, r.text, &fi, P.text, RectF(tx, y, gx - tx - PS(8), h), 0);
+            }
+            static const wchar_t* posName[6] = {L"Вверху слева", L"Вверху по центру", L"Вверху справа",
+                                                L"Внизу слева", L"Внизу по центру", L"Внизу справа"};
+            (void)posName;
+            for (int k = 0; k < 6; ++k) {
+                RectF cr(gx + (k % 3) * (cw + gap), gy + (k / 3) * (chh + gap), cw, chh);
+                int hi = g_tmHits;
+                if (g_tmHits < 40) g_tmHit[g_tmHits++] = {cr, ID_POS0 + k, i};
+                if (g) {
+                    bool hh = g_tmHot == hi;
+                    fillRound(*g, hh ? withA(P.accent, 60) : P.chip, cr, PS(4));
+                    strokeRound(*g, hh ? P.accent : P.chipEdge, 1.0f, cr, PS(4));
+                    // полоска оверлея в нужном углу
+                    REAL bw = PS(10), bh = PS(4);
+                    REAL bx = k % 3 == 0 ? cr.X + PS(3) : k % 3 == 1 ? cr.X + (cw - bw) / 2 : cr.GetRight() - PS(3) - bw;
+                    REAL by = k / 3 == 0 ? cr.Y + PS(3) : cr.GetBottom() - PS(3) - bh;
+                    fillRound(*g, hh ? P.accent : withA(P.text, 150), RectF(bx, by, bw, bh), PS(1.5f));
+                }
+            }
+        }
+        y += h;
+    }
+}
+static int tmHitAt(int x, int y) {
+    tmLayout(nullptr);
+    for (int i = 0; i < g_tmHits; ++i)
+        if (g_tmHit[i].r.Contains((REAL)x, (REAL)y)) return i;
+    return -1;
+}
+// выполнить пункт; true - закрыть меню
+static bool tmExec(int cmd) {
+    if (cmd >= ID_TARGET && cmd < ID_TARGET + 60) {
+        cfg.target = cmd - ID_TARGET;
+        cfgSave();
+        renderOverlay();
+        return false;
+    }
+    if (cmd >= ID_POS0 && cmd < ID_POS0 + 6) {
+        moveToPosition(cmd - ID_POS0);
+        return false;
+    }
+    switch (cmd) {
+    case ID_LOCK: doAction(A_LOCK); return false;
+    case ID_HIDE: doAction(A_HIDE); return false;
+    case ID_HIDETIMER: doAction(A_HIDETIMER); return false;
+    case ID_HIDEFR: doAction(A_FRIENDS); return false;
+    case ID_SOUND: doAction(A_SOUND); return false;
+    case ID_AUTOSTART:
+        setAutostart(!autostartEnabled());
+        g_tmAuto = autostartEnabled();
+        flash(g_tmAuto ? L"автозапуск вкл" : L"автозапуск выкл");
+        renderOverlay();
+        return false;
+    }
+    g_tmCmd = cmd;  // остальное - после закрытия меню
+    return true;
+}
+static void tmClose() {
+    g_tmDone = true;
+    if (g_tm) DestroyWindow(g_tm);
+}
+static LRESULT CALLBACK tmProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(w, &ps);
+        RECT rc;
+        GetClientRect(w, &rc);
+        HDC mdc = CreateCompatibleDC(hdc);
+        HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+        HGDIOBJ old = SelectObject(mdc, bmp);
+        {
+            Graphics g(mdc);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            tmLayout(&g);
+        }
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
+        SelectObject(mdc, old);
+        DeleteObject(bmp);
+        DeleteDC(mdc);
+        EndPaint(w, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND: return 1;
+    case WM_TIMER:
+        if (wp == 1) {
+            g_tmAlpha = min(255, g_tmAlpha + 45);
+            SetLayeredWindowAttributes(w, 0, (BYTE)g_tmAlpha, LWA_ALPHA);
+            if (g_tmAlpha >= 255) KillTimer(w, 1);
+        } else {
+            InvalidateRect(w, nullptr, FALSE);  // точность времени в шапке
+        }
+        return 0;
+    case WM_MOUSEMOVE: {
+        int h = tmHitAt((short)LOWORD(lp), (short)HIWORD(lp));
+        if (h != g_tmHot) {
+            g_tmHot = h;
+            InvalidateRect(w, nullptr, FALSE);
+        }
+        TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0};
+        TrackMouseEvent(&t);
+        SetCursor(LoadCursorW(nullptr, h >= 0 ? IDC_HAND : IDC_ARROW));
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        g_tmHot = -1;
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_LBUTTONUP: {
+        int h = tmHitAt((short)LOWORD(lp), (short)HIWORD(lp));
+        if (h >= 0 && tmExec(g_tmHit[h].cmd)) tmClose();
+        else InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
+    case WM_KEYDOWN: {
+        tmLayout(nullptr);
+        if (wp == VK_ESCAPE) { tmClose(); return 0; }
+        if (!g_tmHits) return 0;
+        int h = g_tmHot;
+        if (wp == VK_DOWN || wp == VK_UP) {  // по строкам
+            int curRow = h >= 0 ? g_tmHit[h].row : (wp == VK_DOWN ? -1 : 99);
+            int best = -1;
+            if (wp == VK_DOWN) { for (int i = 0; i < g_tmHits; ++i) if (g_tmHit[i].row > curRow) { best = i; break; } }
+            else { for (int i = g_tmHits - 1; i >= 0; --i) if (g_tmHit[i].row < curRow) { best = i; while (best > 0 && g_tmHit[best - 1].row == g_tmHit[i].row) --best; break; } }
+            if (best < 0) best = wp == VK_DOWN ? 0 : g_tmHits - 1;
+            if (wp == VK_UP && best == g_tmHits - 1) while (best > 0 && g_tmHit[best - 1].row == g_tmHit[best].row) --best;
+            g_tmHot = best;
+        } else if ((wp == VK_RIGHT || wp == VK_LEFT) && h >= 0) {  // внутри строки (секунды, позиция)
+            int n = h + (wp == VK_RIGHT ? 1 : -1);
+            if (n >= 0 && n < g_tmHits && g_tmHit[n].row == g_tmHit[h].row) g_tmHot = n;
+        } else if ((wp == VK_RETURN || wp == VK_SPACE) && h >= 0) {
+            if (tmExec(g_tmHit[h].cmd)) { tmClose(); return 0; }
+        }
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
+    case WM_ACTIVATE:
+        if (LOWORD(wp) == WA_INACTIVE && !g_tmDone) tmClose();  // клик мимо меню
+        return 0;
+    case WM_DESTROY:
+        g_tm = nullptr;
+        g_tmDone = true;
+        return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static void showMenu() {
+    if (g_tm) return;
+    g_tmRows = 0;
+    auto add = [](int kind, int cmd, int act, const wchar_t* text, wchar_t icon, bool danger = false) {
+        g_tmRow[g_tmRows++] = {kind, cmd, act, text, icon, danger};
+    };
+    add(MK_ITEM, ID_SETTINGS, A_SETTINGS, L"Настройки программы...", 0xE713);
+    add(MK_ITEM, ID_FRIENDS, -1, L"Друзья...", 0xE716);
+    add(MK_ITEM, ID_FEEDBACK, -1, L"Обратная связь...", 0xE8BD);
+    add(MK_SEP, 0, -1, nullptr, 0);
+    add(MK_TOGGLE, ID_LOCK, A_LOCK, L"Свободное перемещение", 0xE7C2);
+    add(MK_TOGGLE, ID_HIDE, A_HIDE, L"Скрыть все оверлеи", 0xED1A);
+    add(MK_TOGGLE, ID_HIDETIMER, A_HIDETIMER, L"Скрыть таймер", 0xE916);
+    add(MK_TOGGLE, ID_HIDEFR, A_FRIENDS, L"Скрыть друзей", 0xE716);
+    add(MK_TOGGLE, ID_SOUND, A_SOUND, L"Звуковой отсчет", 0xE767);
+    add(MK_ITEM, ID_RESYNC, A_RESYNC, L"Синхронизировать время", 0xE895);
+    add(MK_TARGET, 0, -1, L"Секунда старта", 0xE916);
+    if (cfg.quickPos) add(MK_POS, 0, -1, L"Позиция на экране", 0xE7F4);
+    add(MK_SEP, 0, -1, nullptr, 0);
+    add(MK_TOGGLE, ID_AUTOSTART, -1, L"Запускать вместе с Windows", 0xE7E8);
+    add(MK_SEP, 0, -1, nullptr, 0);
+    add(MK_ITEM, ID_QUIT, A_QUIT, L"Закрыть программу", 0xE8BB, true);
+    g_tmAuto = autostartEnabled();
+
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSEXW wc = {};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_DROPSHADOW;
+        wc.lpfnWndProc = tmProc;
+        wc.hInstance = g_inst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = L"ArcSyncTrayMenu_horr1zzon";
+        RegisterClassExW(&wc);
+        reg = true;
+    }
+    POINT p;
+    GetCursorPos(&p);
+    HDC sdc = GetDC(nullptr);
+    g_profDpi = GetDeviceCaps(sdc, LOGPIXELSY);
+    ReleaseDC(nullptr, sdc);
+    int mw = (int)PS(TM_W), mh = (int)PS(tmHeight());
+    MONITORINFO mi = {sizeof(mi)};
+    GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi);
+    int x = p.x + mw > mi.rcWork.right ? p.x - mw : p.x;
+    int y = p.y + mh > mi.rcWork.bottom ? p.y - mh : p.y;
+    x = max((int)mi.rcWork.left, min(x, (int)mi.rcWork.right - mw));
+    y = max((int)mi.rcWork.top, min(y, (int)mi.rcWork.bottom - mh));
+    g_tm = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"ArcSyncTrayMenu_horr1zzon", L"Lockstep", WS_POPUP, x, y, mw,
+                           mh, nullptr, nullptr, g_inst, nullptr);
+    if (!g_tm) return;
+    const Pal& P = pal();
+    int corner = 2;
+    DwmSetWindowAttribute(g_tm, 33, &corner, sizeof(corner));
+    COLORREF brd = RGB(P.chipEdge.GetR(), P.chipEdge.GetG(), P.chipEdge.GetB());
+    DwmSetWindowAttribute(g_tm, 34, &brd, sizeof(brd));
+    g_tmAlpha = 40;
+    SetLayeredWindowAttributes(g_tm, 0, (BYTE)g_tmAlpha, LWA_ALPHA);
+    SetTimer(g_tm, 1, 15, nullptr);
+    SetTimer(g_tm, 2, 1000, nullptr);
+    g_tmHot = -1;
+    g_tmCmd = 0;
+    g_tmDone = false;
+    ShowWindow(g_tm, SW_SHOW);
+    SetForegroundWindow(g_tm);
+    SetFocus(g_tm);
+    MSG m;
+    BOOL gr = 1;
+    while (!g_tmDone && (gr = GetMessageW(&m, nullptr, 0, 0)) > 0) {
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+    if (gr == 0) PostQuitMessage((int)m.wParam);  // выход пришел, пока меню было открыто
+    if (g_tm) DestroyWindow(g_tm);
+    switch (g_tmCmd) {
+    case ID_SETTINGS: doAction(A_SETTINGS); break;
+    case ID_FEEDBACK: showFeedbackDialog(nullptr); break;
+    case ID_FRIENDS: showFriends(); break;
+    case ID_RESYNC: doAction(A_RESYNC); break;
+    case ID_QUIT: quitApp(); break;
+    }
+}
+
+// окно оверлея
+
+static bool cursorOnGear() {
+    POINT p;
+    GetCursorPos(&p);
+    ScreenToClient(g_hwnd, &p);
+    return PtInRect(&g_gearRect, p) != 0 || PtInRect(&g_frBtnRect, p) != 0;
+}
+
+static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_ACC_UPDATE) {  // поток аккаунта: обновились друзья/вход
+        accOnUpdate(wp);
+        return 0;
+    }
+    if (msg == g_msgTaskbarCreated && g_msgTaskbarCreated) {
+        trayAdd();
+        return 0;
+    }
+    switch (msg) {
+    case WM_TIMER: {
+        if (wp == TIMER_FRAME && GetTickCount64() - g_btnAnimAt < 80) {  // идет анимация кнопок - перерисовать окна программы
+            EnumThreadWindows(GetCurrentThreadId(), [](HWND w, LPARAM) -> BOOL {
+                if (w != g_hwnd && IsWindowVisible(w)) {
+                    // поля ввода не перерисовываем вместе с окном: без WS_CLIPCHILDREN серая подсказка в поле мерцала
+                    LONG_PTR st = GetWindowLongPtrW(w, GWL_STYLE);
+                    if (!(st & WS_CLIPCHILDREN)) SetWindowLongPtrW(w, GWL_STYLE, st | WS_CLIPCHILDREN);
+                    InvalidateRect(w, nullptr, FALSE);
+                }
+                return TRUE;
+            }, 0);
+        }
+        if (wp == TIMER_HKRETRY) {
+            if (g_set) return 0;
+            wchar_t failed[256];
+            registerHotkeys(failed, 256);
+            ++g_hkRetries;
+            if (!failed[0]) {
+                KillTimer(hwnd, TIMER_HKRETRY);
+                logLine(L"повтор %d: все горячие клавиши зарегистрированы", g_hkRetries);
+                layout();
+                flash(L"горячие клавиши работают", 2500);
+            } else if (g_hkRetries >= 15) {
+                KillTimer(hwnd, TIMER_HKRETRY);
+                logLine(L"сдаюсь: заняты %ls", failed);
+                wchar_t m[512];
+                swprintf(m, 512, T(L"Эти сочетания заняты другой программой и не работают:\n%ls\n\n"
+                                 L"Назначьте другие в настройках (меню значка Lockstep в трее)."), failed);
+                appMessage(nullptr, APP_TITLE, m, 2);
+            }
+            g_dirty = true;
+            return 0;
+        }
+        if (wp == TIMER_HOLD) {
+            if (g_holdAction < 0 || !(GetAsyncKeyState((int)g_holdVk) & 0x8000)) {
+                KillTimer(hwnd, TIMER_HOLD);
+                g_holdAction = -1;
+                cfgSave();
+                return 0;
+            }
+            ULONGLONG now = GetTickCount64();
+            if (!g_holdRepeating && now - g_holdStart >= 300) {
+                g_holdRepeating = true;
+                g_holdLast = now;
+                g_holdScaleF = cfg.scale;
+                g_holdPauseUntil = 0;
+            }
+            if (g_holdRepeating) {
+                if (now < g_holdPauseUntil) {  // задержка на 100%
+                    g_holdLast = now;
+                    return 0;
+                }
+                double dt = (double)(now - g_holdLast) / 1000.0;
+                g_holdLast = now;
+                // плавный разгон: скорость растет от 20%/с до 100%/с за 2 с (smoothstep), дальше постоянна.
+                // Скорость относительная (от текущего размера) - на любом размере выглядит одинаково.
+                double t = (double)(now - g_holdStart - 300) / 2000.0;
+                if (t > 1.0) t = 1.0;
+                double ease = t * t * (3.0 - 2.0 * t);
+                double rate = 0.20 + 0.80 * ease;
+                double f = exp(rate * dt);
+                double old = g_holdScaleF;
+                double nv = (g_holdAction == A_BIGGER) ? old * f : old / f;
+                if (nv < 60) nv = 60;
+                if (nv > 400) nv = 400;
+                if ((old < 100.0 && nv >= 100.0) || (old > 100.0 && nv <= 100.0)) {
+                    nv = 100.0;
+                    g_holdPauseUntil = now + 300;
+                }
+                g_holdScaleF = nv;
+                int sNew = (int)lround(nv);
+                if (sNew != cfg.scale) {
+                    wchar_t b[64];
+                    swprintf(b, 64, T(L"размер %d%%"), sNew);
+                    flash(b, 1200);
+                    setScaleCentered(sNew);
+                }
+            }
+            return 0;
+        }
+        ULONGLONG nowF = GetTickCount64();
+        {   // запоминаем окно игры, когда она на переднем плане (для сверки рейда)
+            static ULONGLONG lastSeen = 0;
+            if (nowF - lastSeen >= 500) {
+                lastSeen = nowF;
+                HWND fg = GetForegroundWindow();
+                DWORD fp = 0;
+                if (fg) GetWindowThreadProcessId(fg, &fp);
+                if (fg && fp != GetCurrentProcessId() && isGameOrOurWindow(fg)) g_gameWndSeen = fg;
+            }
+        }
+        if (cfg.gameOnly) {
+            if (nowF - g_lastGameCheck >= 250) {
+                g_lastGameCheck = nowF;
+                g_gameHidden = !isGameOrOurWindow(GetForegroundWindow());
+            }
+        } else {
+            g_gameHidden = false;
+        }
+        {
+            static ULONGLONG lastTip = 0;
+            if (nowF - lastTip >= 2000) { lastTip = nowF; trayTip(); }
+            static ULONGLONG lastUpd = 0;
+            if (g_updState == UPD_DOWNLOADING && nowF - lastUpd >= 400) {
+                lastUpd = nowF;
+                wchar_t b[64];
+                swprintf(b, 64, T(L"обновление %ld%%"), (long)g_updPct);
+                flash(b, 1000);
+            }
+        }
+        updateVisibility(nowF);
+        stripTick(nowF);  // друзья под оверлеем
+        if (!IsWindowVisible(g_hwnd)) return 0;
+        double m = fmod(clockNow(), 60.0);
+        if (m < 0) m += 60.0;
+        int sec = (int)m;
+        int tenth = (int)((m - sec) * 10.0);
+        if (sec != g_lastSec) {
+            int d = ((cfg.target - sec) % 60 + 60) % 60;
+            if (cfg.sound && g_lastSec >= 0) {
+                if (d >= 1 && d <= 3) playTick(false);
+                else if (d == 0) playTick(true);
+            }
+            if (d == 0 && cfg.flashGo && g_lastSec >= 0) g_goFlashStart = nowF;
+            g_lastSec = sec;
+            raiseTopmost();
+        }
+        if (tenth != g_lastTenth || g_dirty || g_animActive || g_fadeStart) {
+            g_lastTenth = tenth;
+            renderOverlay();  // перерисовка 10 раз в секунду - экономно и достаточно плавно
+        }
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {
+        POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        if (PtInRect(&g_gearRect, p)) {
+            g_gearDown = true;
+            SetCapture(hwnd);
+            return 0;
+        }
+        if (PtInRect(&g_frBtnRect, p)) {
+            g_frBtnDown = true;
+            SetCapture(hwnd);
+            return 0;
+        }
+        if (!cfg.locked) {
+            int e = hitEdges(p);
+            if (e) {
+                g_resizeEdges = e;
+                GetCursorPos(&g_resizeStartPt);
+                GetWindowRect(hwnd, &g_resizeStartRc);
+                SetCapture(hwnd);
+                return 0;
+            }
+            ReleaseCapture();
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        }
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        if (!g_resizeEdges) return 0;
+        POINT c;
+        GetCursorPos(&c);
+        int dx = c.x - g_resizeStartPt.x, dy = c.y - g_resizeStartPt.y;
+        int sw = g_resizeStartRc.right - g_resizeStartRc.left, sh = g_resizeStartRc.bottom - g_resizeStartRc.top;
+        double wH = -1, wV = -1;
+        if (g_resizeEdges & EDGE_R) wH = sw + dx;
+        if (g_resizeEdges & EDGE_L) wH = sw - dx;
+        if (g_resizeEdges & EDGE_B) wV = (sh + dy) * (double)baseW() / baseH();
+        if (g_resizeEdges & EDGE_T) wV = (sh - dy) * (double)baseW() / baseH();
+        double nw = wH > wV ? wH : wV;  // пропорции окна сохраняются
+        int s = (int)lround(nw * 100.0 / baseW());
+        if (s < 60) s = 60;
+        if (s > 400) s = 400;
+        if (s != cfg.scale) {
+            cfg.scale = s;
+            makeOverlayFonts();
+            int nW = px(baseW()), nH = px(baseH());
+            cfg.x = (g_resizeEdges & EDGE_L) ? g_resizeStartRc.right - nW : g_resizeStartRc.left;
+            cfg.y = (g_resizeEdges & EDGE_T) ? g_resizeStartRc.bottom - nH : g_resizeStartRc.top;
+            wchar_t b[64];
+            swprintf(b, 64, T(L"размер %d%%"), cfg.scale);
+            flash(b, 1200);
+            layout();
+            ovSyncPend();
+        }
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        if (cfg.locked) return 0;
+        double steps = (double)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA;
+        double old = cfg.scale;
+        double nv = old * pow(1.05, steps);  // 5% за щелчок колесика
+        if ((old < 100.0 && nv >= 100.0) || (old > 100.0 && nv <= 100.0)) nv = 100.0;
+        int sNew = (int)lround(nv);
+        if (sNew == cfg.scale) sNew += steps > 0 ? 1 : -1;
+        wchar_t b[64];
+        swprintf(b, 64, T(L"размер %d%%"), max(60, min(400, sNew)));
+        flash(b, 1200);
+        setScaleCentered(sNew);
+        cfgSave();
+        return 0;
+    }
+    case WM_CAPTURECHANGED:
+        if (g_resizeEdges) {
+            g_resizeEdges = 0;
+            cfgSave();
+        }
+        g_gearDown = g_frBtnDown = false;
+        return 0;
+    case WM_LBUTTONUP: {
+        if (g_resizeEdges) {
+            g_resizeEdges = 0;
+            ReleaseCapture();
+            cfgSave();
+            return 0;
+        }
+        if (g_gearDown) {
+            g_gearDown = false;
+            ReleaseCapture();
+            POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+            if (PtInRect(&g_gearRect, p)) openSettings();
+        }
+        if (g_frBtnDown) {
+            g_frBtnDown = false;
+            ReleaseCapture();
+            POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+            if (PtInRect(&g_frBtnRect, p)) showFriends();
+        }
+        return 0;
+    }
+    case WM_EXITSIZEMOVE: {
+        RECT r;
+        GetWindowRect(hwnd, &r);
+        cfg.x = r.left;
+        cfg.y = r.top;
+        cfgSave();
+        return 0;
+    }
+    case WM_RBUTTONUP:
+        if (!cfg.locked) showMenu();
+        return 0;
+    case WM_TRAY:
+        if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) showMenu();
+        else if (LOWORD(lp) == WM_LBUTTONDBLCLK) doAction(A_HIDE);
+        return 0;
+    case WM_UPD_RESULT:
+        if (g_set) InvalidateRect(g_set, nullptr, FALSE);
+        // нашли обновление после заставки (или без нее) - ставим тихо в фоне, без вопросов
+        if (g_updState == UPD_AVAILABLE && !wp && !g_updAsked) {
+            g_updAsked = true;
+            updDownload();
+        }
+        return 0;
+    case WM_UPD_READY:
+        if (wp) {
+            // тихая установка поверх; установщик сам закроет программу и запустит новую версию
+            HINSTANCE r = ShellExecuteW(nullptr, L"open", g_updFile, L"/S", nullptr, SW_SHOWNORMAL);
+            if ((INT_PTR)r > 32) {
+                logLine(L"обновление: запущен установщик %ls", g_updFile);
+                quitApp();
+                return 0;
+            }
+            InterlockedExchange(&g_updState, UPD_FAILED);
+        }
+        flash(T(L"обновление не удалось"), 3000);
+        if (g_set) InvalidateRect(g_set, nullptr, FALSE);
+        return 0;
+    case WM_OPEN_SETTINGS:
+        if (wp == 2) return 0;  // раньше здесь спрашивали ник - теперь он берется из Steam при входе
+        if (gateIntercept(wp == 1)) return 0;  // сначала вход через Steam, обучение - после
+        openSettings();
+        if (wp == 1 && g_set) tutStart();
+        return 0;
+    case WM_HOTKEY: {
+        int id = (int)wp;
+        if (id > HK_ALT_BASE) id -= HK_ALT_BASE;  // сработал "двойник" с цифрового блока
+        if (id >= 1 && id <= A_COUNT && id - 1 != A_QUIT && gateIntercept(false)) return 0;  // сначала вход
+        if (id >= 1 && id <= A_COUNT) {
+            g_lastHotkeyVk = HIWORD(lp);
+            logLine(L"нажато: %ls (vk 0x%02X)", g_act[id - 1].key, g_lastHotkeyVk);
+            doAction(id - 1);
+            g_lastHotkeyVk = 0;
+        }
+        return 0;
+    }
+    case WM_MOUSEACTIVATE:
+        return cfg.locked ? MA_NOACTIVATE : MA_ACTIVATE;
+    case WM_DPICHANGED:
+        return 0;  // размер задаем сами
+    case WM_SETCURSOR: {
+        POINT p;
+        GetCursorPos(&p);
+        ScreenToClient(hwnd, &p);
+        int e = g_resizeEdges ? g_resizeEdges : hitEdges(p);
+        if (cursorOnGear()) SetCursor(LoadCursorW(nullptr, IDC_HAND));
+        else if (e) SetCursor(LoadCursorW(nullptr, edgeCursor(e)));
+        else SetCursor(LoadCursorW(nullptr, cfg.locked ? IDC_ARROW : IDC_SIZEALL));
+        return TRUE;
+    }
+#ifdef DBG_LOCAL
+    case WM_APP + 77: showMenu(); return 0;
+    case WM_APP + 78: showFriends(); return 0;
+#endif
+    case WM_BANNED: {  // полная блокировка: показать причину и закрыться
+        if (InterlockedExchange(&g_banShown, 1)) return 0;
+        if (g_set) DestroyWindow(g_set);
+        if (g_fb) DestroyWindow(g_fb);
+        g_hidden = true;
+        updateVisibility(GetTickCount64());
+        ShowWindow(hwnd, SW_HIDE);
+        static wchar_t m[600];
+        swprintf(m, 600, T(L"Автор ограничил использование Lockstep на этом компьютере.\nПричина: %ls\n\nЕсли это ошибка - напишите автору."),
+                 g_banReason[0] ? g_banReason : T(L"не указана"));
+        appMessage(nullptr, T(L"Доступ к Lockstep заблокирован"), m, 3);
+        quitApp();
+        ExitProcess(0);  // могли быть во вложенном окне (знакомство) - выходим сразу
+        return 0;
+    }
+    case WM_ENDSESSION:  // выключение/выход из Windows - отметить, что программа закрыта
+        if (wp) statsStop();
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+

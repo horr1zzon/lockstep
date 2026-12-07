@@ -1,0 +1,784 @@
+// =====================================================================================================
+// Аккаунт, друзья и сверка рейда (тестовая версия)
+// Подключается из arc_sync.cpp (перед trayAdd). Сервер - тот же, что у статистики (g_statsUrl), пути /a/...
+//
+// Вход: через Steam или Discord в браузере (программа не видит пароль). Сервер отдает токен, он хранится
+// в config.ini, зашифрованный средствами Windows (DPAPI) - на другом ПК или у другого пользователя Windows
+// его не расшифровать.
+// Привязки: Steam, Discord, Telegram (через бота), Twitch, YouTube.
+// Друзья: по никнейму, запросы, статусы (не в сети / в программе / в игре), "в одном рейде".
+// Сверка рейда: снимок полоски в правом нижнем углу окна игры, где игра пишет ID сессии (p5004-xxxxx-xxxxx),
+// распознавание по шаблонам символов, на сервер уходит только SHA-256 последних двух групп.
+// Шаблоны символов программа набирает сама: когда пользователь вводит код вручную, последний снимок
+// режется на символы и каждый символ запоминается (raid_glyphs.txt рядом с config.ini).
+// =====================================================================================================
+
+#include <wincrypt.h>
+#include <bcrypt.h>
+#include <functional>
+#include <deque>
+#include <mutex>
+#include <map>
+#include <shlwapi.h>
+
+enum { WM_ACC_UPDATE = WM_APP + 40 };
+
+// ---------- мини-JSON (только для ответов нашего сервера) ----------
+struct JV {
+    int t = 0;  // 0 null, 1 bool, 2 число, 3 строка, 4 массив, 5 объект
+    double n = 0;
+    std::wstring s;
+    std::vector<JV> a;
+    std::vector<std::pair<std::wstring, JV>> o;
+    const JV& operator[](const wchar_t* k) const {
+        static const JV nul;
+        if (t == 5)
+            for (auto& p : o)
+                if (p.first == k) return p.second;
+        return nul;
+    }
+    std::wstring str() const { return t == 3 ? s : std::wstring(); }
+    int num() const { return t == 2 || t == 1 ? (int)n : 0; }
+};
+static void jWs(const std::wstring& j, size_t& i) {
+    while (i < j.size() && (j[i] == L' ' || j[i] == L'\n' || j[i] == L'\r' || j[i] == L'\t')) ++i;
+}
+static bool jParse(const std::wstring& j, size_t& i, JV& v, int depth = 0) {
+    if (depth > 20) return false;
+    jWs(j, i);
+    if (i >= j.size()) return false;
+    wchar_t c = j[i];
+    if (c == L'{') {
+        v.t = 5;
+        ++i;
+        jWs(j, i);
+        if (i < j.size() && j[i] == L'}') { ++i; return true; }
+        for (;;) {
+            JV k;
+            if (!jParse(j, i, k, depth + 1) || k.t != 3) return false;
+            jWs(j, i);
+            if (i >= j.size() || j[i] != L':') return false;
+            ++i;
+            JV val;
+            if (!jParse(j, i, val, depth + 1)) return false;
+            v.o.emplace_back(k.s, std::move(val));
+            jWs(j, i);
+            if (i < j.size() && j[i] == L',') { ++i; continue; }
+            if (i < j.size() && j[i] == L'}') { ++i; return true; }
+            return false;
+        }
+    }
+    if (c == L'[') {
+        v.t = 4;
+        ++i;
+        jWs(j, i);
+        if (i < j.size() && j[i] == L']') { ++i; return true; }
+        for (;;) {
+            JV val;
+            if (!jParse(j, i, val, depth + 1)) return false;
+            v.a.push_back(std::move(val));
+            jWs(j, i);
+            if (i < j.size() && j[i] == L',') { ++i; continue; }
+            if (i < j.size() && j[i] == L']') { ++i; return true; }
+            return false;
+        }
+    }
+    if (c == L'"') {
+        v.t = 3;
+        for (++i; i < j.size(); ++i) {
+            wchar_t ch = j[i];
+            if (ch == L'"') { ++i; return true; }
+            if (ch == L'\\' && i + 1 < j.size()) {
+                wchar_t e = j[++i];
+                if (e == L'n') v.s += L'\n';
+                else if (e == L't') v.s += L' ';
+                else if (e == L'r' || e == L'b' || e == L'f') {}
+                else if (e == L'u' && i + 4 < j.size()) {
+                    v.s += (wchar_t)wcstol(j.substr(i + 1, 4).c_str(), nullptr, 16);
+                    i += 4;
+                } else v.s += e;
+            } else v.s += ch;
+        }
+        return false;
+    }
+    if (c == L't' && j.compare(i, 4, L"true") == 0) { v.t = 1; v.n = 1; i += 4; return true; }
+    if (c == L'f' && j.compare(i, 5, L"false") == 0) { v.t = 1; v.n = 0; i += 5; return true; }
+    if (c == L'n' && j.compare(i, 4, L"null") == 0) { v.t = 0; i += 4; return true; }
+    if (c == L'-' || (c >= L'0' && c <= L'9')) {
+        size_t s = i;
+        while (i < j.size() && (j[i] == L'-' || j[i] == L'+' || j[i] == L'.' || j[i] == L'e' || j[i] == L'E' || (j[i] >= L'0' && j[i] <= L'9'))) ++i;
+        v.t = 2;
+        v.n = wcstod(j.substr(s, i - s).c_str(), nullptr);
+        return true;
+    }
+    return false;
+}
+static bool jParseUtf8(const std::string& body, JV& v) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, body.data(), (int)body.size(), nullptr, 0);
+    std::wstring w(n, L'\0');
+    if (n) MultiByteToWideChar(CP_UTF8, 0, body.data(), (int)body.size(), &w[0], n);
+    size_t i = 0;
+    return jParse(w, i, v);
+}
+static std::string u8(const std::wstring& w) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    if (n) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
+    return s;
+}
+static std::string jEsc(const std::wstring& w) {
+    std::string s = u8(w), o;
+    for (char c : s) {
+        if (c == '"' || c == '\\') { o += '\\'; o += c; }
+        else if ((unsigned char)c >= 0x20) o += c;
+    }
+    return o;
+}
+
+// ---------- запросы к серверу ----------
+static char g_accTok[65];  // токен сессии (64 hex), пустой - не вошли
+static CRITICAL_SECTION g_accCs;
+static bool g_accCsInit = false;
+
+// method: L"GET" | L"POST"; path: L"/a/..."; возвращает HTTP-код (0 - нет связи)
+static int apiCall(const wchar_t* method, const wchar_t* path, const std::string& body, std::string* out, bool auth = true) {
+    if (!g_statsUrl[0]) return 0;
+    std::wstring url = std::wstring(g_statsUrl) + path;
+    URL_COMPONENTS uc = {};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host[256], upath[1024];
+    uc.lpszHostName = host;
+    uc.dwHostNameLength = 256;
+    uc.lpszUrlPath = upath;
+    uc.dwUrlPathLength = 1024;
+    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return 0;
+    std::wstring fullPath = upath;
+    if (uc.dwExtraInfoLength) fullPath += std::wstring(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+    HINTERNET ses = WinHttpOpen(L"Lockstep", 4, nullptr, nullptr, 0);
+    if (!ses) ses = WinHttpOpen(L"Lockstep", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+    if (!ses) return 0;
+    WinHttpSetTimeouts(ses, 5000, 5000, 6000, 8000);
+    int code = 0;
+    if (HINTERNET con = WinHttpConnect(ses, host, uc.nPort, 0)) {
+        if (HINTERNET req = WinHttpOpenRequest(con, method, fullPath.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                               uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)) {
+            std::wstring hdr = L"Content-Type: application/json\r\n";
+            if (auth && g_accTok[0]) {
+                wchar_t t[80];
+                swprintf(t, 80, L"%hs", g_accTok);
+                hdr += L"Authorization: Bearer " + std::wstring(t) + L"\r\n";
+            }
+            bool post = wcscmp(method, L"POST") == 0;
+            if (WinHttpSendRequest(req, hdr.c_str(), (DWORD)-1, post ? (LPVOID)body.data() : nullptr, post ? (DWORD)body.size() : 0,
+                                   post ? (DWORD)body.size() : 0, 0) &&
+                WinHttpReceiveResponse(req, nullptr)) {
+                DWORD sc = 0, sl = sizeof(sc);
+                WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &sc, &sl, nullptr);
+                code = (int)sc;
+                if (out) {
+                    char buf[8192];
+                    for (;;) {
+                        DWORD n = 0;
+                        if (!WinHttpReadData(req, buf, sizeof(buf), &n) || !n) break;
+                        out->append(buf, n);
+                        if (out->size() > 256 * 1024) break;
+                    }
+                }
+            }
+            WinHttpCloseHandle(req);
+        }
+        WinHttpCloseHandle(con);
+    }
+    WinHttpCloseHandle(ses);
+    return code;
+}
+
+// ---------- хранение токена (DPAPI) ----------
+static void accSaveToken() {
+    CreateDirectoryW(g_cfgDir, nullptr);
+    if (!g_accTok[0]) {
+        WritePrivateProfileStringW(L"account", L"tok", nullptr, g_cfgPath);
+        return;
+    }
+    DATA_BLOB in = {(DWORD)strlen(g_accTok), (BYTE*)g_accTok}, outb = {};
+    if (!CryptProtectData(&in, L"ArcSync", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outb)) return;
+    std::wstring hx;
+    wchar_t b[3];
+    for (DWORD i = 0; i < outb.cbData; ++i) { swprintf(b, 3, L"%02x", outb.pbData[i]); hx += b; }
+    LocalFree(outb.pbData);
+    WritePrivateProfileStringW(L"account", L"tok", hx.c_str(), g_cfgPath);
+}
+static void accLoadToken() {
+    wchar_t hx[4096] = L"";
+    GetPrivateProfileStringW(L"account", L"tok", L"", hx, 4096, g_cfgPath);
+    size_t n = wcslen(hx);
+    g_accTok[0] = 0;
+    if (n < 2 || n % 2) return;
+    std::vector<BYTE> raw(n / 2);
+    for (size_t i = 0; i < raw.size(); ++i) raw[i] = (BYTE)wcstol(std::wstring(hx + i * 2, 2).c_str(), nullptr, 16);
+    DATA_BLOB in = {(DWORD)raw.size(), raw.data()}, outb = {};
+    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outb)) return;
+    if (outb.cbData == 64) {
+        memcpy(g_accTok, outb.pbData, 64);
+        g_accTok[64] = 0;
+        for (int i = 0; i < 64; ++i)
+            if (!isxdigit((unsigned char)g_accTok[i])) { g_accTok[0] = 0; break; }
+    }
+    SecureZeroMemory(outb.pbData, outb.cbData);
+    LocalFree(outb.pbData);
+}
+
+// ---------- состояние ----------
+struct FrRow { std::wstring id, nick, extra, av, sid; int st = 0, same = 0, seen = 0, idle = 0, loc = 0, ss = 0, rt = -1, down = 0, hp = -1, ar = 0, an = 0; };  // hp 0..100 (-1 нет данных), ar - броня 0..100%, an - блоков у щита (4/7/9, 0 - брони нет)  // down - нокнут  // rt - минут в рейде  // ss - статус Steam: 2 не беспокоить, 3/4 нет на месте  // loc: 1 - Сперанца, 2 - рейд
+struct AccLink { std::wstring p, name; };
+static std::vector<FrRow> g_fr, g_frIn, g_frOut, g_frSug;
+static std::vector<AccLink> g_accLinks;
+static std::wstring g_accNick, g_accId, g_accAvatar;
+static double g_accNickNext = 0;  // когда снова можно сменить ник (мс от 1970, 0 - можно сейчас)
+static int g_accSteamSt = 0;  // свой статус Steam (с сервера): 1 в сети, 2 не беспокоить, 3/4 нет на месте
+static volatile LONG g_accLogging = 0;   // идет вход/привязка в браузере
+static volatile LONG g_accCancel = 0;
+static std::wstring g_accPendingP;      // через что сейчас входим/привязываем
+static wchar_t g_accMsg[260];
+static bool g_accMsgBad = false;
+static ULONGLONG g_accMsgAt = 0;
+static ULONGLONG g_accLastHb = 0;
+static bool g_accOffline = false;        // последний запрос не дошел до сервера
+static HANDLE g_accEvt;                  // разбудить поток аккаунта
+static std::deque<std::function<void()>> g_accJobs;
+static HWND g_frWnd, g_frStrip;
+static int g_frCfgStrip = 1, g_frCfgRaid = 1, g_frCfgSamples = 1;
+
+// сверка рейда
+static volatile LONG g_gameOn = 0;       // окно игры найдено
+static volatile LONG g_idle = 0;         // бездействует: нет мыши/клавиатуры/геймпада больше 5 минут
+static wchar_t g_raidCode[32];           // последний подтвержденный код (для показа)
+static char g_raidHash[65];              // SHA-256 последних двух групп; пусто - не в рейде
+static ULONGLONG g_raidStartAt = 0;      // когда появился текущий код (начало рейда, экран загрузки)
+static ULONGLONG g_raidSeenAt = 0;       // когда код последний раз был виден
+// компас вверху экрана есть только в рейде: в меню код висит прежний, но "играет с тобой" не показываем
+static volatile LONG g_inMenu = 0;        // компас не виден >= 45 с, пока игра на переднем плане
+static bool g_compassEver = false;        // компас хоть раз нашелся (иначе проверку не применяем)
+static ULONGLONG g_compassMiss = 0;       // сколько мс подряд компаса нет (только пока игра на экране)
+static ULONGLONG g_compLast = 0;          // когда последний раз видели компас (0 - с запуска программы ни разу)
+static volatile LONG g_hp = -1, g_arF = 0, g_arN = 0;  // свое здоровье 0..100% (-1 неизвестно), броня 0..100% и блоков у щита (0 - брони нет)
+static volatile LONG g_downed = 0;        // нокнут: своя полоса здоровья пустая/красная (мигает)
+static volatile LONG g_polygon = 0;       // код есть, компас есть, а таймера рейда нет - Учебный полигон
+static ULONGLONG g_timerLast = 0;         // когда последний раз видели таймер рейда (обратный отсчет под компасом)
+static ULONGLONG g_menuSeenAt = 0;        // когда последний раз видели меню (логотип, хранилище, кнопку "Играть")
+static wchar_t g_raidStatus[160];        // строка состояния сверки для окна друзей
+static volatile LONG g_raidManual = 0;   // код введен вручную (держим, пока игра открыта)
+
+static bool accLoggedIn() { return g_accTok[0] != 0; }
+static void accLock() {
+    if (!g_accCsInit) {  // первый вызов - еще в главном потоке, до запуска потоков
+        InitializeCriticalSection(&g_accCs);
+        g_accCsInit = true;
+    }
+    EnterCriticalSection(&g_accCs);
+}
+static void accUnlock() { LeaveCriticalSection(&g_accCs); }
+static void accNotify() {
+    if (g_hwnd) PostMessageW(g_hwnd, WM_ACC_UPDATE, 0, 0);
+}
+static void accSetMsg(const wchar_t* m, bool bad) {
+    accLock();
+    wcsncpy(g_accMsg, T(m), 259);
+    g_accMsg[259] = 0;
+    g_accMsgBad = bad;
+    g_accMsgAt = GetTickCount64();
+    accUnlock();
+    accNotify();
+}
+static void accPush(std::function<void()> f) {
+    accLock();
+    g_accJobs.push_back(std::move(f));
+    accUnlock();
+    if (g_accEvt) SetEvent(g_accEvt);
+}
+
+static void accClearLocal() {
+    g_accTok[0] = 0;
+    accSaveToken();
+    accLock();
+    g_fr.clear(); g_frIn.clear(); g_frOut.clear(); g_frSug.clear(); g_accLinks.clear();
+    g_accNick.clear(); g_accId.clear();
+    accUnlock();
+}
+
+static void parseRows(const JV& arr, std::vector<FrRow>& out) {
+    out.clear();
+    for (auto& x : arr.a) {
+        FrRow r;
+        r.id = x[L"id"].str();
+        r.nick = x[L"nick"].str();
+        r.extra = x[L"name"].str();
+        r.st = x[L"st"].num();
+        r.same = x[L"same"].num();
+        r.seen = x[L"seen"].num();
+        r.av = x[L"av"].str();
+        r.idle = x[L"idle"].num();
+        r.loc = x[L"loc"].num();
+        r.down = x[L"down"].num();
+        r.hp = x[L"hp"].t ? (int)x[L"hp"].num() : -1;
+        r.ar = x[L"ar"].num();
+        r.an = x[L"an"].num();
+        r.ss = x[L"ss"].num();
+        r.rt = x[L"rt"].t ? (int)x[L"rt"].num() : -1;
+        if (r.st && (r.ss == 3 || r.ss == 4)) r.idle = 1;  // "нет на месте" в Steam - как АФК
+        r.sid = x[L"sid"].str();
+        if (r.id.size() == 32) out.push_back(r);
+    }
+}
+
+// ответ 401 - токен больше не действует (вышли на другом ПК, аккаунт удален)
+static bool accCheckAuth(int code) {
+    if (code != 401) return true;
+    accClearLocal();
+    accSetMsg(L"Сессия истекла - войдите снова", true);
+    logLine(L"аккаунт: сервер не принял токен, выход");
+    return false;
+}
+
+static void accFetchMe() {
+    std::string r;
+    int code = apiCall(L"GET", L"/a/me", "", &r);
+    if (!accCheckAuth(code) || code != 200) return;
+    JV j;
+    if (!jParseUtf8(r, j)) return;
+    accLock();
+    g_accId = j[L"id"].str();
+    g_accNick = j[L"nick"].str();
+    g_accNickNext = j[L"nickNext"].t == 2 ? j[L"nickNext"].n : 0;
+    g_accAvatar = j[L"av"].str();
+    g_accLinks.clear();
+    for (auto& x : j[L"links"].a) g_accLinks.push_back({x[L"p"].str(), x[L"name"].str()});
+    accUnlock();
+}
+
+static void accHeartbeat() {
+    if (!accLoggedIn()) return;
+    std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
+                       ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
+                       (g_gameOn && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
+                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\"}";
+    std::string r;
+    int code = apiCall(L"POST", L"/a/hb", body, &r);
+    g_accOffline = code == 0;
+    if (!accCheckAuth(code) || code != 200) return;
+    JV j;
+    if (!jParseUtf8(r, j)) return;
+    accLock();
+    std::wstring nick = j[L"nick"].str();
+    if (!nick.empty()) g_accNick = nick;
+    if (j[L"av"].t == 3) g_accAvatar = j[L"av"].str();
+    g_accSteamSt = j[L"ss"].num();
+    parseRows(j[L"friends"], g_fr);
+    parseRows(j[L"inc"], g_frIn);
+    parseRows(j[L"out"], g_frOut);
+    accUnlock();
+    g_accLastHb = GetTickCount64();
+}
+
+static void accFetchSuggest() {
+    std::string r;
+    int code = apiCall(L"GET", L"/a/suggest", "", &r);
+    if (code != 200) return;
+    JV j;
+    if (!jParseUtf8(r, j)) return;
+    accLock();
+    parseRows(j[L"list"], g_frSug);
+    accUnlock();
+}
+
+// ---------- аватарки из Steam ----------
+// Скачиваются один раз, хранятся в папке avatars рядом с config.ini и в памяти (64x64).
+static std::map<std::wstring, Bitmap*> g_av;  // адрес -> картинка (nullptr - не удалось, повтор по g_avRetry)
+struct AvRetry { ULONGLONG at; int n; };
+static std::map<std::wstring, AvRetry> g_avRetry;  // неудачные загрузки: когда пробовать снова (30 с, 2 мин, 10 мин...)
+static std::vector<std::wstring> g_avExtra;         // аватарки, которые просили нарисовать вне списков друзей (поиск, профиль)
+
+static bool avUrlOk(const std::wstring& u) {
+    return u.size() < 300 && u.compare(0, 8, L"https://") == 0 &&
+           (u.find(L".steamstatic.com/") != std::wstring::npos || u.find(L"steamcdn-a.akamaihd.net/") != std::wstring::npos);
+}
+static bool httpGetAbs(const std::wstring& url, std::string& out) {
+    URL_COMPONENTS uc = {};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host[256], path[1024];
+    uc.lpszHostName = host;
+    uc.dwHostNameLength = 256;
+    uc.lpszUrlPath = path;
+    uc.dwUrlPathLength = 1024;
+    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) return false;
+    HINTERNET ses = WinHttpOpen(L"Lockstep", 4, nullptr, nullptr, 0);
+    if (!ses) ses = WinHttpOpen(L"Lockstep", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+    if (!ses) return false;
+    WinHttpSetTimeouts(ses, 5000, 5000, 6000, 8000);
+    bool ok = false;
+    if (HINTERNET con = WinHttpConnect(ses, host, uc.nPort, 0)) {
+        if (HINTERNET req = WinHttpOpenRequest(con, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)) {
+            if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
+                DWORD sc = 0, sl = sizeof(sc);
+                WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &sc, &sl, nullptr);
+                if (sc == 200) {
+                    char buf[8192];
+                    for (;;) {
+                        DWORD n = 0;
+                        if (!WinHttpReadData(req, buf, sizeof(buf), &n) || !n) break;
+                        out.append(buf, n);
+                        if (out.size() > 1024 * 1024) { out.clear(); break; }
+                    }
+                    ok = !out.empty();
+                }
+            }
+            WinHttpCloseHandle(req);
+        }
+        WinHttpCloseHandle(con);
+    }
+    WinHttpCloseHandle(ses);
+    return ok;
+}
+static Bitmap* avDecode(const std::string& data) {
+    IStream* s = SHCreateMemStream((const BYTE*)data.data(), (UINT)data.size());
+    if (!s) return nullptr;
+    Bitmap* out = nullptr;
+    {
+        Bitmap src(s);
+        if (src.GetLastStatus() == Ok && src.GetWidth() > 0) {
+            out = new Bitmap(64, 64, PixelFormat32bppPARGB);
+            Graphics g(out);
+            g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+            g.SetPixelOffsetMode(PixelOffsetModeHalf);
+            g.DrawImage(&src, Rect(0, 0, 64, 64));
+        }
+    }
+    s->Release();
+    return out;
+}
+static void avPath(const std::wstring& url, wchar_t* p) {
+    unsigned long long h = 1469598103934665603ULL;
+    for (wchar_t c : url) h = (h ^ c) * 1099511628211ULL;
+    swprintf(p, MAX_PATH, L"%ls\\avatars\\%016llx.img", g_cfgDir, h);
+}
+// поток аккаунта: догрузить недостающие аватарки
+static void avFetchMissing() {
+    std::vector<std::wstring> want;
+    accLock();
+    ULONGLONG now = GetTickCount64();
+    auto need = [&](const std::wstring& u) {
+        if (!avUrlOk(u) || std::find(want.begin(), want.end(), u) != want.end()) return;
+        auto it = g_av.find(u);
+        if (it != g_av.end()) {
+            if (it->second) return;  // уже есть
+            auto rt = g_avRetry.find(u);
+            if (rt != g_avRetry.end() && (rt->second.n >= 6 || now < rt->second.at)) return;  // ждем повтора
+        }
+        want.push_back(u);
+    };
+    need(g_accAvatar);
+    for (auto* v : {&g_fr, &g_frIn, &g_frOut, &g_frSug})
+        for (auto& r : *v) need(r.av);
+    for (auto& u : g_avExtra) need(u);
+    g_avExtra.clear();
+    accUnlock();
+    if (want.empty()) return;
+    wchar_t dir[MAX_PATH];
+    swprintf(dir, MAX_PATH, L"%ls\\avatars", g_cfgDir);
+    CreateDirectoryW(g_cfgDir, nullptr);
+    CreateDirectoryW(dir, nullptr);
+    bool any = false;
+    for (auto& u : want) {
+        wchar_t p[MAX_PATH];
+        avPath(u, p);
+        std::string data;
+        if (FILE* f = _wfopen(p, L"rb")) {  // уже скачивали
+            char buf[8192];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof(buf), f)) > 0) data.append(buf, n);
+            fclose(f);
+        }
+        Bitmap* b = data.empty() ? nullptr : avDecode(data);
+        if (!b) {  // в кэше нет или файл битый - качаем заново
+            if (!data.empty()) DeleteFileW(p);
+            data.clear();
+            if (httpGetAbs(u, data) && (b = avDecode(data)) != nullptr)
+                if (FILE* f = _wfopen(p, L"wb")) { fwrite(data.data(), 1, data.size(), f); fclose(f); }
+        }
+        accLock();
+        g_av[u] = b;
+        if (b) g_avRetry.erase(u);
+        else {
+            static const DWORD steps[6] = {30000, 120000, 600000, 1800000, 3600000, 3600000};
+            AvRetry& r = g_avRetry[u];
+            r.at = GetTickCount64() + steps[min(r.n, 5)];
+            ++r.n;
+            logLine(L"аватарка не загрузилась (попытка %d): %ls", r.n, u.c_str());
+        }
+        accUnlock();
+        any = any || b;
+    }
+    if (any) accNotify();
+}
+static Bitmap* avGet(const std::wstring& u) {
+    accLock();
+    auto it = g_av.find(u);
+    Bitmap* b = it == g_av.end() ? nullptr : it->second;
+    accUnlock();
+    return b;
+}
+// аватарка в квадрате со скругленными углами; нет картинки - первая буква ника на цветном фоне
+static void drawAvatar(Graphics& g, const std::wstring& url, const std::wstring& nick, const RectF& r, REAL rad) {
+    GraphicsPath gp;
+    REAL d = rad * 2;
+    gp.AddArc(r.X, r.Y, d, d, 180, 90);
+    gp.AddArc(r.GetRight() - d, r.Y, d, d, 270, 90);
+    gp.AddArc(r.GetRight() - d, r.GetBottom() - d, d, d, 0, 90);
+    gp.AddArc(r.X, r.GetBottom() - d, d, d, 90, 90);
+    gp.CloseFigure();
+    if (Bitmap* b = avGet(url)) {
+        Region old;
+        g.GetClip(&old);
+        g.SetClip(&gp, CombineModeIntersect);
+        InterpolationMode im = g.GetInterpolationMode();
+        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        g.DrawImage(b, r);
+        g.SetInterpolationMode(im);
+        g.SetClip(&old);
+        return;
+    }
+    if (avUrlOk(url)) {  // картинки еще нет - попросить поток аккаунта скачать (поиск, чужой профиль и т.п.)
+        bool wake = false;
+        accLock();
+        if (!g_av.count(url) && std::find(g_avExtra.begin(), g_avExtra.end(), url) == g_avExtra.end() && g_avExtra.size() < 64) {
+            g_avExtra.push_back(url);
+            wake = true;
+        }
+        accUnlock();
+        if (wake && g_accEvt) SetEvent(g_accEvt);
+    }
+    static const Color cols[6] = {Color(255, 77, 163, 255), Color(255, 61, 190, 120), Color(255, 230, 140, 40),
+                                  Color(255, 170, 110, 240), Color(255, 235, 90, 110), Color(255, 40, 180, 190)};
+    unsigned h = 0;
+    for (wchar_t c : nick) h = h * 31 + towlower(c);
+    SolidBrush sb(cols[h % 6]);
+    g.FillPath(&sb, &gp);
+    wchar_t l[2] = {nick.empty() ? L'?' : (wchar_t)towupper(nick[0]), 0};
+    Font f(g_ffSemi, r.Height * 0.48f, g_semiStyle, UnitPixel);
+    drawTextIn(g, l, &f, Color(255, 255, 255, 255), r, 1);
+}
+// "zzz" после ника - бездействует
+static void drawZzz(Graphics& g, REAL x, REAL cy, REAL h, Color c) {
+    Font f(g_ffSemi, h * 0.62f, g_semiStyle, UnitPixel), f2(g_ffSemi, h * 0.48f, g_semiStyle, UnitPixel);
+    drawTextIn(g, L"z", &f2, c, RectF(x, cy - h * 0.25f, h, h * 0.6f));
+    drawTextIn(g, L"z", &f2, c, RectF(x + h * 0.32f, cy - h * 0.42f, h, h * 0.6f));
+    drawTextIn(g, L"z", &f, c, RectF(x + h * 0.62f, cy - h * 0.62f, h, h * 0.7f));
+}
+
+// ---------- бездействие ----------
+// Мышь/клавиатура - GetLastInputInfo; геймпад Windows не учитывает, поэтому смотрим XInput отдельно.
+typedef DWORD(WINAPI* XInputGetState_t)(DWORD, void*);
+static ULONGLONG g_lastActive = 0;
+static void idleTick() {
+    ULONGLONG now = GetTickCount64();
+    if (!g_lastActive) g_lastActive = now;
+    LASTINPUTINFO li = {sizeof(li), 0};
+    if (GetLastInputInfo(&li)) {
+        ULONGLONG t = now - (DWORD)(GetTickCount() - li.dwTime);
+        if (t > g_lastActive) g_lastActive = t;
+    }
+    static XInputGetState_t xget = nullptr;
+    static bool tried = false;
+    static DWORD lastPkt[4];
+    if (!tried) {
+        tried = true;
+        HMODULE m = LoadLibraryW(L"xinput1_4.dll");
+        if (!m) m = LoadLibraryW(L"xinput9_1_0.dll");
+        if (m) xget = (XInputGetState_t)GetProcAddress(m, "XInputGetState");
+    }
+    if (xget)
+        for (DWORD i = 0; i < 4; ++i) {
+            struct { DWORD pkt; BYTE pad[12]; } st = {};
+            if (xget(i, &st) == 0) {
+                if (lastPkt[i] && st.pkt != lastPkt[i]) g_lastActive = now;
+                lastPkt[i] = st.pkt;
+            }
+        }
+    LONG idle = now - g_lastActive > 5 * 60000ULL ? 1 : 0;
+    if (InterlockedExchange(&g_idle, idle) != idle) {
+        logLine(L"бездействие: %ls", idle ? L"да" : L"нет");
+        if (g_accEvt) SetEvent(g_accEvt);  // сразу сообщить друзьям
+    }
+}
+
+// вход или привязка: открыть браузер и ждать подтверждения
+static void accBrowserFlow(const std::wstring& p, bool link) {
+    InterlockedExchange(&g_accCancel, 0);
+    InterlockedExchange(&g_accLogging, 1);
+    g_accPendingP = p;
+    accNotify();
+    std::string body = std::string("{\"mode\":\"") + (link ? "link" : "login") + "\",\"p\":\"" + u8(p) + "\",\"k\":\"" + jEsc(g_profNick) +
+                       "\",\"d\":\"" + u8(g_deviceId) + "\",\"id\":\"" + u8(g_statsId) + "\"}";
+    std::string r;
+    int code = apiCall(L"POST", L"/a/auth/start", body, &r, link);
+    JV j;
+    jParseUtf8(r, j);
+    std::wstring err = j[L"err"].str(), url = j[L"url"].str(), pc = j[L"code"].str();
+    if (code == 0) err = T(L"Нет связи с сервером Lockstep");
+    bool urlOk = url.compare(0, 8, L"https://") == 0 || url.compare(0, 7, L"http://") == 0;
+    if (!err.empty() || !urlOk || pc.size() != 32) {
+        if (err.empty()) err = T(L"Сервер не начал вход, попробуйте позже");
+        InterlockedExchange(&g_accLogging, 0);
+        accSetMsg(err.c_str(), true);
+        return;
+    }
+    ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    logLine(L"аккаунт: %ls через %ls - открыт браузер", link ? L"привязка" : L"вход", p.c_str());
+    std::string pb = "{\"code\":\"" + u8(pc) + "\"}";
+    ULONGLONG t0 = GetTickCount64();
+    while (!g_accCancel && GetTickCount64() - t0 < 10 * 60 * 1000) {
+        Sleep(2000);
+        if (g_accCancel) break;
+        std::string pr;
+        int c2 = apiCall(L"POST", L"/a/auth/poll", pb, &pr, false);
+        if (c2 != 200) continue;
+        JV pj;
+        if (!jParseUtf8(pr, pj)) continue;
+        std::wstring st = pj[L"st"].str();
+        if (st == L"wait") continue;
+        if (st == L"err") {
+            InterlockedExchange(&g_accLogging, 0);
+            accSetMsg(pj[L"err"].str().c_str(), true);
+            return;
+        }
+        if (st == L"ok") {
+            if (!link) {
+                std::wstring tk = pj[L"token"].str();
+                if (tk.size() != 64) break;
+                for (int i = 0; i < 64; ++i) g_accTok[i] = (char)tk[i];
+                g_accTok[64] = 0;
+                accSaveToken();
+                logLine(L"аккаунт: вход выполнен");
+            }
+            accFetchMe();
+            accHeartbeat();
+            accFetchSuggest();
+            InterlockedExchange(&g_accLogging, 0);
+            if (!link) PostMessageW(g_hwnd, WM_ACC_UPDATE, 1, 0);  // 1 - сверить ник программы с ником аккаунта
+            wchar_t m[160];
+            if (link) swprintf(m, 160, T(L"%ls привязан"), p == L"youtube" ? L"YouTube" : p == L"twitch" ? L"Twitch" : p == L"telegram" ? L"Telegram" : p == L"discord" ? L"Discord" : L"Steam");
+            else wcscpy(m, T(L"Вход выполнен"));
+            accSetMsg(m, false);
+            return;
+        }
+    }
+    InterlockedExchange(&g_accLogging, 0);
+    if (!g_accCancel) accSetMsg(L"Время входа истекло, попробуйте еще раз", true);
+    else accNotify();
+}
+
+static void accSimple(const wchar_t* path, const std::string& body, bool refreshMe) {
+    std::string r;
+    int code = apiCall(L"POST", path, body, &r);
+    if (!accCheckAuth(code)) return;
+    JV j;
+    jParseUtf8(r, j);
+    std::wstring err = j[L"err"].str(), msg = j[L"msg"].str();
+    if (code == 0) accSetMsg(L"Нет связи с сервером Lockstep", true);
+    else if (!err.empty()) accSetMsg(err.c_str(), true);
+    else if (!msg.empty()) accSetMsg(msg.c_str(), false);
+    if (refreshMe) accFetchMe();
+    accHeartbeat();
+    if (wcsstr(path, L"/friends")) accFetchSuggest();
+    accNotify();
+}
+
+static void raidWake();
+static DWORD WINAPI accThread(LPVOID) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (accLoggedIn()) {
+        accFetchMe();
+        accHeartbeat();
+        accFetchSuggest();
+        accNotify();
+        PostMessageW(g_hwnd, WM_ACC_UPDATE, 1, 0);
+    }
+    for (;;) {
+        // частота: панель друзей поверх игры видна - раз в секунду (статусы и минуты в рейде почти сразу);
+        // окно друзей открыто - 10 с; просто игра запущена - 60 с; иначе - 2 мин ("в сети" на сервере - 3 минуты)
+        bool strip = g_frStrip && IsWindowVisible(g_frStrip);
+        DWORD wait = strip ? 1000 : g_frWnd ? 10000 : (g_gameOn ? 60000 : 120000);
+        WaitForSingleObject(g_accEvt, wait);
+        for (;;) {
+            std::function<void()> job;
+            accLock();
+            if (!g_accJobs.empty()) { job = std::move(g_accJobs.front()); g_accJobs.pop_front(); }
+            accUnlock();
+            if (!job) break;
+            job();
+        }
+        if (accLoggedIn() && GetTickCount64() - g_accLastHb > (strip ? 900u : 4000u)) {
+            accHeartbeat();
+            accNotify();
+        }
+        if (accLoggedIn()) avFetchMissing();
+    }
+    return 0;
+}
+
+// ---------- сверка рейда: поиск окна игры ----------
+static BOOL CALLBACK findGameProc(HWND h, LPARAM lp) {
+    if (!IsWindowVisible(h)) return TRUE;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid == GetCurrentProcessId()) return TRUE;
+    wchar_t title[128];
+    if (GetWindow(h, GW_OWNER)) return TRUE;
+    RECT rc;
+    if (!GetWindowRect(h, &rc) || rc.right - rc.left < 400 || rc.bottom - rc.top < 300) return TRUE;
+    // по процессу: PioneerGame*.exe / ArcRaiders.exe - заголовок окна у игры может быть любым
+    {
+        bool byProc = false;
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (p) {
+            wchar_t path[MAX_PATH];
+            DWORD n = MAX_PATH;
+            if (QueryFullProcessImageNameW(p, 0, path, &n)) {
+                const wchar_t* f = wcsrchr(path, L'\\');
+                f = f ? f + 1 : path;
+                byProc = _wcsnicmp(f, L"PioneerGame", 11) == 0 || _wcsicmp(f, L"ArcRaiders.exe") == 0;
+            }
+            CloseHandle(p);
+        }
+        if (byProc) { *(HWND*)lp = h; return FALSE; }
+    }
+    if (!GetWindowTextW(h, title, 128)) return TRUE;
+    CharUpperW(title);
+    if (wcsstr(title, L"ARC RAIDERS") && !wcsstr(title, L"LOCKSTEP")) {
+        wchar_t cls[64] = L"";
+        GetClassNameW(h, cls, 64);
+        // браузер с вкладкой про игру - не игра
+        if (!wcscmp(cls, L"Chrome_WidgetWin_1") || !wcscmp(cls, L"MozillaWindowClass")) return TRUE;
+        *(HWND*)lp = h;
+        return FALSE;
+    }
+    return TRUE;
+}
+static HWND findGameWindow() {
+    HWND h = nullptr;
+    EnumWindows(findGameProc, (LPARAM)&h);
+    if (!h) {
+        HWND s = g_gameWndSeen;
+        if (s && IsWindow(s)) h = s;
+    }
+    // в лог - один раз при смене окна, чтобы было видно, что нашлось
+    static HWND logged = (HWND)-1;
+    if (h != logged) {
+        logged = h;
+        wchar_t t[128] = L"";
+        if (h) GetWindowTextW(h, t, 128);
+        logLine(L"сверка рейда: окно игры %ls", h ? t : L"не найдено");
+    }
+    return h;
+}
+
