@@ -1134,6 +1134,16 @@ static void cdFollowLeader() {
 }
 static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
     const Pal& P = pal();
+    // оформление: раздел «Обратный отсчёт» во «Внешнем виде»; не настроенное - как у таймера
+    auto fontOf = [](int e) { int t = elTwin(e); return lookIsDefault(e) && t >= 0 && t < E_TEXT_COUNT ? oFont[t] : oFont[e]; };
+    Font* fDig = fontOf(E_CD_DIGITS);
+    Font* fTen = fontOf(E_CD_TENTHS);
+    static Font* cellFor = nullptr;
+    static REAL cell = 0;
+    if (cellFor != fDig) {  // ширина ячейки цифры - по самой широкой, чтобы цифры не прыгали
+        cellFor = fDig; cell = 0;
+        for (wchar_t ch = L'0'; ch <= L'9'; ++ch) { wchar_t c2[2] = {ch, 0}; cell = max(cell, textW(g, c2, fDig)); }
+    }
     GState G; bool in;
     accLock(); in = g_grp.in; if (in) G = g_grp; accUnlock();
     int sec = in ? max(1, G.cd ? G.cd : 10) : cdSoloSec();
@@ -1149,7 +1159,8 @@ static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
     int whole = (int)ceil(show - 1e-6);
     if (running) whole = (int)(show);
     int tenth = running ? min(9, (int)((show - (int)show) * 10.0)) : 0;
-    Color dc = done ? lookColor(E_GO) : running && show <= 5.0 ? lookColor(E_WARN) : running ? lookColor(E_DIGITS) : withA(lookColor(E_DIGITS), 150);
+    Color cGo = lookColor(E_CD_GO), cWarn = lookColor(E_CD_WARN), cDig = lookColor(E_CD_DIGITS);
+    Color dc = done ? cGo : running && show <= 5.0 ? cWarn : running ? cDig : withA(cDig, 150);
     // сигналы: 3 коротких на последних секундах и длинный на нуле
     int curSec = running ? (int)ceil(show) : done ? 0 : -1;
     if (curSec != g_cdLastSec) {
@@ -1162,22 +1173,23 @@ static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
     if (whole >= 100) swprintf(ds, 16, L"%d:%02d", whole / 60, whole % 60); else swprintf(ds, 16, L"%02d", whole);
     swprintf(ts, 4, L".%d", tenth);
     REAL dw = 0;
-    for (wchar_t* p = ds; *p; ++p) dw += *p == L':' ? textW(g, L":", oFont[E_DIGITS]) : g_digCell;
-    REAL tenW = textW(g, ts, oFont[E_TENTHS]), gap = X(3);
+    for (wchar_t* p = ds; *p; ++p) dw += *p == L':' ? textW(g, L":", fDig) : cell;
+    REAL tenW = textW(g, ts, fTen), gap = X(3);
     REAL x0 = (W - (dw + gap + tenW)) / 2, baseline = X(80) + hy, x = x0;
     for (wchar_t* p = ds; *p; ++p) {
         wchar_t ch[2] = {*p, 0};
-        REAL cell = *p == L':' ? textW(g, L":", oFont[E_DIGITS]) : g_digCell;
-        REAL cw = textW(g, ch, oFont[E_DIGITS]);
-        drawTextBaseline(g, ch, oFont[E_DIGITS], dc, x + (cell - cw) / 2, baseline);
-        x += cell;
+        REAL cl2 = *p == L':' ? textW(g, L":", fDig) : cell;
+        REAL cw = textW(g, ch, fDig);
+        drawTextBaseline(g, ch, fDig, dc, x + (cl2 - cw) / 2, baseline);
+        x += cl2;
     }
-    drawTextBaseline(g, ts, oFont[E_TENTHS], withA(lookColor(E_TENTHS), running ? 255 : 120), x + gap, baseline);
+    Color cTen = lookColor(E_CD_TENTHS);
+    drawTextBaseline(g, ts, fTen, withA(cTen, (BYTE)(cTen.GetA() * (running ? 1.0f : 0.47f))), x + gap, baseline);
     // полоса: сколько осталось
     RectF track(X(20), X(88) + hy, W - X(40), X(4));
-    fillRound(g, lookColor(E_TRACK), track, track.Height / 2);
+    fillRound(g, lookColor(E_CD_TRACK), track, track.Height / 2);
     REAL fr = running ? (REAL)(left / (sec * 1000.0)) : done ? 0 : 1;
-    if (fr > 0.003f) fillRound(g, done ? lookColor(E_GO) : running && show <= 5 ? lookColor(E_WARN) : lookColor(E_BAR), RectF(track.X, track.Y, track.Width * fr, track.Height), track.Height / 2);
+    if (fr > 0.003f) fillRound(g, done ? cGo : running && show <= 5 ? cWarn : lookColor(E_CD_BAR), RectF(track.X, track.Y, track.Width * fr, track.Height), track.Height / 2);
     // нижняя строка: кто ведет и что нажать
     wchar_t st[160];
     Color sc = P.muted;
@@ -1189,17 +1201,17 @@ static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
         bool lead = G.lead == G.me;
         if (waiting) { swprintf(st, 160, T(L"Запуск...")); sc = P.accent; }
         else if (running) swprintf(st, 160, T(L"Отсчёт группы · %ls"), ln.c_str());
-        else if (done) { swprintf(st, 160, T(L"Старт!")); sc = lookColor(E_GO); }
+        else if (done) { swprintf(st, 160, T(L"Старт!")); sc = cGo; }
         else if (lead) swprintf(st, 160, hk[0] ? T(L"Вы лидер · %ls - старт") : T(L"Вы лидер · старт в окне группы"), hk);
         else swprintf(st, 160, T(L"Ждём старта от лидера · %ls"), ln.c_str());
     } else {
         if (waiting) { swprintf(st, 160, T(L"Запуск...")); sc = P.accent; }
         else if (running) swprintf(st, 160, T(L"Обратный отсчёт · %d с"), sec);
-        else if (done) { swprintf(st, 160, T(L"Старт!")); sc = lookColor(E_GO); }
+        else if (done) { swprintf(st, 160, T(L"Старт!")); sc = cGo; }
         else swprintf(st, 160, hk[0] ? T(L"Обратный отсчёт · %ls - старт") : T(L"Обратный отсчёт"), hk);
     }
     REAL pillY = track.GetBottom() + X(8);
-    Font sf(g_ffUI, X(10.5f), FontStyleRegular, UnitPixel);
-    drawTextFit(g, st, &sf, sc, RectF(X(14), pillY, W - X(28), X(14)), 1);
+    if (g_look[E_CD_STATUS].hasColor) sc = lookColor(E_CD_STATUS);  // свой цвет строки - вместо цвета по смыслу
+    drawTextFit(g, st, oFont[E_CD_STATUS], sc, RectF(X(14), pillY, W - X(28), X(16)), 1);
     if (waiting || running || done || g_cdFadeT0) g_animActive = true;  // перерисовка каждый кадр, пока идет
 }

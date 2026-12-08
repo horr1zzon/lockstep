@@ -825,12 +825,14 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_AUTO: g_pend.autostart = !g_pend.autostart; break;
     case W_LOOKSEC0:
     case W_LOOKSEC1:
-    case W_LOOKSEC2: {
+    case W_LOOKSEC2:
+    case W_LOOKSEC3: {
         int sec = id - W_LOOKSEC0;
         g_lookSec = g_lookSec == sec ? -1 : sec;  // повторное нажатие - свернуть
-        if (g_lookSec >= 0 && elSec(g_selEl) != g_lookSec) selectElement(g_lookSec == 2 ? E_FL_NICK : g_lookSec == 1 ? E_FR_NICK : E_HINT);
+        if (g_lookSec >= 0 && elSec(g_selEl) != g_lookSec) selectElement(g_lookSec == 3 ? E_CD_DIGITS : g_lookSec == 2 ? E_FL_NICK : g_lookSec == 1 ? E_FR_NICK : E_HINT);
         if (g_lookSec == 1 && !friendsPanelWnd()) setMsg(L"Оверлей друзей сейчас скрыт - покажите его, чтобы видеть изменения");
         if (g_lookSec == 2) setMsg(L"Изменения видны в окне \"Друзья\"");
+        if (g_lookSec == 3 && !g_cdShow) setMsg(L"Изменения видны на экране обратного отсчёта - переключите оверлей на отсчёт");
         InvalidateRect(w, nullptr, FALSE);
         break;
     }

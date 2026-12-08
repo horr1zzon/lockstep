@@ -193,7 +193,7 @@ static void paintOverlay(Graphics& g) {
         fillCircle(g, g_cdShow ? withA(P.accent, 90) : P.card, ccx, gcy, gr);
         g.DrawEllipse(&pen, ccx - gr, gcy - gr, gr * 2, gr * 2);
         {
-            Color ic = g_look[E_FRBTN].hasColor ? lookColor(E_FRBTN) : P.text;
+            Color ic = g_look[E_CD_BTN].hasColor ? lookColor(E_CD_BTN) : g_look[E_FRBTN].hasColor ? lookColor(E_FRBTN) : P.text;
             Pen ip(ic, X(1.3f));
             ip.SetStartCap(LineCapRound); ip.SetEndCap(LineCapRound);
             REAL r = gr * 0.5f, cy2 = gcy + X(1);
@@ -777,7 +777,7 @@ enum {
     W_VOLUME = 380, W_TESTSND, W_FLASH, W_GAMEONLY, W_COMPACT, W_QUICKPOS,
     W_EL0 = 400,
     W_BOLD = 450, W_ITALIC, W_ELSIZE, W_ELRESET, W_CCOPY, W_CPASTE, W_EYE, W_WHEEL, W_VAL, W_ALPHA,
-    W_ALLFONT, W_ALLCOLOR, W_ALLSTYLE, W_COPYSTYLE, W_PASTESTYLE, W_LOOKSEC0, W_LOOKSEC1, W_LOOKSEC2, W_MYSTYLES,
+    W_ALLFONT, W_ALLCOLOR, W_ALLSTYLE, W_COPYSTYLE, W_PASTESTYLE, W_LOOKSEC0, W_LOOKSEC1, W_LOOKSEC2, W_LOOKSEC3, W_MYSTYLES,
     W_SW0 = 500,
     W_PRE0 = 520,
     W_ACC0 = 700,  // вкладка "Аккаунт" (friends.inc): 700..759

@@ -471,11 +471,13 @@ static void pageLook(UI& u) {
     // список элементов: раскрывающиеся разделы - оверлей таймера, оверлей друзей, список друзей
     RectF lc(SF(CX), SF(64), SF(220), SF(508));
     uiCard(u, lc, nullptr, 0, nullptr);
-    static const wchar_t* secs[3] = {L"Оверлей таймера", L"Оверлей друзей", L"Список друзей"};
+    static const wchar_t* secs[LOOK_SECS] = {L"Оверлей таймера", L"Оверлей друзей", L"Список друзей", L"Обратный отсчёт"};
+    static const int secOrder[LOOK_SECS] = {0, 3, 1, 2};  // отсчёт - сразу под таймером (тот же оверлей)
     REAL ly = lc.Y + SF(8);
-    for (int sec = 0; sec < 3; ++sec) {
+    for (int si = 0; si < LOOK_SECS; ++si) {
+        int sec = secOrder[si];
         bool open = g_lookSec == sec;
-        RectF hr(lc.X + SF(8), ly, lc.Width - SF(16), SF(32));
+        RectF hr(lc.X + SF(8), ly, lc.Width - SF(16), SF(30));
         bool hh = uiRegion(u, W_LOOKSEC0 + sec, hr);
         if (u.mode == UI_PAINT) {
             if (open) fillRound(g, withA(P.accent, P.dark ? 28 : 20), hr, SF(7));
@@ -493,7 +495,7 @@ static void pageLook(UI& u) {
                 if (elSec(e) == sec && !isLockedEl(e) && !lookIsDefault(e)) changed = true;
             if (changed) fillCircle(g, P.accent, hr.GetRight() - SF(9), sy, SF(3));
         }
-        ly += SF(36);
+        ly += SF(32);
         if (!open) continue;
         for (int pass = 0; pass < 2; ++pass) {
             if (u.mode == UI_PAINT) drawTextIn(g, pass ? L"ЦВЕТА" : L"ТЕКСТ", sCap, P.muted, RectF(lc.X + SF(18), ly, SF(150), SF(16)));

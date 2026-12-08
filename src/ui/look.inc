@@ -4,9 +4,11 @@
 enum {
     E_TITLE, E_BY, E_HINT, E_DIGITS, E_TENTHS, E_STATUS, E_START,
     E_FR_NICK, E_FR_STAT, E_FR_HEAD,  // оверлей друзей (панель поверх игры)
-    E_FL_NICK, E_FL_STAT, E_FL_HEAD, E_TEXT_COUNT,  // список друзей (окно "Друзья")
+    E_FL_NICK, E_FL_STAT, E_FL_HEAD,  // список друзей (окно "Друзья")
+    E_CD_DIGITS, E_CD_TENTHS, E_CD_STATUS, E_TEXT_COUNT,  // обратный отсчёт (экран оверлея)
     E_BG = E_TEXT_COUNT, E_BORDER, E_BAR, E_TRACK, E_WARN, E_GO, E_ST1, E_ST2, E_ST3, E_ST4, E_GEAR, E_FRBTN,
-    E_FR_BG, E_FR_BORDER, E_FR_SAME, E_FR_KOBORDER, E_FR_KOBG, E_FR_KOHEART, E_FR_HP, E_FR_ARMOR, E_FL_BG, E_FL_SAME, E_COUNT
+    E_FR_BG, E_FR_BORDER, E_FR_SAME, E_FR_KOBORDER, E_FR_KOBG, E_FR_KOHEART, E_FR_HP, E_FR_ARMOR, E_FL_BG, E_FL_SAME,
+    E_CD_BAR, E_CD_TRACK, E_CD_WARN, E_CD_GO, E_CD_BTN, E_COUNT
 };
 
 struct ElemDef {
@@ -38,6 +40,9 @@ static const ElemDef ELEM[E_COUNT] = {
     {L"flstatus", L"Статусы", nullptr, 12, 0, 0,
      L"Статус под ником в окне \"Друзья\". Без своего цвета окрашен по статусу: зеленый - в игре, синий - в сети, серый - не в сети."},
     {L"flhead", L"Заголовки групп", nullptr, 12, 1, 0, L"Названия групп в окне \"Друзья\": \"ИЗБРАННЫЕ\", \"В ИГРЕ\", \"В СЕТИ\" и т.д."},
+    {L"cddigits", L"Секунды", nullptr, 54, 1, 1, L"Большие цифры обратного отсчёта. Пока не настроены - как у таймера."},
+    {L"cdtenths", L"Десятые доли", nullptr, 21, 1, 1, L"Десятые доли секунды справа. Пока не настроены - как у таймера."},
+    {L"cdstatus", L"Строка состояния", nullptr, 10.5f, 0, 0, L"Строка под полосой: кто ведёт отсчёт, \"Запуск...\", \"Старт!\" и сочетание для старта."},
     {L"bg", L"Фон", nullptr, 0, 0, 0, L"Цвет фона карточки. Прозрачность фона - ползунком справа от круга."},
     {L"border", L"Рамка", nullptr, 0, 0, 0, L"Рамка вокруг оверлея таймера. Когда оверлей откреплен, она толще - так видно режим."},
     {L"bar", L"Полоса минуты", nullptr, 0, 0, 0, L"Заполнение полосы прогресса минуты."},
@@ -60,12 +65,29 @@ static const ElemDef ELEM[E_COUNT] = {
     {L"frarmor", L"Броня", nullptr, 0, 0, 0, L"Блоки брони друга в одном рейде с вами: 4, 7 или 9 - смотря какой щит надет."},
     {L"flbg", L"Фон окна", nullptr, 0, 0, 0, L"Фон окна \"Друзья\". Без своего цвета - как у всей программы."},
     {L"flsame", L"\"Играет с тобой\"", nullptr, 0, 0, 0, L"Подсветка друга, который в одном рейде с вами (по умолчанию золотая)."},
+    {L"cdbar", L"Полоса отсчёта", nullptr, 0, 0, 0, L"Заполнение полосы - сколько осталось. Пока не настроена - как полоса минуты у таймера."},
+    {L"cdtrack", L"Дорожка полосы", nullptr, 0, 0, 0, L"Фон под полосой отсчёта. Пока не настроена - как у таймера."},
+    {L"cdwarn", L"Цвет \"готовься\"", nullptr, 0, 0, 0, L"Цвет цифр и полосы на последних 5 секундах. Пока не настроен - как у таймера."},
+    {L"cdgo", L"Цвет \"старт\"", nullptr, 0, 0, 0, L"Цвет нуля, полосы и надписи \"Старт!\". Пока не настроен - как \"жми\" у таймера."},
+    {L"cdbtn", L"Кнопка отсчёта", nullptr, 0, 0, 0, L"Значок-секундомер на оверлее - переключает таймер и обратный отсчёт. Виден, когда оверлей откреплён."},
 };
-// раздел настройки элемента: 0 - оверлей таймера, 1 - оверлей друзей (панель поверх игры), 2 - список друзей (окно)
+// раздел настройки элемента: 0 - оверлей таймера, 1 - оверлей друзей (панель поверх игры), 2 - список друзей (окно),
+// 3 - обратный отсчёт
+static const int LOOK_SECS = 4;
 static int elSec(int e) {
+    if ((e >= E_CD_DIGITS && e <= E_CD_STATUS) || (e >= E_CD_BAR && e <= E_CD_BTN)) return 3;
     if ((e >= E_FR_NICK && e <= E_FR_HEAD) || (e >= E_FR_BG && e <= E_FR_ARMOR)) return 1;
-    if ((e >= E_FL_NICK && e <= E_FL_HEAD) || e >= E_FL_BG) return 2;
+    if ((e >= E_FL_NICK && e <= E_FL_HEAD) || e == E_FL_BG || e == E_FL_SAME) return 2;
     return 0;
+}
+
+// точное соответствие элементов таймера и обратного отсчёта (одинаковые по смыслу): перенос кода стиля
+// между этими разделами идет по ним, а не по общим ролям, и ненастроенный элемент отсчёта выглядит как у таймера
+static int elTwin(int e) {
+    static const int P[][2] = {{E_DIGITS, E_CD_DIGITS}, {E_TENTHS, E_CD_TENTHS}, {E_START, E_CD_STATUS}, {E_BAR, E_CD_BAR},
+                               {E_TRACK, E_CD_TRACK}, {E_WARN, E_CD_WARN}, {E_GO, E_CD_GO}, {E_FRBTN, E_CD_BTN}};
+    for (auto& p : P) { if (p[0] == e) return p[1]; if (p[1] == e) return p[0]; }
+    return -1;
 }
 
 struct Look {
@@ -98,7 +120,9 @@ static bool lookIsDefault(int e) {
     return !l.text[0] && !l.font[0] && l.size == 100 && l.bold == ELEM[e].defBold && !l.italic && !l.hasColor;
 }
 
+static Color lookColor(int e);
 static Color lookDefault(int e) {
+    if (elSec(e) == 3) { int t = elTwin(e); if (t >= 0) return lookColor(t); }  // обратный отсчёт: как у таймера
     const Pal& P = elSec(e) == 2 ? pal() : PAL_DARK;  // оверлеи не зависят от темы, окно "Друзья" - зависит
     switch (e) {
     case E_TITLE: return P.text;
@@ -273,10 +297,11 @@ static void styleToCode(wchar_t* out, size_t n, int sec = -1) {
 // основной текст -> основной текст, второстепенный -> второстепенный, фон -> фон, рамка -> рамка.
 // Переносятся шрифт, размер, жирный/курсив и цвет; сам текст надписей - нет.
 enum { R_NONE, R_MAIN, R_SUB, R_HEAD, R_BG, R_BORDER, R_SAME };
+static bool isTextElem(int e) { return e < E_TEXT_COUNT; }
 static int elRole(int e) {
     switch (e) {
-    case E_DIGITS: case E_TENTHS: case E_FR_NICK: case E_FL_NICK: return R_MAIN;
-    case E_HINT: case E_START: case E_FR_STAT: case E_FL_STAT: return R_SUB;
+    case E_DIGITS: case E_TENTHS: case E_FR_NICK: case E_FL_NICK: case E_CD_DIGITS: case E_CD_TENTHS: return R_MAIN;
+    case E_HINT: case E_START: case E_FR_STAT: case E_FL_STAT: case E_CD_STATUS: return R_SUB;
     case E_FR_HEAD: case E_FL_HEAD: return R_HEAD;
     case E_BG: case E_FR_BG: case E_FL_BG: return R_BG;
     case E_BORDER: case E_FR_BORDER: return R_BORDER;
@@ -285,15 +310,16 @@ static int elRole(int e) {
     return R_NONE;  // название, подпись, статус NTP, полосы, цвета "готовься"/"жми", нокаут - только свои
 }
 static void styleAdapt(const bool* has) {
-    bool secHas[3] = {};
+    bool secHas[LOOK_SECS] = {};
     for (int e = 0; e < E_COUNT; ++e)
         if (has[e] && e != E_TITLE && e != E_BY) secHas[elSec(e)] = true;
     // откуда брать для пустого раздела: оверлей друзей и список друзей похожи - сначала друг из друга
-    static const int pref[3][2] = {{1, 2}, {2, 0}, {1, 0}};
-    for (int t = 0; t < 3; ++t) {
-        if (secHas[t]) continue;
+    // обратный отсчёт без своих настроек и так выглядит как таймер - его не заполняем (иначе перестанет следовать за таймером)
+    static const int pref[LOOK_SECS][3] = {{3, 1, 2}, {2, 0, 3}, {1, 0, 3}, {0, 1, 2}};
+    for (int t = 0; t < LOOK_SECS; ++t) {
+        if (secHas[t] || t == 3) continue;
         int src = -1;
-        for (int i = 0; i < 2 && src < 0; ++i)
+        for (int i = 0; i < 3 && src < 0; ++i)
             if (secHas[pref[t][i]]) src = pref[t][i];
         if (src < 0) continue;
         auto find = [&](int role) {
@@ -302,15 +328,16 @@ static void styleAdapt(const bool* has) {
             return -1;
         };
         for (int e = 0; e < E_COUNT; ++e) {
-            int r = elRole(e);
-            if (elSec(e) != t || r == R_NONE) continue;
-            int from = find(r);
+            int r = elRole(e), tw = elTwin(e);
+            bool twin = tw >= 0 && elSec(tw) == src && has[tw];
+            if (elSec(e) != t || (r == R_NONE && !twin)) continue;
+            int from = twin ? tw : find(r);  // таймер <-> отсчёт: точно своему двойнику
             if (from < 0 && r == R_HEAD) from = find(R_SUB);  // у таймера нет заголовка - берем второстепенный текст
             if (from < 0 && (r == R_HEAD || r == R_SUB)) from = find(R_MAIN);
             if (from < 0) continue;
             const Look& a = g_look[from];
             Look& l = g_look[e];
-            bool text = r == R_MAIN || r == R_SUB || r == R_HEAD;
+            bool text = isTextElem(e);
             if (text) {
                 wcscpy(l.font, a.font);
                 l.size = a.size;
@@ -370,7 +397,7 @@ static int styleFromCode(const wchar_t* code, int targetSec = -1) {
     int srcSec = -1;
     wchar_t* save = nullptr;
     for (wchar_t* line = wcstok_s(plain, L"\n", &save); line; line = wcstok_s(nullptr, L"\n", &save)) {
-        if (!wcsncmp(line, L"#sec\t", 5)) { srcSec = _wtoi(line + 5); if (srcSec < 0 || srcSec > 2) srcSec = -1; continue; }
+        if (!wcsncmp(line, L"#sec\t", 5)) { srcSec = _wtoi(line + 5); if (srcSec < 0 || srcSec >= LOOK_SECS) srcSec = -1; continue; }
         wchar_t* f[7] = {};
         int nf = 0;
         wchar_t* p = line;
@@ -412,12 +439,13 @@ static int styleFromCode(const wchar_t* code, int targetSec = -1) {
     };
     bool any = false;
     for (int e = 0; e < E_COUNT; ++e) {
-        int r = elRole(e);
-        if (elSec(e) != targetSec || r == R_NONE) continue;
-        int from = find(r);
-        if (from < 0 && r == R_HEAD) from = find(R_SUB);  // у таймера нет заголовка - второстепенный текст
+        int r = elRole(e), tw = elTwin(e);
+        bool twin = tw >= 0 && elSec(tw) == srcSec;  // таймер <-> отсчёт: элемент к своему двойнику (секунды к секундам, десятые к десятым)
+        if (elSec(e) != targetSec || (r == R_NONE && !twin)) continue;
+        int from = twin ? (has[tw] ? tw : -1) : find(r);
+        if (!twin && from < 0 && r == R_HEAD) from = find(R_SUB);  // у таймера нет заголовка - второстепенный текст
         if (from < 0) continue;
-        bool text = r == R_MAIN || r == R_SUB || r == R_HEAD;
+        bool text = isTextElem(e);
         Look a = src[from];
         if (!text) { a.font[0] = 0; a.size = 100; a.bold = ELEM[from].defBold; a.italic = 0; }  // у фона/рамки только цвет
         any |= lookTransfer(e, from, a);
