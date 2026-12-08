@@ -247,7 +247,7 @@ th{color:var(--muted);font-weight:600;font-size:12.5px;text-transform:uppercase;
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
 .seg{display:flex;flex-wrap:wrap;gap:6px}.seg a,.seg button{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:6px 13px;font-size:13px;color:#c3cad8;cursor:pointer;font:inherit;font-size:13px}
 .seg a:hover,.seg button:hover{border-color:#3a4659;text-decoration:none}.seg .on{background:#1b3256;border-color:var(--acc);color:#fff}.seg em{font-style:normal;color:var(--dim);margin-left:4px}.seg .on em{color:#b9d6ff}
-input.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--text);font:inherit;font-size:14px;min-width:320px;outline:none}input.q:focus{border-color:var(--acc)}
+select.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;color:var(--text);font:inherit;font-size:14px;outline:none;cursor:pointer}input.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--text);font:inherit;font-size:14px;min-width:320px;outline:none}input.q:focus{border-color:var(--acc)}
 .btn{background:var(--card2);border:1px solid var(--line);color:#d6dce8;border-radius:9px;padding:6px 11px;font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .btn:hover{border-color:#3a4659;color:#fff}.btn.pri{background:var(--acc);border-color:var(--acc);color:#081018;font-weight:650}.btn.ok{color:#7be3a3}.btn.danger{color:#ff9aa2}.btn.danger:hover{border-color:#6b2b33}
 .btn.star{font-size:17px;padding:3px 9px;line-height:1.2;color:#6f7a8f}.btn.star.on{color:#ffc83d;border-color:#5a4a1d;background:#2a2412}
@@ -294,8 +294,11 @@ async function banAct(u,a){let body={u,a};
  else if(!confirm("Снять блокировку?"))return;
  const r=await fetch("/stats/ban?key="+encodeURIComponent(KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
  if(!r.ok){toast("Ошибка: "+r.status);return}toast(a==="ban"?"Заблокирован":"Блокировка снята");setTimeout(()=>location.reload(),500)}
-function filterUsers(){const q=(document.getElementById("uq")||{}).value?.toLowerCase()||"",f=document.body.dataset.uf||"all";let n=0;
- document.querySelectorAll("tr[data-u]").forEach(tr=>{const ok=(f==="all"||tr.dataset.f.split(" ").includes(f))&&(!q||tr.dataset.s.includes(q));tr.style.display=ok?"":"none";n+=ok});
+function filterUsers(){const g=id=>(document.getElementById(id)||{}).value||"",q=g("uq").toLowerCase(),f=document.body.dataset.uf||"all",
+ ver=g("uver"),cc=g("ucc"),per=g("uper"),now=Date.now(),D=86400000;let n=0;
+ document.querySelectorAll("tr[data-u]").forEach(tr=>{let ok=(f==="all"||tr.dataset.f.split(" ").includes(f))&&(!q||tr.dataset.s.includes(q))&&(!ver||tr.dataset.ver===ver)&&(!cc||tr.dataset.cc===cc);
+  if(ok&&per){const days=+per.slice(1),t=+(per[0]==="a"?tr.dataset.last:tr.dataset.first);ok=now-t<=days*D}
+  tr.style.display=ok?"":"none";n+=ok});
  const c=document.getElementById("ushown");if(c)c.textContent=n}
 // сортировка таблиц class="srt": клик по заголовку - сначала от большего к меньшему, повторный - наоборот.
 // Значение ячейки - data-v (число или строка), иначе текст.
@@ -436,14 +439,24 @@ async function handleUsers(req, env) {
   const k = encodeURIComponent(key);
   const n = f => users.filter(f).length;
   const flags = u => [u.state, u.active ? "inst" : "", u.noNick ? "nonick" : "nick", u.sandbox ? "vm" : "real", u.banned ? "ban" : ""].filter(Boolean).join(" ");
-  const table = users.map(u => `<tr class="lnk ${u.active ? "" : "off"}" data-u data-f="${flags(u)}" data-s="${esc(((u.nick || "") + " " + (u.name || "") + " " + (u.country || "") + " " + (u.version || "") + " " + (u.gpu || "") + " " + (u.cpu || "") + " " + (u.ip || "") + " " + (u.city || "") + " " + (u.org || "")).toLowerCase())}"
+  const table = users.map(u => `<tr class="lnk ${u.active ? "" : "off"}" data-u data-f="${flags(u)}" data-ver="${esc(u.version || "")}" data-cc="${esc(u.country || "")}" data-first="${u.first || 0}" data-last="${u.last || 0}" data-s="${esc(((u.nick || "") + " " + (u.name || "") + " " + (u.country || "") + " " + (u.version || "") + " " + (u.gpu || "") + " " + (u.cpu || "") + " " + (u.ip || "") + " " + (u.city || "") + " " + (u.org || "")).toLowerCase())}"
  onclick="location.href='/stats/u?key=${k}&u=${u.uid}'"><td><a href="/stats/u?key=${k}&u=${u.uid}">${esc(u.nick || "-")}</a>${userTags(u)}</td><td>${esc(u.name || "-")}</td>
 <td data-v="${verNum(u.version)}">${esc(u.version || "")}</td><td title="${esc([u.city, u.region, u.org].filter(Boolean).join(", "))}">${esc(u.country || "")}${u.city ? ' <span class="s">' + esc(u.city) + "</span>" : ""}</td><td data-v="${u.first || 0}">${fmt(u.first)}</td><td data-v="${u.last || 0}" title="${fmt(u.last)}">${ago(u.last, now)}</td><td data-v="${u.starts || 0}">${u.installs.length} / ${u.starts}</td><td data-v="${u.state === "online" ? 3 : u.state === "removed" ? 1 : 2}">${statusCell(u)}</td></tr>`).join("");
+  // варианты для выпадающих списков: значение (число пользователей), по убыванию версии / по алфавиту
+  const optsOf = (vals, key) => {
+    const cnt = {};
+    for (const v of vals) if (v) cnt[v] = (cnt[v] || 0) + 1;
+    return Object.keys(cnt).sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; })
+      .map(v => `<option value="${esc(v)}">${esc(v)} (${cnt[v]})</option>`).join("");
+  };
   const b = (f, label, cnt, on) => `<button class="${on ? "on" : ""}" onclick="uf('${f}',this)">${label}<em>${cnt}</em></button>`;
   return page("Lockstep - пользователи", `<h1>Пользователи</h1>
 <div class="sub">Нажмите на строку, чтобы открыть компьютер, установки и журнал. «В сети» - программа запущена сейчас (версия 2.4.0+). «Установлена» - старая версия, она не сообщает, запущена ли программа.</div>
 <div class="tools"><div class="seg" id="ufl">${b("all", "Все", users.length, 1)}${b("online", "В сети", n(u => u.online))}${b("inst", "Установлена", n(u => u.active))}
 ${b("removed", "Удалили", n(u => !u.active))}${b("nonick", "Без никнейма", n(u => u.noNick))}${b("vm", "Проверки антивирусом", n(u => u.sandbox))}${b("ban", "Заблокированы", n(u => u.banned))}</div>
+<select class="q" id="uver" onchange="filterUsers()" style="min-width:0;width:auto"><option value="">Все версии</option>${optsOf(users.map(u => u.version || ""), v => -verNum(v))}</select>
+<select class="q" id="ucc" onchange="filterUsers()" style="min-width:0;width:auto"><option value="">Все страны</option>${optsOf(users.map(u => u.country || ""), c => c)}</select>
+<select class="q" id="uper" onchange="filterUsers()" style="min-width:0;width:auto"><option value="">За всё время</option><option value="a1">Активны за сутки</option><option value="a7">Активны за 7 дней</option><option value="a30">Активны за 30 дней</option><option value="n7">Новые за 7 дней</option><option value="n30">Новые за 30 дней</option></select>
 <input class="q" id="uq" placeholder="Поиск: ник, имя, город, IP, провайдер, видеокарта..." oninput="filterUsers()"><span class="s">показано: <span id="ushown">${users.length}</span></span></div>
 <div class="p" style="overflow-x:auto;padding:6px 8px"><table class="srt"><tr><th title="Нажмите, чтобы отсортировать">Никнейм</th><th>Имя</th><th>Версия</th><th>Страна</th><th>Впервые</th><th>Активность</th><th title="Установок / запусков">Уст. / запусков</th><th>Статус</th></tr>
 ${table || '<tr><td colspan="8" class="s">пока нет данных</td></tr>'}</table></div>`, { key, tab: "users", unread: (await navCounts(db)).n });
