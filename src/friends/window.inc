@@ -19,8 +19,10 @@ static std::wstring g_frHotArg;
 static REAL g_frViewH = 300;
 static ULONGLONG g_frConfirmAt = 0;
 static std::wstring g_frConfirmId;
+void grpShow();
+static void grpShowSettings(bool create);
 enum { FA_NONE, FA_CLOSE, FA_TAB0, FA_TAB1, FA_LOGIN_STEAM, FA_LOGIN_DISCORD, FA_CANCEL, FA_ADD, FA_ACCEPT, FA_DECLINE, FA_REMOVE, FA_CANCELREQ,
-       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL };
+       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP };
 struct FrHit { RectF r; int act; std::wstring arg; };
 static std::vector<FrHit> g_frHits;
 static const wchar_t* PROV[5] = {L"steam", L"discord", L"telegram", L"twitch", L"youtube"};
@@ -700,7 +702,7 @@ static void frLayout(Graphics* g) {
     y += FS(56);
 
     // список: прокручиваемая область
-    REAL listTop = y, listBot = FS(FR_H) - FS(14);
+    REAL listTop = y, listBot = FS(FR_H) - FS(14) - FS(50);  // снизу - кнопка группы
     g_frViewH = listBot - listTop;
     if (g) {
         Region clip(RectF(0, listTop, W0, listBot - listTop));
@@ -931,6 +933,18 @@ static void frLayout(Graphics* g) {
     }
     g_frContentH = (int)(ly + g_frScroll - listTop);
     if (g) g->ResetClip();
+    {  // кнопка группы: создать / открыть (с числом непрочитанных)
+        RectF gb(pad, listBot + FS(8), W, FS(38));
+        frHit(gb, FA_GROUP);
+        if (g) {
+            bool in; accLock(); in = g_grp.in; accUnlock();
+            premiumBtn(*g, P, gb, FS(10), in ? 1 : 0, frIsHot(FA_GROUP) ? 1.0f : 0.0f);
+            Font fg(g_ffSemi, FS(13), g_semiStyle, UnitPixel);
+            std::wstring t = in ? T(L"Открыть группу") : T(L"Создать группу");
+            if (in && g_grpUnread) t += L"  ·  " + std::to_wstring(g_grpUnread);
+            drawTextIn(*g, t.c_str(), &fg, CARBON_TEXT, gb, 1);
+        }
+    }
     // полоса прокрутки
     REAL viewH = listBot - listTop;
     if (g && g_frContentH > viewH) {
@@ -958,6 +972,8 @@ static void frLayout(Graphics* g) {
 
 // ---------- свои всплывающие меню и подтверждения в стиле программы ----------
 struct PopItem { std::wstring text; wchar_t icon = 0; bool danger = false, disabled = false, sep = false; };
+static void grpFriendMenuItems(const FrRow& r, std::vector<PopItem>& items, std::vector<int>& codes);
+static void grpFriendMenuDo(const FrRow& r, int code);
 static struct {
     int kind = 0;  // 1 меню, 2 подтверждение
     std::vector<PopItem> items;
@@ -1265,7 +1281,13 @@ static void frFriendMenu(const std::wstring& id) {
     items[M_REMOVE].text = T(L"Удалить из друзей");
     items[M_REMOVE].icon = 0xE74D;
     items[M_REMOVE].danger = true;
+    std::vector<PopItem> gi; std::vector<int> gc;  // группа: пригласить / запрет приглашать меня
+    grpFriendMenuItems(r, gi, gc);
+    items.insert(items.begin() + M_SEP, gi.begin(), gi.end());
+    int gN = (int)gi.size();
     int c = appMenu(g_frWnd, items);
+    if (c >= M_SEP && c < M_SEP + gN) { grpFriendMenuDo(r, gc[c - M_SEP]); frRepaint(); return; }
+    if (c >= M_SEP + gN) c -= gN;
     g_frHot = -1;
     g_frHotAct = 0;
     g_frHotArg.clear();
@@ -1450,6 +1472,7 @@ static void frClick(int idx) {
     case FA_ROW: break;  // нажатие на строку ничего не делает - профиль только по аватарке
     case FA_FAVHINT: g_frFavHint = false; frCfgSave(); break;
     case FA_MIN: ShowWindow(g_frWnd, SW_MINIMIZE); return;
+    case FA_GROUP: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else grpShowSettings(true); return; }
     case FA_MAX: frToggleMax(); return;
     case FA_PROFBACK: g_frProfId.clear(); g_frScroll = 0; break;
     case FA_COPYNICK: frCopyText(h.arg); break;

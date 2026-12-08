@@ -356,12 +356,93 @@ static void accFetchMe() {
     accUnlock();
 }
 
+// ---- группы (docs/GROUPS.md): состояние с сервера, разбирается в accHeartbeat; окна - friends/group.inc
+enum { WM_GRP_UPDATE = WM_APP + 42, WM_GRP_RESULT = WM_APP + 43 };
+struct GMem : FrRow { int rd = 0, ld = 0, me = 0; };
+struct GMsg { long long id = 0; double at = 0; std::wstring from, nick, txt; int sys = 0; long long reply = 0; std::vector<std::pair<std::wstring, std::vector<std::wstring>>> react; };
+struct GInv { std::wstring gid, name, from, fromId; int n = 0; double exp = 0, sexp = 0; std::vector<GMsg> pv; };
+struct GState {
+    bool in = false;
+    std::wstring id, name, lead, me, code;
+    int inv = 0, chat = 1, ready = 0, max = 0, cd = 10;
+    double cdAt = 0, viewAt = 0, rc = 0, skew = 0;  // skew = время сервера - мое (мс)
+    int view = 0;
+    std::vector<GMem> mem;
+};
+static GState g_grp;                       // под accLock
+static std::vector<GMsg> g_grpMsgs;        // чат (под accLock)
+static long long g_grpLastMsg = 0;          // id последнего полученного сообщения (для gm в сигнале)
+static std::vector<GInv> g_grpInv;          // приглашения мне
+static std::vector<std::wstring> g_grpNotes;  // уведомления (отклонил, расформирована...) - забирает окно группы
+static struct { int all = 0; std::vector<std::wstring> ids, allow; } g_gno;  // мои запреты приглашать
+static volatile LONG g_grpIn = 0;           // состою в группе - сигнал раз в секунду
+static int g_grpUnread = 0;                 // непрочитанные сообщения (окно группы закрыто/не в фокусе)
+static double jnum(const JV& v) { return v.t == 2 || v.t == 1 ? v.n : 0; }
+static GMsg grpMsgOf(const JV& x) {
+    GMsg m;
+    m.id = (long long)jnum(x[L"id"]); m.at = jnum(x[L"at"]); m.from = x[L"from"].str(); m.nick = x[L"nick"].str(); m.txt = x[L"txt"].str();
+    m.sys = x[L"sys"].num(); m.reply = (long long)jnum(x[L"reply"]);
+    const JV& r = x[L"react"];
+    if (r.t == 5) for (auto& p : r.o) { std::vector<std::wstring> who; for (auto& w : p.second.a) who.push_back(w.str()); if (!who.empty()) m.react.push_back({p.first, who}); }
+    return m;
+}
+// вызывается из accHeartbeat под accLock; возвращает true, если что-то поменялось для окон
+static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newMsgs) {
+    newMsgs = 0;
+    const JV& n = j[L"gnote"];
+    for (auto& x : n.a) notesOut.push_back(x.str());
+    g_grpInv.clear();
+    for (auto& x : j[L"ginv"].a) {
+        GInv v; v.gid = x[L"gid"].str(); v.name = x[L"name"].str(); v.from = x[L"from"].str(); v.fromId = x[L"fromId"].str(); v.n = x[L"n"].num();
+        double now = jnum(x[L"now"]); v.sexp = jnum(x[L"exp"]); v.exp = jnum(x[L"exp"]) - now;  // сколько мс осталось
+        v.exp = (double)GetTickCount64() + v.exp;
+        for (auto& m : x[L"pv"].a) { GMsg g; g.nick = m[L"nick"].str(); g.txt = m[L"txt"].str(); g.sys = m[L"sys"].num(); v.pv.push_back(g); }
+        g_grpInv.push_back(v);
+    }
+    const JV& no = j[L"gno"];
+    if (no.t == 5) { g_gno.all = no[L"all"].num(); g_gno.ids.clear(); g_gno.allow.clear(); for (auto& x : no[L"ids"].a) g_gno.ids.push_back(x.str()); for (auto& x : no[L"allow"].a) g_gno.allow.push_back(x.str()); }
+    const JV& g = j[L"grp"];
+    if (g.t != 5) {
+        if (g_grp.in) { g_grp = GState(); g_grpMsgs.clear(); g_grpLastMsg = 0; g_grpUnread = 0; }
+        InterlockedExchange(&g_grpIn, 0);
+        return true;
+    }
+    std::wstring gid = g[L"id"].str();
+    if (gid != g_grp.id) { g_grpMsgs.clear(); g_grpLastMsg = 0; g_grpUnread = 0; }
+    g_grp.in = true; g_grp.id = gid; g_grp.name = g[L"name"].str(); g_grp.lead = g[L"lead"].str(); g_grp.me = g[L"me"].str(); g_grp.code = g[L"code"].str();
+    g_grp.inv = g[L"inv"].num(); g_grp.chat = g[L"chat"].num(); g_grp.ready = g[L"ready"].num(); g_grp.max = g[L"max"].num(); g_grp.cd = g[L"cd"].num();
+    g_grp.cdAt = jnum(g[L"cdAt"]); g_grp.viewAt = jnum(g[L"viewAt"]); g_grp.view = g[L"view"].num(); g_grp.rc = jnum(g[L"rc"]);
+    SYSTEMTIME st; GetSystemTime(&st); FILETIME ft; SystemTimeToFileTime(&st, &ft);
+    double mine = (double)((((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime) / 10000ULL - 11644473600000ULL);
+    g_grp.skew = jnum(g[L"now"]) - mine;
+    std::vector<FrRow> rows;
+    parseRows(g[L"mem"], rows);
+    g_grp.mem.clear();
+    size_t k = 0;
+    for (auto& x : g[L"mem"].a) {
+        if (k >= rows.size()) break;
+        if (x[L"id"].str() != rows[k].id) continue;
+        GMem m; static_cast<FrRow&>(m) = rows[k++];
+        m.rd = x[L"rd"].num(); m.ld = x[L"ld"].num(); m.me = x[L"me"].num();
+        g_grp.mem.push_back(m);
+    }
+    for (auto& x : g[L"msgs"].a) {
+        GMsg m = grpMsgOf(x);
+        bool dup = false;
+        for (auto& o : g_grpMsgs) if (o.id == m.id) { o = m; dup = true; break; }  // реакции обновились
+        if (!dup) { g_grpMsgs.push_back(m); if (!m.sys && m.from != g_grp.me) ++newMsgs; }
+        if (m.id > g_grpLastMsg) g_grpLastMsg = m.id;
+    }
+    if (g_grpMsgs.size() > 200) g_grpMsgs.erase(g_grpMsgs.begin(), g_grpMsgs.end() - 200);
+    InterlockedExchange(&g_grpIn, 1);
+    return true;
+}
 static void accHeartbeat() {
     if (!accLoggedIn()) return;
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
                        ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
                        (g_gameOn && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
-                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\"}";
+                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"gm\":" + std::to_string(g_grpLastMsg) + "}";
     std::string r;
     int code = apiCall(L"POST", L"/a/hb", body, &r);
     g_accOffline = code == 0;
@@ -376,10 +457,15 @@ static void accHeartbeat() {
     parseRows(j[L"friends"], g_fr);
     parseRows(j[L"inc"], g_frIn);
     parseRows(j[L"out"], g_frOut);
+    std::vector<std::wstring> gNotes;
+    int gNew = 0;
+    grpParse(j, gNotes, gNew);
+    for (auto& n : gNotes) g_grpNotes.push_back(n);
     LONG nIn = (LONG)g_frIn.size();
     std::wstring who = nIn ? g_frIn.back().nick : L"";
     accUnlock();
     g_accLastHb = GetTickCount64();
+    if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, (WPARAM)gNew, 0);  // окна групп: перерисовать, приглашения, уведомления
     // уведомления: число на кнопке друзей; новое (после первого сигнала) - пульсация и сообщение в трее
     static bool first = true;
     LONG was = InterlockedExchange(&g_notifN, nIn);
@@ -725,7 +811,9 @@ static DWORD WINAPI accThread(LPVOID) {
         // частота: панель друзей поверх игры видна - раз в секунду (статусы и минуты в рейде почти сразу);
         // окно друзей открыто - 10 с; просто игра запущена - 60 с; иначе - 2 мин ("в сети" на сервере - 3 минуты)
         bool strip = g_frStrip && IsWindowVisible(g_frStrip);
-        DWORD wait = strip ? 1000 : g_frWnd ? 10000 : (g_gameOn ? 60000 : 120000);
+        bool grp = g_grpIn != 0;  // в группе - раз в секунду: чат, готовность, отсчет, приглашения
+        // приглашение в группу живет 1 минуту - в игре сигнал раз в 10 с, в фоне раз в 30 с, чтобы его не пропустить
+        DWORD wait = strip || grp ? 1000 : g_frWnd || g_gameOn ? 10000 : 30000;
         WaitForSingleObject(g_accEvt, wait);
         for (;;) {
             std::function<void()> job;
@@ -735,7 +823,7 @@ static DWORD WINAPI accThread(LPVOID) {
             if (!job) break;
             job();
         }
-        if (accLoggedIn() && GetTickCount64() - g_accLastHb > (strip ? 900u : 4000u)) {
+        if (accLoggedIn() && GetTickCount64() - g_accLastHb > (strip || grp ? 900u : 4000u)) {
             accHeartbeat();
             accNotify();
         }

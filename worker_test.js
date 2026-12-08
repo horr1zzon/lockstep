@@ -2845,7 +2845,17 @@ async function gHbPart(db, acc, now, gm, rowOf) {
   const out = {};
   const inv = (await db.prepare(`SELECT i.gid, i.exp, g.name, a.nick fnick, a.id fid, (SELECT COUNT(*) FROM grp_mem m WHERE m.gid = i.gid) n
       FROM grp_inv i JOIN grp g ON g.id = i.gid JOIN acc a ON a.id = i.from_acc WHERE i.to_acc = ?1 AND i.exp > ?2`).bind(acc.id, now).all()).results || [];
-  if (inv.length) out.ginv = inv.map(r => ({ gid: r.gid, name: r.name, from: r.fnick, fromId: r.fid, n: r.n, exp: r.exp }));
+  if (inv.length) {
+    out.ginv = [];
+    for (const r of inv.slice(0, 5)) {  // с превью: последние сообщения чата группы
+      const pv = ((await db.prepare(`SELECT nick, txt, sys FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT 5`).bind(r.gid).all()).results || []).reverse();
+      out.ginv.push({ gid: r.gid, name: r.name, from: r.fnick, fromId: r.fid, n: r.n, exp: r.exp, now, pv });
+    }
+  }
+  // мои запреты приглашать (для меню друга): кому запретил, запрет всем и исключения
+  const nb = (await db.prepare(`SELECT who FROM acc_noinv WHERE acc = ?1`).bind(acc.id).all()).results || [];
+  out.gno = { all: acc.noinv ? 1 : 0, ids: nb.map(x => x.who) };
+  try { out.gno.allow = JSON.parse(acc.noinv_allow || "[]"); } catch { out.gno.allow = []; }
   const notes = (await db.prepare(`SELECT rowid, txt FROM grp_note WHERE acc = ?1 ORDER BY at`).bind(acc.id).all()).results || [];
   if (notes.length) { out.gnote = notes.map(n => n.txt); await db.prepare(`DELETE FROM grp_note WHERE acc = ?1 AND rowid <= ?2`).bind(acc.id, notes[notes.length - 1].rowid).run(); }
   const g = await gOf(db, acc.id);

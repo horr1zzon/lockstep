@@ -727,6 +727,8 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONUP:
         if (!cfg.locked) showMenu();
         return 0;
+    case WM_GRP_UPDATE: grpOnUpdate((int)wp); return 0;
+    case WM_GRP_RESULT: grpOnResult(lp); return 0;
     case WM_FR_NOTIFY: {  // новая заявка в друзья: сообщение у часов Windows
         NOTIFYICONDATAW n = g_nid;
         n.uFlags = NIF_INFO;
