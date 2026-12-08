@@ -61,7 +61,7 @@ static void panelCfgSave() {
 // "Открепить" (меню по правой кнопке или настройки) - панель плавно отъезжает и возвращает свой размер.
 static int g_pnDockHover = 0;     // место под курсором во время перетаскивания
 static bool g_pnDragFromDock = false;
-static struct { bool on = false; int kind = 0; ULONGLONG t0 = 0; DWORD dur = 0; RECT from = {}, to = {}; } g_pnAnim;  // 1 прикрепить, 2 открепить, 3 вернуть размер
+static struct { bool on = false; int kind = 0; ULONGLONG t0 = 0; DWORD dur = 0; RECT from = {}, to = {}; } g_pnAnim;  // 1 прикрепить, 2 открепить, 3 вернуть размер, 4 уехать на место без таймера
 static ULONGLONG g_pnFlashT0 = 0;  // вспышка рамки после прикрепления
 static float g_pnFlash = 0;        // 0..1 - для panelPaint
 static BYTE g_pnAlpha = 255;       // прозрачность во время анимации
@@ -176,6 +176,8 @@ static void panelUndock() {
 // Размер и место, выставленные без таймера, запоминаются как размер/место отдельной панели (для ручного открепления).
 // Временное открепление в config.ini не пишется: закрыли программу без таймера - после запуска друзья прикреплены.
 static int g_pnDockRestore = 0;  // куда были прикреплены до скрытия таймера
+static bool g_pnHideHave = false;  // место панели без таймера (запоминается при показе таймера, только в памяти)
+static POINT g_pnHidePos = {};
 static void panelTimerHidden(bool hidden) {
     if (!g_frStrip) return;
     if (hidden) {
@@ -184,8 +186,20 @@ static void panelTimerHidden(bool hidden) {
         GetWindowRect(g_frStrip, &from);
         g_pnDockRestore = g_pnDock;
         g_pnDock = 0;  // без panelCfgSaveDock - в настройках остается прикрепление
-        RECT to = {from.left, from.top, from.left + panelFreeW(), from.bottom};
-        panelStartAnim(3, from, to, 320);
+        int w = panelFreeW(), h = from.bottom - from.top;
+        RECT to = {from.left, from.top, from.left + w, from.top + h};
+        if (g_pnHideHave) {  // уже скрывали - плавно уезжаем туда, где стояли без таймера
+            to = {g_pnHidePos.x, g_pnHidePos.y, g_pnHidePos.x + w, g_pnHidePos.y + h};
+            HMONITOR mon = MonitorFromRect(&to, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO mi = {sizeof(mi)};
+            if (GetMonitorInfoW(mon, &mi)) {  // монитор могли отключить - не уезжаем за экран
+                RECT& wa = mi.rcWork;
+                int dx = to.right > wa.right ? wa.right - to.right : to.left < wa.left ? wa.left - to.left : 0;
+                int dy = to.bottom > wa.bottom ? wa.bottom - to.bottom : to.top < wa.top ? wa.top - to.top : 0;
+                OffsetRect(&to, dx, dy);
+            }
+            panelStartAnim(4, from, to, 560);
+        } else panelStartAnim(3, from, to, 320);
         flash(T(L"друзья откреплены: таймер скрыт"), 1500);
     } else {
         int side = g_pnDockRestore;
@@ -194,9 +208,11 @@ static void panelTimerHidden(bool hidden) {
         g_pnAnim.on = false;
         RECT cur;
         GetWindowRect(g_frStrip, &cur);
+        g_pnHidePos = {cur.left, cur.top};  // запоминаем, где стояли без таймера
+        g_pnHideHave = true;
         g_pnDock = side;
         panelCfgSaveDock();
-        panelStartAnim(1, cur, panelDockRect(side), 420);
+        panelStartAnim(1, cur, panelDockRect(side), 520);
     }
 }
 
@@ -1308,13 +1324,14 @@ static void stripTick(ULONGLONG now) {
         if (t >= 1) t = 1;
         RECT to = g_pnAnim.kind == 1 ? panelDockRect(g_pnDock) : g_pnAnim.to;  // к таймеру - цель живая
         to.bottom = to.top + h;
-        double e = g_pnAnim.kind == 1 ? easeOutBack(t) : easeOutCubic(t);
+        double e = g_pnAnim.kind == 1 ? easeOutBack(t) : g_pnAnim.kind == 4 ? (t < .5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2) : easeOutCubic(t);
         auto L = [&](LONG a, LONG b) { return (int)lround(a + (b - a) * e); };
         RECT& f = g_pnAnim.from;
         ax = L(f.left, to.left);
         ay = L(f.top, to.top);
         w = max((int)(60 * panelDpi() / 96.0f), L(f.right - f.left, to.right - to.left));
         if (g_pnAnim.kind == 2) g_pnAlpha = (BYTE)lround(255 * (1.0 - 0.35 * sin(t * 3.14159)));  // открепление: легкое "мерцание"
+        if (g_pnAnim.kind == 4) g_pnAlpha = (BYTE)lround(255 * (1.0 - 0.22 * sin(t * 3.14159)));  // перелет: мягко притухает в пути
         placed = true;
         if (t >= 1) {
             g_pnAnim.on = false;
