@@ -38,7 +38,7 @@ h1{font-size:20px;margin:0 0 4px}.sub{color:#7b8597;margin-bottom:18px}
 .gl{position:relative;display:inline-grid;overflow:hidden}
 .gl::after{content:"";position:absolute;top:-30%;left:0;width:35%;height:160%;background:linear-gradient(90deg,transparent,#ffffff55,transparent);animation:sw 3.6s ease-in-out infinite;pointer-events:none;mix-blend-mode:overlay}
 </style></head><body>
-<h1>Значок «Бета-тестер» - премиальные варианты</h1>
+<h1>Значок «Бета-тестер» - премиальные варианты (9-28 - только золото и платина)</h1>
 <div class="sub">Нажмите на вариант - ниже он появится в списке друзей и в профиле. Блик раз в несколько секунд - только у большого значка в профиле.</div>
 <div class="gal" id="gal"></div>
 <div class="row">
@@ -109,6 +109,100 @@ const V = [
   <circle cx="32" cy="32" r="6" fill="#bff7ff" filter="url(#bl${id})"/><circle cx="32" cy="32" r="3" fill="#fff"/>
   <path d="M32 10 L54 32 L32 54 L10 32 Z" fill="none" stroke="#7fefff" stroke-width="1" opacity=".7"/>`},
 ];
+// ---- еще 20: только золото и платина (тёмная основа допускается)
+const M = (id, k) => k === "p" ? `url(#pt${id})` : `url(#au${id})`;
+const DK = id => `<radialGradient id="dk${id}" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#2c313b"/><stop offset="1" stop-color="#0b0d12"/></radialGradient>`;
+const ED = (k) => k === "p" ? "#4a5262" : "#7a4d04";
+const BETA = (id, k, y = 39, fs = 18, c) => `<text x="32" y="${y}" text-anchor="middle" font-family="Georgia,Times,serif" font-size="${fs}" font-weight="700" fill="${c || M(id, k)}">β</text>`;
+const both = id => gold(id) + plat(id) + DK(id);
+const MORE = [
+ {n:"Корона", d:"золотая корона над тёмной печатью", s:id=>`<defs>${both(id)}</defs>
+  <circle cx="32" cy="36" r="24" fill="url(#au${id})"/><circle cx="32" cy="36" r="21" fill="url(#dk${id})"/>
+  <path d="M14 24 L20 8 L27 18 L32 4 L37 18 L44 8 L50 24 Z" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".7" stroke-linejoin="round"/>
+  <rect x="14" y="22" width="36" height="5" rx="1.5" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".6"/>
+  <circle cx="20" cy="8" r="2" fill="url(#pt${id})"/><circle cx="32" cy="4" r="2.3" fill="url(#pt${id})"/><circle cx="44" cy="8" r="2" fill="url(#pt${id})"/>
+  ${BETA(id,"a",48,18)}`},
+ {n:"Платиновая корона", d:"то же в платине", s:id=>`<defs>${both(id)}</defs>
+  <circle cx="32" cy="36" r="24" fill="url(#pt${id})"/><circle cx="32" cy="36" r="21" fill="url(#dk${id})"/>
+  <path d="M14 24 L20 8 L27 18 L32 4 L37 18 L44 8 L50 24 Z" fill="url(#pt${id})" stroke="#4a5262" stroke-width=".7" stroke-linejoin="round"/>
+  <rect x="14" y="22" width="36" height="5" rx="1.5" fill="url(#pt${id})" stroke="#4a5262" stroke-width=".6"/>
+  <circle cx="20" cy="8" r="2" fill="url(#au${id})"/><circle cx="32" cy="4" r="2.3" fill="url(#au${id})"/><circle cx="44" cy="8" r="2" fill="url(#au${id})"/>
+  ${BETA(id,"p",48,18)}`},
+ {n:"Циферблат", d:"золотые часы: β на месте 12, стрелки на :59", s:id=>{let t="";for(let i=0;i<60;i++){const a=i*6*Math.PI/180,r1=i%5?22.5:20.5;t+=`<line x1="${(32+r1*Math.sin(a)).toFixed(2)}" y1="${(32-r1*Math.cos(a)).toFixed(2)}" x2="${(32+24*Math.sin(a)).toFixed(2)}" y2="${(32-24*Math.cos(a)).toFixed(2)}" stroke="url(#au${id})" stroke-width="${i%5?.5:1.4}"/>`}
+  return `<defs>${both(id)}</defs><circle cx="32" cy="32" r="30" fill="url(#au${id})"/><circle cx="32" cy="32" r="27" fill="#5a3a03"/><circle cx="32" cy="32" r="26" fill="url(#dk${id})"/>${t}
+  ${BETA(id,"a",22,11)}<line x1="32" y1="32" x2="29.6" y2="12" stroke="url(#pt${id})" stroke-width="1.6" stroke-linecap="round"/><line x1="32" y1="32" x2="22" y2="38" stroke="url(#au${id})" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="2.4" fill="url(#au${id})"/>`}},
+ {n:"Гильош", d:"платиновый медальон с узором, как на дорогих часах", s:id=>{let g="";for(let i=0;i<36;i++)g+=`<ellipse cx="32" cy="32" rx="18" ry="7" transform="rotate(${i*5} 32 32)" fill="none" stroke="#fff" stroke-width=".35" opacity=".35"/>`;
+  return `<defs>${both(id)}</defs><circle cx="32" cy="32" r="30" fill="url(#au${id})"/><circle cx="32" cy="32" r="27.5" fill="url(#pt${id})"/>${g}
+  <circle cx="32" cy="32" r="11" fill="url(#pt${id})" stroke="url(#au${id})" stroke-width="1.6"/>${BETA(id,"a",38.5,16)}`}},
+ {n:"Сцепленные кольца", d:"золото и платина в замке - lockstep", s:id=>`<defs>${both(id)}</defs>
+  <circle cx="24" cy="32" r="15" fill="none" stroke="#7a4d04" stroke-width="8"/><circle cx="24" cy="32" r="15" fill="none" stroke="url(#au${id})" stroke-width="6.4"/>
+  <circle cx="40" cy="32" r="15" fill="none" stroke="#4a5262" stroke-width="8"/><circle cx="40" cy="32" r="15" fill="none" stroke="url(#pt${id})" stroke-width="6.4"/>
+  <path d="M37.3 17.3 A15 15 0 0 1 38.9 18" fill="none"/><path d="M26.6 46.8 A15 15 0 0 0 31 44.4" fill="none" stroke="#7a4d04" stroke-width="8"/><path d="M26.6 46.8 A15 15 0 0 0 31 44.4" fill="none" stroke="url(#au${id})" stroke-width="6.4"/>`},
+ {n:"Замок", d:"золотой навесной замок, β вместо скважины", s:id=>`<defs>${both(id)}</defs>
+  <path d="M20 28 V20 a12 12 0 0 1 24 0 V28" fill="none" stroke="#4a5262" stroke-width="7.5"/><path d="M20 28 V20 a12 12 0 0 1 24 0 V28" fill="none" stroke="url(#pt${id})" stroke-width="5.5"/>
+  <rect x="10" y="26" width="44" height="34" rx="7" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".8"/>
+  <rect x="13" y="29" width="38" height="28" rx="5" fill="none" stroke="#fff3c9" stroke-width=".7" opacity=".6"/>
+  <rect x="13" y="29" width="38" height="8" rx="4" fill="#fff" opacity=".18"/>${BETA(id,"a",50,19,"#5a3a03")}`},
+ {n:"Ключ", d:"платиновый ключ - доступ к закрытому тесту", s:id=>`<defs>${both(id)}</defs>
+  <circle cx="32" cy="32" r="29" fill="url(#au${id})"/><circle cx="32" cy="32" r="26.5" fill="url(#dk${id})"/>
+  <g transform="rotate(-45 32 32)"><circle cx="32" cy="17" r="8.5" fill="url(#pt${id})" stroke="#4a5262" stroke-width=".8"/><circle cx="32" cy="17" r="4" fill="#0f1116"/>
+  <rect x="29.6" y="24" width="4.8" height="27" rx="1.6" fill="url(#pt${id})" stroke="#4a5262" stroke-width=".6"/>
+  <rect x="34" y="40" width="6" height="3.6" fill="url(#pt${id})"/><rect x="34" y="46" width="4.5" height="3.6" fill="url(#pt${id})"/></g>`},
+ {n:"Крылья", d:"золотые крылья вокруг медальона", s:id=>{let w="";for(const s of [-1,1])for(let i=0;i<5;i++){const L=22-i*3;w+=`<path d="M${32+s*10} ${28+i*4} q${s*L*.5} ${-8+i} ${s*L} ${-4+i*1.5} q${-s*L*.4} ${6} ${-s*L} ${5}" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".5"/>`}
+  return `<defs>${both(id)}</defs>${w}<circle cx="32" cy="32" r="12.5" fill="url(#pt${id})"/><circle cx="32" cy="32" r="10.3" fill="url(#dk${id})"/>${BETA(id,"a",38,15)}`}},
+ {n:"Медаль на ленте", d:"золотая медаль, лента с платиновыми полосами", s:id=>`<defs>${both(id)}<linearGradient id="rb${id}" x1="0" x2="1"><stop offset="0" stop-color="#14161c"/><stop offset=".3" stop-color="#2a2e38"/><stop offset=".5" stop-color="#14161c"/></linearGradient></defs>
+  <path d="M18 2 H46 L41 28 H23 Z" fill="url(#au${id})"/><path d="M20.5 2 H43.5 L39.2 26 H24.8 Z" fill="#1b1f27"/><path d="M27 2 h4 l-1 24 h-2.4 Z M33 2 h4 l-2.4 24 h-1 Z" fill="url(#pt${id})"/>
+  <circle cx="32" cy="42" r="19" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".8"/><circle cx="32" cy="42" r="15" fill="none" stroke="#7a4d04" stroke-width=".8" opacity=".6"/>
+  <path d="M18 38 A15 15 0 0 1 46 38" fill="none" stroke="#fff" stroke-width="1.6" opacity=".35"/>${BETA(id,"a",49,19,"#5a3a03")}`},
+ {n:"Восковая печать", d:"золотая печать с оттиском β", s:id=>{let p="";for(let i=0;i<16;i++){const a=i*22.5*Math.PI/180,r=i%2?27:29.5;p+=`${(32+r*Math.cos(a)).toFixed(1)},${(32+r*Math.sin(a)).toFixed(1)} `}
+  return `<defs>${both(id)}</defs><polygon points="${p}" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".8" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="18" fill="#c88a12"/><circle cx="32" cy="32" r="18" fill="none" stroke="#7a4d04" stroke-width="1.2"/><circle cx="32" cy="32" r="15" fill="none" stroke="#fff3c9" stroke-width=".6" stroke-dasharray="1.5 1.5"/>
+  ${BETA(id,"a",40,22,"#6b4300")}`}},
+ {n:"Компас", d:"платиновая роза ветров на золоте", s:id=>`<defs>${both(id)}</defs>
+  <circle cx="32" cy="32" r="29" fill="url(#au${id})"/><circle cx="32" cy="32" r="26" fill="url(#dk${id})"/>
+  ${[0,90,180,270].map(a=>`<path d="M32 8 L36 28 L32 32 Z" transform="rotate(${a} 32 32)" fill="url(#pt${id})"/><path d="M32 8 L28 28 L32 32 Z" transform="rotate(${a} 32 32)" fill="#8d97a8"/>`).join("")}
+  ${[45,135,225,315].map(a=>`<path d="M32 16 L34.2 29.5 L32 32 L29.8 29.5 Z" transform="rotate(${a} 32 32)" fill="url(#au${id})"/>`).join("")}
+  <circle cx="32" cy="32" r="3.2" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".6"/>`},
+ {n:"Прицел", d:"золотая сетка прицела на обсидиане", s:id=>`<defs>${both(id)}</defs>
+  <circle cx="32" cy="32" r="29" fill="url(#pt${id})"/><circle cx="32" cy="32" r="26.5" fill="url(#dk${id})"/>
+  <circle cx="32" cy="32" r="18" fill="none" stroke="url(#au${id})" stroke-width="2"/><circle cx="32" cy="32" r="10" fill="none" stroke="url(#au${id})" stroke-width="1" opacity=".7"/>
+  <path d="M32 6 V20 M32 44 V58 M6 32 H20 M44 32 H58" stroke="url(#au${id})" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="2.6" fill="url(#au${id})"/>`},
+ {n:"Чёрный бриллиант", d:"огранка «бриллиант» в золотых крапанах", s:id=>{let f="";const R=20;for(let i=0;i<8;i++){const a=i*45*Math.PI/180,b=(i+1)*45*Math.PI/180;f+=`<path d="M32 32 L${(32+R*Math.cos(a)).toFixed(1)} ${(32+R*Math.sin(a)).toFixed(1)} L${(32+R*Math.cos(b)).toFixed(1)} ${(32+R*Math.sin(b)).toFixed(1)} Z" fill="${i%2?"#20242c":"#3a404c"}" stroke="#8d97a8" stroke-width=".4"/>`}
+  return `<defs>${both(id)}</defs>${[0,90,180,270].map(a=>`<path d="M32 4 L36 12 H28 Z" transform="rotate(${a+45} 32 32)" fill="url(#au${id})"/>`).join("")}
+  <circle cx="32" cy="32" r="25" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".8"/><circle cx="32" cy="32" r="21.5" fill="#0b0d12"/>${f}
+  <polygon points="32,20 40.5,23.5 44,32 40.5,40.5 32,44 23.5,40.5 20,32 23.5,23.5" fill="#15181f" stroke="#b8c0cc" stroke-width=".5"/>
+  <path d="M26 22 L30 20 L28 26 Z" fill="#fff" opacity=".7"/>`}},
+ {n:"Пирамида", d:"гранёная пирамида, золотые рёбра", s:id=>`<defs>${both(id)}</defs>
+  <path d="M32 3 L60 54 H4 Z" fill="url(#au${id})"/><path d="M32 9 L55 51 H9 Z" fill="#0f1116"/>
+  <path d="M32 9 L40 51 H9 Z" fill="#2a2f39"/><path d="M32 9 L55 51 H40 Z" fill="#171a21"/>
+  <path d="M32 9 L40 51" stroke="url(#au${id})" stroke-width="1.4"/>${BETA(id,"a",44,15)}`},
+ {n:"Платиновый щит", d:"геральдический щит, золотая β", s:id=>`<defs>${both(id)}</defs>
+  <path d="M8 6 H56 V28 C56 46 44 56 32 61 C20 56 8 46 8 28 Z" fill="url(#au${id})"/>
+  <path d="M11.5 9.5 H52.5 V28 C52.5 43.5 42 52.5 32 57 C22 52.5 11.5 43.5 11.5 28 Z" fill="url(#pt${id})"/>
+  <path d="M11.5 9.5 H32 V57 C22 52.5 11.5 43.5 11.5 28 Z" fill="#fff" opacity=".12"/>${BETA(id,"a",42,26)}`},
+ {n:"Звезда", d:"пятиконечная звезда, золото с платиной", s:id=>{const pt=r=>{let o="";for(let i=0;i<10;i++){const a=(i*36-90)*Math.PI/180,rr=i%2?r*.45:r;o+=`${(32+rr*Math.cos(a)).toFixed(1)},${(33+rr*Math.sin(a)).toFixed(1)} `}return o};
+  let fac="";for(let i=0;i<10;i++){const a=(i*36-90)*Math.PI/180,b=((i+1)*36-90)*Math.PI/180,r1=i%2?13:29,r2=(i+1)%2?13:29;fac+=`<path d="M32 33 L${(32+r1*Math.cos(a)).toFixed(1)} ${(33+r1*Math.sin(a)).toFixed(1)} L${(32+r2*Math.cos(b)).toFixed(1)} ${(33+r2*Math.sin(b)).toFixed(1)} Z" fill="#${i%2?"000":"fff"}" opacity="${i%2?.18:.2}"/>`}
+  return `<defs>${both(id)}</defs><polygon points="${pt(31)}" fill="#7a4d04"/><polygon points="${pt(29)}" fill="url(#au${id})"/>${fac}<circle cx="32" cy="33" r="7.5" fill="url(#pt${id})" stroke="#4a5262" stroke-width=".6"/>${BETA(id,"a",37.5,10,"#3a414e")}`}},
+ {n:"Карбон и золото", d:"шестигранник из карбона, золотая окантовка", s:id=>`<defs>${both(id)}<pattern id="cb${id}" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#15181e"/><rect width="2" height="2" fill="#262a33"/><rect x="2" y="2" width="2" height="2" fill="#262a33"/></pattern></defs>
+  <path d="M32 2 L58 17 V47 L32 62 L6 47 V17 Z" fill="url(#au${id})"/><path d="M32 6 L54.5 19 V45 L32 58 L9.5 45 V19 Z" fill="url(#cb${id})"/>
+  <path d="M32 6 L54.5 19 L32 32 L9.5 19 Z" fill="#fff" opacity=".06"/>${BETA(id,"a",41,24)}`},
+ {n:"Монета", d:"золотая монета с насечкой по краю", s:id=>{let r="";for(let i=0;i<72;i++){const a=i*5*Math.PI/180;r+=`<line x1="${(32+27*Math.cos(a)).toFixed(2)}" y1="${(32+27*Math.sin(a)).toFixed(2)}" x2="${(32+30*Math.cos(a)).toFixed(2)}" y2="${(32+30*Math.sin(a)).toFixed(2)}" stroke="#7a4d04" stroke-width=".8"/>`}
+  return `<defs>${both(id)}</defs><circle cx="32" cy="32" r="30" fill="url(#au${id})"/>${r}<circle cx="32" cy="32" r="24" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".8"/>
+  <circle cx="32" cy="32" r="20.5" fill="none" stroke="#7a4d04" stroke-width=".6" opacity=".6"/>${BETA(id,"a",42,26,"#6b4300")}
+  <text x="32" y="51" text-anchor="middle" font-family="Segoe UI,Arial" font-size="4.6" font-weight="700" fill="#6b4300" letter-spacing=".8">LOCKSTEP</text>`}},
+ {n:"Платиновая монета", d:"то же в платине", s:id=>{let r="";for(let i=0;i<72;i++){const a=i*5*Math.PI/180;r+=`<line x1="${(32+27*Math.cos(a)).toFixed(2)}" y1="${(32+27*Math.sin(a)).toFixed(2)}" x2="${(32+30*Math.cos(a)).toFixed(2)}" y2="${(32+30*Math.sin(a)).toFixed(2)}" stroke="#4a5262" stroke-width=".8"/>`}
+  return `<defs>${both(id)}</defs><circle cx="32" cy="32" r="30" fill="url(#pt${id})"/>${r}<circle cx="32" cy="32" r="24" fill="url(#pt${id})" stroke="#4a5262" stroke-width=".8"/>
+  <circle cx="32" cy="32" r="20.5" fill="none" stroke="#4a5262" stroke-width=".6" opacity=".6"/>${BETA(id,"p",42,26,"#3a414e")}
+  <text x="32" y="51" text-anchor="middle" font-family="Segoe UI,Arial" font-size="4.6" font-weight="700" fill="#3a414e" letter-spacing=".8">LOCKSTEP</text>`}},
+ {n:"Шеврон-капитан", d:"платиновые шевроны с золотой звездой", s:id=>`<defs>${both(id)}</defs>
+  <path d="M8 26 L32 40 L56 26 V34 L32 48 L8 34 Z" fill="url(#pt${id})" stroke="#4a5262" stroke-width=".6"/>
+  <path d="M8 38 L32 52 L56 38 V46 L32 60 L8 46 Z" fill="url(#pt${id})" stroke="#4a5262" stroke-width=".6"/>
+  <path d="M8 26 L32 40 L56 26 V28 L32 42 L8 28 Z" fill="#fff" opacity=".4"/>
+  <polygon points="32,3 35.5,12.5 45.5,12.8 37.6,19 40.4,28.7 32,23 23.6,28.7 26.4,19 18.5,12.8 28.5,12.5" fill="url(#au${id})" stroke="#7a4d04" stroke-width=".6"/>`},
+];
+V.push(...MORE);
 let cur = 0;
 const svg = (v, s) => `<svg width="${s}" height="${s}" viewBox="0 0 64 64" style="display:block;filter:drop-shadow(0 ${s > 40 ? 3 : 1}px ${s > 40 ? 6 : 2}px #000a)">${v.s(++U)}</svg>`;
 const bd = (s, tip, glow) => { const h = svg(V[cur], s); return `<span class="bd ${glow ? "gl" : ""}">${h}${tip ? `<span class="tip">Бета-тестер</span>` : ""}</span>`; };
@@ -123,7 +217,7 @@ function draw() {
     fr.map(([n, c, s, b]) => `<div class="f">${av(n, c)}<div><div class="nk">${n} ${b ? bd(18, 1) : ""}</div><div class="st" style="color:${c}">${s}</div></div></div>`).join("");
   document.getElementById("pr").innerHTML =
     `<div class="ph">${av("Andrew", "#3ddc84", 76)}<div><div class="pn">Andrew ${bd(24, 1)}</div><div class="st" style="color:#3ddc84;font-size:13px">В рейде · 12 мин</div><div style="color:#7b8597;font-size:12.5px;margin-top:4px">#27 · в Lockstep с 14.11.2026</div></div></div>
-     <div class="card"><div class="ct">ЗНАЧКИ</div><div class="bdg">${bd(56, 0, 1)}<div><div class="t">Бета-тестер</div><div class="d">Участник закрытого тестирования Lockstep</div><div class="w">Выдан 08.12.2026</div></div></div></div>
+     <div class="card"><div class="ct">ЗНАЧКИ</div><div class="bdg">${bd(56, 0, 1)}<div><div class="t">Бета-тестер</div><div class="d">Участник тестирования Lockstep</div><div class="w">Выдан 08.12.2026</div></div></div></div>
      <div class="card"><div class="ct">СТАТИСТИКА</div><div class="stats"><div><b>184</b><span>рейдов</span></div><div><b>96 ч</b><span>в рейдах</span></div><div><b>412 ч</b><span>в ARC Raiders</span></div></div></div>`;
 }
 draw();
