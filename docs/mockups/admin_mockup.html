@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Lockstep — админка (макет)</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0D1016;--card:#151A23;--brd:#262C38;--tx:#E9EDF4;--mu:#7B8597;--ac:#4DA3FF;--go:#3DDC84;--wa:#FFB020;--bad:#FF5D5D;--tr:#1F2530;--chip:#232A36}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:13px Montserrat,Segoe UI,sans-serif}
+.app{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+.side{background:#0A0D12;border-right:1px solid var(--brd);padding:18px 12px;display:flex;flex-direction:column;gap:4px}
+.logo{font-weight:700;letter-spacing:3px;font-size:15px;padding:4px 10px 18px}.logo small{font-weight:500;letter-spacing:0;color:var(--mu);font-size:11px;margin-left:6px}
+.nav{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;color:var(--mu);cursor:pointer;font-weight:500}
+.nav:hover{background:var(--tr);color:var(--tx)}.nav.on{background:var(--chip);color:var(--tx);box-shadow:inset 3px 0 0 var(--ac)}
+.nav .n{margin-left:auto;background:var(--bad);color:#fff;border-radius:9px;padding:1px 7px;font-size:11px}
+.side .sp{flex:1}.side .env{font-size:11px;color:var(--mu);padding:8px 10px;border-top:1px solid var(--brd)}
+.main{padding:22px 26px;display:flex;flex-direction:column;gap:16px}
+.top{display:flex;align-items:center;gap:12px}.top h1{font-size:20px;margin:0;font-weight:600}.top .sub{color:var(--mu)}
+.top .r{margin-left:auto;display:flex;gap:8px}
+.glass{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.01)),var(--card);border:1px solid var(--brd);border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.btn{position:relative;background:#1A202B;border:1px solid #262C38;color:var(--tx);border-radius:8px;padding:8px 14px 8px 18px;font:500 12px Montserrat;cursor:pointer;overflow:hidden}
+.btn:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:#6B7588}
+.btn.a:before{background:var(--ac)}.btn.d:before{background:var(--bad)}.btn.g:before{background:var(--go)}
+.btn:hover{background:#202734}
+.tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.tile{padding:14px 16px}.tile .l{color:var(--mu);font-size:11.5px;font-weight:500}.tile .v{font-size:26px;font-weight:600;margin-top:6px}
+.tile .d{font-size:11px;margin-top:2px}.up{color:var(--go)}.dn{color:var(--bad)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.row{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+.card{padding:16px 18px}.card h3{margin:0 0 12px;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.card h3 .r{margin-left:auto;display:flex;gap:4px}
+.seg{background:var(--tr);border-radius:7px;padding:3px 9px;font-size:11px;color:var(--mu);cursor:pointer}.seg.on{background:var(--chip);color:var(--tx)}
+canvas{width:100%;display:block}
+.bar{display:flex;align-items:center;gap:10px;margin:7px 0;font-size:12px}.bar .k{width:64px;color:var(--mu)}.bar .t{flex:1;height:8px;background:var(--tr);border-radius:4px;overflow:hidden}
+.bar .t i{display:block;height:100%;border-radius:4px}.bar .c{width:54px;text-align:right}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.feat{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--brd);font-size:12px}.feat:last-child{border:0}.feat b{font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12px}th{text-align:left;color:var(--mu);font-weight:500;padding:8px;border-bottom:1px solid var(--brd);cursor:pointer;white-space:nowrap}
+td{padding:8px;border-bottom:1px solid rgba(38,44,56,.6)}tr:hover td{background:rgba(255,255,255,.02)}
+.chip{background:var(--chip);border:1px solid #333C4B;border-radius:6px;padding:2px 7px;font-size:11px}
+.chip.old{color:var(--wa);border-color:#5a4520}.chip.raid{color:var(--go);border-color:#1f5a3c}.chip.ban{color:var(--bad);border-color:#5a2626}
+.bulk{display:flex;align-items:center;gap:10px;padding:10px 14px;background:rgba(77,163,255,.08);border:1px solid rgba(77,163,255,.35);border-radius:10px;margin-bottom:10px;font-size:12px}
+.bulk .r{margin-left:auto;display:flex;gap:6px}
+input[type=checkbox]{accent-color:var(--ac)}
+.flt{display:flex;gap:8px;margin-bottom:10px}.flt .q{background:var(--tr);border:1px solid var(--brd);border-radius:8px;color:var(--tx);padding:7px 10px;font:12px Montserrat}
+.flt .q.s{flex:1}
+</style></head><body><div class="app">
+<aside class="side">
+ <div class="logo">LOCKSTEP<small>admin</small></div>
+ <div class="nav on">▣ Сводка</div>
+ <div class="nav">◉ Пользователи</div>
+ <div class="nav">⚑ Рейды и функции</div>
+ <div class="nav">✉ Обратная связь <span class="n">4</span></div>
+ <div class="nav">◈ Аккаунты</div>
+ <div class="nav">⛔ Блокировки</div>
+ <div class="sp"></div>
+ <div class="env">api.cadentastudio.com · прод<br>последняя версия v2.6.9</div>
+</aside>
+<main class="main">
+ <div class="top"><h1>Сводка</h1><span class="sub">обновлено 10:42 · автообновление 30 с</span>
+  <div class="r"><button class="btn">⟳ Обновить</button><button class="btn a">⤓ Экспорт CSV</button></div></div>
+
+ <div class="tiles">
+  <div class="glass tile"><div class="l"><span class="dot" style="background:var(--go)"></span>В сети сейчас</div><div class="v">37</div><div class="d up">▲ 8 к вчера</div></div>
+  <div class="glass tile"><div class="l">В рейде сейчас</div><div class="v">14</div><div class="d" style="color:var(--mu)">6 групп с друзьями</div></div>
+  <div class="glass tile"><div class="l">Активны за 24 ч</div><div class="v">212</div><div class="d up">▲ 12%</div></div>
+  <div class="glass tile"><div class="l">Активны за 7 дн</div><div class="v">684</div><div class="d up">▲ 5%</div></div>
+  <div class="glass tile"><div class="l">Новые за 7 дн</div><div class="v">93</div><div class="d dn">▼ 4%</div></div>
+  <div class="glass tile"><div class="l">На старых версиях</div><div class="v" style="color:var(--wa)">61</div><div class="d" style="color:var(--mu)">≤ v2.5.12: 18</div></div>
+ </div>
+
+ <div class="row">
+  <div class="glass card"><h3>Активность по дням<span class="r"><span class="seg">7 дн</span><span class="seg on">30 дн</span><span class="seg">90 дн</span></span></h3>
+   <canvas id="ch" height="190"></canvas>
+   <div style="display:flex;gap:16px;font-size:11px;color:var(--mu);margin-top:6px"><span><span class="dot" style="background:var(--ac)"></span>активные</span><span><span class="dot" style="background:var(--go)"></span>новые</span><span><span class="dot" style="background:var(--wa)"></span>рейды</span></div>
+  </div>
+  <div class="glass card"><h3>Версии</h3>
+   <div class="bar"><span class="k">v2.6.9</span><span class="t"><i style="width:62%;background:var(--ac)"></i></span><span class="c">62%</span></div>
+   <div class="bar"><span class="k">v2.6.8</span><span class="t"><i style="width:17%;background:#6B7588"></i></span><span class="c">17%</span></div>
+   <div class="bar"><span class="k">v2.6.7</span><span class="t"><i style="width:9%;background:#6B7588"></i></span><span class="c">9%</span></div>
+   <div class="bar"><span class="k">v2.6.0</span><span class="t"><i style="width:7%;background:var(--wa)"></i></span><span class="c">7%</span></div>
+   <div class="bar"><span class="k">≤ 2.5.12</span><span class="t"><i style="width:5%;background:var(--bad)"></i></span><span class="c">5%</span></div>
+   <h3 style="margin-top:16px">Страны</h3>
+   <div class="bar"><span class="k">KZ</span><span class="t"><i style="width:44%;background:var(--ac)"></i></span><span class="c">302</span></div>
+   <div class="bar"><span class="k">RU</span><span class="t"><i style="width:31%;background:var(--ac)"></i></span><span class="c">211</span></div>
+   <div class="bar"><span class="k">DE</span><span class="t"><i style="width:9%;background:var(--ac)"></i></span><span class="c">64</span></div>
+   <div class="bar"><span class="k">другие</span><span class="t"><i style="width:16%;background:#6B7588"></i></span><span class="c">107</span></div>
+  </div>
+ </div>
+
+ <div class="row3">
+  <div class="glass card"><h3>Функции (активные за 7 дн)</h3>
+   <div class="feat"><span>Аккаунт создан</span><b>71%</b></div>
+   <div class="feat"><span>Есть друзья</span><b>54%</b></div>
+   <div class="feat"><span>Оверлей друзей включён</span><b>48%</b></div>
+   <div class="feat"><span>ХП/броня распознаются</span><b>39%</b></div>
+   <div class="feat"><span>Свой стиль оверлея</span><b>22%</b></div></div>
+  <div class="glass card"><h3>Рейды сегодня</h3>
+   <div class="feat"><span>Рейдов замечено</span><b>418</b></div>
+   <div class="feat"><span>В группе с друзьями</span><b>63%</b></div>
+   <div class="feat"><span>Ноков отправлено</span><b>127</b></div>
+   <div class="feat"><span>Учебный полигон</span><b>12</b></div>
+   <div class="feat"><span>Средняя длительность</span><b>24 мин</b></div></div>
+  <div class="glass card"><h3>Экраны и железо</h3>
+   <div class="feat"><span>1920×1080</span><b>58%</b></div>
+   <div class="feat"><span>2560×1440</span><b>27%</b></div>
+   <div class="feat"><span>4:3 растянутое</span><b>6%</b></div>
+   <div class="feat"><span>PrintWindow не работает</span><b style="color:var(--wa)">3%</b></div>
+   <div class="feat"><span>Язык EN / DE</span><b>11% / 4%</b></div></div>
+ </div>
+
+ <div class="glass card"><h3>Пользователи<span class="r"><span class="seg on">все</span><span class="seg">в сети</span><span class="seg">в рейде</span><span class="seg">заблокированы</span></span></h3>
+  <div class="flt"><input class="q s" placeholder="Ник, Steam, Discord, ID ПК"><select class="q"><option>Версия: все</option></select><select class="q"><option>Страна: все</option></select><select class="q"><option>Период: все</option></select><button class="btn">☰ Колонки</button></div>
+  <div class="bulk"><b>Выбрано: 2</b><span style="color:var(--mu)">Morgan, vxn_kz</span><span class="r"><button class="btn d">Заблокировать</button><button class="btn">Только обратную связь</button><button class="btn g">Снять блок</button><button class="btn a">⤓ CSV</button></span></div>
+  <table><tr><th><input type="checkbox"></th><th>Ник ▾</th><th>Статус</th><th>Версия</th><th>Страна</th><th>Друзья</th><th>Рейдов 7 дн</th><th>Экран</th><th>Последний раз</th></tr>
+   <tr><td><input type="checkbox" checked></td><td>Morgan</td><td><span class="chip raid">в рейде</span></td><td>v2.6.9</td><td>RU</td><td>5</td><td>31</td><td>1440×1080</td><td>сейчас</td></tr>
+   <tr><td><input type="checkbox" checked></td><td>vxn_kz</td><td><span class="chip">в Сперанце</span></td><td><span class="chip old">v2.6.0</span></td><td>KZ</td><td>3</td><td>12</td><td>1920×1080</td><td>сейчас</td></tr>
+   <tr><td><input type="checkbox"></td><td>horr1zzon</td><td><span class="chip raid">в рейде</span></td><td>v2.6.9</td><td>KZ</td><td>8</td><td>44</td><td>2560×1440</td><td>сейчас</td></tr>
+   <tr><td><input type="checkbox"></td><td>Kessler</td><td><span class="chip ban">блок</span></td><td><span class="chip old">v2.5.12</span></td><td>DE</td><td>0</td><td>0</td><td>1920×1080</td><td>3 дн назад</td></tr>
+  </table></div>
+</main></div>
+<script>
+var c=document.getElementById('ch'),x=c.getContext('2d'),W=c.width=c.clientWidth*2,H=c.height=380;x.scale(2,2);var w=W/2,h=H/2;
+function s(n,b,a,k){var r=[];for(var i=0;i<30;i++)r.push(b+a*Math.sin(i/k)+i*n+(i*37%11));return r}
+var A=s(2.2,140,25,3),N=s(.3,10,4,2),R=s(3,180,40,4),mx=300,p=8;
+x.strokeStyle='#1F2530';x.lineWidth=1;for(var g=0;g<=4;g++){var y=p+(h-2*p)*g/4;x.beginPath();x.moveTo(30,y);x.lineTo(w,y);x.stroke();x.fillStyle='#7B8597';x.font='10px Montserrat';x.fillText(Math.round(mx*(1-g/4)),0,y+3)}
+function ln(d,col,fill){x.beginPath();d.forEach(function(v,i){var X=30+(w-34)*i/29,Y=p+(h-2*p)*(1-v/mx);i?x.lineTo(X,Y):x.moveTo(X,Y)});x.strokeStyle=col;x.lineWidth=2;x.stroke();
+ if(fill){x.lineTo(w-4,h-p);x.lineTo(30,h-p);x.closePath();x.fillStyle=fill;x.fill()}}
+ln(R,'#FFB020');ln(A,'#4DA3FF','rgba(77,163,255,.10)');ln(N,'#3DDC84');
+</script></body></html>
