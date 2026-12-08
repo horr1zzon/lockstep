@@ -41,8 +41,9 @@ td{padding:8px;border-bottom:1px solid rgba(38,44,56,.6)}tr:hover td{background:
 input[type=checkbox]{accent-color:var(--ac)}
 .flt{display:flex;gap:8px;margin-bottom:10px}.flt .q{background:var(--tr);border:1px solid var(--brd);border-radius:8px;color:var(--tx);padding:7px 10px;font:12px Montserrat}
 .flt .q.s{flex:1}
-.drw{position:fixed;top:0;right:0;bottom:0;width:440px;background:#11151C;border-left:1px solid var(--brd);box-shadow:-20px 0 40px rgba(0,0,0,.5);transform:translateX(100%);transition:transform .22s;padding:20px 22px;overflow:auto;z-index:5}
-.drw.on{transform:none}.shade{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .2s;z-index:4}.shade.on{opacity:1;pointer-events:auto}
+.drw{position:fixed;top:0;right:0;bottom:0;width:min(900px,78vw);background:#11151C;border-left:1px solid var(--brd);box-shadow:-20px 0 40px rgba(0,0,0,.5);transform:translateX(100%);transition:transform .22s;padding:20px 22px;overflow:auto;z-index:5}
+.drw.on{transform:none}.dcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}.dc .sec:first-child{margin-top:14px}
+@media (max-width:1000px){.dcols{grid-template-columns:minmax(0,1fr);gap:0}}.shade{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .2s;z-index:4}.shade.on{opacity:1;pointer-events:auto}
 .uh{display:flex;align-items:center;gap:12px}.av{width:48px;height:48px;border-radius:50%;background:var(--chip);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;border:2px solid var(--go)}
 .kv{display:grid;grid-template-columns:120px 1fr;gap:7px 10px;font-size:12px;margin:14px 0}.kv span:nth-child(odd){color:var(--mu)}
 .sec{font-weight:600;font-size:12.5px;margin:16px 0 8px;color:var(--tx)}.acts{display:flex;flex-wrap:wrap;gap:6px}
@@ -78,7 +79,7 @@ input[type=checkbox]{accent-color:var(--ac)}
 .rl{display:none;margin:8px 0 2px;background:var(--tr);border-radius:8px;padding:4px 10px}.mate.op .rl{display:block}
 .rr{display:grid;grid-template-columns:78px 44px 1fr 64px;gap:6px;font-size:11.5px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04)}.rr:last-child{border:0}.rr span:nth-child(3){color:var(--mu)}.rr b{font-weight:600;text-align:right}
 .mbar{height:4px;background:var(--tr);border-radius:2px;margin-top:5px;overflow:hidden}.mbar i{display:block;height:100%;background:var(--ac)}
-@media (max-width:760px){.card h3 .r{min-width:0}.bulk .btn{flex:1 1 100%}}
+@media (max-width:760px){#pban{padding-bottom:230px}.card h3 .r{min-width:0}.bulk .btn{flex:1 1 100%}}
 </style></head><body><div class="app">
 <aside class="side">
  <div class="logo">LOCKSTEP<small>admin</small></div>
@@ -157,13 +158,14 @@ input[type=checkbox]{accent-color:var(--ac)}
  <div class="top"><h1>Блокировки</h1><span class="sub">5 активных · обжалований ждут ответа: 1</span></div>
  <div class="glass card"><h3>Список<span class="r"><span class="seg on" data-f="">все · 5</span><span class="seg" data-f="full">заблокированы · 3</span><span class="seg" data-f="fb">заблокирована обратная связь · 2</span></span></h3>
   <div class="flt"><input class="q s" placeholder="Ник, причина, ID ПК"></div>
-  <div class="bulk" id="bb" style="display:none"><b id="bn">Выбрано: 0</b><span class="r bg"><button class="btn g" id="bu1">Разблокировать</button><button class="btn g" id="bu2">Снять блокировку обратной связи</button><button class="btn a">⤓ CSV</button></span></div>
+  <div class="bulk" id="bb"><b id="bn">Выбрано: 0</b><span id="bh" style="color:var(--mu)">отметь пользователей галочками</span><span class="r bg"><button class="btn g" id="bu1">Разблокировать</button><button class="btn g" id="bu2">Снять блокировку обратной связи</button><button class="btn a">⤓ CSV</button></span></div>
   <table class="ut"><tr><th><input type="checkbox" id="ball"></th><th>Ник</th><th>Что заблокировано</th><th>Причина</th><th>С</th><th>Обжалования</th><th>Страна</th></tr><tr class="u b" data-k="full"><td><input type="checkbox"></td><td data-l="Ник">Kessler</td><td data-l="Статус"><span class="chip ban">заблокирован</span></td><td data-l="Причина">читы в отчётах</td><td data-l="С">05.12.2026</td><td data-l="Обжалования">1 · ждёт ответа</td><td data-l="Страна">DE</td></tr><tr class="u b" data-k="fb"><td><input type="checkbox"></td><td data-l="Ник">spam_bot</td><td data-l="Статус"><span class="chip ban">обратная связь заблокирована</span></td><td data-l="Причина">спам в обращениях</td><td data-l="С">02.12.2026</td><td data-l="Обжалования">—</td><td data-l="Страна">RU</td></tr><tr class="u b" data-k="full"><td><input type="checkbox"></td><td data-l="Ник">toxic777</td><td data-l="Статус"><span class="chip ban">заблокирован</span></td><td data-l="Причина">оскорбительный ник</td><td data-l="С">28.11.2026</td><td data-l="Обжалования">2</td><td data-l="Страна">RU</td></tr><tr class="u b" data-k="fb"><td><input type="checkbox"></td><td data-l="Ник">Lera_ARC</td><td data-l="Статус"><span class="chip ban">обратная связь заблокирована</span></td><td data-l="Причина">спам вложениями</td><td data-l="С">20.11.2026</td><td data-l="Обжалования">—</td><td data-l="Страна">KZ</td></tr><tr class="u b" data-k="full"><td><input type="checkbox"></td><td data-l="Ник">nn_test</td><td data-l="Статус"><span class="chip ban">заблокирован</span></td><td data-l="Причина">мультиаккаунт</td><td data-l="С">11.11.2026</td><td data-l="Обжалования">—</td><td data-l="Страна">UA</td></tr></table></div>
 </main>
 </div><nav class="mtab"><div class="on" data-p="psum"><b>▣</b>Сводка</div><div><b>◉</b>Люди</div><div><b>⚑</b>Рейды</div><div><b>✉</b>Связь 4</div><div data-p="pban"><b>⛔</b>Блоки 5</div></nav>
 <div class="shade" id="sh" onclick="cl()"></div>
 <aside class="drw" id="dr">
  <div class="uh"><div class="av" id="av">M</div><div><div style="font-size:17px;font-weight:600" id="un">Morgan</div><div style="color:var(--mu);font-size:12px" id="us">в рейде · Голубые врата · 14 мин</div></div><button class="x" onclick="cl()">×</button></div>
+<div class="dcols"><div class="dc">
  <div class="kv">
   <span>Аккаунт</span><span>#1042 · создан 21.11.2026</span>
   <span>ID ПК</span><span>9f3a…c71e</span>
@@ -178,15 +180,17 @@ input[type=checkbox]{accent-color:var(--ac)}
  </div>
  <div class="sec">Активность за 30 дней</div><canvas id="uc" height="70"></canvas>
  <div class="kv"><span>Рейдов 7 дн</span><span>31 (с друзьями 24)</span><span>Ноков</span><span>9</span><span>Время в игре 7 дн</span><span>18 ч 40 мин</span></div>
+ <div class="sec">Блокировки</div><div style="color:var(--mu);font-size:12px" id="ub">не было</div>
+ <div class="sec">Действия</div>
+ <div class="acts bg" id="ua"></div>
+</div><div class="dc">
  <div class="sec">С кем играет · <span id="mc"></span><span style="float:right;color:var(--mu);font-weight:500;font-size:11px">вместе в рейдах, всё время</span></div><div id="mates"></div>
  <div class="sec">Друзья · 5</div>
  <div style="display:flex;flex-wrap:wrap;gap:6px"><span class="chip lnk" onclick="op(this.textContent)">horr1zzon</span><span class="chip lnk" onclick="op(this.textContent)">vxn_kz</span><span class="chip lnk" onclick="op(this.textContent)">Lira</span><span class="chip lnk" onclick="op(this.textContent)">dimon</span><span class="chip lnk" onclick="op(this.textContent)">Kessler</span></div>
  <div class="sec">Обратная связь · 2</div>
  <div class="feat"><span class="lnk">ХП не обновляется после инвентаря</span><span class="chip">Решено</span></div>
  <div class="feat"><span class="lnk">Предложение: звук при ноке</span><span class="chip">Новое</span></div>
- <div class="sec">Блокировки</div><div style="color:var(--mu);font-size:12px" id="ub">не было</div>
- <div class="sec">Действия</div>
- <div class="acts bg" id="ua"></div>
+</div></div>
 </aside>
 
 <script>
@@ -209,8 +213,8 @@ function spark(){var c=uc,x=c.getContext('2d');c.width=c.clientWidth*2;c.height=
 document.querySelectorAll('[data-p]').forEach(function(n){n.onclick=function(){var id=n.dataset.p;psum.style.display=id=='psum'?'':'none';pban.style.display=id=='pban'?'':'none';
  document.querySelectorAll('[data-p]').forEach(function(m){m.classList.toggle('on',m.dataset.p==id)});scrollTo(0,0)}});
 document.querySelectorAll('#pban .seg').forEach(function(g){g.onclick=function(){document.querySelectorAll('#pban .seg').forEach(function(x){x.classList.toggle('on',x==g)});
- document.querySelectorAll('tr.b').forEach(function(r){r.style.display=!g.dataset.f||r.dataset.k==g.dataset.f?'':'none';if(r.style.display)r.cells[0].firstChild.checked=false});bu1.style.display=g.dataset.f=='fb'?'none':'';bu2.style.display=g.dataset.f=='full'?'none':'';bupd()}});
-function bupd(){var c=[].slice.call(document.querySelectorAll('tr.b input:checked'));bb.style.display=c.length?'':'none';bn.textContent='Выбрано: '+c.length}
+ document.querySelectorAll('tr.b').forEach(function(r){r.style.display=!g.dataset.f||r.dataset.k==g.dataset.f?'':'none';if(r.style.display)r.cells[0].firstChild.checked=false});bupd()}});
+function bupd(){var c=[].slice.call(document.querySelectorAll('tr.b input:checked'));bn.textContent='Выбрано: '+c.length;bh.style.display=c.length?'none':''}
 document.querySelectorAll('tr.b input').forEach(function(i){i.onchange=bupd});document.querySelectorAll('tr.b').forEach(function(r){r.onclick=function(e){if(e.target.type!='checkbox')op(r.cells[1].textContent)}});
 ball.onchange=function(){document.querySelectorAll('tr.b').forEach(function(r){if(r.style.display!='none')r.cells[0].firstChild.checked=ball.checked});bupd()};
 
