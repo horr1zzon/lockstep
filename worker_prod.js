@@ -278,7 +278,7 @@ select.q{cursor:pointer}input.q{min-width:280px;flex:1}input.q:focus,select.q:fo
 .btn.pri:before,.btn.a:before{background:var(--acc)}.btn.ok:before,.btn.g:before{background:var(--go)}.btn.danger:before,.btn.ban:before,.btn.d:before{background:var(--bad)}.btn.w:before{background:var(--warn)}
 .btn.star{font-size:16px;padding:3px 9px 3px 13px;line-height:1.2;color:#6f7a8f}.btn.star.on{color:#ffc83d}
 .bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:rgba(77,163,255,.07);border:1px solid rgba(77,163,255,.32);border-radius:10px;margin-bottom:10px;font-size:12.5px}
-.bulk .rt{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.bulk .hint{color:var(--muted)}
+.bulk .rt{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.bulk .hint{color:var(--muted)}.bulk.b0{background:rgba(255,255,255,.02);border-color:var(--line)}.bulk.b0 .rt{opacity:.55}
 .fb{position:relative;padding:15px 17px;margin-bottom:10px;transition:opacity .25s,transform .25s}
 .fb.new{border-color:#24466e}.fb.new::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--acc)}
 .fb.gone{opacity:0;transform:translateX(16px)}.fbh{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.fbh .sp{flex:1}
@@ -319,7 +319,7 @@ select.q{cursor:pointer}input.q{min-width:280px;flex:1}input.q:focus,select.q:fo
  .seg{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.seg a,.seg button{padding:7px 12px;font-size:12.5px}
  .btn{padding:10px 14px 10px 18px;font-size:13px;min-height:40px}
  .bulk{position:fixed;left:8px;right:8px;bottom:68px;z-index:15;margin:0;background:#141B26;box-shadow:0 -6px 24px rgba(0,0,0,.5)}.bulk .rt{margin-left:0;width:100%}.bulk .rt .btn{flex:1 1 45%;justify-content:center;white-space:normal;text-align:center;line-height:1.25}
- body.hasbulk .w{padding-bottom:240px}
+ body.hasbulk .w{padding-bottom:240px}.bulk.b0{display:none}
  table.cards,table.cards tbody{display:block}table.cards tr:first-child{display:none}
  table.cards tr{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr);gap:4px 10px;padding:11px;margin-bottom:8px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.02)}
  table.cards td{border:0;padding:0;white-space:normal;font-size:12.5px;overflow:hidden;text-overflow:ellipsis}table.cards td.ck{grid-row:span 5}
@@ -447,9 +447,8 @@ const vis=tr=>tr.style.display!=="none";
 function picked(){return[...document.querySelectorAll("input.uck:checked")].filter(i=>vis(i.closest("tr")))}
 function bulkUpd(){const bb=document.getElementById("bulk");if(!bb)return;const p=picked(),n=p.length;
  document.getElementById("bn").textContent="Выбрано: "+n;const h=document.getElementById("bh");
- if(bb.dataset.always==="1"){if(h)h.style.display=n?"none":""}
- else{bb.style.display=n?"":"none";if(h)h.textContent=p.slice(0,4).map(i=>i.closest("tr").querySelector(".nk").textContent.trim()).join(", ")+(n>4?" и ещё "+(n-4):"")}
- document.body.classList.toggle("hasbulk",n>0||bb.dataset.always==="1")}
+ if(h)h.textContent=n?p.slice(0,4).map(i=>{const c=i.closest("tr").querySelector(".nk");const a=c&&c.querySelector("a");return((a||c||{}).textContent||"").trim()}).join(", ")+(n>4?" и ещё "+(n-4):""):"отметь пользователей галочками";
+ bb.classList.toggle("b0",!n);document.body.classList.toggle("hasbulk",n>0)}
 document.addEventListener("change",e=>{if(e.target.matches("input.ckall")){const t=e.target.closest("table");t.querySelectorAll("tr").forEach(tr=>{const c=tr.querySelector("input.uck");if(c&&vis(tr))c.checked=e.target.checked})}
  if(e.target.matches("input.uck,input.ckall"))bulkUpd()});
 async function bulkBan(full){const p=picked().map(i=>i.value);if(!p.length){toast("Отметь пользователей галочками");return}
@@ -951,7 +950,7 @@ function bulkBar(kind) {
   const b = kind === "bans"
     ? `<button class="btn g" onclick="bulkUnban('all')">Разблокировать</button><button class="btn g" onclick="bulkUnban('fb')">Снять блокировку обратной связи</button>`
     : `<button class="btn d" onclick="bulkBan(1)">Заблокировать</button><button class="btn d" onclick="bulkBan(0)">Блокировка обратной связи</button>`;
-  return `<div class="bulk" id="bulk" data-always="${kind === "bans" ? 1 : 0}" style="${kind === "bans" ? "" : "display:none"}"><b id="bn">Выбрано: 0</b><span class="hint" id="bh">${kind === "bans" ? "отметь пользователей галочками" : ""}</span>
+  return `<div class="bulk b0" id="bulk"><b id="bn">Выбрано: 0</b><span class="hint" id="bh">отметь пользователей галочками</span>
 <span class="rt">${b}<button class="btn a" onclick="csvOut(this)">⤓ CSV</button></span></div>`;
 }
 function usersTable(list, ctx, opt = {}) {
