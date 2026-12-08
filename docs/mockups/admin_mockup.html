@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru"><head><meta charset="utf-8"><title>Lockstep — админка (макет)</title>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lockstep — админка (макет)</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0D1016;--card:#151A23;--brd:#262C38;--tx:#E9EDF4;--mu:#7B8597;--ac:#4DA3FF;--go:#3DDC84;--wa:#FFB020;--bad:#FF5D5D;--tr:#1F2530;--chip:#232A36}
@@ -49,6 +49,29 @@ input[type=checkbox]{accent-color:var(--ac)}
 .lnk{color:var(--ac);cursor:pointer}.lnk:hover{text-decoration:underline}tr.u{cursor:pointer}
 .x{margin-left:auto;background:none;border:0;color:var(--mu);font-size:20px;cursor:pointer}
 .tile{cursor:pointer}.tile:hover{border-color:#3a4456}
+.bg .col{display:flex;flex-direction:column;gap:6px}.bg{display:flex;gap:6px;align-items:flex-start}
+.mtab{display:none}
+@media (max-width:760px){
+ body{font-size:14px}.app{grid-template-columns:1fr}.side{display:none}
+ .main{padding:14px 12px 84px;gap:12px}.top{flex-wrap:wrap}.top h1{font-size:19px}.top .sub{width:100%;order:3;font-size:11.5px}
+ .tiles{grid-template-columns:1fr 1fr;gap:8px}.tile{padding:12px}.tile .v{font-size:23px}
+ .row,.row3{grid-template-columns:1fr}.card{padding:14px}
+ .card h3{flex-wrap:wrap}.card h3 .r{margin-left:0;width:100%;overflow-x:auto;padding-top:6px}.seg{padding:6px 11px;font-size:12px;white-space:nowrap}
+ .flt{flex-wrap:wrap}.flt .q{flex:1 1 30%;padding:10px;font-size:13px}.flt .q.s{flex-basis:100%}.flt .btn{flex:1 1 100%}
+ .btn{padding:11px 14px 11px 18px;font-size:13px;min-height:42px}
+ .bulk{position:fixed;left:8px;right:8px;bottom:66px;z-index:3;flex-wrap:wrap;background:#141B26;box-shadow:0 -6px 24px rgba(0,0,0,.5);margin:0}
+ .bulk .r{margin-left:0;width:100%}.bg{flex-wrap:wrap}.bg .col{flex:1 1 45%}.bg .col .btn{width:100%}
+ table.ut,table.ut tbody{display:block}table.ut tr:first-child{display:none}
+ table.ut tr.u{display:grid;grid-template-columns:28px 1fr 1fr;gap:4px 10px;padding:12px;margin-bottom:8px;border:1px solid var(--brd);border-radius:12px;background:rgba(255,255,255,.02)}
+ table.ut td{border:0;padding:0;font-size:12.5px}table.ut td:first-child{grid-row:span 4;padding-top:2px}
+ table.ut td[data-l="Ник"]{font-weight:600;font-size:14.5px}
+ table.ut td[data-l]:not([data-l="Ник"]):not([data-l="Статус"]):before{content:attr(data-l) ": ";color:var(--mu)}
+ input[type=checkbox]{width:20px;height:20px}
+ .drw{width:100%;padding:16px 16px 90px}.kv{grid-template-columns:110px 1fr}
+ .mtab{display:flex;position:fixed;left:0;right:0;bottom:0;height:60px;background:#0A0D12;border-top:1px solid var(--brd);z-index:3}
+ .mtab div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;color:var(--mu)}
+ .mtab div b{font-size:18px;font-weight:400}.mtab .on{color:var(--ac)}
+}
 </style></head><body><div class="app">
 <aside class="side">
  <div class="logo">LOCKSTEP<small>admin</small></div>
@@ -116,14 +139,15 @@ input[type=checkbox]{accent-color:var(--ac)}
 
  <div class="glass card"><h3>Пользователи<span class="r"><span class="seg on">все</span><span class="seg">в сети</span><span class="seg">в рейде</span><span class="seg">заблокированы</span></span></h3>
   <div class="flt"><input class="q s" placeholder="Ник, Steam, Discord, ID ПК"><select class="q"><option>Версия: все</option></select><select class="q"><option>Страна: все</option></select><select class="q"><option>Период: все</option></select><button class="btn">☰ Колонки</button></div>
-  <div class="bulk"><b>Выбрано: 2</b><span style="color:var(--mu)">Morgan, vxn_kz</span><span class="r"><button class="btn d">Заблокировать</button><button class="btn">Только обратную связь</button><button class="btn g">Снять блок</button><button class="btn a">⤓ CSV</button></span></div>
-  <table><tr><th><input type="checkbox"></th><th>Ник ▾</th><th>Статус</th><th>Версия</th><th>Страна</th><th>Друзья</th><th>Рейдов 7 дн</th><th>Экран</th><th>Последний раз</th></tr>
-   <tr class="u"><td><input type="checkbox" checked></td><td>Morgan</td><td><span class="chip raid">в рейде</span></td><td>v2.6.9</td><td>RU</td><td>5</td><td>31</td><td>1440×1080</td><td>сейчас</td></tr>
-   <tr class="u"><td><input type="checkbox" checked></td><td>vxn_kz</td><td><span class="chip">в Сперанце</span></td><td><span class="chip old">v2.6.0</span></td><td>KZ</td><td>3</td><td>12</td><td>1920×1080</td><td>сейчас</td></tr>
-   <tr class="u"><td><input type="checkbox"></td><td>horr1zzon</td><td><span class="chip raid">в рейде</span></td><td>v2.6.9</td><td>KZ</td><td>8</td><td>44</td><td>2560×1440</td><td>сейчас</td></tr>
-   <tr class="u"><td><input type="checkbox"></td><td>Kessler</td><td><span class="chip ban">блок</span></td><td><span class="chip old">v2.5.12</span></td><td>DE</td><td>0</td><td>0</td><td>1920×1080</td><td>3 дн назад</td></tr>
+  <div class="bulk"><b>Выбрано: 2</b><span style="color:var(--mu)">Morgan, vxn_kz</span><span class="r bg"><span class="col"><button class="btn d">Заблокировать</button><button class="btn g">Разблокировать</button></span><span class="col"><button class="btn d">Блокировка обратной связи</button><button class="btn g">Снять блокировку обратной связи</button></span><span class="col"><button class="btn a">⤓ CSV</button></span></span></div>
+  <table class="ut"><tr><th><input type="checkbox"></th><th>Ник ▾</th><th>Статус</th><th>Версия</th><th>Страна</th><th>Друзья</th><th>Рейдов 7 дн</th><th>Экран</th><th>Последний раз</th></tr>
+   <tr class="u"><td><input type="checkbox" checked></td><td data-l="Ник">Morgan</td><td data-l="Статус"><span class="chip raid">в рейде</span></td><td data-l="Версия">v2.6.9</td><td data-l="Страна">RU</td><td data-l="Друзья">5</td><td data-l="Рейдов 7 дн">31</td><td data-l="Экран">1440×1080</td><td data-l="Был">сейчас</td></tr>
+   <tr class="u"><td><input type="checkbox" checked></td><td data-l="Ник">vxn_kz</td><td data-l="Статус"><span class="chip">в Сперанце</span></td><td data-l="Версия"><span class="chip old">v2.6.0</span></td><td data-l="Страна">KZ</td><td data-l="Друзья">3</td><td data-l="Рейдов 7 дн">12</td><td data-l="Экран">1920×1080</td><td data-l="Был">сейчас</td></tr>
+   <tr class="u"><td><input type="checkbox"></td><td data-l="Ник">horr1zzon</td><td data-l="Статус"><span class="chip raid">в рейде</span></td><td data-l="Версия">v2.6.9</td><td data-l="Страна">KZ</td><td data-l="Друзья">8</td><td data-l="Рейдов 7 дн">44</td><td data-l="Экран">2560×1440</td><td data-l="Был">сейчас</td></tr>
+   <tr class="u"><td><input type="checkbox"></td><td data-l="Ник">Kessler</td><td data-l="Статус"><span class="chip ban">заблокирован</span></td><td data-l="Версия"><span class="chip old">v2.5.12</span></td><td data-l="Страна">DE</td><td data-l="Друзья">0</td><td data-l="Рейдов 7 дн">0</td><td data-l="Экран">1920×1080</td><td data-l="Был">3 дн назад</td></tr>
   </table></div>
-</main></div><div class="shade" id="sh" onclick="cl()"></div>
+</main></div><nav class="mtab"><div class="on"><b>▣</b>Сводка</div><div><b>◉</b>Люди</div><div><b>⚑</b>Рейды</div><div><b>✉</b>Связь 4</div><div><b>☰</b>Ещё</div></nav>
+<div class="shade" id="sh" onclick="cl()"></div>
 <aside class="drw" id="dr">
  <div class="uh"><div class="av" id="av">M</div><div><div style="font-size:17px;font-weight:600" id="un">Morgan</div><div style="color:var(--mu);font-size:12px" id="us">в рейде · Голубые врата · 14 мин</div></div><button class="x" onclick="cl()">×</button></div>
  <div class="kv">
@@ -147,7 +171,7 @@ input[type=checkbox]{accent-color:var(--ac)}
  <div class="feat"><span class="lnk">Предложение: звук при ноке</span><span class="chip">Новое</span></div>
  <div class="sec">Блокировки</div><div style="color:var(--mu);font-size:12px">не было</div>
  <div class="sec">Действия</div>
- <div class="acts"><button class="btn d">Заблокировать</button><button class="btn">Только обратную связь</button><button class="btn g">Снять блок</button><button class="btn">Сбросить вход</button><button class="btn">Сменить ник</button><button class="btn a">⤓ CSV</button></div>
+ <div class="acts bg"><span class="col"><button class="btn d">Заблокировать</button><button class="btn g">Разблокировать</button></span><span class="col"><button class="btn d">Блокировка обратной связи</button><button class="btn g">Снять блокировку обратной связи</button></span><span class="col"><button class="btn">Сбросить вход</button><button class="btn">Сменить ник</button></span></div>
 </aside>
 
 <script>
