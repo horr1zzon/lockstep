@@ -545,7 +545,7 @@ ${f.note ? `<div class="note"><b>Моя заметка</b>${esc(f.note)}</div>` 
 }
 
 const FB_VIEWS = {
-  inbox: { t: "Входящие", w: "deleted_at IS NULL" },
+  inbox: { t: "Входящие", w: "deleted_at IS NULL AND status <> 3" },  // решенные уходят во вкладку "Решено"
   new: { t: "Новые", w: "deleted_at IS NULL AND status = 0" },
   fav: { t: "Избранное", w: "deleted_at IS NULL AND fav = 1" },
   progress: { t: "В работе", w: "deleted_at IS NULL AND status = 2" },
@@ -554,7 +554,7 @@ const FB_VIEWS = {
 };
 async function fbCounts(db) {
   const r = await db.prepare(`SELECT
-    SUM(deleted_at IS NULL) inbox, SUM(deleted_at IS NULL AND status = 0) new, SUM(deleted_at IS NULL AND fav = 1) fav,
+    SUM(deleted_at IS NULL AND status <> 3) inbox, SUM(deleted_at IS NULL AND status = 0) new, SUM(deleted_at IS NULL AND fav = 1) fav,
     SUM(deleted_at IS NULL AND status = 2) progress, SUM(deleted_at IS NULL AND status = 3) done, SUM(deleted_at IS NOT NULL) trash FROM feedback`).first() || {};
   const o = {};
   for (const v of Object.keys(FB_VIEWS)) o[v] = r[v] || 0;
@@ -588,7 +588,7 @@ async function handleFbPage(req, env) {
   const views = Object.entries(FB_VIEWS).map(([v, o]) => `<a class="${v === view ? "on" : ""}" href="${link({ v, c: null })}">${v === "fav" ? "★ " : v === "trash" ? "🗑 " : ""}${o.t}<em data-cnt="${v}">${counts[v]}</em></a>`).join("");
   const cats = `<a class="${cat === null ? "on" : ""}" href="${link({ c: null })}">Все категории</a>` +
     FB_CATS.map((c, i) => `<a class="${cat === String(i) ? "on" : ""}" href="${link({ c: String(i) })}">${c}<em>${ccount[i] || 0}</em></a>`).join("");
-  const emptyText = { inbox: "сообщений пока нет", new: "новых сообщений нет - всё прочитано", fav: "в избранном пусто - нажмите ☆ у сообщения",
+  const emptyText = { inbox: "входящих нет - всё решено или в корзине", new: "новых сообщений нет - всё прочитано", fav: "в избранном пусто - нажмите ☆ у сообщения",
     progress: "сейчас ничего не в работе", done: "решенных пока нет", trash: "корзина пуста" }[view];
   return page("Lockstep - обратная связь", `<div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:18px"><div><h1>Обратная связь</h1>
 <div class="sub" style="margin:0">Сообщения из программы. Отмечайте прочитанные, добавляйте в избранное, ведите статус и заметки.</div></div><span style="flex:1"></span>
