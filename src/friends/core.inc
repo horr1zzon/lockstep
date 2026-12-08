@@ -535,6 +535,18 @@ static void accHeartbeat() {
         banParse(r);
         if (g_banFull && !wasFull && g_hwnd) PostMessageW(g_hwnd, WM_BANNED, 1, 0);
     }
+    // вышла новая версия: сервер сообщает в сигнале (без задержки кэша GitHub) - уведомление вне рейда
+    JV uj;
+    if (r.find("\"upd\":{") != std::string::npos && jParseUtf8(r, uj)) {
+        std::wstring v = uj[L"upd"][L"v"].str(), u = uj[L"upd"][L"url"].str();
+        bool host = u.rfind(L"https://raw.githubusercontent.com/horr1zzon/", 0) == 0 || u.rfind(L"https://github.com/horr1zzon/", 0) == 0;
+        if (!v.empty() && host && u.size() < 1000 && verNum(v.c_str()) > verNum(APP_VERSION) && g_hwnd) {
+            static wchar_t sv[32], su[1024];
+            wcsncpy(sv, v.c_str(), 31); sv[31] = 0;
+            wcsncpy(su, u.c_str(), 1023); su[1023] = 0;
+            PostMessageW(g_hwnd, WM_UPD_HB, (WPARAM)sv, (LPARAM)su);
+        }
+    }
 }
 
 static void accFetchSuggest() {

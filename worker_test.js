@@ -1935,6 +1935,27 @@ async function ensureAcc(db) {
   accReady = true;
 }
 
+// последняя версия программы - из latest.json на GitHub (API без кэша CDN, с ETag; раз в минуту на экземпляр воркера).
+// Отдается в сигнале тем, у кого версия старее: программа сразу показывает уведомление об обновлении
+const UPD_SRC = "https://api.github.com/repos/horr1zzon/lockstep_prod_releases/contents/latest.json";
+const UPD_RAW = "https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/latest.json";
+const updCache = { at: 0, v: null, etag: "" };
+const verN = s => String(s || "").replace(/^v/i, "").split(".").reduce((a, x, i) => a + (parseInt(x) || 0) * [1e6, 1e3, 1][i], 0);
+async function latestVer() {
+  const now = Date.now();
+  if (now - updCache.at < 60000) return updCache.v;
+  updCache.at = now;
+  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url) }; };
+  try {
+    const r = await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
+    if (r.status === 304) return updCache.v;
+    if (r.ok) { updCache.etag = r.headers.get("etag") || ""; take(await r.json()); return updCache.v; }
+    const r2 = await fetch(UPD_RAW + "?t=" + now, { cf: { cacheTtl: 0 } });
+    if (r2.ok) take(await r2.json());
+  } catch {}
+  return updCache.v;
+}
+
 // значки: код -> название и описание (картинка - в программе, по коду)
 const BADGES = { beta: { t: "Бета-тестер", d: "Участник тестирования Lockstep" } };
 async function badgesOf(db, id) {
@@ -2661,11 +2682,272 @@ async function aHeartbeat(req, acc, db, env) {
     const bn = await findBan(db, acc.uid || "", acc.device || "", { u: null, m: null, v: null }, netOf(req).ip);
     if (bn) ban = banJson(bn).ban;
   }
+  const myBd = ((await db.prepare(`SELECT GROUP_CONCAT(badge) b FROM acc_badges WHERE acc = ?1`).bind(acc.id).first()) || {}).b || "";
+  // новая версия: только тем, у кого старее (сравнение по номеру)
+  let upd = null;
+  if (b.v) { const lv = await latestVer(); if (lv && verN(lv.v) > verN(b.v)) upd = lv; }
   const gp = await gHbPart(db, acc, now, b.gm, rowOf);
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), friends, inc, out, ...gp, ...(ban ? { ban } : {}) });
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}) });
 }
 
-// ================= Группы (docs/GROUPS.md) ==========}
+// ================= Группы (docs/GROUPS.md) =================
+// Пока доставка через сигнал /a/hb (раз в секунду при видимом оверлее) и POST /a/grp; логика не зависит от транспорта -
+// позже можно отдать то же состояние через WebSocket (Durable Objects).
+// Один человек - одна группа (grp_mem.acc - PRIMARY KEY). Группа живет, пока в ней >= 2 человек.
+// Вылет/сон/обрыв - не выход: из группы убирают только "Покинуть", исключение лидером и расформирование.
+const G_INV_TTL = 60000, G_INV_GAP = 5000, G_MSG_MAX = 300, G_MSG_KEEP = 200, G_HIST = 50, G_ANIM_MS = 3400;
+let grpReady = false;
+async function ensureGrp(db) {
+  if (grpReady) return;
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS grp (id TEXT PRIMARY KEY, name TEXT, leader TEXT, inv INTEGER DEFAULT 0, chat INTEGER DEFAULT 1,
+      ready INTEGER DEFAULT 0, max INTEGER DEFAULT 0, code TEXT UNIQUE, created INTEGER, ver INTEGER DEFAULT 0,
+      cd INTEGER DEFAULT 10, cd_at INTEGER DEFAULT 0, view INTEGER DEFAULT 0, view_at INTEGER DEFAULT 0, rc_until INTEGER DEFAULT 0)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS grp_mem (acc TEXT PRIMARY KEY, gid TEXT, joined INTEGER, ready INTEGER DEFAULT 0)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS grp_mem_g ON grp_mem (gid)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS grp_inv (gid TEXT, to_acc TEXT, from_acc TEXT, at INTEGER, exp INTEGER, PRIMARY KEY (gid, to_acc))`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS grp_note (acc TEXT, at INTEGER, txt TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS grp_msg (id INTEGER PRIMARY KEY AUTOINCREMENT, gid TEXT, at INTEGER, acc TEXT, nick TEXT, txt TEXT, sys INTEGER DEFAULT 0, reply INTEGER, react TEXT)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS grp_msg_g ON grp_msg (gid, id)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS acc_noinv (acc TEXT, who TEXT, PRIMARY KEY (acc, who))`),  // acc запретил приглашать себя человеку who
+  ]);
+  for (const col of ["noinv INTEGER DEFAULT 0", "noinv_allow TEXT"]) { try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {} }
+  grpReady = true;
+}
+const gName = s => String(s || "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim();
+const gNameOk = s => s.length >= 1 && [...s].length <= 16 && /^[\p{L}\p{N} _\-.!?#()\[\]+&'*:~|@$%^=]+$/u.test(s);
+const gCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("");
+async function gOf(db, accId) {
+  const m = await db.prepare(`SELECT g.*, m.ready my_ready FROM grp_mem m JOIN grp g ON g.id = m.gid WHERE m.acc = ?1`).bind(accId).first();
+  return m || null;
+}
+const gCount = async (db, gid) => ((await db.prepare(`SELECT COUNT(*) n FROM grp_mem WHERE gid = ?1`).bind(gid).first()) || {}).n || 0;
+const gSys = (db, gid, txt) => db.prepare(`INSERT INTO grp_msg (gid, at, acc, nick, txt, sys) VALUES (?1, ?2, '', '', ?3, 1)`).bind(gid, Date.now(), txt);
+const gNote = (db, acc, txt) => db.prepare(`INSERT INTO grp_note (acc, at, txt) VALUES (?1, ?2, ?3)`).bind(acc, Date.now(), txt);
+const gBump = (db, gid) => db.prepare(`UPDATE grp SET ver = ver + 1 WHERE id = ?1`).bind(gid);
+// расформировать: всем участникам - уведомление, всё удалить
+async function gDisband(db, g, why) {
+  const mem = (await db.prepare(`SELECT acc FROM grp_mem WHERE gid = ?1`).bind(g.id).all()).results || [];
+  await db.batch([...mem.map(m => gNote(db, m.acc, why)),
+    db.prepare(`DELETE FROM grp_mem WHERE gid = ?1`).bind(g.id), db.prepare(`DELETE FROM grp_inv WHERE gid = ?1`).bind(g.id),
+    db.prepare(`DELETE FROM grp_msg WHERE gid = ?1`).bind(g.id), db.prepare(`DELETE FROM grp WHERE id = ?1`).bind(g.id)]);
+}
+// убрать человека из группы (выход/исключение); лидер ушел или остался 1 - расформировать
+async function gRemove(db, g, acc, sysTxt, noteTxt) {
+  if (g.leader === acc.id) return gDisband(db, g, `Группа «${g.name}» расформирована: лидер покинул группу`);
+  await db.batch([db.prepare(`DELETE FROM grp_mem WHERE acc = ?1`).bind(acc.id), gSys(db, g.id, sysTxt), gBump(db, g.id), ...(noteTxt ? [gNote(db, acc.id, noteTxt)] : [])]);
+  if (await gCount(db, g.id) < 2) await gDisband(db, g, `Группа «${g.name}» расформирована: в ней остался один человек`);
+}
+// можно ли пригласить: возвращает текст причины или ""
+async function gInviteBlock(db, g, from, to, now) {
+  if (!to) return "Пользователь не найден";
+  if (now - (to.seen || 0) >= A_ONLINE_MS) return "Не в сети";
+  if (await db.prepare(`SELECT 1 FROM grp_mem WHERE acc = ?1 AND gid = ?2`).bind(to.id, g.id).first()) return "Уже в этой группе";
+  if (to.banned) return "Заблокирован";
+  if (to.device || to.uid) { const bn = await findBan(db, to.uid || "", to.device || "", { u: null, m: null, v: null }, ""); if (bn && bn.full) return "Заблокирован"; }
+  if (await db.prepare(`SELECT 1 FROM acc_noinv WHERE acc = ?1 AND who = ?2`).bind(to.id, from.id).first()) return "Запретил приглашать себя";
+  if (to.noinv) { let allow = []; try { allow = JSON.parse(to.noinv_allow || "[]"); } catch {} if (!allow.includes(from.id)) return "Запретил приглашать себя в группы"; }
+  if (g.max > 0 && await gCount(db, g.id) >= g.max) return "Группа заполнена";
+  return "";
+}
+async function gJoin(db, g, acc, now) {
+  if (g.max > 0 && await gCount(db, g.id) >= g.max) return "Группа заполнена";
+  await db.batch([db.prepare(`INSERT INTO grp_mem (acc, gid, joined, ready) VALUES (?1, ?2, ?3, 0)`).bind(acc.id, g.id, now),
+    db.prepare(`DELETE FROM grp_inv WHERE to_acc = ?1`).bind(acc.id), gSys(db, g.id, `${acc.nick} присоединился(-ась) к группе`), gBump(db, g.id)]);
+  return "";
+}
+const G_SET_RU = { inv: ["Приглашают", ["только лидер", "все участники"]], chat: ["Чат", ["пишет только лидер", "пишут все"]], ready: ["Готовность", ["свободная", "по таймеру"]] };
+async function aGroup(req, acc, db) {
+  await ensureGrp(db);
+  const b = await readJson(req), a = String(b.a || ""), now = Date.now();
+  const g = await gOf(db, acc.id), isLead = g && g.leader === acc.id;
+  const need = (c, e, s = 400) => c ? null : J({ err: e }, s);
+  const friendOk = async id => !!(await db.prepare(`SELECT 1 FROM acc_friends WHERE status = 1 AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))`).bind(acc.id, id).first());
+  switch (a) {
+    case "create": {
+      if (g) return J({ err: "Вы уже в группе «" + g.name + "»" }, 409);
+      const name = gName(b.name);
+      if (!gNameOk(name)) return J({ err: "Название: 1–16 символов, буквы, цифры и обычные знаки" }, 400);
+      let code = gCode();
+      for (let i = 0; i < 5 && await db.prepare(`SELECT 1 FROM grp WHERE code = ?1`).bind(code).first(); i++) code = gCode();
+      const id = randHex(12), max = Math.max(0, b.max | 0);
+      await db.batch([db.prepare(`INSERT INTO grp (id, name, leader, inv, chat, ready, max, code, created, cd) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 10)`)
+        .bind(id, name, acc.id, b.inv ? 1 : 0, b.chat === 0 ? 0 : 1, b.ready ? 1 : 0, max === 1 ? 2 : max, code, now),
+        db.prepare(`INSERT INTO grp_mem (acc, gid, joined) VALUES (?1, ?2, ?3)`).bind(acc.id, id, now), gSys(db, id, `${acc.nick} создал(а) группу «${name}»`)]);
+      return J({ ok: 1, id });
+    }
+    case "set": {
+      const e = need(isLead, "Менять настройки может только лидер", 403); if (e) return e;
+      const ch = [], st = [];
+      const name = b.name !== undefined ? gName(b.name) : g.name;
+      if (!gNameOk(name)) return J({ err: "Название: 1–16 символов, буквы, цифры и обычные знаки" }, 400);
+      if (name !== g.name) ch.push(`название «${name}»`);
+      const nv = { inv: b.inv === undefined ? g.inv : b.inv ? 1 : 0, chat: b.chat === undefined ? g.chat : b.chat ? 1 : 0, ready: b.ready === undefined ? g.ready : b.ready ? 1 : 0 };
+      for (const k of ["inv", "chat", "ready"]) if (nv[k] !== g[k]) ch.push(`${G_SET_RU[k][0].toLowerCase()}: ${G_SET_RU[k][1][nv[k]]}`);
+      let max = b.max === undefined ? g.max : Math.max(0, b.max | 0); if (max === 1) max = 2;
+      if (max !== g.max) ch.push(max ? `лимит: ${max}` : "лимит: без ограничений");
+      if (!ch.length) return J({ ok: 1 });
+      st.push(db.prepare(`UPDATE grp SET name = ?1, inv = ?2, chat = ?3, ready = ?4, max = ?5, ver = ver + 1 WHERE id = ?6`).bind(name, nv.inv, nv.chat, nv.ready, max, g.id), gSys(db, g.id, "Настройки изменены: " + ch.join(", ")));
+      if (nv.ready !== g.ready) st.push(db.prepare(`UPDATE grp_mem SET ready = 0 WHERE gid = ?1`).bind(g.id), db.prepare(`UPDATE grp SET rc_until = 0 WHERE id = ?1`).bind(g.id));
+      await db.batch(st);
+      return J({ ok: 1 });
+    }
+    case "invite": {
+      if (!g) return J({ err: "Сначала создайте группу" }, 409);
+      if (!isLead && !g.inv) return J({ err: "Приглашать может только лидер" }, 403);
+      const to = await db.prepare(`SELECT * FROM acc WHERE id = ?1`).bind(String(b.to || "")).first();
+      if (!to || !(await friendOk(to.id))) return J({ err: "Можно пригласить только друга" }, 403);
+      const why = await gInviteBlock(db, g, acc, to, now);
+      if (why) return J({ err: why }, 409);
+      const prev = await db.prepare(`SELECT at FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(g.id, to.id).first();
+      if (prev && now - prev.at < G_INV_GAP) return J({ err: "Не чаще раза в 5 секунд" }, 429);
+      await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(g.id, to.id, acc.id, now, now + G_INV_TTL).run();
+      return J({ ok: 1 });
+    }
+    case "answer": {
+      const inv = await db.prepare(`SELECT i.*, g.name, g.max, g.leader, g.id gid2 FROM grp_inv i JOIN grp g ON g.id = i.gid WHERE i.gid = ?1 AND i.to_acc = ?2`).bind(String(b.gid || ""), acc.id).first();
+      if (!inv || inv.exp < now) return J({ err: "Приглашение истекло" }, 410);
+      const from = await db.prepare(`SELECT nick FROM acc WHERE id = ?1`).bind(inv.from_acc).first();
+      if (!b.ok) {
+        await db.batch([db.prepare(`DELETE FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(inv.gid, acc.id), gNote(db, inv.from_acc, `${acc.nick} отклонил(а) приглашение в группу «${inv.name}»`),
+          gSys(db, inv.gid, `${acc.nick} отклонил(а) приглашение`)]);
+        return J({ ok: 1 });
+      }
+      if (g && g.id !== inv.gid && !b.leave) return J({ need: "leave", cur: g.name, to: inv.name });
+      if (g && g.id !== inv.gid) await gRemove(db, g, acc, `${acc.nick} покинул(а) группу`);
+      const tg = await db.prepare(`SELECT * FROM grp WHERE id = ?1`).bind(inv.gid).first();
+      if (!tg) return J({ err: "Группа уже расформирована" }, 410);
+      const e = await gJoin(db, tg, acc, now);
+      return e ? J({ err: e }, 409) : J({ ok: 1 });
+    }
+    case "join": {  // по коду
+      const tg = await db.prepare(`SELECT * FROM grp WHERE code = ?1`).bind(String(b.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "")).first();
+      if (!tg) return J({ err: "Группа с таким кодом не найдена" }, 404);
+      if (g && g.id === tg.id) return J({ ok: 1 });
+      if (g && !b.leave) return J({ need: "leave", cur: g.name, to: tg.name });
+      if (g) await gRemove(db, g, acc, `${acc.nick} покинул(а) группу`);
+      const e = await gJoin(db, tg, acc, now);
+      return e ? J({ err: e }, 409) : J({ ok: 1 });
+    }
+    case "leave": {
+      if (!g) return J({ ok: 1 });
+      await gRemove(db, g, acc, `${acc.nick} покинул(а) группу`);
+      return J({ ok: 1 });
+    }
+    case "disband": {
+      const e = need(isLead, "Расформировать может только лидер", 403); if (e) return e;
+      await gDisband(db, g, `Группа «${g.name}» расформирована лидером`);
+      return J({ ok: 1 });
+    }
+    case "kick": case "lead": {
+      const e = need(isLead, "Это может только лидер", 403); if (e) return e;
+      const t = await db.prepare(`SELECT a.id, a.nick FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.acc = ?1 AND m.gid = ?2`).bind(String(b.to || ""), g.id).first();
+      if (!t || t.id === acc.id) return J({ err: "Участник не найден" }, 404);
+      if (a === "lead") { await db.batch([db.prepare(`UPDATE grp SET leader = ?1, ver = ver + 1 WHERE id = ?2`).bind(t.id, g.id), gSys(db, g.id, `Лидер теперь ${t.nick}`)]); return J({ ok: 1 }); }
+      await gRemove(db, g, t, `${t.nick} исключён(а) из группы`, `Вас исключили из группы «${g.name}»`);
+      return J({ ok: 1 });
+    }
+    case "code": {  // новый код (лидер)
+      const e = need(isLead, "Это может только лидер", 403); if (e) return e;
+      const code = gCode();
+      await db.prepare(`UPDATE grp SET code = ?1, ver = ver + 1 WHERE id = ?2`).bind(code, g.id).run();
+      return J({ ok: 1, code });
+    }
+    case "ready": {
+      if (!g) return J({ err: "Вы не в группе" }, 409);
+      if (g.ready && !(g.rc_until > now)) return J({ err: "Готовность отмечается во время проверки" }, 409);
+      await db.batch([db.prepare(`UPDATE grp_mem SET ready = ?1 WHERE acc = ?2`).bind(b.v ? 1 : 0, acc.id), gBump(db, g.id)]);
+      return J({ ok: 1 });
+    }
+    case "rcheck": {  // проверка готовности на 30 с (режим "по таймеру")
+      const e = need(isLead, "Проверку готовности запускает лидер", 403); if (e) return e;
+      await db.batch([db.prepare(`UPDATE grp_mem SET ready = 0 WHERE gid = ?1`).bind(g.id), db.prepare(`UPDATE grp SET rc_until = ?1, ver = ver + 1 WHERE id = ?2`).bind(now + 30000, g.id)]);
+      return J({ ok: 1, until: now + 30000 });
+    }
+    case "cd": {  // обратный отсчет: значение (с), старт, отмена
+      const e = need(isLead, "Отсчёт задаёт лидер", 403); if (e) return e;
+      if (b.sec !== undefined) { const sec = Math.max(1, Math.min(600, b.sec | 0)); await db.prepare(`UPDATE grp SET cd = ?1, cd_at = 0, ver = ver + 1 WHERE id = ?2`).bind(sec, g.id).run(); return J({ ok: 1, sec }); }
+      if (b.start) { const at = now + 800; await db.prepare(`UPDATE grp SET cd_at = ?1, ver = ver + 1 WHERE id = ?2`).bind(at, g.id).run(); return J({ ok: 1, at, now }); }
+      await db.prepare(`UPDATE grp SET cd_at = 0, ver = ver + 1 WHERE id = ?1`).bind(g.id).run(); return J({ ok: 1 });
+    }
+    case "view": {  // экран таймер (0) / отсчет (1): у остальных - через 1 с после конца анимации у лидера
+      const e = need(isLead, "Экран переключает лидер", 403); if (e) return e;
+      const v = b.v ? 1 : 0, at = now + G_ANIM_MS + 1000;
+      await db.prepare(`UPDATE grp SET view = ?1, view_at = ?2, ver = ver + 1 WHERE id = ?3`).bind(v, at, g.id).run();
+      return J({ ok: 1, at });
+    }
+    case "msg": {
+      if (!g) return J({ err: "Вы не в группе" }, 409);
+      if (!g.chat && !isLead) return J({ err: "В этой группе пишет только лидер" }, 403);
+      const txt = String(b.txt || "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim();
+      if (!txt) return J({ err: "Пустое сообщение" }, 400);
+      if ([...txt].length > G_MSG_MAX) return J({ err: "Не больше 300 символов" }, 400);
+      const n10 = ((await db.prepare(`SELECT COUNT(*) n FROM grp_msg WHERE gid = ?1 AND acc = ?2 AND at > ?3`).bind(g.id, acc.id, now - 10000).first()) || {}).n || 0;
+      if (n10 >= 5) return J({ err: "Не больше 5 сообщений за 10 секунд" }, 429);
+      const reply = b.reply ? (b.reply | 0) : null;
+      await db.batch([db.prepare(`INSERT INTO grp_msg (gid, at, acc, nick, txt, reply) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`).bind(g.id, now, acc.id, acc.nick, txt, reply),
+        db.prepare(`DELETE FROM grp_msg WHERE gid = ?1 AND id <= (SELECT id FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)`).bind(g.id, G_MSG_KEEP)]);
+      return J({ ok: 1 });
+    }
+    case "react": {  // реакция смайликом: повторное нажатие снимает
+      if (!g) return J({ err: "Вы не в группе" }, 409);
+      const m = await db.prepare(`SELECT id, react FROM grp_msg WHERE id = ?1 AND gid = ?2`).bind(b.id | 0, g.id).first();
+      const em = String(b.e || "").slice(0, 16);
+      if (!m || !em) return J({ err: "Сообщение не найдено" }, 404);
+      let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}
+      const l = new Set(r[em] || []); l.has(acc.id) ? l.delete(acc.id) : l.add(acc.id);
+      if (l.size) r[em] = [...l]; else delete r[em];
+      await db.prepare(`UPDATE grp_msg SET react = ?1 WHERE id = ?2`).bind(JSON.stringify(r), m.id).run();
+      return J({ ok: 1 });
+    }
+    case "noinv": {  // запрет приглашать меня: всем (с исключениями) или конкретному человеку
+      if (b.to) { const st = b.v ? db.prepare(`INSERT OR IGNORE INTO acc_noinv (acc, who) VALUES (?1, ?2)`) : db.prepare(`DELETE FROM acc_noinv WHERE acc = ?1 AND who = ?2`); await st.bind(acc.id, String(b.to)).run(); return J({ ok: 1 }); }
+      const allow = (Array.isArray(b.allow) ? b.allow : []).map(String).filter(x => /^[0-9a-f]{16,64}$/.test(x)).slice(0, 200);
+      await db.prepare(`UPDATE acc SET noinv = ?1, noinv_allow = ?2 WHERE id = ?3`).bind(b.all ? 1 : 0, JSON.stringify(allow), acc.id).run();
+      return J({ ok: 1 });
+    }
+    case "canInvite": {  // для серых пунктов меню: причина, почему нельзя
+      if (!g) return J({ why: "Сначала создайте группу" });
+      if (!isLead && !g.inv) return J({ why: "Приглашать может только лидер" });
+      const to = await db.prepare(`SELECT * FROM acc WHERE id = ?1`).bind(String(b.to || "")).first();
+      return J({ why: await gInviteBlock(db, g, acc, to, now) });
+    }
+  }
+  return J({ err: "unknown action" }, 400);
+}
+// часть сигнала /a/hb: моя группа, приглашения мне, уведомления. rowOf - строка участника как у друзей
+async function gHbPart(db, acc, now, gm, rowOf) {
+  await ensureGrp(db);
+  const out = {};
+  const inv = (await db.prepare(`SELECT i.gid, i.exp, g.name, a.nick fnick, a.id fid, (SELECT COUNT(*) FROM grp_mem m WHERE m.gid = i.gid) n
+      FROM grp_inv i JOIN grp g ON g.id = i.gid JOIN acc a ON a.id = i.from_acc WHERE i.to_acc = ?1 AND i.exp > ?2`).bind(acc.id, now).all()).results || [];
+  if (inv.length) {
+    out.ginv = [];
+    for (const r of inv.slice(0, 5)) {  // с превью: последние сообщения чата группы
+      const pv = ((await db.prepare(`SELECT nick, txt, sys FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT 5`).bind(r.gid).all()).results || []).reverse();
+      out.ginv.push({ gid: r.gid, name: r.name, from: r.fnick, fromId: r.fid, n: r.n, exp: r.exp, now, pv });
+    }
+  }
+  // мои запреты приглашать (для меню друга): кому запретил, запрет всем и исключения
+  const nb = (await db.prepare(`SELECT who FROM acc_noinv WHERE acc = ?1`).bind(acc.id).all()).results || [];
+  out.gno = { all: acc.noinv ? 1 : 0, ids: nb.map(x => x.who) };
+  try { out.gno.allow = JSON.parse(acc.noinv_allow || "[]"); } catch { out.gno.allow = []; }
+  const notes = (await db.prepare(`SELECT rowid, txt FROM grp_note WHERE acc = ?1 ORDER BY at`).bind(acc.id).all()).results || [];
+  if (notes.length) { out.gnote = notes.map(n => n.txt); await db.prepare(`DELETE FROM grp_note WHERE acc = ?1 AND rowid <= ?2`).bind(acc.id, notes[notes.length - 1].rowid).run(); }
+  const g = await gOf(db, acc.id);
+  if (!g) return out;
+  const mem = (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st,
+      (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 ORDER BY m.joined`).bind(g.id).all()).results || [];
+  const since = Math.max(0, gm | 0);
+  const msgs = (await db.prepare(since ? `SELECT * FROM grp_msg WHERE gid = ?1 AND id > ?2 ORDER BY id LIMIT 100` : `SELECT * FROM (SELECT * FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT ${G_HIST}) ORDER BY id`)
+    .bind(...(since ? [g.id, since] : [g.id])).all()).results || [];
+  const isLead = g.leader === acc.id;
+  out.grp = { id: g.id, name: g.name, lead: g.leader, me: acc.id, inv: g.inv, chat: g.chat, ready: g.ready, max: g.max, ver: g.ver,
+    code: isLead || g.inv ? g.code : "", cd: g.cd, cdAt: g.cd_at, view: g.view, viewAt: g.view_at, rc: g.rc_until > now ? g.rc_until : 0, now,
+    mem: mem.map(r => ({ ...rowOf(r), rd: r.ready ? 1 : 0, ld: r.id === g.leader ? 1 : 0, me: r.id === acc.id ? 1 : 0 })),
+    msgs: msgs.map(m => ({ id: m.id, at: m.at, from: m.acc, nick: m.nick, txt: m.txt, sys: m.sys, reply: m.reply || 0, react: m.react ? JSON.parse(m.react) : undefined })) };
+  return out;
+}
 
 function accPage(title, text, ok) {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
