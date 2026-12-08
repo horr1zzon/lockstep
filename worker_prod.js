@@ -233,7 +233,7 @@ a{color:#7fb2ff;text-decoration:none}a:hover{text-decoration:underline}
 .ch{display:flex;align-items:flex-end;gap:4px;height:170px;margin-top:8px}.b{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;align-items:center}
 .b i{width:100%;background:linear-gradient(#5ee08a,#2f8f5a);border-radius:4px 4px 0 0;min-height:2px}.b span{font-size:10px;color:var(--dim);margin-top:4px}
 table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--muted);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}tr.off td{color:var(--dim)}tr.lnk{cursor:pointer}tr.lnk:hover td{background:var(--card2)}
+th{color:var(--muted);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}table.srt th{cursor:pointer;user-select:none;white-space:nowrap}table.srt th:hover{color:var(--text)}table.srt th[data-d]::after{content:' ▼';font-size:10px}table.srt th[data-d='a']::after{content:' ▲'}tr.off td{color:var(--dim)}tr.lnk{cursor:pointer}tr.lnk:hover td{background:var(--card2)}
 .st{display:inline-flex;align-items:center;gap:7px}
 .tag{display:inline-block;padding:2px 9px;border-radius:9px;font-size:12px;background:#232c3b;color:#c3cad8;font-weight:600}
 .tag.install{background:#1d3b2a;color:#7be3a3}.tag.uninstall{background:#3b1d22;color:#ff9aa2}.tag.update{background:#1d2a3b;color:#8fc0ff}
@@ -297,6 +297,15 @@ async function banAct(u,a){let body={u,a};
 function filterUsers(){const q=(document.getElementById("uq")||{}).value?.toLowerCase()||"",f=document.body.dataset.uf||"all";let n=0;
  document.querySelectorAll("tr[data-u]").forEach(tr=>{const ok=(f==="all"||tr.dataset.f.split(" ").includes(f))&&(!q||tr.dataset.s.includes(q));tr.style.display=ok?"":"none";n+=ok});
  const c=document.getElementById("ushown");if(c)c.textContent=n}
+// сортировка таблиц class="srt": клик по заголовку - сначала от большего к меньшему, повторный - наоборот.
+// Значение ячейки - data-v (число или строка), иначе текст.
+function srt(th){const t=th.closest("table"),i=[...th.parentNode.children].indexOf(th),d=th.dataset.d==="d"?"a":"d";
+ t.querySelectorAll("th").forEach(x=>delete x.dataset.d);th.dataset.d=d;
+ const rows=[...t.querySelectorAll("tr")].filter(r=>r.querySelector("td")&&r.children.length>i);
+ const val=r=>{const c=r.children[i],v=c.dataset.v!==undefined?c.dataset.v:c.textContent.trim();const n=Number(v);return v!==""&&!isNaN(n)?n:v.toLowerCase()};
+ rows.sort((a,b)=>{const x=val(a),y=val(b),r=typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y),"ru");return d==="d"?-r:r});
+ const p=rows[0]&&rows[0].parentNode;rows.forEach(r=>p.appendChild(r))}
+document.addEventListener("click",e=>{const th=e.target.closest("table.srt th");if(th)srt(th)});
 function uf(f,el){document.body.dataset.uf=f;document.querySelectorAll("#ufl button").forEach(b=>b.classList.toggle("on",b===el));filterUsers()}`;
 
 async function navCounts(db) {
@@ -429,14 +438,14 @@ async function handleUsers(req, env) {
   const flags = u => [u.state, u.active ? "inst" : "", u.noNick ? "nonick" : "nick", u.sandbox ? "vm" : "real", u.banned ? "ban" : ""].filter(Boolean).join(" ");
   const table = users.map(u => `<tr class="lnk ${u.active ? "" : "off"}" data-u data-f="${flags(u)}" data-s="${esc(((u.nick || "") + " " + (u.name || "") + " " + (u.country || "") + " " + (u.version || "") + " " + (u.gpu || "") + " " + (u.cpu || "") + " " + (u.ip || "") + " " + (u.city || "") + " " + (u.org || "")).toLowerCase())}"
  onclick="location.href='/stats/u?key=${k}&u=${u.uid}'"><td><a href="/stats/u?key=${k}&u=${u.uid}">${esc(u.nick || "-")}</a>${userTags(u)}</td><td>${esc(u.name || "-")}</td>
-<td>${esc(u.version || "")}</td><td title="${esc([u.city, u.region, u.org].filter(Boolean).join(", "))}">${esc(u.country || "")}${u.city ? ' <span class="s">' + esc(u.city) + "</span>" : ""}</td><td>${fmt(u.first)}</td><td title="${fmt(u.last)}">${ago(u.last, now)}</td><td>${u.installs.length} / ${u.starts}</td><td>${statusCell(u)}</td></tr>`).join("");
+<td data-v="${verNum(u.version)}">${esc(u.version || "")}</td><td title="${esc([u.city, u.region, u.org].filter(Boolean).join(", "))}">${esc(u.country || "")}${u.city ? ' <span class="s">' + esc(u.city) + "</span>" : ""}</td><td data-v="${u.first || 0}">${fmt(u.first)}</td><td data-v="${u.last || 0}" title="${fmt(u.last)}">${ago(u.last, now)}</td><td data-v="${u.starts || 0}">${u.installs.length} / ${u.starts}</td><td data-v="${u.state === "online" ? 3 : u.state === "removed" ? 1 : 2}">${statusCell(u)}</td></tr>`).join("");
   const b = (f, label, cnt, on) => `<button class="${on ? "on" : ""}" onclick="uf('${f}',this)">${label}<em>${cnt}</em></button>`;
   return page("Lockstep - пользователи", `<h1>Пользователи</h1>
 <div class="sub">Нажмите на строку, чтобы открыть компьютер, установки и журнал. «В сети» - программа запущена сейчас (версия 2.4.0+). «Установлена» - старая версия, она не сообщает, запущена ли программа.</div>
 <div class="tools"><div class="seg" id="ufl">${b("all", "Все", users.length, 1)}${b("online", "В сети", n(u => u.online))}${b("inst", "Установлена", n(u => u.active))}
 ${b("removed", "Удалили", n(u => !u.active))}${b("nonick", "Без никнейма", n(u => u.noNick))}${b("vm", "Проверки антивирусом", n(u => u.sandbox))}${b("ban", "Заблокированы", n(u => u.banned))}</div>
 <input class="q" id="uq" placeholder="Поиск: ник, имя, город, IP, провайдер, видеокарта..." oninput="filterUsers()"><span class="s">показано: <span id="ushown">${users.length}</span></span></div>
-<div class="p" style="overflow-x:auto;padding:6px 8px"><table><tr><th>Никнейм</th><th>Имя</th><th>Версия</th><th>Страна</th><th>Впервые</th><th>Активность</th><th title="Установок / запусков">Уст. / запусков</th><th>Статус</th></tr>
+<div class="p" style="overflow-x:auto;padding:6px 8px"><table class="srt"><tr><th title="Нажмите, чтобы отсортировать">Никнейм</th><th>Имя</th><th>Версия</th><th>Страна</th><th>Впервые</th><th>Активность</th><th title="Установок / запусков">Уст. / запусков</th><th>Статус</th></tr>
 ${table || '<tr><td colspan="8" class="s">пока нет данных</td></tr>'}</table></div>`, { key, tab: "users", unread: (await navCounts(db)).n });
 }
 
