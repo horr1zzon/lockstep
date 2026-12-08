@@ -346,17 +346,36 @@ static RectF rcHexBox() { return RectF(edX0() + SF(122), SF(226), SF(104), SF(30
 static void pageKeys(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
-    RectF kc(SF(CX), SF(64), SF(CWID), SF(548));
+    RectF kc(SF(CX), SF(64), SF(CWID), SF(590));
     uiCard(u, kc, L"ДЕЙСТВИЯ И СОЧЕТАНИЯ", W_HELPKEYS, HELP_HOTKEYS);
-    for (int i = 0; i < A_COUNT; ++i) {
-        REAL y = kc.Y + SF(46) + i * SF(37);
-        RectF lab(kc.X + SF(20), y, SF(330), SF(34));
+    // бинды по блокам: -1 - заголовок блока (подпись из BLK), дальше действия этого блока
+    static const wchar_t* BLK[] = {L"ОВЕРЛЕЙ", L"РАЗМЕР И ПРОЗРАЧНОСТЬ", L"ТАЙМЕР И ОБРАТНЫЙ ОТСЧЁТ", L"ДРУЗЬЯ И ГРУППА", L"ПРОГРАММА"};
+    static const int ORDER[] = {-1, A_LOCK, A_HIDE, A_HIDETIMER, -1, A_BIGGER, A_SMALLER, A_FAINTER, A_STRONGER,
+                                -1, A_CDVIEW, A_CDSTART, A_SOUND, A_RESYNC, -1, A_FRIENDS, -1, A_SETTINGS, A_QUIT};
+    REAL y = kc.Y + SF(34);
+    int b = 0;
+    for (int k = 0; k < (int)(sizeof(ORDER) / sizeof(ORDER[0])); ++k) {
+        int i = ORDER[k];
+        if (i < 0) {
+            if (u.mode == UI_PAINT) {
+                if (b) {
+                    Pen sp(withA(P.chipEdge, 160), 1.0f);
+                    g.DrawLine(&sp, kc.X + SF(20), y + SF(3), kc.GetRight() - SF(20), y + SF(3));
+                }
+                drawTextIn(g, T(BLK[b]), sSmall, withA(P.accent, 220), RectF(kc.X + SF(20), y + SF(6), SF(400), SF(16)));
+            }
+            ++b;
+            y += SF(24);
+            continue;
+        }
+        RectF lab(kc.X + SF(20), y, SF(330), SF(28));
         uiLabel(u, g_act[i].label, lab);
-        uiHelp(u, W_HELP0 + i, lab.X + textW(g, g_act[i].label, sBody) + SF(8), y + SF(17), HELP_ACT[i]);
-        uiChip(u, i, RectF(kc.GetRight() - SF(16) - SF(220), y + SF(2), SF(220), SF(30)));
+        uiHelp(u, W_HELP0 + i, lab.X + textW(g, g_act[i].label, sBody) + SF(8), y + SF(14), HELP_ACT[i]);
+        uiChip(u, i, RectF(kc.GetRight() - SF(16) - SF(220), y + SF(1), SF(220), SF(26)));
+        y += SF(29);
     }
     if (u.mode == UI_PAINT) {
-        RectF hr(kc.X + SF(20), kc.GetBottom() - SF(38), kc.Width - SF(40), SF(24));
+        RectF hr(kc.X + SF(20), kc.GetBottom() - SF(26), kc.Width - SF(40), SF(20));
         if (g_capErr[0]) drawTextIn(g, g_capErr, sSmall, P.bad, hr);
         else drawTextIn(g, L"Клик по сочетанию - изменить | Esc - отмена | Backspace - очистить", sSmall, P.muted, hr);
     }

@@ -90,6 +90,18 @@ static void paintOverlay(Graphics& g) {
 
     ULONGLONG nowT = GetTickCount64();
     g_animActive = false;
+    g_cdFadeK = 1;
+    cdFollowLeader();  // лидер группы переключил экран - сменить и здесь в назначенный момент
+    if (g_cdFadeT0) {  // переход таймер <-> отсчёт: оверлей гаснет, на середине меняется экран, проявляется
+        REAL t = (REAL)(nowT - g_cdFadeT0) / 520.0f;
+        if (t >= 1) { g_cdFadeT0 = 0; g_cdShow = g_cdFadeTo; }
+        else {
+            if (t >= 0.5f) g_cdShow = g_cdFadeTo;
+            REAL k = t < 0.5f ? 1 - t * 2 : t * 2 - 1;
+            g_cdFadeK = k * k * (3 - 2 * k);
+            g_animActive = true;
+        }
+    }
 
     // рамка: закрепленный - тонкая подсветка, ярче сверху и гаснет книзу; открепленный - акцентная, чтобы видно режим
     if (cfg.locked) {
@@ -159,7 +171,7 @@ static void paintOverlay(Graphics& g) {
     // шапка: логотип и название
     drawLogo(g, X(11), X(8), X(20));
     expandText(lookText(E_TITLE), t, 192);
-    REAL titleMax = W - X(cfg.locked ? 80 : 104);  // справа шестеренка и кнопка друзей
+    REAL titleMax = W - X(cfg.locked ? 80 : 129);  // справа шестеренка и кнопка друзей
     drawTextFit(g, t, oFont[E_TITLE], lookColor(E_TITLE), RectF(X(37), X(10), titleMax, X(15)), 0);
     {   // версия программы - мелко справа от названия
         REAL tw = min(textW(g, t, oFont[E_TITLE]), titleMax);
@@ -186,9 +198,25 @@ static void paintOverlay(Graphics& g) {
         g.DrawEllipse(&pen, fcx - gr, gcy - gr, gr * 2, gr * 2);
         drawFriendsIcon(g, fcx, gcy, gr * 0.62f, g_look[E_FRBTN].hasColor ? lookColor(E_FRBTN) : P.text);
         drawNotifBadge(g, P, fcx, gcy, gr);
+        // кнопка «таймер / обратный отсчёт» - слева от друзей: секундомер
+        REAL ccx = fcx - gr * 2 - X(5);
+        g_cdBtnRect = {(LONG)(ccx - gr - X(2)), (LONG)(gcy - gr - X(2)), (LONG)(ccx + gr + X(2)), (LONG)(gcy + gr + X(2))};
+        fillCircle(g, g_cdShow ? withA(P.accent, 90) : P.card, ccx, gcy, gr);
+        g.DrawEllipse(&pen, ccx - gr, gcy - gr, gr * 2, gr * 2);
+        {
+            Color ic = g_look[E_FRBTN].hasColor ? lookColor(E_FRBTN) : P.text;
+            Pen ip(ic, X(1.3f));
+            ip.SetStartCap(LineCapRound); ip.SetEndCap(LineCapRound);
+            REAL r = gr * 0.5f, cy2 = gcy + X(1);
+            g.DrawEllipse(&ip, ccx - r, cy2 - r, r * 2, r * 2);
+            g.DrawLine(&ip, ccx, cy2 - r - X(2.2f), ccx, cy2 - r);           // заводная головка
+            g.DrawLine(&ip, ccx - X(1.8f), cy2 - r - X(2.2f), ccx + X(1.8f), cy2 - r - X(2.2f));
+            g.DrawLine(&ip, ccx, cy2, ccx + r * 0.55f, cy2 - r * 0.55f);      // стрелка
+        }
     } else {
         g_gearRect = {0, 0, 0, 0};
         g_frBtnRect = {0, 0, 0, 0};
+        g_cdBtnRect = {0, 0, 0, 0};
     }
 
     // подсказка: в режиме перемещения, первые запуски и если сочетание занято
@@ -205,6 +233,10 @@ static void paintOverlay(Graphics& g) {
         drawTextFit(g, t, oFont[E_HINT], hintColor, RectF(X(12), X(32), W - X(24), X(12)), 0);
     }
 
+    if (g_cdShow) {  // экран обратного отсчёта (группа или свой)
+        cdPaintBody(g, hy, nowT);
+        return;
+    }
     // секунды
     double now = clockNow();
     double m = fmod(now, 60.0);
@@ -332,7 +364,7 @@ static void renderOverlay() {
     }
     POINT src = {0, 0};
     SIZE sz = {W, H};
-    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade), AC_SRC_ALPHA};
+    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade * g_cdFadeK), AC_SRC_ALPHA};
     UpdateLayeredWindow(g_hwnd, sdc, nullptr, &sz, g_ovDC, &src, 0, &bf, ULW_ALPHA);
     SelectObject(g_ovDC, old);
     ReleaseDC(nullptr, sdc);

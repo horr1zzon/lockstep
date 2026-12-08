@@ -77,6 +77,8 @@ static void doAction(int a) {
     case A_FRIENDS:
         friendsPanelToggle();
         break;
+    case A_CDVIEW: cdToggleView(); break;
+    case A_CDSTART: cdStartStop(); break;
     case A_SETTINGS:
         openSettings();
         return;
@@ -472,7 +474,7 @@ static bool cursorOnGear() {
     POINT p;
     GetCursorPos(&p);
     ScreenToClient(g_hwnd, &p);
-    return PtInRect(&g_gearRect, p) != 0 || PtInRect(&g_frBtnRect, p) != 0;
+    return PtInRect(&g_gearRect, p) != 0 || PtInRect(&g_frBtnRect, p) != 0 || PtInRect(&g_cdBtnRect, p) != 0;
 }
 
 // уведомление у часов о новой версии: только когда человек не в рейде (в меню игры, в Сперанце или игра не запущена)
@@ -626,7 +628,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         int tenth = (int)((m - sec) * 10.0);
         if (sec != g_lastSec) {
             int d = ((cfg.target - sec) % 60 + 60) % 60;
-            if (cfg.sound && g_lastSec >= 0) {
+            if (cfg.sound && g_lastSec >= 0 && !g_cdShow) {  // на экране отсчёта свои сигналы
                 if (d >= 1 && d <= 3) playTick(false);
                 else if (d == 0) playTick(true);
             }
@@ -649,6 +651,11 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (PtInRect(&g_frBtnRect, p)) {
             g_frBtnDown = true;
+            SetCapture(hwnd);
+            return 0;
+        }
+        if (PtInRect(&g_cdBtnRect, p)) {
+            g_cdBtnDown = true;
             SetCapture(hwnd);
             return 0;
         }
@@ -715,7 +722,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_resizeEdges = 0;
             cfgSave();
         }
-        g_gearDown = g_frBtnDown = false;
+        g_gearDown = g_frBtnDown = g_cdBtnDown = false;
         return 0;
     case WM_LBUTTONUP: {
         if (g_resizeEdges) {
@@ -735,6 +742,12 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ReleaseCapture();
             POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
             if (PtInRect(&g_frBtnRect, p)) showFriends();
+        }
+        if (g_cdBtnDown) {
+            g_cdBtnDown = false;
+            ReleaseCapture();
+            POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+            if (PtInRect(&g_cdBtnRect, p)) cdToggleView();
         }
         return 0;
     }

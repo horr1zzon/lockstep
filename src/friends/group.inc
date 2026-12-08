@@ -72,7 +72,7 @@ static const wchar_t* G_EMOJI[] = {L"\U0001F44D", L"\u2764\uFE0F", L"\U0001F602"
     L"\U0001F60A", L"\U0001F605", L"\U0001F923", L"\U0001F610", L"\U0001F634", L"\U0001F92F", L"\U0001F440", L"\U0001F44B"};
 static const int G_QUICK = 4;  // первые 4 - быстрые реакции при наведении
 enum { GA_NONE, GA_CLOSE, GA_MIN, GA_SETTINGS, GA_CODE, GA_SEND, GA_REPLY, GA_REACT, GA_UNREPLY, GA_INVITE, GA_READY, GA_RCHECK, GA_LEAVE, GA_DISBAND,
-       GA_MEMBER, GA_EMOJI,
+       GA_MEMBER, GA_EMOJI, GA_CDM, GA_CDP, GA_CDGO,
        GS_OK, GS_CANCEL, GS_INV0, GS_INV1, GS_CHAT0, GS_CHAT1, GS_RD0, GS_RD1,
        GI_ACCEPT, GI_DECLINE };
 static HWND g_gw, g_gEd;                 // окно группы, поле чата
@@ -731,7 +731,7 @@ static void gwPaint(HWND w, Graphics& g) {
             g.DrawLines(&ck, pts, 3);
         } else if (rcOn) drawTextIn(g, L"…", &fn, P.muted, rr, 1);
         my += FS(52);
-        if (my > side.GetBottom() - FS(160)) break;
+        if (my > side.GetBottom() - FS(212)) break;
     }
     // кнопки под списком
     REAL bw = side.Width - FS(24), by = side.GetBottom() - FS(12) - FS(38);
@@ -749,6 +749,21 @@ static void gwPaint(HWND w, Graphics& g) {
         by -= FS(46);
         bool canInv = lead || G.inv;
         gBtn(g, P, g_gHits, g_gHotH, RectF(side.X + FS(12), by, bw, FS(38)), T(L"Пригласить друга"), GA_INVITE, 1, &fb, L"", !canInv);
+        // обратный отсчёт: лидер задает секунды и запускает, остальные видят значение
+        by -= FS(52);
+        RectF cr(side.X + FS(12), by, bw, FS(42));
+        fillRound(g, P.chip, cr, FS(9));
+        double sn = clockNow() * 1000.0;
+        bool run = G.cdAt > 0 && sn < G.cdAt + G.cd * 1000.0;
+        wchar_t cs[48]; swprintf(cs, 48, T(L"%d с"), G.cd ? G.cd : 10);
+        drawTextIn(g, T(L"Отсчёт"), &ft, P.muted, RectF(cr.X + FS(10), cr.Y, FS(60), cr.Height), 0);
+        if (lead) {
+            REAL bx3 = cr.X + FS(62);
+            gBtn(g, P, g_gHits, g_gHotH, RectF(bx3, cr.Y + FS(7), FS(28), FS(28)), L"\u2212", GA_CDM, 0, &fb, L"", run);
+            drawTextIn(g, cs, &fn, P.text, RectF(bx3 + FS(30), cr.Y, FS(46), cr.Height), 1);
+            gBtn(g, P, g_gHits, g_gHotH, RectF(bx3 + FS(78), cr.Y + FS(7), FS(28), FS(28)), L"+", GA_CDP, 0, &fb, L"", run);
+            gBtn(g, P, g_gHits, g_gHotH, RectF(cr.GetRight() - FS(70), cr.Y + FS(7), FS(62), FS(28)), run ? T(L"Стоп") : T(L"Старт"), GA_CDGO, run ? 2 : 3, &fb);
+        } else drawTextIn(g, run ? T(L"идёт") : cs, &fn, run ? P.go : P.text, RectF(cr.X + FS(70), cr.Y, cr.Width - FS(80), cr.Height), 2);
     }
 }
 static LRESULT CALLBACK gEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
@@ -856,6 +871,15 @@ static void gAct(const GHit& h) {
     case GA_RCHECK: grpCall("{\"a\":\"rcheck\"}"); break;
     case GA_MEMBER: break;
     case GA_EMOJI: gEmojiPanel(h.r); return;
+    case GA_CDM: case GA_CDP: {  // шаг: до 10 с - по 1, до 60 - по 5, дальше по 15
+        int v; accLock(); v = g_grp.cd ? g_grp.cd : 10; accUnlock();
+        int st = h.act == GA_CDP ? (v < 10 ? 1 : v < 60 ? 5 : 15) : (v <= 10 ? 1 : v <= 60 ? 5 : 15);
+        v = max(1, min(600, v + (h.act == GA_CDP ? st : -st)));
+        accLock(); g_grp.cd = v; accUnlock();  // сразу видно у себя, сервер подтвердит
+        grpCall("{\"a\":\"cd\",\"sec\":" + std::to_string(v) + "}");
+        break;
+    }
+    case GA_CDGO: cdStartStop(); break;
     }
     InvalidateRect(g_gw, nullptr, FALSE);
 }
@@ -1059,4 +1083,123 @@ static void grpOnUpdate(int newMsgs) {
         }
     }
     gRepaintAll();
+}
+
+// ======================= обратный отсчёт на оверлее =======================
+// Время - по сверенным часам (clockNow, мс от 1970): у всех участников цифры меняются одновременно.
+// В группе: длительность (cd) и момент старта (cdAt) задает лидер, сервер назначает старт = нажатие + 0,8 с.
+// Без группы: свой отсчёт, длительность - из config.ini ([overlay] cd, по умолчанию 10 с).
+static double g_cdSoloAt = 0;      // свой старт (мс), 0 - не запущен
+static int g_cdLastSec = -1;       // для сигналов на последних секундах
+static double g_cdViewSeen = 0;    // уже примененное переключение экрана от лидера (viewAt)
+static int cdSoloSec() { int v = GetPrivateProfileIntW(L"overlay", L"cd", 10, g_cfgPath); return v < 1 ? 1 : v > 600 ? 600 : v; }
+static void cdSetView(bool v) {
+    bool cur = g_cdFadeT0 ? g_cdFadeTo : g_cdShow;
+    if (cur == v) return;
+    g_cdFadeTo = v;
+    g_cdFadeT0 = GetTickCount64();
+    renderOverlay();
+}
+static void cdToggleView() {
+    bool target = !(g_cdFadeT0 ? g_cdFadeTo : g_cdShow);
+    bool in, lead;
+    accLock(); in = g_grp.in; lead = in && g_grp.lead == g_grp.me; accUnlock();
+    cdSetView(target);
+    if (in && lead) grpCall(std::string("{\"a\":\"view\",\"v\":") + (target ? "1" : "0") + "}");  // у участников - через 1 с после анимации
+}
+static void cdStartStop() {
+    bool in, lead; double at, sec;
+    accLock(); in = g_grp.in; lead = in && g_grp.lead == g_grp.me; at = g_grp.cdAt; sec = g_grp.cd; accUnlock();
+    double now = clockNow() * 1000.0;
+    if (!(g_cdFadeT0 ? g_cdFadeTo : g_cdShow)) cdToggleView();  // старт - сразу показать отсчёт
+    if (in) {
+        if (!lead) { flash(T(L"отсчёт запускает лидер группы"), 2000); return; }
+        bool running = at > 0 && now < at + sec * 1000.0 + 500;
+        grpCall(running ? "{\"a\":\"cd\",\"cancel\":1}" : "{\"a\":\"cd\",\"start\":1}");
+        return;
+    }
+    bool running = g_cdSoloAt > 0 && now < g_cdSoloAt + cdSoloSec() * 1000.0 + 500;
+    g_cdSoloAt = running ? 0 : now + 300;
+    g_cdLastSec = -1;
+    renderOverlay();
+}
+// лидер переключил экран - у меня тоже, когда наступит назначенный момент (вызывается из отрисовки)
+static void cdFollowLeader() {
+    bool in; double va; int v;
+    accLock(); in = g_grp.in; va = g_grp.viewAt; v = g_grp.view; accUnlock();
+    if (!in || va <= 0 || va == g_cdViewSeen) return;
+    if (clockNow() * 1000.0 < va) return;
+    g_cdViewSeen = va;
+    cdSetView(v != 0);
+}
+static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
+    const Pal& P = pal();
+    GState G; bool in;
+    accLock(); in = g_grp.in; if (in) G = g_grp; accUnlock();
+    int sec = in ? max(1, G.cd ? G.cd : 10) : cdSoloSec();
+    double at = in ? G.cdAt : g_cdSoloAt;
+    double now = clockNow() * 1000.0;
+    double left = at > 0 ? at + sec * 1000.0 - now : sec * 1000.0;  // мс до конца
+    bool waiting = at > 0 && now < at;                                // назначен, еще не начался
+    bool running = at > 0 && now >= at && left > 0;
+    bool done = at > 0 && left <= 0 && left > -4000;                  // 4 с после конца - зеленый «0»
+    if (at > 0 && left <= -4000) { if (!in) g_cdSoloAt = 0; left = sec * 1000.0; }
+    // цифры: секунды и десятые (как у таймера), больше 99 с - минуты:секунды
+    double show = running ? left / 1000.0 : done ? 0 : sec;
+    int whole = (int)ceil(show - 1e-6);
+    if (running) whole = (int)(show);
+    int tenth = running ? min(9, (int)((show - (int)show) * 10.0)) : 0;
+    Color dc = done ? lookColor(E_GO) : running && show <= 5.0 ? lookColor(E_WARN) : running ? lookColor(E_DIGITS) : withA(lookColor(E_DIGITS), 150);
+    // сигналы: 3 коротких на последних секундах и длинный на нуле
+    int curSec = running ? (int)ceil(show) : done ? 0 : -1;
+    if (curSec != g_cdLastSec) {
+        if (cfg.sound && g_cdLastSec > 0 && curSec >= 1 && curSec <= 3) playTick(false);
+        if (cfg.sound && g_cdLastSec > 0 && curSec == 0) playTick(true);
+        if (curSec == 0 && g_cdLastSec > 0 && cfg.flashGo) g_goFlashStart = nowT;
+        g_cdLastSec = curSec;
+    }
+    wchar_t ds[16], ts[4];
+    if (whole >= 100) swprintf(ds, 16, L"%d:%02d", whole / 60, whole % 60); else swprintf(ds, 16, L"%02d", whole);
+    swprintf(ts, 4, L".%d", tenth);
+    REAL dw = 0;
+    for (wchar_t* p = ds; *p; ++p) dw += *p == L':' ? textW(g, L":", oFont[E_DIGITS]) : g_digCell;
+    REAL tenW = textW(g, ts, oFont[E_TENTHS]), gap = X(3);
+    REAL x0 = (W - (dw + gap + tenW)) / 2, baseline = X(80) + hy, x = x0;
+    for (wchar_t* p = ds; *p; ++p) {
+        wchar_t ch[2] = {*p, 0};
+        REAL cell = *p == L':' ? textW(g, L":", oFont[E_DIGITS]) : g_digCell;
+        REAL cw = textW(g, ch, oFont[E_DIGITS]);
+        drawTextBaseline(g, ch, oFont[E_DIGITS], dc, x + (cell - cw) / 2, baseline);
+        x += cell;
+    }
+    drawTextBaseline(g, ts, oFont[E_TENTHS], withA(lookColor(E_TENTHS), running ? 255 : 120), x + gap, baseline);
+    // полоса: сколько осталось
+    RectF track(X(20), X(88) + hy, W - X(40), X(4));
+    fillRound(g, lookColor(E_TRACK), track, track.Height / 2);
+    REAL fr = running ? (REAL)(left / (sec * 1000.0)) : done ? 0 : 1;
+    if (fr > 0.003f) fillRound(g, done ? lookColor(E_GO) : running && show <= 5 ? lookColor(E_WARN) : lookColor(E_BAR), RectF(track.X, track.Y, track.Width * fr, track.Height), track.Height / 2);
+    // нижняя строка: кто ведет и что нажать
+    wchar_t st[160];
+    Color sc = P.muted;
+    wchar_t hk[64] = L"";
+    if (g_act[A_CDSTART].vk) hotkeyName(g_act[A_CDSTART].mods, g_act[A_CDSTART].vk, hk, 64);
+    if (in) {
+        std::wstring ln;
+        for (auto& m : G.mem) if (m.ld) ln = m.nick;
+        bool lead = G.lead == G.me;
+        if (waiting) { swprintf(st, 160, T(L"Запуск...")); sc = P.accent; }
+        else if (running) swprintf(st, 160, T(L"Отсчёт группы · %ls"), ln.c_str());
+        else if (done) { swprintf(st, 160, T(L"Старт!")); sc = lookColor(E_GO); }
+        else if (lead) swprintf(st, 160, hk[0] ? T(L"Вы лидер · %ls - старт") : T(L"Вы лидер · старт в окне группы"), hk);
+        else swprintf(st, 160, T(L"Ждём старта от лидера · %ls"), ln.c_str());
+    } else {
+        if (waiting) { swprintf(st, 160, T(L"Запуск...")); sc = P.accent; }
+        else if (running) swprintf(st, 160, T(L"Обратный отсчёт · %d с"), sec);
+        else if (done) { swprintf(st, 160, T(L"Старт!")); sc = lookColor(E_GO); }
+        else swprintf(st, 160, hk[0] ? T(L"Обратный отсчёт · %ls - старт") : T(L"Обратный отсчёт"), hk);
+    }
+    REAL pillY = track.GetBottom() + X(8);
+    Font sf(g_ffUI, X(10.5f), FontStyleRegular, UnitPixel);
+    drawTextFit(g, st, &sf, sc, RectF(X(14), pillY, W - X(28), X(14)), 1);
+    if (waiting || running || done || g_cdFadeT0) g_animActive = true;  // перерисовка каждый кадр, пока идет
 }

@@ -891,7 +891,7 @@ static DWORD WINAPI accThread(LPVOID) {
         bool grp = g_grpIn != 0;  // в группе - раз в секунду: чат, готовность, отсчет, приглашения
         // в группе: раз в секунду, когда что-то происходит, иначе раз в 4 с. Не в группе - как раньше по смыслу, но чаще в игре:
         // приглашение ждет доставки до 3 минут, а 1 минута на ответ считается с момента, когда оно пришло
-        DWORD wait = strip || (grp && GetTickCount64() < g_grpFastUntil) ? 1000 : grp ? 4000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
+        DWORD wait = strip || (grp && (GetTickCount64() < g_grpFastUntil || g_cdShow)) ? 1000 : grp ? 4000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
         WaitForSingleObject(g_accEvt, wait);
         for (;;) {
             std::function<void()> job;

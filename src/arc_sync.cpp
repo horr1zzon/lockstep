@@ -51,7 +51,7 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.7.1";
+static const wchar_t* APP_VERSION = L"v2.7.2";
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -112,7 +112,7 @@ static void accStart();
 
 enum {
     A_LOCK, A_HIDE, A_HIDETIMER, A_SOUND, A_RESYNC, A_BIGGER, A_SMALLER,
-    A_FAINTER, A_STRONGER, A_FRIENDS, A_SETTINGS, A_QUIT, A_COUNT
+    A_FAINTER, A_STRONGER, A_FRIENDS, A_CDVIEW, A_CDSTART, A_SETTINGS, A_QUIT, A_COUNT
 };
 
 struct Action {
@@ -134,6 +134,8 @@ static Action g_act[A_COUNT] = {
     {L"fainter", L"Прозрачность -", CA, VK_LEFT, 0, 0},
     {L"stronger", L"Прозрачность +", CA, VK_RIGHT, 0, 0},
     {L"friends", L"Скрыть / показать друзей", CA, 'F', 0, 0},
+    {L"cdview", L"Таймер / обратный отсчёт", CA, 'C', 0, 0},
+    {L"cdstart", L"Старт / стоп обратного отсчёта", CA, 'X', 0, 0},
     {L"settings", L"Настройки программы", CA, 'O', 0, 0},
     {L"quit", L"Закрыть программу", CA, 'Q', 0, 0},
 };
@@ -162,6 +164,10 @@ static const wchar_t* HELP_ACT[A_COUNT] = {
     L"Оверлей становится плотнее и заметнее (шаг 5%).",
     L"Прячет и показывает только оверлей друзей поверх игры (кто в игре и кто в одном рейде с вами). Таймер остается на месте.\n"
     L"Окно двигается отдельно от таймера: включите свободное перемещение и перетащите его мышью.",
+    L"Переключает оверлей между таймером и обратным отсчётом.\n"
+    L"В группе экран переключает лидер: у остальных он сменится сам через секунду после перехода у лидера.",
+    L"Запускает обратный отсчёт, повторное нажатие - останавливает.\n"
+    L"В группе отсчёт запускает лидер, и у всех участников он идёт одновременно. Длительность лидер задаёт в окне группы.",
     L"Открывает окно настроек программы.",
     L"Полностью закрывает Lockstep, значок в трее тоже исчезнет.",
 };
@@ -301,7 +307,16 @@ static HICON g_iconBig, g_iconSmall;
 static ULONG_PTR g_gdipToken;
 static Bitmap* g_logo;
 static int W, H;
-static RECT g_gearRect, g_frBtnRect;  // шестеренка и кнопка списка друзей на оверлее
+static RECT g_gearRect, g_frBtnRect, g_cdBtnRect;  // + кнопка «таймер / обратный отсчёт»
+static bool g_cdBtnDown = false;
+static bool g_cdShow = false;           // на оверлее обратный отсчёт вместо таймера
+static ULONGLONG g_cdFadeT0 = 0;        // переход таймер <-> отсчёт: начало
+static bool g_cdFadeTo = false;
+static REAL g_cdFadeK = 1;              // множитель прозрачности оверлея во время перехода
+static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT);
+static void cdToggleView();
+static void cdStartStop();
+static void cdFollowLeader();  // шестеренка и кнопка списка друзей на оверлее
 static bool g_gearDown = false, g_frBtnDown = false;
 static bool g_hidden = false;      // скрыт вручную (оба оверлея)
 static bool g_timerHidden = false; // скрыт только оверлей таймера
