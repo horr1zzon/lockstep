@@ -2687,7 +2687,7 @@ async function aHeartbeat(req, acc, db, env) {
   // новая версия: только тем, у кого старее (сравнение по номеру)
   let upd = null;
   if (b.v) { const lv = await latestVer(); if (lv && verN(lv.v) > verN(b.v)) upd = lv; }
-  const gp = await gHbPart(db, acc, now, b.gm, rowOf);
+  const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr);
   return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}) });
 }
 
@@ -2715,6 +2715,7 @@ async function ensureGrp(db) {
   ]);
   for (const col of ["noinv INTEGER DEFAULT 0", "noinv_allow TEXT"]) { try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {} }
   try { await db.prepare(`ALTER TABLE grp_inv ADD COLUMN seen INTEGER`).run(); } catch {}
+  try { await db.prepare(`ALTER TABLE grp_msg ADD COLUMN rt INTEGER DEFAULT 0`).run(); } catch {}  // когда менялись реакции
   grpReady = true;
 }
 const gName = s => String(s || "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim();
@@ -2900,7 +2901,7 @@ async function aGroup(req, acc, db) {
       let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}
       const l = new Set(r[em] || []); l.has(acc.id) ? l.delete(acc.id) : l.add(acc.id);
       if (l.size) r[em] = [...l]; else delete r[em];
-      await db.prepare(`UPDATE grp_msg SET react = ?1 WHERE id = ?2`).bind(JSON.stringify(r), m.id).run();
+      await db.prepare(`UPDATE grp_msg SET react = ?1, rt = ?3 WHERE id = ?2`).bind(JSON.stringify(r), m.id, now).run();
       return J({ ok: 1 });
     }
     case "noinv": {  // запрет приглашать меня: всем (с исключениями) или конкретному человеку
@@ -2919,7 +2920,7 @@ async function aGroup(req, acc, db) {
   return J({ err: "unknown action" }, 400);
 }
 // часть сигнала /a/hb: моя группа, приглашения мне, уведомления. rowOf - строка участника как у друзей
-async function gHbPart(db, acc, now, gm, rowOf) {
+async function gHbPart(db, acc, now, gm, rowOf, gr) {
   await ensureGrp(db);
   const out = {};
   const inv = (await db.prepare(`SELECT i.gid, i.exp, i.seen, g.name, a.nick fnick, a.id fid, (SELECT COUNT(*) FROM grp_mem m WHERE m.gid = i.gid) n
@@ -2940,11 +2941,13 @@ async function gHbPart(db, acc, now, gm, rowOf) {
   if (notes.length) { out.gnote = notes.map(n => n.txt); await db.prepare(`DELETE FROM grp_note WHERE acc = ?1 AND rowid <= ?2`).bind(acc.id, notes[notes.length - 1].rowid).run(); }
   const g = await gOf(db, acc.id);
   if (!g) return out;
-  const mem = (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st,
+  const mem = (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, (SELECT GROUP_CONCAT(badge) FROM acc_badges bg WHERE bg.acc = a.id) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 ORDER BY m.joined`).bind(g.id).all()).results || [];
   const since = Math.max(0, gm | 0);
-  const msgs = (await db.prepare(since ? `SELECT * FROM grp_msg WHERE gid = ?1 AND id > ?2 ORDER BY id LIMIT 100` : `SELECT * FROM (SELECT * FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT ${G_HIST}) ORDER BY id`)
-    .bind(...(since ? [g.id, since] : [g.id])).all()).results || [];
+  // новые сообщения и те, у которых с прошлого сигнала поменялись реакции (gr - время сервера в прошлом ответе)
+  const rsince = Math.max(0, +gr || 0);
+  const msgs = (await db.prepare(since ? `SELECT * FROM grp_msg WHERE gid = ?1 AND (id > ?2 OR rt > ?3) ORDER BY id LIMIT 100` : `SELECT * FROM (SELECT * FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT ${G_HIST}) ORDER BY id`)
+    .bind(...(since ? [g.id, since, rsince || now] : [g.id])).all()).results || [];
   const isLead = g.leader === acc.id;
   out.grp = { id: g.id, name: g.name, lead: g.leader, me: acc.id, inv: g.inv, chat: g.chat, ready: g.ready, max: g.max, ver: g.ver,
     code: isLead || g.inv ? g.code : "", cd: g.cd, cdAt: g.cd_at, view: g.view, viewAt: g.view_at, rc: g.rc_until > now ? g.rc_until : 0, now,

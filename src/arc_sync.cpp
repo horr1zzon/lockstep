@@ -25,6 +25,8 @@
 #include <commdlg.h>
 #include <mmsystem.h>
 #include <dwmapi.h>
+#include <d2d1.h>
+#include <dwrite.h>
 #include <uxtheme.h>
 #include <vector>
 #include "sounds_synth.h"

@@ -423,6 +423,7 @@ struct GState {
 };
 static GState g_grp;                       // под accLock
 static std::vector<GMsg> g_grpMsgs;        // чат (под accLock)
+static double g_grpReactAt = 0;            // время сервера в прошлом ответе группы: сервер пришлет сообщения с новыми реакциями (gr)
 static long long g_grpLastMsg = 0;          // id последнего полученного сообщения (для gm в сигнале)
 static std::vector<GInv> g_grpInv;          // приглашения мне
 static std::vector<std::wstring> g_grpNotes;  // уведомления (отклонил, расформирована...) - забирает окно группы
@@ -468,6 +469,7 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
     SYSTEMTIME st; GetSystemTime(&st); FILETIME ft; SystemTimeToFileTime(&st, &ft);
     double mine = (double)((((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime) / 10000ULL - 11644473600000ULL);
     g_grp.skew = jnum(g[L"now"]) - mine;
+    g_grpReactAt = jnum(g[L"now"]) - 1500;  // с запасом: реакция, поставленная во время ответа, не потеряется
     std::vector<FrRow> rows;
     parseRows(g[L"mem"], rows);
     g_grp.mem.clear();
@@ -501,7 +503,7 @@ static void accHeartbeat() {
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
                        ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
                        (g_gameOn && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
-                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"gm\":" + std::to_string(g_grpLastMsg) + "}";
+                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"gm\":" + std::to_string(g_grpLastMsg) + ",\"gr\":" + std::to_string((long long)g_grpReactAt) + "}";
     std::string r;
     int code = apiCall(L"POST", L"/a/hb", body, &r);
     g_accOffline = code == 0;

@@ -17,6 +17,7 @@ for (const [i, u] of U.entries()) {
 }
 for (const [a, b] of [['aa', 'bb'], ['aa', 'cc'], ['aa', 'dd'], ['aa', 'ee'], ['bb', 'cc']]) sq.prepare(`INSERT INTO acc_friends (a, b, status) VALUES (?,?,1)`).run(H(a), H(b));
 const G = async (u, body) => { const r = await W.fetch(rq('/a/grp', { method: 'POST', headers: { authorization: 'Bearer ' + tok[u], 'content-type': 'application/json' }, body: JSON.stringify(body) }), env); return [r.status, await r.json()]; };
+const HB2 = async (u, gm, gr) => (await (await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Bearer ' + tok[u], 'content-type': 'application/json' }, body: JSON.stringify({ game: 1, loc: 1, v: '2.7.1', gm, gr }) }), env)).json());
 const HB = async (u, gm = 0) => (await (await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Bearer ' + tok[u], 'content-type': 'application/json' }, body: JSON.stringify({ game: 1, loc: 1, v: '2.7.0', gm }) }), env)).json());
 const ok = (c, m) => console.log((c ? 'OK  ' : 'FAIL') + ' ' + m);
 let r;
@@ -41,6 +42,8 @@ for (let i = 0; i < 5; i++) await G('bb', { a: 'msg', txt: 'спам ' + i }); r
 r = await G('aa', { a: 'set', chat: 0 }); r = await G('bb', { a: 'msg', txt: 'можно?' }); ok(r[0] === 403, 'закрытый чат: участник не пишет');
 hb = await HB('cc'); const sys = hb.grp.msgs.filter(m => m.sys).map(m => m.txt); ok(sys.some(t => t.includes('Настройки изменены: чат: пишет только лидер')), 'системные: ' + sys.join(' | '));
 r = await G('aa', { a: 'react', id: hb.grp.msgs.find(m => !m.sys).id, e: '👍' }); hb = await HB('bb'); ok(JSON.stringify(hb.grp.msgs).includes('👍'), 'реакция видна');
+{ const last = Math.max(...hb.grp.msgs.map(m => m.id)), t0 = hb.grp.now; let h2 = await HB2('bb', last, t0); ok(!h2.grp.msgs.length, 'без изменений - пусто');
+  await new Promise(r => setTimeout(r, 5)); await G('aa', { a: 'react', id: hb.grp.msgs.find(m => !m.sys).id, e: '🔥' }); h2 = await HB2('bb', last, t0); ok(JSON.stringify(h2.grp.msgs).includes('🔥'), 'новая реакция на старое сообщение пришла'); }
 r = await G('aa', { a: 'cd', sec: 10 }); r = await G('aa', { a: 'cd', start: 1 }); ok(r[1].at - r[1].now === 800, 'старт отсчёта через 0.8 с, момент ' + r[1].at);
 hb = await HB('bb'); ok(hb.grp.cd === 10 && hb.grp.cdAt === r[1].at, 'участник видит отсчёт 10 и тот же момент старта');
 r = await G('aa', { a: 'view', v: 1 }); ok(r[1].at - Date.now() > 4300, 'переключение у участников через анимацию+1 с');

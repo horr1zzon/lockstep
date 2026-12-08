@@ -21,8 +21,9 @@ static ULONGLONG g_frConfirmAt = 0;
 static std::wstring g_frConfirmId;
 void grpShow();
 static void grpShowSettings(bool create);
+static void grpJoinByCode();
 enum { FA_NONE, FA_CLOSE, FA_TAB0, FA_TAB1, FA_LOGIN_STEAM, FA_LOGIN_DISCORD, FA_CANCEL, FA_ADD, FA_ACCEPT, FA_DECLINE, FA_REMOVE, FA_CANCELREQ,
-       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE };
+       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN };
 struct FrHit { RectF r; int act; std::wstring arg; };
 static std::vector<FrHit> g_frHits;
 static const wchar_t* PROV[5] = {L"steam", L"discord", L"telegram", L"twitch", L"youtube"};
@@ -982,11 +983,20 @@ static void frLayout(Graphics* g) {
     }
     g_frContentH = (int)(ly + g_frScroll - listTop);
     if (g) g->ResetClip();
-    {  // кнопка группы: создать / открыть (с числом непрочитанных)
-        RectF gb(pad, listBot + FS(8), W, FS(38));
+    {  // кнопка группы: создать / открыть (с числом непрочитанных); не в группе - рядом «По коду»
+        bool in; accLock(); in = g_grp.in; accUnlock();
+        RectF gb(pad, listBot + FS(8), in ? W : W - FS(122), FS(38));
         frHit(gb, FA_GROUP);
+        if (!in) {
+            RectF jb(gb.GetRight() + FS(8), gb.Y, FS(114), gb.Height);
+            frHit(jb, FA_GJOIN);
+            if (g) {
+                premiumBtn(*g, P, jb, FS(10), 0, frIsHot(FA_GJOIN) ? 1.0f : 0.0f);
+                Font fg(g_ffSemi, FS(13), g_semiStyle, UnitPixel);
+                drawTextIn(*g, T(L"По коду"), &fg, CARBON_TEXT, jb, 1);
+            }
+        }
         if (g) {
-            bool in; accLock(); in = g_grp.in; accUnlock();
             premiumBtn(*g, P, gb, FS(10), in ? 1 : 0, frIsHot(FA_GROUP) ? 1.0f : 0.0f);
             Font fg(g_ffSemi, FS(13), g_semiStyle, UnitPixel);
             std::wstring t = in ? T(L"Открыть группу") : T(L"Создать группу");
@@ -1532,6 +1542,7 @@ static void frClick(int idx) {
     case FA_ROW: break;  // нажатие на строку ничего не делает - профиль только по аватарке
     case FA_FAVHINT: g_frFavHint = false; frCfgSave(); break;
     case FA_MIN: ShowWindow(g_frWnd, SW_MINIMIZE); return;
+    case FA_GJOIN: grpJoinByCode(); return;
     case FA_GROUP: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else grpShowSettings(true); return; }
     case FA_MAX: frToggleMax(); return;
     case FA_PROFBACK: g_frProfId.clear(); g_frScroll = 0; break;

@@ -385,6 +385,7 @@ static bool g_tdDone = false;
 static int g_tdHover = 0, g_tdMode = 0;
 static std::wstring g_tdTitle, g_tdSub, g_tdStatus, g_tdResult;
 static bool g_tdStatusBad = false, g_tdOk = false;
+static const wchar_t* g_tdOkText = nullptr;  // подпись главной кнопки вместо "Сохранить" (сбрасывается после окна)
 static HFONT g_tdFont;
 static HBRUSH g_tdBrush;
 static const int TD_W = 540, TD_H = 300;
@@ -456,7 +457,7 @@ static LRESULT CALLBACK tdProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             premiumBtn(g, P, bc, PS(9), 0, g_tdHover == TB_CLOSE ? 1.0f : 0.0f);
             drawTextIn(g, T(g_tdMode == 0 ? L"Закрыть" : L"Отмена"), &fbtn, CARBON_TEXT, bc, 1);
             premiumBtn(g, P, bo, PS(9), 1, g_tdHover == TB_OK ? 1.0f : 0.0f);
-            drawTextIn(g, T(g_tdMode == 0 ? L"Применить" : L"Сохранить"), &fbtn, CARBON_TEXT, bo, 1);
+            drawTextIn(g, T(g_tdMode == 0 ? L"Применить" : g_tdOkText ? g_tdOkText : L"Сохранить"), &fbtn, CARBON_TEXT, bo, 1);
         }
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
         SelectObject(mdc, old);

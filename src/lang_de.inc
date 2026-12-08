@@ -833,3 +833,7 @@
 {L"Группа создана, приглашение отправлено", L"Gruppe erstellt, Einladung gesendet"},
 {L"Не удалось отправить приглашение", L"Einladung konnte nicht gesendet werden"},
 {L"Не удалось создать группу", L"Gruppe konnte nicht erstellt werden"},
+{L"По коду", L"Per Code"},
+{L"Войти", L"Beitreten"},
+{L"Войти в группу по коду", L"Einer Gruppe per Code beitreten"},
+{L"Код из 6 знаков есть в окне группы у её участников. По коду можно войти, даже если вы не в друзьях.", L"Gruppenmitglieder sehen den 6-stelligen Code im Gruppenfenster. Per Code kann man beitreten, auch ohne befreundet zu sein."},
