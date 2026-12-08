@@ -53,6 +53,9 @@ async function ensureSchema(db) {
   const add = Object.entries(COLS).filter(([c]) => !have.has(c)).map(([c, t]) => db.prepare(`ALTER TABLE installs ADD COLUMN ${c} ${t}`));
   const haveFb = new Set(((await db.prepare(`PRAGMA table_info(feedback)`).all()).results || []).map(c => c.name));
   for (const [c, t] of Object.entries(FB_COLS)) if (!haveFb.has(c)) add.push(db.prepare(`ALTER TABLE feedback ADD COLUMN ${c} ${t}`));
+  const haveBan = new Set(((await db.prepare(`PRAGMA table_info(bans)`).all()).results || []).map(c => c.name));
+  if (!haveBan.has("until")) add.push(db.prepare(`ALTER TABLE bans ADD COLUMN until INTEGER`));  // блокировка до (мс); NULL - навсегда
+  if (!haveBan.has("by")) add.push(db.prepare(`ALTER TABLE bans ADD COLUMN by TEXT`));  // кто заблокировал
   if (add.length) await db.batch(add);
   schemaReady = true;
 }
@@ -74,10 +77,12 @@ function fpOf(b) {
 }
 // действующая блокировка: совпадение по номеру компьютера/установки, любому хешу отпечатка или IP
 async function findBan(db, uid, dev, fp, ip) {
-  return await db.prepare(`SELECT full, reason FROM bans WHERE uid = ?1 OR device = ?2 OR fp_u = ?3 OR fp_m = ?4 OR fp_v = ?5 OR ip = ?6
-      ORDER BY full DESC LIMIT 1`).bind(uid, dev, fp.u, fp.m, fp.v, ip).first();
+  // истекшие (until в прошлом) не действуют; из нескольких - самая строгая, у нее самый поздний срок
+  return await db.prepare(`SELECT full, reason, until FROM bans WHERE (uid = ?1 OR device = ?2 OR fp_u = ?3 OR fp_m = ?4 OR fp_v = ?5 OR ip = ?6)
+      AND (until IS NULL OR until > ?7) ORDER BY full DESC, until IS NULL DESC, until DESC LIMIT 1`).bind(uid, dev, fp.u, fp.m, fp.v, ip, Date.now()).first();
 }
-const banResponse = ban => ban ? new Response(JSON.stringify({ ban: { full: ban.full ? 1 : 0, reason: ban.reason || "" } }),
+const banJson = ban => ({ ban: { full: ban.full ? 1 : 0, reason: ban.reason || "", until: ban.until || 0 } });
+const banResponse = ban => ban ? new Response(JSON.stringify(banJson(ban)),
   { status: 200, headers: { "content-type": "application/json; charset=utf-8" } }) : new Response(null, { status: 204 });
 
 async function handleEvent(req, env) {
@@ -384,7 +389,8 @@ document.addEventListener("click",e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.but
  const tr=e.target.closest("tr[data-uid]");if(tr&&!e.target.closest("input,a,button,label")){uOpen(tr.dataset.uid)}});
 // ---- блокировки из карточки
 async function banAct(u,a){let body={u,a};
- if(a==="ban"){body.full=document.querySelector('input[name=bk]:checked').value==="1"?1:0;body.ip=document.getElementById("bip").checked?1:0;body.reason=document.getElementById("breason").value.trim();
+ if(a==="ban"){body.full=document.querySelector('input[name=bk]:checked').value==="1"?1:0;body.ip=document.getElementById("bip").checked?1:0;body.reason=document.getElementById("breason").value.trim();const bd=document.getElementById("bdays").value;
+  if(bd==="d"){const t=new Date(document.getElementById("bdate").value).getTime();if(!(t>Date.now())){toast("Укажи дату в будущем");return}body.until=t}else body.days=+bd;
   if(!body.reason&&!confirm("Без причины? Пользователь увидит «причина не указана»."))return;
   if(!confirm(body.full?"Заблокировать программу этому пользователю?":"Заблокировать этому пользователю обратную связь?"))return}
  else if(!confirm("Снять блокировку?"))return;
@@ -403,8 +409,9 @@ document.addEventListener("change",e=>{if(e.target.matches("input.ckall")){const
  if(e.target.matches("input.uck,input.ckall"))bulkUpd()});
 async function bulkBan(full){const p=picked().map(i=>i.value);if(!p.length){toast("Отметь пользователей галочками");return}
  const reason=prompt((full?"Заблокировать":"Заблокировать обратную связь")+": "+p.length+" чел.\\nПричина (её увидит пользователь):","");if(reason===null)return;
- if(!confirm((full?"Заблокировать программу":"Заблокировать обратную связь")+" для "+p.length+" чел.?"))return;
- try{const j=await post("/stats/ban",{a:"ban",us:p,full:full?1:0,reason:reason.trim()});toast("Заблокировано: "+j.n);setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
+ const dd=prompt("Срок в днях (0 или пусто - навсегда):","0");if(dd===null)return;const days=Math.max(0,parseInt(dd)||0);
+ if(!confirm((full?"Заблокировать программу":"Заблокировать обратную связь")+" для "+p.length+" чел. "+(days?"на "+days+" дн.":"навсегда")+"?"))return;
+ try{const j=await post("/stats/ban",{a:"ban",us:p,full:full?1:0,reason:reason.trim(),days});toast("Заблокировано: "+j.n);setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
 async function bulkUnban(kind){const p=picked().map(i=>i.value);if(!p.length){toast("Отметь пользователей галочками");return}
  if(!confirm((kind==="fb"?"Снять блокировку обратной связи":"Разблокировать")+": "+p.length+" чел.?"))return;
  try{const j=await post("/stats/ban",{a:"unban",us:p,kind});toast(j.n?"Снято: "+j.n:"У выбранных нет такой блокировки");setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
@@ -435,7 +442,7 @@ async function meAct(a,o){const r=await fetch("/stats/me",{method:"POST",headers
 
 async function navCounts(db) {
   const r = (await db.prepare(`SELECT (SELECT COUNT(*) FROM feedback WHERE status = 0 AND deleted_at IS NULL) n,
-    (SELECT COUNT(DISTINCT COALESCE(device, uid)) FROM bans) b`).first()) || {};
+    (SELECT COUNT(DISTINCT COALESCE(device, uid)) FROM bans WHERE until IS NULL OR until > ?1) b`).bind(Date.now()).first()) || {};
   return { n: r.n || 0, b: r.b || 0 };
 }
 function page(title, body, opt = {}) {
@@ -479,7 +486,7 @@ function userBan(u, bans) {
 }
 async function loadUsers(db, now) {
   const rows = (await db.prepare(`SELECT * FROM installs`).all()).results || [];
-  const bans = (await db.prepare(`SELECT * FROM bans ORDER BY ts DESC`).all()).results || [];
+  const bans = (await db.prepare(`SELECT * FROM bans WHERE until IS NULL OR until > ?1 ORDER BY ts DESC`).bind(Date.now()).all()).results || [];
   const users = groupUsers(rows, now);
   for (const u of users) {
     u.bans = userBan(u, bans);
@@ -1067,7 +1074,7 @@ async function handleUser(req, env) {
   const rows = target ? allRows.filter(r => keys.get(r.id) === target) : [];
   if (!rows.length) return new Response(frag ? '<div class="ld">Пользователь не найден</div>' : "Not found", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
   const u = groupUsers(rows, now)[0];
-  const bans = (await db.prepare(`SELECT * FROM bans ORDER BY ts DESC`).all()).results || [];
+  const bans = (await db.prepare(`SELECT * FROM bans WHERE until IS NULL OR until > ?1 ORDER BY ts DESC`).bind(Date.now()).all()).results || [];
   u.bans = userBan(u, bans);
   u.banned = u.bans.length > 0;
   u.banFull = u.bans.some(b => b.full);
@@ -1139,7 +1146,7 @@ ${a ? `<div class="kv" style="margin-top:12px"><span>Рейдов за 7 дн</s
   const by = b => [b.device || b.fp_u || b.fp_m || b.fp_v ? "ПК" : "", b.ip ? "IP " + b.ip : ""].filter(Boolean).join(" и ");
   const fpN = [u.fp_u, u.fp_m, u.fp_v].filter(Boolean).length;
   const banHtml = u.banned ? `<div class="p banbox"><h3 style="color:#ff8a8a">⛔ ${u.banFull ? "Заблокирован" : "Заблокирована обратная связь"}</h3>
-${u.bans.map(b => `<div style="margin-bottom:8px">Причина: <b>${esc(b.reason || "не указана")}</b><div class="s">${fmt(b.ts)}${PII ? " · по: " + esc(by(b)) : ""}${b.uid !== u.uid ? " · совпадение с блокировкой " + esc(b.nick || b.uid.slice(0, 8)) : ""}</div></div>`).join("")}
+${u.bans.map(b => `<div style="margin-bottom:8px">Причина: <b>${esc(b.reason || "не указана")}</b> · ${b.until ? "до <b>" + fmt(b.until) + "</b> (осталось " + ago(now - (b.until - now), now).replace(" назад", "") + ")" : "<b>навсегда</b>"}<div class="s">${fmt(b.ts)}${b.by ? " · " + esc(b.by) : ""}${PII ? " · по: " + esc(by(b)) : ""}${b.uid !== u.uid ? " · совпадение с блокировкой " + esc(b.nick || b.uid.slice(0, 8)) : ""}</div></div>`).join("")}
 <div class="acts banui"><button class="btn g" onclick="banAct('${u.uid}','unban')">${u.banFull ? "Разблокировать" : "Снять блокировку обратной связи"}</button></div></div>`
     : !BAN ? "" : `<div class="p"><h3>Блокировка</h3><div class="frm">
 <label><input type="radio" name="bk" value="1" checked> Заблокировать - программа покажет причину и закроется</label>
@@ -1147,6 +1154,8 @@ ${u.bans.map(b => `<div style="margin-bottom:8px">Причина: <b>${esc(b.rea
 ${PII ? `<label><input type="checkbox" id="bip"> Также по IP${u.ip ? " (" + esc(u.ip) + ")" : ""}</label>
 <div class="warn">IP часто общий у многих (мобильный интернет) и меняется - по IP только если понимаешь риск.</div>` : '<input type="checkbox" id="bip" hidden>'}
 <input type="text" id="breason" maxlength="200" placeholder="Причина - её увидит пользователь">
+<label style="gap:10px">Срок <select class="q" id="bdays" onchange="document.getElementById('bdate').style.display=this.value==='d'?'':'none'"><option value="1">1 день</option><option value="3">3 дня</option><option value="7">7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="0" selected>навсегда</option><option value="d">до даты…</option></select>
+<input type="datetime-local" id="bdate" class="q" style="display:none"></label>
 <div><button class="btn d" onclick="banAct('${u.uid}','ban')">Применить</button></div>
 <div class="s">По ПК: номер компьютера и отпечаток (${fpN ? fpN + " из 3" : "нет - версия до 2.4.1"}). Переустановка не снимает.</div></div></div>`;
   const mxN = Math.max(1, ...mates.map(m => m.n));
@@ -1475,7 +1484,7 @@ async function handleFeedback(req, env) {
   // полная блокировка: можно только обжаловать (окно блокировки -> "Написать автору"), не больше 3 сообщений в сутки;
   // блокировка обратной связи - писать нельзя совсем
   const appeal = !!(ban && ban.full && b.ap === 1);
-  if (ban && !appeal) return new Response(JSON.stringify({ ban: { full: ban.full ? 1 : 0, reason: ban.reason || "" } }), { status: 403, headers: { "content-type": "application/json; charset=utf-8" } });
+  if (ban && !appeal) return new Response(JSON.stringify(banJson(ban)), { status: 403, headers: { "content-type": "application/json; charset=utf-8" } });
   const recent = (await db.prepare(`SELECT COUNT(*) n FROM feedback WHERE uid = ?1 AND ts > ?2`).bind(uid, now - DAY).first()) || {};
   if ((recent.n || 0) >= (appeal ? 3 : 10)) return new Response("too many", { status: 429 });
   // вложения: только свои, еще не прикрепленные, не больше 5 и 20 МБ вместе; сообщений с вложениями - не больше 5 в час
@@ -1541,15 +1550,15 @@ async function handleBansPage(req, env) {
     return `<tr class="lnk" data-u data-uid="${u.uid}" data-f="${u.banFull ? "full" : "fb"}" data-s="${esc(((u.nick || "") + " " + (b.reason || "") + " " + u.uid).toLowerCase())}">
 <td class="ck"><input type="checkbox" class="uck" value="${u.uid}"></td><td class="nk">${lnkU(u.uid, k, esc(u.nick || (u.acc && u.acc.nick) || "-"))}</td>
 <td data-v="${u.banFull ? 1 : 0}"><span class="chip ban">${u.banFull ? "заблокирован" : "обратная связь заблокирована"}</span></td>
-<td data-l="Причина" style="white-space:normal;min-width:160px">${esc(b.reason || "не указана")}</td><td data-l="С" data-v="${b.ts || 0}">${fmt(b.ts)}</td>
+<td data-l="Причина" style="white-space:normal;min-width:160px">${esc(b.reason || "не указана")}</td><td data-l="С" data-v="${b.ts || 0}">${fmt(b.ts)}${b.by ? ` <span class="s">${esc(b.by)}</span>` : ""}</td><td data-l="До" data-v="${b.until || 9e15}">${b.until ? fmt(b.until) : "навсегда"}</td>
 <td data-l="Обжалования" data-v="${u.ap}">${u.ap ? u.ap + (u.apNew ? ` · <span class="wa">ждёт ответа</span>` : "") : "-"}</td><td data-l="Страна">${esc(u.country || "-")}</td><td data-l="Версия" data-v="${verNum(u.version)}">${vchip(u.version, R)}</td></tr>`;
   }).join("");
   const b = (f, l, n, on) => `<button class="${on ? "on" : ""}" onclick="bf('${f}',this)">${l}<em>${n}</em></button>`;
   return page("Lockstep - блокировки", `<div class="hd"><h1>Блокировки</h1><span class="s">активных: ${list.length}${waiting ? ` · обжалований ждут ответа: <span class="wa">${waiting}</span> · <a href="/stats/fb?q=${encodeURIComponent("[Обжалование")}">открыть</a>` : ""}</span></div>
 <div class="p"><h3>Список<span class="rt seg" id="bfl">${b("all", "все", list.length, 1)}${b("full", "заблокированы", nf)}${b("fb", "заблокирована обратная связь", nb)}</span></h3>
 <div class="tools"><input class="q" id="bq" placeholder="Ник, причина, ID ПК" oninput="bfApply()"></div>
-${bulkBar("bans")}<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall"></th><th>Ник</th><th>Что заблокировано</th><th>Причина</th><th>С</th><th>Обжалования</th><th>Страна</th><th>Версия</th></tr>
-${tr || '<tr><td colspan="8" class="empty">заблокированных нет</td></tr>'}</table></div></div>`, { ...c.nav, tab: "bans" });
+${bulkBar("bans")}<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall"></th><th>Ник</th><th>Что заблокировано</th><th>Причина</th><th>С</th><th>До</th><th>Обжалования</th><th>Страна</th><th>Версия</th></tr>
+${tr || '<tr><td colspan="9" class="empty">заблокированных нет</td></tr>'}</table></div></div>`, { ...c.nav, tab: "bans" });
 }
 
 async function handleRaids(req, env) {
@@ -1637,7 +1646,7 @@ async function handleBan(req, env) {
       const devs = new Set(u.installs.map(r => r.device).filter(Boolean));
       const fps = new Set(u.installs.flatMap(r => [r.fp_u, r.fp_m, r.fp_v]).filter(Boolean));
       const mine = u.bans.filter(x => b.kind !== "fb" || !x.full);
-      if (mine.length) { done++; logs.push([b.kind === "fb" ? "unbanfb" : "unban", uid, (u.nick || "?") + " · снято: " + mine.map(x => `${x.full ? "полная блокировка" : "блокировка обратной связи"} от ${fmt(x.ts)} (причина: ${x.reason || "не указана"}${x.ip ? ", была и по IP" : ""})`).join("; ") + `; было: ${u.banFull ? "заблокирован" : "заблокирована обратная связь"} → стало: ${u.bans.length === mine.length ? "без блокировок" : "осталась блокировка обратной связи"}${uids.length > 1 ? `; массово, всего выбрано ${uids.length}` : ""}`]); }
+      if (mine.length) { done++; logs.push([b.kind === "fb" ? "unbanfb" : "unban", uid, (u.nick || "?") + " · снято: " + mine.map(x => `${x.full ? "полная блокировка" : "блокировка обратной связи"} от ${fmt(x.ts)}${x.until ? ", срок до " + fmt(x.until) : ", навсегда"} (причина: ${x.reason || "не указана"}${x.ip ? ", была и по IP" : ""})`).join("; ") + `; было: ${u.banFull ? "заблокирован" : "заблокирована обратная связь"} → стало: ${u.bans.length === mine.length ? "без блокировок" : "осталась блокировка обратной связи"}${uids.length > 1 ? `; массово, всего выбрано ${uids.length}` : ""}`]); }
       for (const x of mine) {
         const own = ids.has(x.uid) || (x.device && devs.has(x.device)) || [x.fp_u, x.fp_m, x.fp_v].some(f => f && fps.has(f));
         st.push(own ? db.prepare(`DELETE FROM bans WHERE rid = ?1`).bind(x.rid) : db.prepare(`UPDATE bans SET ip = NULL WHERE rid = ?1`).bind(x.rid));
@@ -1645,18 +1654,21 @@ async function handleBan(req, env) {
     }
   } else if (b.a === "ban") {
     const reason = String(b.reason || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
+    // срок: days (0 - навсегда) или until (мс); не больше 10 лет
+    const until = +b.until > now ? Math.min(+b.until, now + 3650 * DAY) : +b.days > 0 ? now + Math.min(+b.days, 3650) * DAY : null;
+    const untilTxt = until ? "до " + fmt(until) : "навсегда";
     for (const uid of uids) {
       const u = users.find(x => x.uid === uid);
       if (!u || (u.banFull && b.full) || (u.banned && !b.full)) continue;  // уже заблокирован так же или строже
       const latest = [...u.installs].sort((x, y) => (y.last_seen || 0) - (x.last_seen || 0));
       const pick = f => (latest.find(r => r[f]) || {})[f] || null;
       // одна строка на каждую установку без номера компьютера (старые версии) + основная строка с ПК и отпечатком
-      st.push(db.prepare(`INSERT INTO bans (uid, nick, device, fp_u, fp_m, fp_v, ip, full, reason, ts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
-        .bind(uid, u.nick || null, pick("device"), pick("fp_u"), pick("fp_m"), pick("fp_v"), b.ip ? u.ip || null : null, b.full ? 1 : 0, reason, now));
+      st.push(db.prepare(`INSERT INTO bans (uid, nick, device, fp_u, fp_m, fp_v, ip, full, reason, ts, until, by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`)
+        .bind(uid, u.nick || null, pick("device"), pick("fp_u"), pick("fp_m"), pick("fp_v"), b.ip ? u.ip || null : null, b.full ? 1 : 0, reason, now, until, req.adm ? req.adm.login : null));
       for (const r of u.installs) if (!r.device && r.id !== uid)
-        st.push(db.prepare(`INSERT INTO bans (uid, nick, full, reason, ts) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(r.id, u.nick || null, b.full ? 1 : 0, reason, now));
+        st.push(db.prepare(`INSERT INTO bans (uid, nick, full, reason, ts, until, by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`).bind(r.id, u.nick || null, b.full ? 1 : 0, reason, now, until, req.adm ? req.adm.login : null));
       done++;
-      logs.push([b.full ? "ban" : "fbban", uid, `${u.nick || "?"} · было: ${u.banned ? "заблокирована обратная связь" : "без блокировок"} → стало: ${b.full ? "заблокирован полностью" : "заблокирована обратная связь"} · причина: ${reason || "не указана"} · по: ПК${b.ip && u.ip ? " и IP " + u.ip : ""}${uids.length > 1 ? ` · массово, всего выбрано ${uids.length}` : ""}`]);
+      logs.push([b.full ? "ban" : "fbban", uid, `${u.nick || "?"} · было: ${u.banned ? "заблокирована обратная связь" : "без блокировок"} → стало: ${b.full ? "заблокирован полностью" : "заблокирована обратная связь"} · срок: ${untilTxt} · причина: ${reason || "не указана"} · по: ПК${b.ip && u.ip ? " и IP " + u.ip : ""}${uids.length > 1 ? ` · массово, всего выбрано ${uids.length}` : ""}`]);
     }
   } else return new Response("bad data", { status: 400 });
   if (st.length) await db.batch(st);

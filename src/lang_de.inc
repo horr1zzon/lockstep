@@ -738,3 +738,6 @@
 {L"друзья откреплены: таймер скрыт", L"Freunde gelöst: Timer ausgeblendet"},
 {L"Автор ограничил использование Lockstep на этом компьютере.\nПричина: %ls\n\nЕсли это ошибка - нажмите \"Написать автору\".", L"Der Autor hat Lockstep auf diesem Computer eingeschränkt.\nGrund: %ls\n\nWenn das ein Fehler ist, drücke \"Autor schreiben\"."},
 {L"Написать автору", L"Autor schreiben"},
+{L"Вам ограничен доступ на использование Lockstep.\n\nПричина: %ls\nБлокировка до: %ls\n\nЕсли это ошибка - свяжитесь с нами.", L"Dein Zugang zu Lockstep wurde eingeschränkt.\n\nGrund: %ls\nGesperrt bis: %ls\n\nFalls das ein Fehler ist, kontaktiere uns."},
+{L"навсегда", L"dauerhaft"},
+{L"Написать в поддержку", L"Support kontaktieren"},

@@ -368,8 +368,9 @@ static std::string fpJson() {
 static volatile LONG g_banFull = 0, g_banFb = 0, g_banShown = 0;
 static bool g_banAppeal = false;  // полная блокировка: открыто окно "Написать автору" (обжалование)
 static wchar_t g_banReason[260];
+static long long g_banUntil = 0;  // блокировка до (мс с 1970, UTC); 0 - навсегда
 enum { WM_BANNED = WM_APP + 30 };
-// {"ban":{"full":1,"reason":"..."}} -> запомнить и сообщить окну программы
+// {"ban":{"full":1,"reason":"...","until":<мс>}} -> запомнить и сообщить окну программы
 static void banParse(const std::string& body) {
     if (body.find("\"ban\"") == std::string::npos) return;
     int n = MultiByteToWideChar(CP_UTF8, 0, body.data(), (int)body.size(), nullptr, 0);
@@ -380,6 +381,8 @@ static void banParse(const std::string& body) {
     wcsncpy(g_banReason, reason.c_str(), 259);
     g_banReason[259] = 0;
     bool full = w.find(L"\"full\":1") != std::wstring::npos;
+    size_t up = w.find(L"\"until\":");
+    g_banUntil = up == std::wstring::npos ? 0 : _wtoi64(w.c_str() + up + 8);
     InterlockedExchange(&g_banFb, 1);
     if (full) InterlockedExchange(&g_banFull, 1);
     logLine(L"сервер: доступ ограничен (%ls), причина: %ls", full ? L"полностью" : L"обратная связь", g_banReason);

@@ -796,11 +796,19 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_hidden = true;
         updateVisibility(GetTickCount64());
         ShowWindow(hwnd, SW_HIDE);
-        static wchar_t m[600];
-        swprintf(m, 600, T(L"Автор ограничил использование Lockstep на этом компьютере.\nПричина: %ls\n\nЕсли это ошибка - нажмите \"Написать автору\"."),
-                 g_banReason[0] ? g_banReason : T(L"не указана"));
+        static wchar_t m[700], until[64];
+        if (g_banUntil > 0) {  // срок - в местном времени
+            ULONGLONG ft = (ULONGLONG)g_banUntil * 10000ULL + 116444736000000000ULL;
+            FILETIME fu = {(DWORD)ft, (DWORD)(ft >> 32)}, fl;
+            SYSTEMTIME st;
+            FileTimeToLocalFileTime(&fu, &fl);
+            FileTimeToSystemTime(&fl, &st);
+            swprintf(until, 64, L"%02d.%02d.%04d %02d:%02d", st.wDay, st.wMonth, st.wYear, st.wHour, st.wMinute);
+        } else wcscpy(until, T(L"навсегда"));
+        swprintf(m, 700, T(L"Вам ограничен доступ на использование Lockstep.\n\nПричина: %ls\nБлокировка до: %ls\n\nЕсли это ошибка - свяжитесь с нами."),
+                 g_banReason[0] ? g_banReason : T(L"не указана"), until);
         // "Написать автору" - обжалование через обычное окно обратной связи (сервер примет его, несмотря на блокировку)
-        if (appConfirm(nullptr, T(L"Доступ к Lockstep заблокирован"), m, T(L"Написать автору"), false, T(L"Закрыть"), 40)) {
+        if (appConfirm(nullptr, T(L"Доступ к Lockstep заблокирован"), m, T(L"Написать в поддержку"), false, T(L"Закрыть"), 70)) {
             g_banAppeal = true;
             showFeedbackDialog(nullptr);
             MSG q;  // ждем, пока окно обратной связи открыто, потом закрываемся
