@@ -804,18 +804,49 @@ static void grpFriendMenuItems(const FrRow& r, std::vector<PopItem>& items, std:
     accUnlock();
     PopItem it;
     it.icon = 0xE8FA;
-    std::wstring why = !in ? T(L"сначала создайте группу") : !lead && !inv ? T(L"приглашает только лидер") : member ? T(L"уже в группе") : !r.st ? T(L"не в сети") : L"";
+    // не в группе - пункт создаст группу и сразу пригласит друга
+    std::wstring why = !r.st ? T(L"не в сети") : !in ? L"" : !lead && !inv ? T(L"приглашает только лидер") : member ? T(L"уже в группе") : L"";
     it.text = std::wstring(T(L"Пригласить в группу")) + (why.empty() ? L"" : L"  ·  " + why);
     it.disabled = !why.empty();
-    items.push_back(it); codes.push_back(1);
+    items.push_back(it); codes.push_back(in ? 1 : 2);
     PopItem b;
     b.icon = 0xE8F8;
-    if (all) b.text = allowed ? T(L"Запретить приглашать меня в группы") : T(L"Разрешить приглашать меня в группы");
-    else b.text = blocked ? T(L"Разрешить приглашать меня в группы") : T(L"Запретить приглашать меня в группы");
+    if (all) b.text = allowed ? T(L"Запретить ему приглашать меня") : T(L"Разрешить ему приглашать меня");
+    else b.text = blocked ? T(L"Разрешить ему приглашать меня") : T(L"Запретить ему приглашать меня");
     items.push_back(b); codes.push_back(all ? (allowed ? 3 : 4) : (blocked ? 5 : 6));
 }
 static void grpFriendMenuDo(const FrRow& r, int code) {
     if (code == 1) grpCall("{\"a\":\"invite\",\"to\":\"" + u8(r.id) + "\"}", T(L"Приглашение отправлено"));
+    else if (code == 2) {  // группы нет: создать («Группа <мой ник>», до 16 символов) и пригласить
+        std::wstring nm = std::wstring(T(L"Группа ")) + g_accNick;
+        if (nm.size() > 16) nm = nm.substr(0, 16);
+        while (!nm.empty() && nm.back() == L' ') nm.pop_back();
+        std::string cb = "{\"a\":\"create\",\"name\":\"" + gJs(nm) + "\",\"inv\":0,\"chat\":1,\"ready\":0,\"max\":0}";
+        std::string ib = "{\"a\":\"invite\",\"to\":\"" + u8(r.id) + "\"}";
+        g_grpFastUntil = GetTickCount64() + 15000;
+        g_gOpenOnJoin = true;
+        accPush([cb, ib]() {
+            std::string out;
+            int c1 = apiCall(L"POST", L"/a/grp", cb, &out);
+            GRes* res = nullptr;
+            if (c1 != 200) {  // ник с запрещенными знаками - простое название
+                c1 = apiCall(L"POST", L"/a/grp", "{\"a\":\"create\",\"name\":\"Lockstep\",\"inv\":0,\"chat\":1,\"ready\":0,\"max\":0}", &out);
+            }
+            if (c1 == 200) {
+                int c2 = apiCall(L"POST", L"/a/grp", ib, &out);
+                JV j; bool p = jParseUtf8(out, j);
+                res = new GRes;
+                if (c2 == 200) { res->kind = 3; res->msg = T(L"Группа создана, приглашение отправлено"); }
+                else { res->kind = 1; res->msg = p && !j[L"err"].str().empty() ? j[L"err"].str() : T(L"Не удалось отправить приглашение"); }
+            } else {
+                JV j; bool p = jParseUtf8(out, j);
+                res = new GRes; res->kind = 1; res->msg = c1 == 0 ? T(L"Нет связи с сервером") : p && !j[L"err"].str().empty() ? j[L"err"].str() : T(L"Не удалось создать группу");
+            }
+            if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res;
+            accHeartbeat();
+            accNotify();
+        });
+    }
     else if (code == 5 || code == 6) grpCall("{\"a\":\"noinv\",\"to\":\"" + u8(r.id) + "\",\"v\":" + (code == 6 ? "1" : "0") + "}", code == 6 ? T(L"Этот игрок больше не сможет приглашать вас в группы") : T(L"Этот игрок снова может приглашать вас в группы"));
     else if (code == 3 || code == 4) {  // запрет всем: правим список исключений
         std::vector<std::wstring> allow;

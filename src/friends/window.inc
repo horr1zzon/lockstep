@@ -1200,6 +1200,11 @@ static int appMenu(HWND owner, const std::vector<PopItem>& items) {
     int h = (int)FS(12);
     for (auto& it : items) h += it.sep ? (int)FS(9) : (int)popItemH();
     int w = (int)FS(240);
+    {  // ширина по самой длинной подписи, чтобы текст не обрезался
+        Font fi(g_ffSemi, FS(13), g_semiStyle, UnitPixel);
+        for (auto& it : items) if (!it.sep) w = max(w, (int)(frMeasure(it.text, &fi) + FS(60)));
+        w = min(w, (int)FS(420));
+    }
     POINT pt;
     GetCursorPos(&pt);
     return popRun(owner, pt.x + 2, pt.y + 2, w, h);
