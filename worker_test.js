@@ -334,14 +334,51 @@ select.q{cursor:pointer}input.q{min-width:280px;flex:1}input.q:focus,select.q:fo
 .more{display:none}
 body:not(.p-ban) .bulk .btn.d,body:not(.p-ban) .bulk .btn.g,body:not(.p-ban) .banui{display:none}body:not(.p-csv) .bulk .btn.a{display:none}
 body:not(.p-ban):not(.p-csv) .bulk,body:not(.p-ban):not(.p-csv) .ck{display:none!important}body:not(.p-fb_act) .fb .acts,body:not(.p-fb_act) .fbtools{display:none}
-.rc{display:grid;grid-template-columns:1fr 1fr;gap:6px}.rc div{font:600 14px ui-monospace,Consolas,monospace;background:var(--tr);border-radius:7px;padding:7px;text-align:center}`;
+.rc{display:grid;grid-template-columns:1fr 1fr;gap:6px}.rc div{font:600 14px ui-monospace,Consolas,monospace;background:var(--tr);border-radius:7px;padding:7px;text-align:center}
+.mdl{position:fixed;inset:0;z-index:50;background:rgba(5,7,10,.55);display:flex;align-items:center;justify-content:center;padding:16px;opacity:0;transition:opacity .18s}
+.mdl.on{opacity:1}.mbx{width:100%;max-width:430px;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01)),#151A23;border:1px solid #262C38;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.06);padding:18px 20px 16px;transform:translateY(8px) scale(.98);transition:transform .18s}
+.mdl.on .mbx{transform:none}.mbx.dg{border-color:#5a2626}.mt{font-weight:600;font-size:15px;margin-bottom:8px}.mx{color:#aab3c2;font-size:13px;line-height:1.55;white-space:pre-line;margin-bottom:12px}
+.mfl{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}.mfl span{color:var(--muted);font-size:12px}.mfl .q{width:100%;min-width:0}.mfl .mcp{font:600 15px ui-monospace,Consolas,monospace;letter-spacing:1px;text-align:center}
+.mfl:has(.mcp){flex-direction:row;flex-wrap:wrap}.mfl:has(.mcp) span{width:100%}.mfl:has(.mcp) .q{flex:1}
+.mbt{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}.mbt .btn{min-width:96px;justify-content:center}
+@media(max-width:760px){.mdl{align-items:flex-end;padding:10px}.mbx{max-width:none}.mbt .btn{flex:1}}
+html,body,a,button,select,label,summary,tr.lnk,.mh,input[type=checkbox],input[type=radio]{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'%3E%3Cpath d='M3.5 2.5v16.6l4.4-4.1 2.9 6.6 2.9-1.3-2.9-6.4h6.1z' fill='%23E9EDF4' stroke='%230A0D12' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 4 3,default}
+a,button,select,label,summary,tr.lnk,.mh,.seg button,.seg a,input[type=checkbox],input[type=radio],[onclick]{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'%3E%3Cpath d='M3.5 2.5v16.6l4.4-4.1 2.9 6.6 2.9-1.3-2.9-6.4h6.1z' fill='%234DA3FF' stroke='%230A0D12' stroke-width='1.5' stroke-linejoin='round'/%3E%3Ccircle cx='17.5' cy='4.5' r='2.2' fill='%234DA3FF' stroke='%230A0D12' stroke-width='1'/%3E%3C/svg%3E") 4 3,pointer}
+input[type=text],input[type=password],input[type=datetime-local],input.q,textarea{cursor:text}
+::-webkit-scrollbar{width:10px;height:10px;background:#0A0D12}::-webkit-scrollbar-track{background:#0A0D12}::-webkit-scrollbar-button{display:none;width:0;height:0}
+::-webkit-scrollbar-thumb{background:#262C38;border-radius:10px;border:2px solid #0A0D12;min-height:40px}::-webkit-scrollbar-thumb:hover{background:#3a4456}::-webkit-scrollbar-thumb:active{background:#4DA3FF}::-webkit-scrollbar-corner{background:#0A0D12}
+.drw::-webkit-scrollbar,.drw::-webkit-scrollbar-track,.drw::-webkit-scrollbar-corner{background:#11151C}.drw::-webkit-scrollbar-thumb{border-color:#11151C}
+@supports (-moz-appearance:none){html,.drw{scrollbar-width:thin;scrollbar-color:#262C38 #0A0D12}}
+::selection{background:rgba(77,163,255,.35);color:#fff}
+`;
 
 
 // общий скрипт панели: действия с обратной связью без перезагрузки страницы
 const JS = `const KEY=new URLSearchParams(location.search).get("key");
+// ---- свои окна вместо системных confirm/prompt
+function uiModal(o){return new Promise(res=>{const w=document.createElement("div");w.className="mdl";
+ const box=document.createElement("div");box.className="mbx"+(o.danger?" dg":"");w.appendChild(box);
+ const h=document.createElement("div");h.className="mt";h.textContent=o.title||"Подтверди действие";box.appendChild(h);
+ if(o.text){const t=document.createElement("div");t.className="mx";t.textContent=o.text;box.appendChild(t)}
+ const inputs={};(o.fields||[]).forEach(f=>{const l=document.createElement("label");l.className="mfl";if(f.label){const s=document.createElement("span");s.textContent=f.label;l.appendChild(s)}
+  let el;if(f.type==="select"){el=document.createElement("select");el.className="q";f.options.forEach(([v,t])=>{const op=document.createElement("option");op.value=v;op.textContent=t;if(String(v)===String(f.value))op.selected=true;el.appendChild(op)})}
+  else{el=document.createElement("input");el.type="text";el.className="q";el.value=f.value||"";if(f.placeholder)el.placeholder=f.placeholder;if(f.type==="copy"){el.readOnly=true;el.classList.add("mcp")}}
+  l.appendChild(el);if(f.type==="copy"){const c=document.createElement("button");c.type="button";c.className="btn a";c.textContent="Копировать";c.onclick=()=>{navigator.clipboard.writeText(el.value).then(()=>{c.textContent="Скопировано"})};l.appendChild(c)}
+  box.appendChild(l);inputs[f.id]=el});
+ const bar=document.createElement("div");bar.className="mbt";box.appendChild(bar);
+ const done=v=>{document.removeEventListener("keydown",key,true);w.classList.remove("on");setTimeout(()=>w.remove(),180);res(v)};
+ const val=()=>{if(!o.fields)return true;const r={};for(const k in inputs)r[k]=inputs[k].value;return r};
+ if(o.cancel!==false){const c=document.createElement("button");c.className="btn";c.textContent=o.cancel||"Отмена";c.onclick=()=>done(o.fields?null:false);bar.appendChild(c)}
+ const ok=document.createElement("button");ok.className="btn "+(o.danger?"d":"a")+" mok";ok.textContent=o.ok||"OK";ok.onclick=()=>done(val());bar.appendChild(ok);
+ const key=e=>{if(e.key==="Escape"){e.preventDefault();done(o.fields?null:false)}else if(e.key==="Enter"&&e.target.tagName!=="TEXTAREA"&&e.target.tagName!=="BUTTON"){e.preventDefault();done(val())}};
+ document.addEventListener("keydown",key,true);w.addEventListener("mousedown",e=>{if(e.target===w)done(o.fields?null:false)});
+ document.body.appendChild(w);requestAnimationFrame(()=>w.classList.add("on"));
+ const first=box.querySelector("input:not([readonly]),select");(first||ok).focus();if(first&&first.select)first.select()})}
+const uiConfirm=(text,o)=>uiModal(Object.assign({text},o||{}));
+const BAN_DAYS=[["1","1 день"],["3","3 дня"],["7","7 дней"],["14","14 дней"],["30","30 дней"],["90","90 дней"],["0","навсегда"]];
 function toast(t){let e=document.getElementById("toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),1800)}
 async function fa(rid,a,extra){
- if(a==="purge"&&!confirm("Удалить сообщение навсегда? Это нельзя отменить."))return;
+ if(a==="purge"&&!await uiConfirm("Сообщение и вложения удалятся без возможности восстановить.",{title:"Удалить навсегда?",ok:"Удалить",danger:1}))return;
  const card=document.getElementById("fb"+rid),view=document.body.dataset.view||"";
  const body=Object.assign({rid,a,view},extra||{});
  let r;try{r=await fetch("/stats/fb/act",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)})}catch(e){toast("Нет связи с сервером");return}
@@ -390,9 +427,9 @@ document.addEventListener("click",e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.but
 async function banAct(u,a){let body={u,a};
  if(a==="ban"){body.full=document.querySelector('input[name=bk]:checked').value==="1"?1:0;body.ip=document.getElementById("bip").checked?1:0;body.reason=document.getElementById("breason").value.trim();const bd=document.getElementById("bdays").value;
   if(bd==="d"){const t=new Date(document.getElementById("bdate").value).getTime();if(!(t>Date.now())){toast("Укажи дату в будущем");return}body.until=t}else body.days=+bd;
-  if(!body.reason&&!confirm("Без причины? Пользователь увидит «причина не указана»."))return;
-  if(!confirm(body.full?"Заблокировать программу этому пользователю?":"Заблокировать этому пользователю обратную связь?"))return}
- else if(!confirm("Снять блокировку?"))return;
+  if(!body.reason&&!await uiConfirm("Пользователь увидит «причина не указана».",{title:"Без причины?",ok:"Продолжить"}))return;
+  if(!await uiConfirm((body.full?"Программа на его ПК перестанет запускаться.":"Программа будет работать, но писать в обратную связь он не сможет.")+"\\nСрок: "+(body.until?new Date(body.until).toLocaleString("ru-RU"):body.days?body.days+" дн.":"навсегда")+"\\nПричина: "+(body.reason||"не указана"),{title:body.full?"Заблокировать пользователя?":"Заблокировать обратную связь?",ok:"Заблокировать",danger:1}))return}
+ else if(!await uiConfirm("Пользователь снова сможет пользоваться программой.",{title:"Снять блокировку?",ok:"Снять"}))return;
  try{await post("/stats/ban",body)}catch(e){toast("Ошибка: "+e.message);return}
  toast(a==="ban"?"Готово: заблокирован":"Блокировка снята");sessionStorage.setItem("reopen",u);setTimeout(()=>location.reload(),400)}
 addEventListener("DOMContentLoaded",()=>{const u=sessionStorage.getItem("reopen");if(u){sessionStorage.removeItem("reopen");if(!location.hash)uOpen(u,false)}});
@@ -407,12 +444,13 @@ function bulkUpd(){const bb=document.getElementById("bulk");if(!bb)return;const 
 document.addEventListener("change",e=>{if(e.target.matches("input.ckall")){const t=e.target.closest("table");t.querySelectorAll("tr").forEach(tr=>{const c=tr.querySelector("input.uck");if(c&&vis(tr))c.checked=e.target.checked})}
  if(e.target.matches("input.uck,input.ckall"))bulkUpd()});
 async function bulkBan(full){const p=picked().map(i=>i.value);if(!p.length){toast("Отметь пользователей галочками");return}
- const reason=prompt((full?"Заблокировать":"Заблокировать обратную связь")+": "+p.length+" чел.\\nПричина (её увидит пользователь):","");if(reason===null)return;
- const dd=prompt("Срок в днях (0 или пусто - навсегда):","0");if(dd===null)return;const days=Math.max(0,parseInt(dd)||0);
- if(!confirm((full?"Заблокировать программу":"Заблокировать обратную связь")+" для "+p.length+" чел. "+(days?"на "+days+" дн.":"навсегда")+"?"))return;
+ const names=p.map(u=>{const r=document.querySelector('tr[data-uid="'+u+'"] .nk');return r?r.textContent.trim():u.slice(0,6)});
+ const f=await uiModal({title:(full?"Заблокировать":"Заблокировать обратную связь")+": "+p.length+" чел.",text:names.slice(0,8).join(", ")+(names.length>8?" и ещё "+(names.length-8):""),danger:1,ok:"Заблокировать",
+  fields:[{id:"reason",label:"Причина (её увидит пользователь)",placeholder:"например, читы"},{id:"days",type:"select",label:"Срок",value:"0",options:BAN_DAYS}]});
+ if(!f)return;const reason=f.reason,days=+f.days;
  try{const j=await post("/stats/ban",{a:"ban",us:p,full:full?1:0,reason:reason.trim(),days});toast("Заблокировано: "+j.n);setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
 async function bulkUnban(kind){const p=picked().map(i=>i.value);if(!p.length){toast("Отметь пользователей галочками");return}
- if(!confirm((kind==="fb"?"Снять блокировку обратной связи":"Разблокировать")+": "+p.length+" чел.?"))return;
+ if(!await uiConfirm(kind==="fb"?"Снимется только блокировка обратной связи.":"Снимутся все блокировки выбранных.",{title:(kind==="fb"?"Снять блокировку обратной связи":"Разблокировать")+": "+p.length+" чел.?",ok:"Снять"}))return;
  try{const j=await post("/stats/ban",{a:"unban",us:p,kind});toast(j.n?"Снято: "+j.n:"У выбранных нет такой блокировки");setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
 function csvOut(btn){const t=(btn.closest(".p")||document).querySelector("table")||document.querySelector("table");if(!t)return;
  const head=[...t.rows[0].cells],skip=head.map(c=>c.classList.contains("ck"));let rows=[...t.rows].slice(1).filter(vis);
@@ -428,10 +466,10 @@ function bf(f,el){document.body.dataset.bf=f;document.querySelectorAll("#bfl but
 function bfApply(){const f=document.body.dataset.bf||"all",q=((document.getElementById("bq")||{}).value||"").toLowerCase();
  document.querySelectorAll("tr[data-u]").forEach(tr=>{const ok=(f==="all"||tr.dataset.f===f)&&(!q||tr.dataset.s.includes(q));tr.style.display=ok?"":"none";if(!ok){const c=tr.querySelector("input.uck");if(c)c.checked=false}});bulkUpd()}
 
-async function admAct(a,o){if(a==="del"&&!confirm("Удалить админа?"))return;if(a==="disable"&&o.v&&!confirm("Отключить вход этому админу?"))return;
- if((a==="resetpw"||a==="reset2fa")&&!confirm(a==="resetpw"?"Выдать новый временный пароль? Текущие сессии завершатся.":"Сбросить Google Authenticator? Подключит заново при входе."))return;
+async function admAct(a,o){if(a==="del"&&!await uiConfirm("Вход и все сессии этого админа будут удалены.",{title:"Удалить админа?",ok:"Удалить",danger:1}))return;if(a==="disable"&&o.v&&!await uiConfirm("Он сразу выйдет из панели и не сможет войти, пока не включишь.",{title:"Отключить вход?",ok:"Отключить",danger:1}))return;
+ if((a==="resetpw"||a==="reset2fa")&&!await uiConfirm(a==="resetpw"?"Будет выдан новый временный пароль, Google Authenticator сбросится, текущие сессии завершатся.":"Google Authenticator сбросится, при входе он подключит его заново. Сессии завершатся.",{title:a==="resetpw"?"Новый пароль?":"Сбросить код?",ok:"Сбросить",danger:1}))return;
  const r=await fetch("/stats/admins",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({a},o))});const j=await r.json().catch(()=>({err:"Ошибка "+r.status}));
- if(j.err){toast(j.err);return}if(j.show)prompt(j.msg+"\\n\\nСкопируй и передай лично:",j.show);else toast(j.msg);setTimeout(()=>location.reload(),j.show?100:600)}
+ if(j.err){toast(j.err);return}if(j.show){await uiModal({title:"Временный пароль",text:"Логин: "+j.login+". Передай пароль лично, не в одном сообщении с логином. Больше он не покажется.",fields:[{id:"p",type:"copy",value:j.show}],ok:"Готово",cancel:false});location.reload()}else{toast(j.msg);setTimeout(()=>location.reload(),600)}}
 async function rolePerm(el){const r=await fetch("/stats/admins",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({a:"perm",role:el.dataset.r,p:el.dataset.p,v:el.checked?1:0})});
  const j=await r.json().catch(()=>({err:"Ошибка"}));if(j.err){toast(j.err);el.checked=!el.checked}else toast(j.msg)}
 async function meAct(a,o){const r=await fetch("/stats/me",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({a},o))});
@@ -768,7 +806,7 @@ async function handleAdminsPost(req, env) {
       const pw = tmpPw(), salt = randHex(16);
       await db.prepare(`INSERT INTO admins (id, login, pass, salt, role, must_pw, created, by) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7)`).bind(randHex(16), login, await pwHash(pw, salt), salt, role, now, me.login).run();
       await alog(db, req, "adm_add", login, `роль «${roles[role].title}»; права: ${[...roles[role].perms].map(x => (ADM_PERMS.find(p => p[0] === x) || [0, x])[1]).join(" / ") || "нет"}; выдан временный пароль, при первом входе придумает свой и подключит Google Authenticator`);
-      return J2({ ok: 1, msg: `Создан ${login}. Временный пароль: ${pw}` , show: pw });
+      return J2({ ok: 1, msg: `Создан ${login}`, show: pw, login });
     }
     case "role":
       if (!roles[b.role] || (b.role === "owner" && !isOwner)) return J2({ err: "Нет такой роли" }, 400);
@@ -777,7 +815,7 @@ async function handleAdminsPost(req, env) {
     case "resetpw": {
       const pw = tmpPw(), salt = randHex(16);
       await db.batch([db.prepare(`UPDATE admins SET pass = ?1, salt = ?2, must_pw = 1, totp = NULL WHERE id = ?3`).bind(await pwHash(pw, salt), salt, t.id), db.prepare(`DELETE FROM admin_sess WHERE admin = ?1`).bind(t.id)]);
-      await lg("adm_resetpw", `выдан новый временный пароль; Google Authenticator сброшен (был ${t.totp ? "подключён" : "не подключён"}); при входе придумает пароль сам; сессии завершены; роль «${(roles[t.role] || {}).title || t.role}»`); return J2({ ok: 1, msg: `Новый временный пароль для ${t.login}: ${pw}`, show: pw });
+      await lg("adm_resetpw", `выдан новый временный пароль; Google Authenticator сброшен (был ${t.totp ? "подключён" : "не подключён"}); при входе придумает пароль сам; сессии завершены; роль «${(roles[t.role] || {}).title || t.role}»`); return J2({ ok: 1, msg: `Новый пароль для ${t.login}`, show: pw, login: t.login });
     }
     case "reset2fa":
       await db.batch([db.prepare(`UPDATE admins SET totp = NULL, rcodes = NULL WHERE id = ?1`).bind(t.id), db.prepare(`DELETE FROM admin_sess WHERE admin = ?1`).bind(t.id)]);
@@ -1265,7 +1303,7 @@ async function handleFbPage(req, env) {
   return page("Lockstep - обратная связь", `<div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:18px"><div><h1>Обратная связь</h1>
 <div class="sub" style="margin:0">Сообщения из программы. Отмечайте прочитанные, добавляйте в избранное, ведите статус и заметки.</div></div><span style="flex:1"></span>
 ${counts.new && view !== "trash" ? `<button class="btn" onclick="fa(0,'readall')">✓ Отметить все прочитанными</button>` : ""}
-${view === "trash" && counts.trash ? `<button class="btn danger" onclick="if(confirm('Очистить корзину навсегда?'))fa(0,'emptytrash')">Очистить корзину</button>` : ""}</div>
+${view === "trash" && counts.trash ? `<button class="btn danger" onclick="uiConfirm('Все сообщения из корзины удалятся без возможности восстановить.',{title:'Очистить корзину?',ok:'Очистить',danger:1}).then(x=>x&&fa(0,'emptytrash'))">Очистить корзину</button>` : ""}</div>
 <div class="seg" style="margin-bottom:10px">${views}</div>
 <div class="tools"><div class="seg">${cats}</div></div>
 <form class="tools" method="get" action="/stats/fb"><input type="hidden" name="key" value="${esc(key)}"><input type="hidden" name="v" value="${view}">
