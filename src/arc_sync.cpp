@@ -654,6 +654,10 @@ static bool autostartEnabled() {
 }
 
 static void setAutostart(bool on) {
+#ifdef TEST_BUILD
+    (void)on;
+    return;  // тестовая сборка не трогает автозапуск обычной версии
+#endif
     HKEY k;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_SET_VALUE, &k) != ERROR_SUCCESS) return;
     if (on) {
@@ -1464,6 +1468,51 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         if (g_statsId[0] && g_statsUrl[0]) statsSend("uninstall");
         return 0;
     }
+#ifdef TEST_BUILD
+    // тестовая сборка: скачанный exe копируется в %LOCALAPPDATA%\Lockstep-Test\Lockstep-TEST.exe (там же его config.ini),
+    // запускается оттуда, а скачанный файл удаляется - старые тестовые версии у людей не остаются
+    {
+        wchar_t me[MAX_PATH], la[MAX_PATH], dir[MAX_PATH], dst[MAX_PATH];
+        GetModuleFileNameW(nullptr, me, MAX_PATH);
+        DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", la, MAX_PATH);
+        if (n && n < MAX_PATH - 40) {
+            swprintf(dir, MAX_PATH, L"%ls\\Lockstep-Test", la);
+            swprintf(dst, MAX_PATH, L"%ls\\Lockstep-TEST.exe", dir);
+            const wchar_t* cl = GetCommandLineW();
+            const wchar_t* from = wcsstr(cl, L"--del-src=\"");
+            if (from) {  // запущены из копии: дождаться выхода скачанного exe и удалить его
+                std::wstring src(from + 11);
+                size_t q = src.find(L'"');
+                if (q != std::wstring::npos) src.resize(q);
+                const wchar_t* pp = wcsstr(cl, L"--ppid=");
+                if (pp) {
+                    if (HANDLE ph = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)_wtoi(pp + 7))) { WaitForSingleObject(ph, 10000); CloseHandle(ph); }
+                }
+                for (int i = 0; i < 40 && !DeleteFileW(src.c_str()) && GetFileAttributesW(src.c_str()) != INVALID_FILE_ATTRIBUTES; ++i) Sleep(250);
+            } else if (_wcsicmp(me, dst) != 0) {  // запущен скачанный exe: закрыть прежнюю тестовую копию, заменить ее и запустить
+                CreateDirectoryW(dir, nullptr);
+                STARTUPINFOW si = {sizeof(si)};
+                PROCESS_INFORMATION pi;
+                wchar_t kill[] = L"taskkill /IM Lockstep-TEST.exe /F";
+                if (CreateProcessW(nullptr, kill, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+                    WaitForSingleObject(pi.hProcess, 5000); CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+                }
+                bool ok = false;
+                for (int i = 0; i < 20 && !(ok = CopyFileW(me, dst, FALSE) != 0); ++i) Sleep(250);
+                if (ok) {
+                    wchar_t cmd[3 * MAX_PATH];
+                    swprintf(cmd, 3 * MAX_PATH, L"\"%ls\" --del-src=\"%ls\" --ppid=%lu", dst, me, GetCurrentProcessId());
+                    STARTUPINFOW s2 = {sizeof(s2)};
+                    if (CreateProcessW(dst, cmd, nullptr, nullptr, FALSE, 0, nullptr, dir, &s2, &pi)) {
+                        CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+                        return 0;
+                    }
+                }
+                // не вышло скопировать - работаем как есть
+            }
+        }
+    }
+#endif
     bool wantSettings = wcsstr(GetCommandLineW(), L"--settings") != nullptr;
     HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\ArcSync_by_horr1zzon");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
