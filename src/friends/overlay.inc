@@ -279,7 +279,8 @@ static void guidesHitTest() {
     GetWindowRect(g_hwnd, &t);
     RECT near_ = t;
     InflateRect(&near_, (int)(t.right - t.left + 140 * k), (int)(panelH() + 140 * k));
-    g_guideWant = PtInRect(&near_, c) != 0;
+    // таймер скрыт (бинд "Скрыть таймер" или "Скрыть все") - прикрепляться не к чему, места не показываем
+    g_guideWant = IsWindowVisible(g_hwnd) && PtInRect(&near_, c) != 0;
     int hov = 0;
     if (g_guideWant) {
         int best = INT_MAX;
