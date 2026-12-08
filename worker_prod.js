@@ -44,6 +44,9 @@ async function ensureSchema(db) {
       n INTEGER DEFAULT 1, PRIMARY KEY (uid, ip))`),
     db.prepare(`CREATE TABLE IF NOT EXISTS bans (rid INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT, nick TEXT, device TEXT,
       fp_u TEXT, fp_m TEXT, fp_v TEXT, ip TEXT, full INTEGER, reason TEXT, ts INTEGER)`),
+    // журнал панели; who - кто (пока вход один, по ключу; позже - имя админа, когда будут роли)
+    db.prepare(`CREATE TABLE IF NOT EXISTS admin_log (ts INTEGER, who TEXT, ip TEXT, cc TEXT, city TEXT, ua TEXT, act TEXT, target TEXT, detail TEXT)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS admin_log_ts ON admin_log (ts)`),
   ]);
   // добавить только недостающие колонки (старые базы)
   const have = new Set(((await db.prepare(`PRAGMA table_info(installs)`).all()).results || []).map(c => c.name));
@@ -208,67 +211,124 @@ function groupUsers(rows, now) {
 }
 function verNum(v) { const p = String(v || "").split(".").map(Number); return (p[0] || 0) * 10000 + (p[1] || 0) * 100 + (p[2] || 0); }
 
-const CSS = `:root{--bg:#0b0f16;--card:#121823;--card2:#171f2d;--line:#222b3a;--text:#e9eef7;--muted:#8a93a6;--dim:#667086;--acc:#4da3ff;--go:#3ddc84;--warn:#ffb020;--bad:#ff5d5d;--violet:#b18cff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
-a{color:#7fb2ff;text-decoration:none}a:hover{text-decoration:underline}
-.top{position:sticky;top:0;z-index:5;background:rgba(11,15,22,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.top .in{max-width:1120px;margin:0 auto;padding:0 20px;display:flex;align-items:center;gap:22px;height:58px}
-.brand{font-weight:700;letter-spacing:.3px;display:flex;align-items:center;gap:10px;color:var(--text)}.brand i{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 12px var(--acc)}
-.nav{display:flex;gap:4px;height:100%}.nav a{display:flex;align-items:center;gap:8px;padding:0 14px;color:var(--muted);border-bottom:2px solid transparent;font-weight:600;font-size:14px}
-.nav a:hover{color:var(--text);text-decoration:none}.nav a.on{color:var(--text);border-color:var(--acc)}
-.badge{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--bad);color:#fff;font-size:11.5px;display:inline-flex;align-items:center;justify-content:center;font-weight:700}
-.upd{margin-left:auto;color:var(--dim);font-size:12.5px}
-.w{max-width:1120px;margin:0 auto;padding:26px 20px 60px}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:26px 0 12px}.sub{color:var(--muted);margin-bottom:20px}
-.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:16px}
-.c,.p{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}.t{color:var(--muted);font-size:13px;display:flex;align-items:center;gap:8px}
-.v{font-size:30px;font-weight:750;margin:2px 0}.s{color:var(--dim);font-size:12.5px}
-.c.hl{background:linear-gradient(160deg,#10281c,#121823 70%);border-color:#1f4a33}
-.dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}.dot.on{background:var(--go);box-shadow:0 0 0 0 rgba(61,220,132,.6);animation:pulse 2s infinite}
-.dot.off{background:#4a5468}.dot.rm{background:var(--bad)}
-@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(61,220,132,.55)}70%{box-shadow:0 0 0 8px rgba(61,220,132,0)}100%{box-shadow:0 0 0 0 rgba(61,220,132,0)}}
-.p h3{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:10px}.p h3 .s{font-weight:400}
-.r{display:grid;grid-template-columns:minmax(70px,46%) 1fr 36px;align-items:center;gap:10px;margin:7px 0}
-.r span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px}.r i{height:8px;border-radius:4px;background:linear-gradient(90deg,#3b82f6,#4da3ff)}.r b{text-align:right}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
-.ch{display:flex;align-items:flex-end;gap:4px;height:170px;margin-top:8px}.b{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;align-items:center}
-.b i{width:100%;background:linear-gradient(#5ee08a,#2f8f5a);border-radius:4px 4px 0 0;min-height:2px}.b span{font-size:10px;color:var(--dim);margin-top:4px}
-table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--muted);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}table.srt th{cursor:pointer;user-select:none;white-space:nowrap}table.srt th:hover{color:var(--text)}table.srt th[data-d]::after{content:' ▼';font-size:10px}table.srt th[data-d='a']::after{content:' ▲'}tr.off td{color:var(--dim)}tr.lnk{cursor:pointer}tr.lnk:hover td{background:var(--card2)}
+const CSS = `:root{--bg:#0D1016;--card:#151A23;--card2:#1A202B;--line:#262C38;--text:#E9EDF4;--muted:#7B8597;--dim:#626B7C;--acc:#4DA3FF;--go:#3DDC84;--warn:#FFB020;--bad:#FF5D5D;--violet:#b18cff;--tr:#1F2530;--chip:#232A36}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--text);font:13.5px/1.45 Montserrat,"Segoe UI",system-ui,sans-serif}
+a{color:#7DBBFF;text-decoration:none}a:hover{text-decoration:underline}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;background:#0A0D12;border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:3px}
+.logo{font-weight:700;letter-spacing:3px;font-size:15px;padding:4px 10px 18px;color:var(--text)}.logo:hover{text-decoration:none}.logo small{font-weight:500;letter-spacing:0;color:var(--muted);font-size:11px;margin-left:6px}
+.nv{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;color:var(--muted);font-weight:500}
+.nv:hover{background:var(--tr);color:var(--text);text-decoration:none}.nv.on{background:var(--chip);color:var(--text);box-shadow:inset 3px 0 0 var(--acc)}
+.nv b{width:18px;text-align:center;font-weight:400}.nv .badge{margin-left:auto}.side .sp{flex:1}.side .env{font-size:11px;color:var(--muted);padding:10px;border-top:1px solid var(--line);line-height:1.6}
+.mtab{display:none}
+.w{min-width:0;padding:22px 26px 60px;max-width:1500px}
+.hd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}.hd h1{margin:0}.hd .r{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+h1{font-size:20px;font-weight:600;margin:0 0 4px}h2{font-size:15px;font-weight:600;margin:22px 0 10px}.sub{color:var(--muted);margin-bottom:16px;font-size:12.5px}
+.badge{min-width:20px;height:19px;padding:0 6px;border-radius:10px;background:var(--bad);color:#fff;font-size:11px;display:inline-flex;align-items:center;justify-content:center;font-weight:600}
+.badge.dk{background:#3a2020;color:var(--bad)}
+.c,.p,.fb{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.01)),var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.c,.p{padding:15px 17px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px}
+a.c{color:inherit;display:block;transition:border-color .15s}a.c:hover{text-decoration:none;border-color:#3a4456}
+.t{color:var(--muted);font-size:11.5px;font-weight:500;display:flex;align-items:center;gap:7px}
+.v{font-size:26px;font-weight:600;margin:5px 0 1px}.s{color:var(--dim);font-size:11.5px}
+.up{color:var(--go)}.dn{color:var(--bad)}.wa{color:var(--warn)}
+.c.hl{border-color:#1f4a33}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}.dot.on{background:var(--go);animation:pulse 2s infinite}
+.dot.off{background:#4a5468}.dot.rm{background:var(--bad)}.dot.raid{background:var(--warn)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(61,220,132,.55)}70%{box-shadow:0 0 0 7px rgba(61,220,132,0)}100%{box-shadow:0 0 0 0 rgba(61,220,132,0)}}
+.p h3{margin:0 0 12px;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.p h3 .s{font-weight:400}.p h3 .rt{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
+.r{display:grid;grid-template-columns:minmax(64px,38%) 1fr 44px;align-items:center;gap:10px;margin:7px 0;font-size:12px}
+.r span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}.r i{height:8px;border-radius:4px;background:var(--acc);min-width:2px}.r b{text-align:right;font-weight:500}
+.r i.dim{background:#6B7588}.r i.old{background:var(--warn)}.r i.bad{background:var(--bad)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.row2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-bottom:12px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.ft{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12.5px}.ft:last-child{border:0}.ft span{color:var(--muted)}.ft b{font-weight:600}
+.ch{display:flex;align-items:flex-end;gap:4px;height:150px;margin-top:8px}.b{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;align-items:center}
+.b i{width:100%;background:var(--acc);border-radius:3px 3px 0 0;min-height:2px}.b span{font-size:10px;color:var(--dim);margin-top:4px}
+svg.lc{width:100%;height:200px;display:block}.lg{display:flex;gap:16px;font-size:11px;color:var(--muted);margin-top:6px;flex-wrap:wrap}.lg i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{text-align:left;padding:8px 9px;border-bottom:1px solid rgba(38,44,56,.7);white-space:nowrap}
+th{color:var(--muted);font-weight:500;font-size:11.5px}table.srt th{cursor:pointer;user-select:none}table.srt th:hover{color:var(--text)}table.srt th[data-d]::after{content:' ▼';font-size:9px}table.srt th[data-d='a']::after{content:' ▲'}
+tr.off td{color:var(--dim)}tr.lnk{cursor:pointer}tr.lnk:hover td{background:rgba(255,255,255,.025)}
+td.ck,th.ck{width:30px;padding-right:0}input[type=checkbox],input[type=radio]{accent-color:var(--acc);width:15px;height:15px;cursor:pointer}
 .st{display:inline-flex;align-items:center;gap:7px}
-.tag{display:inline-block;padding:2px 9px;border-radius:9px;font-size:12px;background:#232c3b;color:#c3cad8;font-weight:600}
-.tag.install{background:#1d3b2a;color:#7be3a3}.tag.uninstall{background:#3b1d22;color:#ff9aa2}.tag.update{background:#1d2a3b;color:#8fc0ff}
-.tag.profile{background:#2f2640;color:#cdb4ff}.tag.stop{background:#262c38;color:#9aa4b8}.tag.start{background:#1e2633;color:#c9d3e3}
-.tag.cat0{background:#1d3b2a;color:#7be3a3}.tag.cat1{background:#3b1d22;color:#ff9aa2}.tag.cat2{background:#1d2a3b;color:#8fc0ff}
-.tag.cat3{background:#2f2640;color:#cdb4ff}.tag.cat4{background:#3b331d;color:#ffd47a}.tag.cat5{background:#262c38;color:#c3cad8}
-.tag.nonick{background:#2a2f3a;color:#9aa4b8}.tag.ban{background:#4a1d24;color:#ffb3ba}
-.banbox{border-color:#6b2b33;background:linear-gradient(160deg,#2a1216,#121823 70%)}.frm{display:grid;gap:10px}.frm label{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}
-.frm input[type=text]{background:#0e131c;border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:var(--text);font:inherit;font-size:14px;outline:none}
-.frm input[type=text]:focus{border-color:var(--acc)}.frm .warn{color:#ffd47a;font-size:12.5px}.btn.ban{background:#9e161c;border-color:#9e161c;color:#fff;font-weight:650}.tag.vm{background:#3b331d;color:#ffd47a}
-.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
-.seg{display:flex;flex-wrap:wrap;gap:6px}.seg a,.seg button{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:6px 13px;font-size:13px;color:#c3cad8;cursor:pointer;font:inherit;font-size:13px}
-.seg a:hover,.seg button:hover{border-color:#3a4659;text-decoration:none}.seg .on{background:#1b3256;border-color:var(--acc);color:#fff}.seg em{font-style:normal;color:var(--dim);margin-left:4px}.seg .on em{color:#b9d6ff}
-select.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;color:var(--text);font:inherit;font-size:14px;outline:none;cursor:pointer}input.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--text);font:inherit;font-size:14px;min-width:320px;outline:none}input.q:focus{border-color:var(--acc)}
-.btn{background:var(--card2);border:1px solid var(--line);color:#d6dce8;border-radius:9px;padding:6px 11px;font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-.btn:hover{border-color:#3a4659;color:#fff}.btn.pri{background:var(--acc);border-color:var(--acc);color:#081018;font-weight:650}.btn.ok{color:#7be3a3}.btn.danger{color:#ff9aa2}.btn.danger:hover{border-color:#6b2b33}
-.btn.star{font-size:17px;padding:3px 9px;line-height:1.2;color:#6f7a8f}.btn.star.on{color:#ffc83d;border-color:#5a4a1d;background:#2a2412}
-.fb{position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:12px;transition:opacity .25s,transform .25s}
-.fb.new{border-color:#244a7a;background:linear-gradient(160deg,#121c2c,#121823 60%)}.fb.new::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--acc)}
-.fb.gone{opacity:0;transform:translateX(16px)}
-.fbh{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.fbh .sp{flex:1}
-.pill{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:9px;letter-spacing:.3px}.pill.s0{background:#173055;color:#8fc0ff}.pill.s1{background:#232c3b;color:#9aa4b8}
+.tag,.chip{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;background:var(--chip);border:1px solid #333C4B;color:#c3cad8;font-weight:500;white-space:nowrap}
+.chip.vl{color:#FFC94D;border-color:#6b5520;background:rgba(255,176,32,.10)}.chip.vp{color:#7DBBFF;border-color:#24466e;background:rgba(77,163,255,.10)}
+.chip.raid{color:var(--go);border-color:#1f5a3c}.chip.ban,.tag.ban{color:#ff8a8a;border-color:#5a2626;background:rgba(255,93,93,.08)}.chip.on{color:var(--go);border-color:#1f5a3c}
+.tag.install{color:#7be3a3;border-color:#1f5a3c}.tag.uninstall{color:#ff9aa2;border-color:#5a2626}.tag.update{color:#8fc0ff;border-color:#24466e}
+.tag.profile{color:#cdb4ff;border-color:#45366b}.tag.stop{color:#9aa4b8}.tag.start{color:#c9d3e3}
+.tag.cat0{color:#7be3a3;border-color:#1f5a3c}.tag.cat1{color:#ff9aa2;border-color:#5a2626}.tag.cat2{color:#8fc0ff;border-color:#24466e}
+.tag.cat3{color:#cdb4ff;border-color:#45366b}.tag.cat4{color:#ffd47a;border-color:#6b5520}.tag.cat5{color:#c3cad8}
+.tag.nonick{color:#9aa4b8}.tag.vm{color:#ffd47a;border-color:#6b5520}
+.banbox{border-color:#5a2626}.frm{display:grid;gap:10px}.frm label{display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer}
+.frm input[type=text]{background:var(--tr);border:1px solid var(--line);border-radius:8px;padding:9px 12px;color:var(--text);font:inherit;outline:none}
+.frm input[type=text]:focus{border-color:var(--acc)}.frm .warn{color:#ffd47a;font-size:11.5px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.seg{display:flex;flex-wrap:wrap;gap:4px}.seg a,.seg button{background:var(--tr);border:0;border-radius:7px;padding:5px 11px;color:var(--muted);cursor:pointer;font:500 12px Montserrat,sans-serif;white-space:nowrap}
+.seg a:hover,.seg button:hover{color:var(--text);text-decoration:none}.seg .on{background:var(--chip);color:var(--text);box-shadow:inset 0 0 0 1px #3a4456}.seg em{font-style:normal;color:var(--dim);margin-left:5px}.seg .on em{color:#9fc8ff}
+select.q,input.q{background:var(--tr);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--text);font:12.5px Montserrat,sans-serif;outline:none}
+select.q{cursor:pointer}input.q{min-width:280px;flex:1}input.q:focus,select.q:focus{border-color:var(--acc)}
+.btn{position:relative;overflow:hidden;background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 13px 7px 17px;font:500 12px Montserrat,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:#6B7588}.btn:hover{background:#202734;text-decoration:none}
+.btn.pri:before,.btn.a:before{background:var(--acc)}.btn.ok:before,.btn.g:before{background:var(--go)}.btn.danger:before,.btn.ban:before,.btn.d:before{background:var(--bad)}.btn.w:before{background:var(--warn)}
+.btn.star{font-size:16px;padding:3px 9px 3px 13px;line-height:1.2;color:#6f7a8f}.btn.star.on{color:#ffc83d}
+.bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:rgba(77,163,255,.07);border:1px solid rgba(77,163,255,.32);border-radius:10px;margin-bottom:10px;font-size:12.5px}
+.bulk .rt{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.bulk .hint{color:var(--muted)}
+.fb{position:relative;padding:15px 17px;margin-bottom:10px;transition:opacity .25s,transform .25s}
+.fb.new{border-color:#24466e}.fb.new::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--acc)}
+.fb.gone{opacity:0;transform:translateX(16px)}.fbh{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.fbh .sp{flex:1}
+.pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px}.pill.s0{background:#173055;color:#8fc0ff}.pill.s1{background:var(--chip);color:#9aa4b8}
 .pill.s2{background:#3b331d;color:#ffd47a}.pill.s3{background:#1d3b2a;color:#7be3a3}.pill.del{background:#3b1d22;color:#ff9aa2}
-.lbl{color:var(--dim);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin:14px 0 4px}
-.subj{font-size:16.5px;font-weight:650;color:#fff;word-break:break-word}
-.body{background:#0e131c;border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:#d3d9e5;white-space:pre-wrap;word-break:break-word;line-height:1.55}
-.meta{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:12.5px;margin-top:12px}.meta b{color:#c3cad8;font-weight:600}
+.lbl{color:var(--dim);font-size:11px;font-weight:600;letter-spacing:.4px;margin:14px 0 4px}
+.subj{font-size:15px;font-weight:600;word-break:break-word}
+.body{background:var(--tr);border:1px solid var(--line);border-radius:10px;padding:11px 13px;color:#d3d9e5;white-space:pre-wrap;word-break:break-word;line-height:1.55}
+.meta{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:11.5px;margin-top:10px}.meta b{color:#c3cad8;font-weight:500}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
-.note{margin-top:10px;background:#1a1f12;border:1px solid #3a3d1d;border-radius:10px;padding:8px 12px;color:#e6e0b0;font-size:13.5px;white-space:pre-wrap}
-.note b{color:#c9c27a;font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:2px}
-.ned{display:none;margin-top:10px}.ned.on{display:block}.ned textarea{width:100%;min-height:70px;background:#0e131c;border:1px solid var(--line);border-radius:10px;color:var(--text);font:inherit;font-size:14px;padding:10px;resize:vertical;outline:none}
-.ned textarea:focus{border-color:var(--acc)}.empty{text-align:center;padding:44px 16px;color:var(--dim)}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;background:#1b2433;border:1px solid #2d3a50;color:#fff;padding:10px 16px;border-radius:12px;transition:.25s;font-size:14px;pointer-events:none}
+.note{margin-top:10px;background:#1a1f12;border:1px solid #3a3d1d;border-radius:10px;padding:8px 12px;color:#e6e0b0;font-size:12.5px;white-space:pre-wrap}
+.note b{color:#c9c27a;font-size:11px;display:block;margin-bottom:2px}
+.ned{display:none;margin-top:10px}.ned.on{display:block}.ned textarea{width:100%;min-height:70px;background:var(--tr);border:1px solid var(--line);border-radius:10px;color:var(--text);font:inherit;padding:10px;resize:vertical;outline:none}
+.ned textarea:focus{border-color:var(--acc)}.empty{text-align:center;padding:40px 16px;color:var(--dim)}
+.kv{display:grid;grid-template-columns:130px minmax(0,1fr);gap:7px 12px;font-size:12.5px}.kv>span:nth-child(odd){color:var(--muted)}.kv>span{overflow-wrap:anywhere}
+.mate{border-bottom:1px solid var(--line);padding:8px 0}.mate:last-child{border:0}
+.mh{display:grid;grid-template-columns:minmax(0,1fr) 62px 84px 14px;gap:8px;align-items:center;font-size:12.5px;cursor:pointer}.mh .s{display:block}
+.mh>i{font-style:normal;color:var(--muted);transition:transform .2s}.mate.op .mh>i{transform:rotate(90deg)}
+.mbar{height:4px;background:var(--tr);border-radius:2px;margin-top:5px;overflow:hidden}.mbar i{display:block;height:100%;background:var(--acc)}
+.rl{display:none;margin:8px 0 2px;background:var(--tr);border-radius:8px;padding:4px 10px}.mate.op .rl{display:block}
+.rr{display:grid;grid-template-columns:86px 48px minmax(0,1fr);gap:8px;font-size:11.5px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04)}.rr:last-child{border:0}.rr b{font-weight:600;text-align:right}
+.shade{position:fixed;inset:0;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}.shade.on{opacity:1;pointer-events:auto}
+.drw{position:fixed;top:0;right:0;bottom:0;width:min(940px,80vw);background:#11151C;border-left:1px solid var(--line);box-shadow:-20px 0 40px rgba(0,0,0,.5);transform:translateX(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);overflow:auto;z-index:21;padding:18px 22px 40px}
+.drw.on{transform:none}.drw .x{position:sticky;top:0;float:right;background:var(--card2);border:1px solid var(--line);color:var(--muted);width:32px;height:32px;border-radius:8px;font-size:18px;cursor:pointer;z-index:2}
+.drw .ld{color:var(--muted);padding:40px 0;text-align:center}
+.uh{display:flex;align-items:center;gap:12px;margin-bottom:14px}.av{width:48px;height:48px;border-radius:50%;background:var(--chip);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;border:2px solid var(--acc);flex:none;overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover}.av.on{border-color:var(--go)}.av.ban{border-color:var(--bad)}.av.raid{border-color:var(--warn)}
+.uh .nm{font-size:18px;font-weight:600}.uh .ss{color:var(--muted);font-size:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}.dcols>div{display:grid;gap:12px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;background:#1b2433;border:1px solid #2d3a50;color:#fff;padding:10px 16px;border-radius:12px;transition:.25s;font-size:13px;pointer-events:none;z-index:40}
 .toast.on{opacity:1;transform:translateX(-50%)}
-@media(max-width:700px){.top .in{gap:10px;padding:0 12px}.upd{display:none}.nav a{padding:0 8px}input.q{min-width:0;width:100%}}`;
+@media(max-width:1100px){.row2,.row3{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1000px){.dcols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){
+ body{font-size:14px}.app{grid-template-columns:minmax(0,1fr)}.side{display:none}.w{padding:14px 12px 90px}
+ .g{grid-template-columns:1fr 1fr;gap:8px}.c{padding:12px}.v{font-size:22px}.p{padding:13px}
+ .two{grid-template-columns:minmax(0,1fr)}input.q{min-width:0;flex-basis:100%}select.q{flex:1 1 30%;padding:10px}
+ .seg{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px}.seg a,.seg button{padding:7px 12px;font-size:12.5px}
+ .btn{padding:10px 14px 10px 18px;font-size:13px;min-height:40px}
+ .bulk{position:fixed;left:8px;right:8px;bottom:68px;z-index:15;margin:0;background:#141B26;box-shadow:0 -6px 24px rgba(0,0,0,.5)}.bulk .rt{margin-left:0;width:100%}.bulk .rt .btn{flex:1 1 45%;justify-content:center;white-space:normal;text-align:center;line-height:1.25}
+ body.hasbulk .w{padding-bottom:240px}
+ table.cards,table.cards tbody{display:block}table.cards tr:first-child{display:none}
+ table.cards tr{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr);gap:4px 10px;padding:11px;margin-bottom:8px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.02)}
+ table.cards td{border:0;padding:0;white-space:normal;font-size:12.5px;overflow:hidden;text-overflow:ellipsis}table.cards td.ck{grid-row:span 5}
+ table.cards td.nk{font-weight:600;font-size:14.5px}table.cards td[data-l]:before{content:attr(data-l) ": ";color:var(--muted)}
+ table.cards:not(.hasck) tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .drw{width:100%;padding:14px 14px 90px}.kv{grid-template-columns:110px minmax(0,1fr)}
+ .mtab{display:flex;position:fixed;left:0;right:0;bottom:0;height:62px;background:#0A0D12;border-top:1px solid var(--line);z-index:16;padding-bottom:env(safe-area-inset-bottom)}
+ .mtab a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;color:var(--muted);position:relative}
+ .mtab a b{font-size:17px;font-weight:400}.mtab a.on{color:var(--acc)}.mtab a:hover{text-decoration:none}.mtab .badge{position:absolute;top:5px;left:calc(50% + 6px);height:16px;min-width:16px;font-size:10px}
+ .toast{bottom:80px}
+ .more{display:none;position:fixed;right:8px;bottom:70px;z-index:17;background:#141B26;border:1px solid var(--line);border-radius:12px;padding:6px;min-width:190px;box-shadow:0 -6px 24px rgba(0,0,0,.5)}.more.on{display:block}
+}
+.more{display:none}`;
+
 
 // общий скрипт панели: действия с обратной связью без перезагрузки страницы
 const JS = `const KEY=new URLSearchParams(location.search).get("key");
@@ -287,19 +347,12 @@ async function fa(rid,a,extra){
  toast(j.msg||"Готово")}
 function noteEdit(rid){document.getElementById("ned"+rid).classList.toggle("on");document.querySelector("#ned"+rid+" textarea").focus()}
 function noteSave(rid){fa(rid,"note",{note:document.querySelector("#ned"+rid+" textarea").value})}
-async function banAct(u,a){let body={u,a};
- if(a==="ban"){body.full=document.querySelector('input[name=bk]:checked').value==="1"?1:0;body.ip=document.getElementById("bip").checked?1:0;body.reason=document.getElementById("breason").value.trim();
-  if(!body.reason&&!confirm("Заблокировать без причины? Пользователь увидит «причина не указана»."))return;
-  if(!confirm(body.full?"Заблокировать программу для этого пользователя?":"Запретить этому пользователю обратную связь?"))return}
- else if(!confirm("Снять блокировку?"))return;
- const r=await fetch("/stats/ban?key="+encodeURIComponent(KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
- if(!r.ok){toast("Ошибка: "+r.status);return}toast(a==="ban"?"Заблокирован":"Блокировка снята");setTimeout(()=>location.reload(),500)}
 function filterUsers(){const g=id=>(document.getElementById(id)||{}).value||"",q=g("uq").toLowerCase(),f=document.body.dataset.uf||"all",
  ver=g("uver"),cc=g("ucc"),per=g("uper"),now=Date.now(),D=86400000;let n=0;
  document.querySelectorAll("tr[data-u]").forEach(tr=>{let ok=(f==="all"||tr.dataset.f.split(" ").includes(f))&&(!q||tr.dataset.s.includes(q))&&(!ver||tr.dataset.ver===ver)&&(!cc||tr.dataset.cc===cc);
   if(ok&&per){const days=+per.slice(1),t=+(per[0]==="a"?tr.dataset.last:tr.dataset.first);ok=now-t<=days*D}
   tr.style.display=ok?"":"none";n+=ok});
- const c=document.getElementById("ushown");if(c)c.textContent=n}
+ const c=document.getElementById("ushown");if(c)c.textContent=n;if(typeof bulkUpd==="function")bulkUpd()}
 // сортировка таблиц class="srt": клик по заголовку - сначала от большего к меньшему, повторный - наоборот.
 // Значение ячейки - data-v (число или строка), иначе текст.
 function srt(th){const t=th.closest("table"),i=[...th.parentNode.children].indexOf(th),d=th.dataset.d==="d"?"a":"d";
@@ -309,21 +362,87 @@ function srt(th){const t=th.closest("table"),i=[...th.parentNode.children].index
  rows.sort((a,b)=>{const x=val(a),y=val(b),r=typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y),"ru");return d==="d"?-r:r});
  const p=rows[0]&&rows[0].parentNode;rows.forEach(r=>p.appendChild(r))}
 document.addEventListener("click",e=>{const th=e.target.closest("table.srt th");if(th)srt(th)});
-function uf(f,el){document.body.dataset.uf=f;document.querySelectorAll("#ufl button").forEach(b=>b.classList.toggle("on",b===el));filterUsers()}`;
+function uf(f,el){document.body.dataset.uf=f;document.querySelectorAll("#ufl button").forEach(b=>b.classList.toggle("on",b===el));filterUsers()}
+const QK="?key="+encodeURIComponent(KEY);
+async function post(path,body){const r=await fetch(path+QK,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});if(!r.ok)throw new Error(r.status);return r.json()}
+// ---- карточка пользователя справа
+let drwU="";
+async function uOpen(u,push=true){const d=document.getElementById("drw"),b=document.getElementById("drwb");if(!d)return;drwU=u;
+ b.innerHTML='<div class="ld">Загрузка…</div>';d.classList.add("on");document.getElementById("dsh").classList.add("on");d.scrollTop=0;
+ if(push&&location.hash!=="#u="+u)history.pushState({drw:u},"","#u="+u);
+ try{const r=await fetch("/stats/u"+QK+"&frag=1&u="+u);b.innerHTML=await r.text()}catch(e){b.innerHTML='<div class="ld">Нет связи с сервером</div>'}}
+function drwHide(){document.getElementById("drw").classList.remove("on");document.getElementById("dsh").classList.remove("on");drwU=""}
+function drwClose(){if(location.hash.startsWith("#u="))history.back();else drwHide()}
+addEventListener("popstate",()=>{const m=location.hash.match(/^#u=([0-9a-f]{32})$/);if(m)uOpen(m[1],false);else drwHide()});
+addEventListener("keydown",e=>{if(e.key==="Escape"&&drwU)drwClose()});
+addEventListener("DOMContentLoaded",()=>{const m=location.hash.match(/^#u=([0-9a-f]{32})$/);if(m)uOpen(m[1],false);bulkUpd()});
+document.addEventListener("click",e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button)return;
+ const a=e.target.closest('a[href*="/stats/u?"]');if(a){const m=a.href.match(/[?&]u=([0-9a-f]{32})/);if(m){e.preventDefault();uOpen(m[1])}return}
+ const tr=e.target.closest("tr[data-uid]");if(tr&&!e.target.closest("input,a,button,label")){uOpen(tr.dataset.uid)}});
+// ---- блокировки из карточки
+async function banAct(u,a){let body={u,a};
+ if(a==="ban"){body.full=document.querySelector('input[name=bk]:checked').value==="1"?1:0;body.ip=document.getElementById("bip").checked?1:0;body.reason=document.getElementById("breason").value.trim();
+  if(!body.reason&&!confirm("Без причины? Пользователь увидит «причина не указана»."))return;
+  if(!confirm(body.full?"Заблокировать программу этому пользователю?":"Заблокировать этому пользователю обратную связь?"))return}
+ else if(!confirm("Снять блокировку?"))return;
+ try{await post("/stats/ban",body)}catch(e){toast("Ошибка: "+e.message);return}
+ toast(a==="ban"?"Готово: заблокирован":"Блокировка снята");sessionStorage.setItem("reopen",u);setTimeout(()=>location.reload(),400)}
+addEventListener("DOMContentLoaded",()=>{const u=sessionStorage.getItem("reopen");if(u){sessionStorage.removeItem("reopen");if(!location.hash)uOpen(u,false)}});
+// ---- отметки и действия над несколькими
+const vis=tr=>tr.style.display!=="none";
+function picked(){return[...document.querySelectorAll("input.uck:checked")].filter(i=>vis(i.closest("tr")))}
+function bulkUpd(){const bb=document.getElementById("bulk");if(!bb)return;const p=picked(),n=p.length;
+ document.getElementById("bn").textContent="Выбрано: "+n;const h=document.getElementById("bh");
+ if(bb.dataset.always==="1"){if(h)h.style.display=n?"none":""}
+ else{bb.style.display=n?"":"none";if(h)h.textContent=p.slice(0,4).map(i=>i.closest("tr").querySelector(".nk").textContent.trim()).join(", ")+(n>4?" и ещё "+(n-4):"")}
+ document.body.classList.toggle("hasbulk",n>0||bb.dataset.always==="1")}
+document.addEventListener("change",e=>{if(e.target.matches("input.ckall")){const t=e.target.closest("table");t.querySelectorAll("tr").forEach(tr=>{const c=tr.querySelector("input.uck");if(c&&vis(tr))c.checked=e.target.checked})}
+ if(e.target.matches("input.uck,input.ckall"))bulkUpd()});
+async function bulkBan(full){const p=picked().map(i=>i.value);if(!p.length){toast("Отметь пользователей галочками");return}
+ const reason=prompt((full?"Заблокировать":"Заблокировать обратную связь")+": "+p.length+" чел.\\nПричина (её увидит пользователь):","");if(reason===null)return;
+ if(!confirm((full?"Заблокировать программу":"Заблокировать обратную связь")+" для "+p.length+" чел.?"))return;
+ try{const j=await post("/stats/ban",{a:"ban",us:p,full:full?1:0,reason:reason.trim()});toast("Заблокировано: "+j.n);setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
+async function bulkUnban(kind){const p=picked().map(i=>i.value);if(!p.length){toast("Отметь пользователей галочками");return}
+ if(!confirm((kind==="fb"?"Снять блокировку обратной связи":"Разблокировать")+": "+p.length+" чел.?"))return;
+ try{const j=await post("/stats/ban",{a:"unban",us:p,kind});toast(j.n?"Снято: "+j.n:"У выбранных нет такой блокировки");setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
+function csvOut(btn){const t=(btn.closest(".p")||document).querySelector("table")||document.querySelector("table");if(!t)return;
+ const head=[...t.rows[0].cells],skip=head.map(c=>c.classList.contains("ck"));let rows=[...t.rows].slice(1).filter(vis);
+ const p=new Set(picked().map(i=>i.value));if(p.size)rows=rows.filter(r=>{const c=r.querySelector("input.uck");return c&&p.has(c.value)});
+ const q=s=>'"'+String(s).replace(/\\s+/g," ").trim().replace(/"/g,'""')+'"';
+ const out=[head.filter((c,i)=>!skip[i]).map(c=>q(c.textContent)).concat(rows[0]&&rows[0].dataset.uid?['"ID ПК"']:[]).join(";")];
+ for(const r of rows)out.push([...r.cells].filter((c,i)=>!skip[i]).map(c=>q(c.textContent)).concat(r.dataset.uid?[q(r.dataset.uid)]:[]).join(";"));
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\\ufeff"+out.join("\\r\\n")],{type:"text/csv;charset=utf-8"}));
+ a.download="lockstep_"+(document.title.split(" - ")[1]||"export").replace(/\\s+/g,"_")+"_"+new Date().toISOString().slice(0,10)+".csv";a.click();
+ post("/stats/log",{act:"csv",what:document.title.split(" - ")[1]||"",n:rows.length}).catch(()=>{});toast("CSV: "+rows.length+" строк")}
+// ---- фильтр на странице блокировок
+function bf(f,el){document.body.dataset.bf=f;document.querySelectorAll("#bfl button").forEach(b=>b.classList.toggle("on",b===el));bfApply()}
+function bfApply(){const f=document.body.dataset.bf||"all",q=((document.getElementById("bq")||{}).value||"").toLowerCase();
+ document.querySelectorAll("tr[data-u]").forEach(tr=>{const ok=(f==="all"||tr.dataset.f===f)&&(!q||tr.dataset.s.includes(q));tr.style.display=ok?"":"none";if(!ok){const c=tr.querySelector("input.uck");if(c)c.checked=false}});bulkUpd()}
+`;
 
 async function navCounts(db) {
-  return (await db.prepare(`SELECT COUNT(*) n FROM feedback WHERE status = 0 AND deleted_at IS NULL`).first()) || { n: 0 };
+  const r = (await db.prepare(`SELECT (SELECT COUNT(*) FROM feedback WHERE status = 0 AND deleted_at IS NULL) n,
+    (SELECT COUNT(DISTINCT COALESCE(device, uid)) FROM bans) b`).first()) || {};
+  return { n: r.n || 0, b: r.b || 0 };
 }
 function page(title, body, opt = {}) {
   const k = encodeURIComponent(opt.key || "");
-  const tab = (id, href, label, extra = "") => `<a class="${opt.tab === id ? "on" : ""}" href="${href}?key=${k}">${label}${extra}</a>`;
-  const nfb = opt.unread || 0;
-  const top = opt.key ? `<div class="top"><div class="in"><a class="brand" href="/stats?key=${k}" style="text-decoration:none"><i></i>Lockstep · панель</a>
-<nav class="nav">${tab("home", "/stats", "Обзор")}${tab("users", "/stats/users", "Пользователи")}${tab("fb", "/stats/fb", "Обратная связь",
-    ` <span class="badge" data-cnt="new" style="${nfb ? "" : "display:none"}">${nfb}</span>`)}</nav>
-<div class="upd">обновлено ${fmt(Date.now())} · <a href="javascript:location.reload()">обновить</a></div></div></div>` : "";
-  return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>${esc(title)}</title><style>${CSS}</style></head><body data-view="${esc(opt.view || "")}">${top}<div class="w">${body}</div>
+  const nfb = opt.unread || 0, nb = opt.bans || 0;
+  const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0],
+    ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0]];
+  const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
+  const side = opt.key ? `<aside class="side"><a class="logo" href="/stats?key=${k}">LOCKSTEP<small>admin</small></a>
+${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}?key=${k}"><b>${ic}</b>${l}${id === "fb" ? ` <span class="badge" data-cnt="new" style="${n ? "" : "display:none"}">${n}</span>` : bd(n)}</a>`).join("")}
+<div class="sp"></div><div class="env">api.cadentastudio.com<br>обновлено ${fmt(Date.now())}<br><a href="javascript:location.reload()">обновить</a></div></aside>` : "";
+  const mob = items.filter(i => !["acc", "log"].includes(i[0])), more = items.filter(i => ["acc", "log"].includes(i[0]));
+  const mtab = opt.key ? `<nav class="mtab">${mob.map(([id, h, ic, , m, n]) => `<a class="${opt.tab === id ? "on" : ""}" href="${h}?key=${k}"><b>${ic}</b>${m}${n > 0 ? `<span class="badge">${n}</span>` : ""}</a>`).join("")}
+<a href="#" class="${more.some(i => i[0] === opt.tab) ? "on" : ""}" onclick="document.getElementById('more').classList.toggle('on');return false"><b>⋯</b>Ещё</a></nav>
+<div class="more" id="more">${more.map(([id, h, ic, l]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}?key=${k}"><b>${ic}</b>${l}</a>`).join("")}</div>` : "";
+  return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><title>${esc(title)}</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>${CSS}</style></head><body data-view="${esc(opt.view || "")}"><div class="app">${side}<main class="w">${body}</main></div>${mtab}
+<div class="shade" id="dsh" onclick="drwClose()"></div><aside class="drw" id="drw"><button class="x" onclick="drwClose()" aria-label="Закрыть">×</button><div id="drwb"></div></aside>
 <div class="toast" id="toast"></div><script>${JS}</script></body></html>`,
     { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 }
@@ -354,190 +473,333 @@ async function loadUsers(db, now) {
   return { rows, users, bans };
 }
 
-async function handleStats(req, env) {
+// ===== общие помощники новой панели =====
+const accOnline = (a, now) => a && now - (a.seen || 0) < A_ONLINE_MS;
+const RAID_CAP = 45 * 60000;  // рейд без отметки конца (программу закрыли в рейде) считаем не дольше 45 минут
+async function loadAcc(db, now) {
+  await ensureAcc(db);
+  const rows = (await db.prepare(`SELECT a.id, a.num, a.nick, a.created, a.seen, a.game, a.loc, a.raid, a.raid_at, a.device, a.uid, a.ver, a.raids, a.raid_min,
+      a.down, a.hp, a.avatar, a.idle,
+      (SELECT COUNT(*) FROM acc_friends f WHERE (f.a = a.id OR f.b = a.id) AND f.status = 1) fr,
+      (SELECT COUNT(*) FROM acc_raids r WHERE r.acc = a.id AND r.start >= ?1) r7,
+      (SELECT group_concat(provider || '|' || ext_id || '|' || COALESCE(name, ''), char(10)) FROM acc_links l WHERE l.acc = a.id) links
+      FROM acc a`).bind(now - 7 * DAY).all()).results || [];
+  const idx = new Map();
+  for (const a of rows) {
+    a.lk = (a.links || "").split("\n").filter(Boolean).map(s => { const [p, ext, ...n] = s.split("|"); return { p, ext, name: n.join("|") }; });
+    for (const k of [a.device, a.uid]) if (k) { const o = idx.get(k); if (!o || (a.seen || 0) > (o.seen || 0)) idx.set(k, a); }
+  }
+  return { accs: rows, idx };
+}
+function accFor(u, idx) {
+  let best = null;
+  for (const k of [u.uid, ...u.installs.map(r => r.device), ...u.installs.map(r => r.id)]) {
+    const a = k && idx.get(k);
+    if (a && (!best || (a.seen || 0) > (best.seen || 0))) best = a;
+  }
+  return best;
+}
+// последняя версия - золотым, предыдущая - синим, остальные без подсветки
+function verRank(users) {
+  const vs = [...new Set(users.filter(u => u.active && !u.sandbox && u.version).map(u => u.version))].sort((a, b) => verNum(b) - verNum(a));
+  return { L: vs[0] || "", P: vs[1] || "" };
+}
+const vchip = (v, R) => !v ? "-" : v === R.L ? `<span class="chip vl">${esc(v)}</span>` : v === R.P ? `<span class="chip vp">${esc(v)}</span>` : esc(v);
+function ustat(u, a, now) {
+  if (u.banFull) return { c: "ban", t: "заблокирован", v: 0 };
+  if (accOnline(a, now) && a.game) {
+    if (a.loc === 2) return { c: "raid", t: "в рейде", v: 6 };
+    if (a.loc === 3) return { c: "raid", t: "на полигоне", v: 5 };
+    if (a.loc === 1) return { c: "on", t: "в Сперанце", v: 5 };
+    return { c: "on", t: "в игре", v: 5 };
+  }
+  if (u.online || accOnline(a, now)) return { c: "on", t: "в сети", v: 4 };
+  if (u.state === "removed") return { c: "", t: "удалил", v: 1 };
+  return { c: "", t: u.tracked ? "не в сети" : "установлена", v: 2 };
+}
+const schip = s => `<span class="chip ${s.c}">${esc(s.t)}</span>`;
+const userTags2 = u => (u.banned && !u.banFull ? ' <span class="chip ban">обратная связь заблокирована</span>' : "") + (u.noNick ? ' <span class="tag nonick">без ника</span>' : "") +
+  (u.sandbox ? ' <span class="tag vm" title="Виртуальная машина и нет ника - похоже на проверку антивирусом">антивирус?</span>' : "");
+const lnkU = (uid, k, text) => HEX.test(uid || "") ? `<a href="/stats/u?key=${k}&u=${uid}">${text}</a>` : text;
+// панель действий над отмеченными
+function bulkBar(kind) {
+  const b = kind === "bans"
+    ? `<button class="btn g" onclick="bulkUnban('all')">Разблокировать</button><button class="btn g" onclick="bulkUnban('fb')">Снять блокировку обратной связи</button>`
+    : `<button class="btn d" onclick="bulkBan(1)">Заблокировать</button><button class="btn d" onclick="bulkBan(0)">Блокировка обратной связи</button>`;
+  return `<div class="bulk" id="bulk" data-always="${kind === "bans" ? 1 : 0}" style="${kind === "bans" ? "" : "display:none"}"><b id="bn">Выбрано: 0</b><span class="hint" id="bh">${kind === "bans" ? "отметь пользователей галочками" : ""}</span>
+<span class="rt">${b}<button class="btn a" onclick="csvOut(this)">⤓ CSV</button></span></div>`;
+}
+function usersTable(list, ctx, opt = {}) {
+  const { k, now, R } = ctx;
+  const flags = u => [u.state, u.active ? "inst" : "", u.noNick ? "nonick" : "nick", u.sandbox ? "vm" : "real", u.banned ? "ban" : "", u.st.v >= 5 ? "game" : "", u.st.v === 6 ? "raid" : "", u.isOld ? "old" : ""].filter(Boolean).join(" ");
+  const rows = list.map(u => {
+    const a = u.acc;
+    return `<tr class="lnk ${u.active ? "" : "off"}" data-u data-uid="${u.uid}" data-f="${flags(u)}" data-ver="${esc(u.version || "")}" data-cc="${esc(u.country || "")}" data-first="${u.first || 0}" data-last="${u.last || 0}" data-s="${esc(((u.nick || "") + " " + (a ? a.nick + " " + a.lk.map(l => l.name).join(" ") : "") + " " + (u.name || "") + " " + (u.country || "") + " " + (u.version || "") + " " + (u.gpu || "") + " " + (u.cpu || "") + " " + (u.ip || "") + " " + (u.city || "") + " " + (u.org || "") + " " + u.uid).toLowerCase())}">
+<td class="ck"><input type="checkbox" class="uck" value="${u.uid}"></td><td class="nk">${lnkU(u.uid, k, esc(u.nick || (a && a.nick) || "-"))}${userTags2(u)}</td><td data-v="${u.st.v}">${schip(u.st)}</td>
+<td data-l="Версия" data-v="${verNum(u.version)}">${vchip(u.version, R)}</td><td data-l="Страна">${esc(u.country || "-")}${u.city && !opt.short ? ' <span class="s">' + esc(u.city) + "</span>" : ""}</td>
+<td data-l="Друзья" data-v="${a ? a.fr : -1}">${a ? a.fr : "-"}</td><td data-l="Рейдов 7 дн" data-v="${a ? a.r7 : -1}">${a ? a.r7 : "-"}</td><td data-l="Экран">${esc(u.res || "-")}</td>
+${opt.short ? "" : `<td data-l="Впервые" data-v="${u.first || 0}">${fmt(u.first)}</td>`}<td data-l="Был" data-v="${u.last || 0}" title="${fmt(u.last)}">${u.st.v >= 4 ? "сейчас" : ago(u.last, now)}</td>
+${opt.short ? "" : `<td data-l="Уст./запусков" data-v="${u.starts || 0}">${u.installs.length} / ${u.starts}</td>`}</tr>`;
+  }).join("");
+  return `<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall" title="Отметить всех показанных"></th><th>Ник</th><th>Статус</th><th>Версия</th><th>Страна</th><th>Друзья</th><th>Рейдов 7 дн</th><th>Экран</th>
+${opt.short ? "" : "<th>Впервые</th>"}<th>Последний раз</th>${opt.short ? "" : '<th title="Установок / запусков">Уст. / зап.</th>'}</tr>
+${rows || `<tr><td colspan="11" class="s">пока нет данных</td></tr>`}</table></div>`;
+}
+async function adminCtx(req, env) {
   const url = new URL(req.url), key = url.searchParams.get("key");
-  if (!authed(url, env)) return new Response("Not found", { status: 404 });
+  if (!authed(url, env)) return null;
   const db = env.DB;
   await ensureSchema(db);
   const now = Date.now();
-  const one = async (sql, ...a) => (await db.prepare(sql).bind(...a).first()) || {};
-  const all = async (sql, ...a) => (await db.prepare(sql).bind(...a).all()).results || [];
-  const { rows, users } = await loadUsers(db, now);
-  const real = users.filter(u => !u.sandbox);
-  const active = real.filter(u => u.active), online = real.filter(u => u.online);
-  const removed = real.length - active.length, noNick = active.filter(u => u.noNick).length, vm = users.length - real.length;
-  const keys = userKeys(rows);
-  const vmKeys = new Set(users.filter(u => u.sandbox).flatMap(u => u.installs.map(r => keys.get(r.id))));
-  const dl = await all(`SELECT day, id FROM daily WHERE day >= ?1`, dayOf(now - 29 * DAY));
-  const uk = id => keys.get(id) || id;
-  const uniq = fromDay => new Set(dl.filter(r => r.day >= fromDay).map(r => uk(r.id)).filter(x => !vmKeys.has(x))).size;
-  const d1 = uniq(dayOf(now)), d7 = uniq(dayOf(now - 6 * DAY)), d30 = uniq(dayOf(now - 29 * DAY));
-  const count = f => Object.entries(active.reduce((a, u) => (a[f(u)] = (a[f(u)] || 0) + 1, a), {}))
-    .map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
-  const from = dayOf(now - 29 * DAY);
-  const actSets = {};
-  for (const r of dl) if (!vmKeys.has(uk(r.id))) (actSets[r.day] ||= new Set()).add(uk(r.id));
-  const act = Object.fromEntries(Object.entries(actSets).map(([d, set]) => [d, set.size]));
-  const evs = {};
-  for (const r of await all(`SELECT day, ev, n FROM events WHERE day >= ?1`, from)) (evs[r.day] ||= {})[r.ev] = r.n;
-  const days = [];
-  for (let i = 29; i >= 0; i--) days.push(dayOf(now - i * DAY));
-  const maxA = Math.max(1, ...days.map(d => act[d] || 0));
-  const list = (title, rs, name = k => k) => {
-    const m = Math.max(1, ...rs.map(r => r.n));
-    return `<div class="p"><h3>${title}</h3>${rs.length ? rs.slice(0, 15).map(r =>
-      `<div class="r"><span title="${esc(name(r.k))}">${esc(name(r.k))}</span><i style="width:${(r.n / m) * 100}%"></i><b>${r.n}</b></div>`).join("") : '<div class="s">пока нет данных</div>'}</div>`;
-  };
-  const bars = days.map(d => {
-    const a = act[d] || 0, e = evs[d] || {};
-    return `<div class="b" title="${d}: активных ${a}, установок ${e.install || 0}, удалений ${e.uninstall || 0}">
-      <i style="height:${(a / maxA) * 100}%"></i><span>${d.slice(8)}</span></div>`;
-  }).join("");
-  const unread = (await navCounts(db)).n || 0;
-  const fbTotal = (await one(`SELECT COUNT(*) n FROM feedback WHERE deleted_at IS NULL`)).n || 0;
-  const fbLast = await all(`SELECT rowid AS rid, * FROM feedback WHERE deleted_at IS NULL ORDER BY ts DESC LIMIT 3`);
-  const k = encodeURIComponent(key);
-  const onl = online.length ? online.map(u => `<a class="tag" style="background:#173322;color:#9af0bd;margin:0 6px 6px 0;font-size:13px;padding:4px 10px"
-    href="/stats/u?key=${k}&u=${u.uid}"><span class="dot on" style="width:7px;height:7px;margin-right:6px"></span>${esc(u.nick || "без ника")}</a>`).join("")
-    : '<div class="s">сейчас никого нет. «В сети» видно у версии 2.4.0 и новее: программа раз в 5 минут сообщает, что запущена.</div>';
+  const { rows, users, bans } = await loadUsers(db, now);
+  const { accs, idx } = await loadAcc(db, now);
+  for (const u of users) { u.acc = accFor(u, idx); u.st = ustat(u, u.acc, now); }
+  await alog(db, req, "view", url.pathname + (url.searchParams.get("f") ? "?f=" + url.searchParams.get("f") : ""), "", 60000);
+  const nc = await navCounts(db);
+  return { url, key, k: encodeURIComponent(key), db, now, rows, users, bans, accs, idx, R: verRank(users), nav: { key, unread: nc.n, bans: nc.b } };
+}
+const svgLines = (days, series, h = 200) => {
+  const W = 1000, max = Math.max(1, ...series.flatMap(s => s.d)), n = days.length, px = i => n < 2 ? W / 2 : 30 + (W - 40) * i / (n - 1), py = v => 10 + (h - 34) * (1 - v / max);
+  let g = "";
+  for (let i = 0; i <= 4; i++) { const y = 10 + (h - 34) * i / 4; g += `<line x1="30" x2="${W}" y1="${y}" y2="${y}" stroke="#1F2530"/><text x="0" y="${y + 4}" fill="#626B7C" font-size="11">${Math.round(max * (1 - i / 4))}</text>`; }
+  const step = Math.ceil(n / 10);
+  days.forEach((d, i) => { if (i % step === 0 || i === n - 1) g += `<text x="${px(i)}" y="${h - 4}" fill="#626B7C" font-size="11" text-anchor="middle">${d.slice(8)}.${d.slice(5, 7)}</text>`; });
+  for (const s of series) {
+    const pts = s.d.map((v, i) => `${px(i).toFixed(1)},${py(v).toFixed(1)}`).join(" ");
+    if (s.fill) g += `<polygon points="${px(0)},${h - 24} ${pts} ${px(n - 1)},${h - 24}" fill="${s.fill}"/>`;
+    g += `<polyline points="${pts}" fill="none" stroke="${s.c}" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"><title>${esc(s.n)}</title></polyline>`;
+  }
+  return `<svg class="lc" viewBox="0 0 ${W} ${h}" preserveAspectRatio="none">${g}</svg><div class="lg">${series.map(s => `<span><i style="background:${s.c}"></i>${esc(s.n)}</span>`).join("")}</div>`;
+};
+const barList = (rs, opt = {}) => {
+  const m = Math.max(1, ...rs.map(r => r.n));
+  return rs.length ? rs.slice(0, opt.max || 8).map(r => `<div class="r"><span title="${esc(r.k)}">${opt.lab ? opt.lab(r.k) : esc(r.k)}</span><i class="${opt.cls ? opt.cls(r.k) : ""}" style="width:${(r.n / m) * 100}%"></i><b>${opt.pct ? Math.round(r.n / opt.pct * 100) + "%" : r.n}</b></div>`).join("") : '<div class="s">пока нет данных</div>';
+};
+const countBy = (list, f) => Object.entries(list.reduce((a, u) => { const v = f(u); if (v != null) a[v] = (a[v] || 0) + 1; return a; }, {})).map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
+const pctOf = (n, t) => t ? Math.round(n / t * 100) + "%" : "-";
 
-  return page("Lockstep - обзор", `<h1>Обзор</h1>
-<div class="sub">Пользователь = компьютер: переустановка на том же ПК не создает новую строку. Проверки антивирусами (виртуальные машины без никнейма) в цифрах не учитываются${vm ? ` - отсеяно: ${vm}` : ""}.</div>
-<div class="g">${card('<span class="dot on"></span>В сети сейчас', online.length, "программа запущена прямо сейчас", "hl")}
-${card("Установлена", active.length, noNick ? `из них без никнейма: ${noNick}` : "пользователей")}
-${card("Всего пользователей", real.length, "за все время")}${card("Удалили", removed, real.length ? Math.round(removed / real.length * 100) + "% от всех" : "-")}
-${card("Запускали сегодня", d1, "уникальных пользователей")}${card("За 7 дней", d7, "уникальных")}${card("За 30 дней", d30, "уникальных")}</div>
-<div class="p" style="margin-bottom:16px"><h3><span class="dot on"></span>Сейчас в сети</h3>${onl}</div>
-<div class="p" style="margin-bottom:16px"><h3>Активные пользователи по дням (30 дней)</h3><div class="ch">${bars}</div></div>
-<div class="p" style="margin-bottom:16px"><h3>Обратная связь <span class="s">${fbTotal} сообщений, новых - ${unread}</span>
-<a style="margin-left:auto;font-weight:500;font-size:13.5px" href="/stats/fb?key=${k}">открыть все →</a></h3>
-${fbLast.length ? fbLast.map(f => fbCard(f, k, now)).join("") : '<div class="s">сообщений пока нет</div>'}</div>
-<div class="two">${list("Версии", count(u => u.version))}${list("Страны", count(u => u.country))}${list("Язык программы", count(u => u.lang), x => x === "en" ? "English" : x === "de" ? "Deutsch" : "Русский")}</div>
-<h2>Железо (у тех, у кого программа установлена)</h2>
-<div class="two">${list("Видеокарты", count(u => u.gpu || "нет данных"))}${list("Процессоры", count(u => u.cpu || "нет данных"))}
-${list("Оперативная память", count(u => u.ram ? u.ram + " ГБ" : "нет данных"))}${list("Windows", count(u => u.os || "нет данных"))}
-${list("Разрешение экрана", count(u => u.res || "нет данных"))}${list("Частота экрана", count(u => u.hz ? u.hz + " Гц" : "нет данных"))}
-${list("Часовой пояс", count(u => u.tz || "нет данных"))}${list("Язык Windows", count(u => u.sl || "нет данных"))}
-${list("Точность синхронизации", count(u => u.ntp == null ? "нет данных" : u.ntp < 0 ? "нет NTP" : u.ntp <= 20 ? "до 20 мс" : u.ntp <= 50 ? "20-50 мс" : "больше 50 мс"))}</div>
-<h2>Какие настройки используют</h2>
-<div class="two">${list("Звуковой отсчет", count(u => !u.cfg ? "нет данных" : u.cfg.snd ? "включен" : "выключен"))}
-${list("Звук", count(u => !u.cfg ? "нет данных" : SOUNDS[u.cfg.sty] || "?"))}
-${list("Секунда старта", count(u => !u.cfg ? "нет данных" : ":" + String(u.cfg.tgt).padStart(2, "0")))}
-${list("Тема", count(u => !u.cfg ? "нет данных" : u.cfg.thm ? "светлая" : "темная"))}
-${list("Компактный режим", count(u => !u.cfg ? "нет данных" : u.cfg.cmp ? "включен" : "выключен"))}
-${list("Только поверх игры", count(u => !u.cfg ? "нет данных" : u.cfg.game ? "включено" : "выключено"))}</div>`,
-    { key, tab: "home", unread });
+async function handleStats(req, env) {
+  const c = await adminCtx(req, env);
+  if (!c) return new Response("Not found", { status: 404 });
+  const { db, now, k, users, rows, R } = c;
+  const all = async (sql, ...a) => (await db.prepare(sql).bind(...a).all()).results || [];
+  const range = [7, 30, 90].includes(+c.url.searchParams.get("d")) ? +c.url.searchParams.get("d") : 30;
+  const real = users.filter(u => !u.sandbox), active = real.filter(u => u.active);
+  const online = real.filter(u => u.st.v >= 4), inRaid = real.filter(u => u.st.v === 6);
+  const groups = Object.values(inRaid.reduce((m, u) => ((m[u.acc.raid] ||= []).push(u), m), {})).filter(g => g.length > 1);
+  const keys = userKeys(rows), uk = id => keys.get(id) || id;
+  const vmKeys = new Set(users.filter(u => u.sandbox).map(u => u.uid));
+  const from = dayOf(now - (range - 1) * DAY), from2 = dayOf(now - 13 * DAY);
+  const dl = await all(`SELECT day, id FROM daily WHERE day >= ?1`, from < from2 ? from : from2);
+  const sets = {};
+  for (const r of dl) { const x = uk(r.id); if (!vmKeys.has(x)) (sets[r.day] ||= new Set()).add(x); }
+  const uniq = (a, b) => { const s = new Set(); for (const [d, set] of Object.entries(sets)) if (d >= a && d <= b) for (const x of set) s.add(x); return s.size; };
+  const today = dayOf(now), yest = dayOf(now - DAY);
+  const d1 = (sets[today] || new Set()).size, d1y = (sets[yest] || new Set()).size;
+  const d7 = uniq(dayOf(now - 6 * DAY), today), d7p = uniq(from2, dayOf(now - 7 * DAY));
+  const n7 = real.filter(u => now - u.first < 7 * DAY).length, n7p = real.filter(u => now - u.first >= 7 * DAY && now - u.first < 14 * DAY).length;
+  const old = active.filter(u => u.version && u.version !== R.L), older = active.filter(u => u.version && verNum(u.version) < verNum(R.P || R.L));
+  const delta = (a, b, unit = "%") => !b ? `<span class="s">нет данных для сравнения</span>` : unit === "%" ? (a >= b ? `<span class="up">▲ ${Math.round((a - b) / b * 100)}%</span>` : `<span class="dn">▼ ${Math.round((b - a) / b * 100)}%</span>`)
+    : (a >= b ? `<span class="up">▲ ${a - b} ${unit}</span>` : `<span class="dn">▼ ${b - a} ${unit}</span>`);
+  const days = [];
+  for (let i = range - 1; i >= 0; i--) days.push(dayOf(now - i * DAY));
+  const ev = {};
+  for (const r of await all(`SELECT day, n FROM events WHERE day >= ?1 AND ev = 'install'`, from)) ev[r.day] = r.n;
+  const rd = {};
+  for (const r of await all(`SELECT start FROM acc_raids WHERE start >= ?1`, now - range * DAY)) { const d = dayOf(r.start); rd[d] = (rd[d] || 0) + 1; }
+  const chart = svgLines(days, [{ n: "рейды", c: "#FFB020", d: days.map(d => rd[d] || 0) }, { n: "активные", c: "#4DA3FF", fill: "rgba(77,163,255,.10)", d: days.map(d => (sets[d] || new Set()).size) },
+    { n: "новые установки", c: "#3DDC84", d: days.map(d => ev[d] || 0) }]);
+  const vers = countBy(active, u => u.version || null).sort((a, b) => verNum(b.k) - verNum(a.k));
+  const vtop = vers.slice(0, 5), vrest = vers.slice(5).reduce((s, r) => s + r.n, 0);
+  if (vrest) vtop.push({ k: "старее", n: vrest });
+  const ccs = countBy(active, u => u.country || null), ctop = ccs.slice(0, 5), crest = ccs.slice(5).reduce((s, r) => s + r.n, 0);
+  if (crest) ctop.push({ k: "другие", n: crest });
+  const a7 = real.filter(u => now - u.last < 7 * DAY), t7 = a7.length;
+  const wAcc = a7.filter(u => u.acc), wFr = a7.filter(u => u.acc && u.acc.fr > 0);
+  const lkd = p => a7.filter(u => u.acc && u.acc.lk.some(l => l.p === p)).length;
+  const r24 = await all(`SELECT acc, raid, start, end FROM acc_raids WHERE start >= ?1`, now - DAY);
+  const byRaid = r24.reduce((m, r) => ((m[r.raid] ||= new Set()).add(r.acc), m), {});
+  const shared = r24.filter(r => byRaid[r.raid].size > 1).length;
+  const durs = r24.map(r => Math.min(r.end || now, r.start + RAID_CAP) - r.start).filter(x => x > 60000);
+  const avgD = durs.length ? Math.round(durs.reduce((a, b) => a + b, 0) / durs.length / 60000) : 0;
+  const res = countBy(active, u => u.res || null), langs = countBy(active, u => u.lang || "ru");
+  const lg = l => pctOf((langs.find(x => x.k === l) || { n: 0 }).n, active.length);
+  const recent = real.filter(u => u.active).sort((a, b) => (b.st.v - a.st.v) || (b.last - a.last)).slice(0, 25);
+  const fbLast = await all(`SELECT rowid AS rid, * FROM feedback WHERE deleted_at IS NULL ORDER BY ts DESC LIMIT 3`);
+  const tile = (href, t, v, s, cls = "") => `<a class="c ${cls}" href="${href}"><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div></a>`;
+  const seg = d => `<a class="${d === range ? "on" : ""}" href="/stats?key=${k}&d=${d}">${d} дн</a>`;
+  return page("Lockstep - сводка", `<div class="hd"><h1>Сводка</h1><span class="s">обновлено ${fmt(now)}</span>
+<div class="r"><a class="btn" href="javascript:location.reload()">⟳ Обновить</a></div></div>
+<div class="g">${tile(`/stats/users?key=${k}&f=online`, '<span class="dot on"></span>В сети сейчас', online.length, `в игре: ${real.filter(u => u.st.v >= 5).length}`, "hl")}
+${tile(`/stats/raids?key=${k}`, '<span class="dot raid"></span>В рейде сейчас', inRaid.length, groups.length ? `групп с друзьями: ${groups.length}` : "групп с друзьями нет")}
+${tile(`/stats/users?key=${k}&per=a1`, "Активны за 24 ч", d1, delta(d1, d1y, "к вчера"))}
+${tile(`/stats/users?key=${k}&per=a7`, "Активны за 7 дн", d7, delta(d7, d7p))}
+${tile(`/stats/users?key=${k}&per=n7`, "Новые за 7 дн", n7, delta(n7, n7p))}
+${tile(`/stats/users?key=${k}&f=old`, "На старых версиях", `<span class="wa">${old.length}</span>`, R.P ? `ниже ${esc(R.P)}: ${older.length}` : "все на последней")}</div>
+<div class="row2"><div class="p"><h3>Активность по дням<span class="rt seg">${seg(7)}${seg(30)}${seg(90)}</span></h3>${chart}</div>
+<div class="p"><h3>Версии <span class="s">у кого установлена</span></h3>${barList(vtop, { lab: v => v === "старее" ? "старее" : vchip(v, R), cls: v => v === R.L ? "" : v === R.P ? "dim" : v === "старее" ? "bad" : "old", pct: active.length })}
+<h3 style="margin-top:16px">Страны</h3>${barList(ctop, { cls: v => v === "другие" ? "dim" : "" })}</div></div>
+<div class="row3"><div class="p"><h3>Функции <span class="s">активные за 7 дн: ${t7}</span></h3>
+<div class="ft"><span>Есть аккаунт</span><b>${pctOf(wAcc.length, t7)}</b></div><div class="ft"><span>Есть друзья</span><b>${pctOf(wFr.length, t7)}</b></div>
+<div class="ft"><span>Привязан Steam</span><b>${pctOf(lkd("steam"), t7)}</b></div><div class="ft"><span>Привязан Discord</span><b>${pctOf(lkd("discord"), t7)}</b></div>
+<div class="ft"><span>Играли в рейдах за 7 дн</span><b>${pctOf(a7.filter(u => u.acc && u.acc.r7).length, t7)}</b></div></div>
+<div class="p"><h3>Рейды за 24 ч</h3><div class="ft"><span>Рейдов замечено</span><b>${r24.length}</b></div><div class="ft"><span>Вместе с другими пользователями</span><b>${pctOf(shared, r24.length)}</b></div>
+<div class="ft"><span>Игроков в рейдах</span><b>${new Set(r24.map(r => r.acc)).size}</b></div><div class="ft"><span>Сейчас в рейде</span><b>${inRaid.length}</b></div>
+<div class="ft"><span>Средняя длительность</span><b>${avgD ? avgD + " мин" : "-"}</b></div></div>
+<div class="p"><h3>Экраны и язык</h3>${res.slice(0, 3).map(r => `<div class="ft"><span>${esc(r.k)}</span><b>${pctOf(r.n, active.length)}</b></div>`).join("") || '<div class="s">нет данных</div>'}
+<div class="ft"><span>Несколько мониторов</span><b>${pctOf(active.filter(u => u.mon > 1).length, active.length)}</b></div>
+<div class="ft"><span>Язык EN / DE</span><b>${lg("en")} / ${lg("de")}</b></div></div></div>
+<div class="p" style="margin-bottom:12px"><h3>Пользователи <span class="s">сначала в игре и в сети</span><span class="rt"><a class="btn" href="/stats/users?key=${k}">Все пользователи →</a></span></h3>
+${bulkBar("users")}${usersTable(recent, c, { short: 1 })}</div>
+<div class="p"><h3>Обратная связь <span class="s">новых: ${c.nav.unread}</span><span class="rt"><a class="btn" href="/stats/fb?key=${k}">Открыть все →</a></span></h3>
+${fbLast.length ? fbLast.map(f => fbCard(f, k, now)).join("") : '<div class="s">сообщений пока нет</div>'}</div>`, { ...c.nav, tab: "home" });
 }
 
 async function handleUsers(req, env) {
-  const url = new URL(req.url), key = url.searchParams.get("key");
-  if (!authed(url, env)) return new Response("Not found", { status: 404 });
-  const db = env.DB;
-  await ensureSchema(db);
-  const now = Date.now();
-  const { users } = await loadUsers(db, now);
-  const k = encodeURIComponent(key);
+  const c = await adminCtx(req, env);
+  if (!c) return new Response("Not found", { status: 404 });
+  const { users, k, R } = c;
   const n = f => users.filter(f).length;
-  const flags = u => [u.state, u.active ? "inst" : "", u.noNick ? "nonick" : "nick", u.sandbox ? "vm" : "real", u.banned ? "ban" : ""].filter(Boolean).join(" ");
-  const table = users.map(u => `<tr class="lnk ${u.active ? "" : "off"}" data-u data-f="${flags(u)}" data-ver="${esc(u.version || "")}" data-cc="${esc(u.country || "")}" data-first="${u.first || 0}" data-last="${u.last || 0}" data-s="${esc(((u.nick || "") + " " + (u.name || "") + " " + (u.country || "") + " " + (u.version || "") + " " + (u.gpu || "") + " " + (u.cpu || "") + " " + (u.ip || "") + " " + (u.city || "") + " " + (u.org || "")).toLowerCase())}"
- onclick="location.href='/stats/u?key=${k}&u=${u.uid}'"><td><a href="/stats/u?key=${k}&u=${u.uid}">${esc(u.nick || "-")}</a>${userTags(u)}</td><td>${esc(u.name || "-")}</td>
-<td data-v="${verNum(u.version)}">${esc(u.version || "")}</td><td title="${esc([u.city, u.region, u.org].filter(Boolean).join(", "))}">${esc(u.country || "")}${u.city ? ' <span class="s">' + esc(u.city) + "</span>" : ""}</td><td data-v="${u.first || 0}">${fmt(u.first)}</td><td data-v="${u.last || 0}" title="${fmt(u.last)}">${ago(u.last, now)}</td><td data-v="${u.starts || 0}">${u.installs.length} / ${u.starts}</td><td data-v="${u.state === "online" ? 3 : u.state === "removed" ? 1 : 2}">${statusCell(u)}</td></tr>`).join("");
-  // варианты для выпадающих списков: значение (число пользователей), по убыванию версии / по алфавиту
+  const f0 = c.url.searchParams.get("f") || "all", per = c.url.searchParams.get("per") || "";
+  for (const u of users) if (u.version && u.version !== R.L && u.active) u.isOld = 1;
+  const b = (f, label, cnt) => `<button class="${f === f0 ? "on" : ""}" onclick="uf('${f}',this)">${label}<em>${cnt}</em></button>`;
   const optsOf = (vals, key) => {
     const cnt = {};
     for (const v of vals) if (v) cnt[v] = (cnt[v] || 0) + 1;
-    return Object.keys(cnt).sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; })
-      .map(v => `<option value="${esc(v)}">${esc(v)} (${cnt[v]})</option>`).join("");
+    return Object.keys(cnt).sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; }).map(v => `<option value="${esc(v)}">${esc(v)} (${cnt[v]})</option>`).join("");
   };
-  const b = (f, label, cnt, on) => `<button class="${on ? "on" : ""}" onclick="uf('${f}',this)">${label}<em>${cnt}</em></button>`;
-  return page("Lockstep - пользователи", `<h1>Пользователи</h1>
-<div class="sub">Нажмите на строку, чтобы открыть компьютер, установки и журнал. «В сети» - программа запущена сейчас (версия 2.4.0+). «Установлена» - старая версия, она не сообщает, запущена ли программа.</div>
-<div class="tools"><div class="seg" id="ufl">${b("all", "Все", users.length, 1)}${b("online", "В сети", n(u => u.online))}${b("inst", "Установлена", n(u => u.active))}
-${b("removed", "Удалили", n(u => !u.active))}${b("nonick", "Без никнейма", n(u => u.noNick))}${b("vm", "Проверки антивирусом", n(u => u.sandbox))}${b("ban", "Заблокированы", n(u => u.banned))}</div>
-<select class="q" id="uver" onchange="filterUsers()" style="min-width:0;width:auto"><option value="">Все версии</option>${optsOf(users.map(u => u.version || ""), v => -verNum(v))}</select>
-<select class="q" id="ucc" onchange="filterUsers()" style="min-width:0;width:auto"><option value="">Все страны</option>${optsOf(users.map(u => u.country || ""), c => c)}</select>
-<select class="q" id="uper" onchange="filterUsers()" style="min-width:0;width:auto"><option value="">За всё время</option><option value="a1">Активны за сутки</option><option value="a7">Активны за 7 дней</option><option value="a30">Активны за 30 дней</option><option value="n7">Новые за 7 дней</option><option value="n30">Новые за 30 дней</option></select>
-<input class="q" id="uq" placeholder="Поиск: ник, имя, город, IP, провайдер, видеокарта..." oninput="filterUsers()"><span class="s">показано: <span id="ushown">${users.length}</span></span></div>
-<div class="p" style="overflow-x:auto;padding:6px 8px"><table class="srt"><tr><th title="Нажмите, чтобы отсортировать">Никнейм</th><th>Имя</th><th>Версия</th><th>Страна</th><th>Впервые</th><th>Активность</th><th title="Установок / запусков">Уст. / запусков</th><th>Статус</th></tr>
-${table || '<tr><td colspan="8" class="s">пока нет данных</td></tr>'}</table></div>`, { key, tab: "users", unread: (await navCounts(db)).n });
+  const ps = (v, t) => `<option value="${v}"${per === v ? " selected" : ""}>${t}</option>`;
+  const tbl2 = usersTable(users, c);
+  return page("Lockstep - пользователи", `<div class="hd"><h1>Пользователи</h1><span class="s">показано: <span id="ushown">${users.length}</span></span></div>
+<div class="tools"><div class="seg" id="ufl">${b("all", "Все", users.length)}${b("online", "В сети", n(u => u.st.v >= 4))}${b("game", "В игре", n(u => u.st.v >= 5))}${b("raid", "В рейде", n(u => u.st.v === 6))}
+${b("inst", "Установлена", n(u => u.active))}${b("old", "Старая версия", n(u => u.isOld))}${b("removed", "Удалили", n(u => !u.active))}${b("nonick", "Без ника", n(u => u.noNick))}${b("vm", "Антивирус", n(u => u.sandbox))}${b("ban", "Заблокированы", n(u => u.banned))}</div></div>
+<div class="tools"><input class="q" id="uq" placeholder="Поиск: ник, Steam, Discord, город, IP, видеокарта, ID ПК" oninput="filterUsers()">
+<select class="q" id="uver" onchange="filterUsers()"><option value="">Все версии</option>${optsOf(users.map(u => u.version || ""), v => -verNum(v))}</select>
+<select class="q" id="ucc" onchange="filterUsers()"><option value="">Все страны</option>${optsOf(users.map(u => u.country || ""), x => x)}</select>
+<select class="q" id="uper" onchange="filterUsers()">${ps("", "За всё время")}${ps("a1", "Активны за сутки")}${ps("a7", "Активны за 7 дней")}${ps("a30", "Активны за 30 дней")}${ps("n7", "Новые за 7 дней")}${ps("n30", "Новые за 30 дней")}</select></div>
+${bulkBar("users")}<div class="p" style="padding:6px 8px">${tbl2}</div>
+<script>document.body.dataset.uf=${JSON.stringify(f0)};addEventListener("DOMContentLoaded",()=>filterUsers())</script>`, { ...c.nav, tab: "users" });
 }
 
 async function handleUser(req, env) {
-  const url = new URL(req.url), key = url.searchParams.get("key"), uid = String(url.searchParams.get("u") || "");
+  const url = new URL(req.url), key = url.searchParams.get("key"), uid = String(url.searchParams.get("u") || ""), frag = url.searchParams.get("frag") === "1";
   if (!authed(url, env)) return new Response("Not found", { status: 404 });
   if (!HEX.test(uid)) return new Response("Not found", { status: 404 });
   const db = env.DB;
   await ensureSchema(db);
+  await ensureAcc(db);
   const now = Date.now();
   const allRows = (await db.prepare(`SELECT * FROM installs ORDER BY first_seen`).all()).results || [];
   const keys = userKeys(allRows);
   const target = keys.get(uid);
   const rows = target ? allRows.filter(r => keys.get(r.id) === target) : [];
-  if (!rows.length) return new Response("Not found", { status: 404 });
+  if (!rows.length) return new Response(frag ? '<div class="ld">Пользователь не найден</div>' : "Not found", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
   const u = groupUsers(rows, now)[0];
   const bans = (await db.prepare(`SELECT * FROM bans ORDER BY ts DESC`).all()).results || [];
   u.bans = userBan(u, bans);
   u.banned = u.bans.length > 0;
   u.banFull = u.bans.some(b => b.full);
-  const ids = rows.map(r => r.id);
-  const marks = ids.map((_, i) => "?" + (i + 2)).join(",");
-  const log = (await db.prepare(`SELECT * FROM log WHERE uid = ?1 OR install IN (${marks}) ORDER BY ts DESC LIMIT 500`)
-    .bind(uid, ...ids).all()).results || [];
+  const live = groupUsers(allRows.filter(r => !r.uninstalled_at), now);
+  const R = verRank(live);
+  const ids = rows.map(r => r.id), devs = [...new Set(rows.map(r => r.device).filter(Boolean))];
+  const ph = (arr, s) => arr.map((_, i) => "?" + (i + s)).join(",") || "NULL";
+  const accs = (await db.prepare(`SELECT * FROM acc WHERE device IN (${ph(devs, 1)}) OR uid IN (${ph(ids, devs.length + 1)}) ORDER BY seen DESC`).bind(...devs, ...ids).all()).results || [];
+  const a = accs[0] || null;
+  u.acc = a;
+  u.st = ustat(u, a, now);
   const k = encodeURIComponent(key);
-  const inst = rows.map((r, i) => `<tr class="${r.uninstalled_at ? "off" : ""}"><td>${i + 1}</td><td>${fmt(r.first_seen)}</td>
-<td>${r.uninstalled_at ? fmt(r.uninstalled_at) : "-"}</td><td>${esc(r.version || "")}</td><td>${r.starts || 0}</td>
-<td>${r.uninstalled_at ? "удалена" : "установлена"}</td></tr>`).join("");
-  const lg = log.map(e => `<tr><td>${fmt(e.ts)}</td><td><span class="tag ${e.ev}">${EV_RU[e.ev] || e.ev}</span></td>
-<td>${esc(e.version || "")}</td><td>${esc(e.country || "")}</td></tr>`).join("");
-  const ufb = (await db.prepare(`SELECT rowid AS rid, * FROM feedback WHERE (uid = ?1 OR install IN (${marks})) AND deleted_at IS NULL ORDER BY ts DESC LIMIT 50`)
-    .bind(uid, ...ids).all()).results || [];
-  const iph = (await db.prepare(`SELECT * FROM ips WHERE uid = ?1 OR uid IN (${marks}) ORDER BY last DESC LIMIT 10`).bind(uid, ...ids).all()).results || [];
-  const fpN = [u.fp_u, u.fp_m, u.fp_v].filter(Boolean).length;
+  const marks = ids.map((_, i) => "?" + (i + 2)).join(",");
+  const q = async (sql, ...b) => (await db.prepare(sql).bind(...b).all()).results || [];
+  const log = await q(`SELECT * FROM log WHERE uid = ?1 OR install IN (${marks}) ORDER BY ts DESC LIMIT 300`, uid, ...ids);
+  const ufb = await q(`SELECT rowid AS rid, * FROM feedback WHERE (uid = ?1 OR install IN (${marks})) AND deleted_at IS NULL ORDER BY ts DESC LIMIT 50`, uid, ...ids);
+  const iph = await q(`SELECT * FROM ips WHERE uid = ?1 OR uid IN (${marks}) ORDER BY last DESC LIMIT 10`, uid, ...ids);
+  const dact = new Set((await q(`SELECT day FROM daily WHERE id IN (${ph(ids.concat(devs), 1)}) AND day >= ?${ids.length + devs.length + 1}`, ...ids, ...devs, dayOf(now - 29 * DAY))).map(r => r.day));
+  // ---- аккаунт: привязки, друзья, рейды, с кем играет
+  let links = [], friends = [], mates = [], rday = {}, r7 = 0, r7f = 0, ov7 = 0;
+  const userOf = x => x.device || x.uid || "";
+  if (a) {
+    links = await q(`SELECT provider p, ext_id ext, name FROM acc_links WHERE acc = ?1`, a.id);
+    friends = await q(`SELECT a.id, a.nick, a.device, a.uid, a.seen, a.game, a.loc FROM acc_friends f JOIN acc a ON a.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
+      WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 1 ORDER BY a.seen DESC`, a.id);
+    for (const r of await q(`SELECT start FROM acc_raids WHERE acc = ?1 AND start >= ?2`, a.id, now - 30 * DAY)) { const d = dayOf(r.start); rday[d] = (rday[d] || 0) + 1; }
+    const E = "MIN(COALESCE(x.end, x.start + ?3), x.start + ?3, ?2)", E2 = "MIN(COALESCE(y.end, y.start + ?3), y.start + ?3, ?2)";
+    const OV = `MIN(${E}, ${E2}) - MAX(x.start, y.start)`;
+    mates = await q(`SELECT y.acc id, m.nick, m.device, m.uid, COUNT(*) n, SUM(${OV}) t, MAX(MAX(x.start, y.start)) last
+      FROM acc_raids x JOIN acc_raids y ON y.raid = x.raid AND y.acc <> x.acc JOIN acc m ON m.id = y.acc
+      WHERE x.acc = ?1 AND ${OV} > 60000 GROUP BY y.acc ORDER BY n DESC, t DESC LIMIT 20`, a.id, now, RAID_CAP);
+    if (mates.length) {
+      const res = await db.batch(mates.map(m => db.prepare(`SELECT MAX(x.start, y.start) s, ${OV} t FROM acc_raids x JOIN acc_raids y ON y.raid = x.raid AND y.acc = ?4
+        WHERE x.acc = ?1 AND ${OV} > 60000 ORDER BY s DESC LIMIT 12`).bind(a.id, now, RAID_CAP, m.id)));
+      mates.forEach((m, i) => m.list = res[i].results || []);
+    }
+    const w = await q(`SELECT x.start, (SELECT COUNT(*) FROM acc_raids y WHERE y.raid = x.raid AND y.acc <> x.acc) o FROM acc_raids x WHERE x.acc = ?1 AND x.start >= ?2`, a.id, now - 7 * DAY);
+    r7 = w.length; r7f = w.filter(r => r.o > 0).length;
+  }
+  const fmtD = ts => new Date(ts).toLocaleDateString("ru-RU", { timeZone: "Asia/Almaty", day: "2-digit", month: "2-digit", year: "numeric" });
+  const fmtT = ts => new Date(ts).toLocaleTimeString("ru-RU", { timeZone: "Asia/Almaty", hour: "2-digit", minute: "2-digit" });
+  const hm = ms => { const m = Math.round(ms / 60000); return m >= 60 ? Math.floor(m / 60) + " ч " + (m % 60) + " мин" : m + " мин"; };
+  const title = u.nick || (a && a.nick) || u.name || "без ника";
+  const stLine = u.st.v === 6 && a.raid_at ? `в рейде · ${Math.max(1, Math.round((now - a.raid_at) / 60000))} мин` : u.st.t === "не в сети" && u.stoppedAt ? "не в сети · закрыл программу " + ago(u.stoppedAt, now) : u.st.t === "удалил" ? u.status : u.st.t;
+  const avc = u.banFull ? "ban" : u.st.v === 6 ? "raid" : u.st.v >= 4 ? "on" : "";
+  const L = p => links.find(l => l.p === p);
+  const lnk = l => l ? `<a href="${esc(linkUrl(l.p, l.ext, l.name) || "#")}" target="_blank" rel="noopener">${esc(l.name || l.ext)} ↗</a>` : '<span class="s">не привязан</span>';
+  const lang = u.lang === "en" ? "English" : u.lang === "de" ? "Deutsch" : "Русский";
+  const head = `<div class="uh"><div class="av ${avc}">${a && a.avatar ? `<img src="${esc(a.avatar)}" alt="">` : esc((title[0] || "?").toUpperCase())}</div>
+<div><div class="nm">${esc(title)}${u.name && u.name !== title ? ` <span class="s" style="font-size:13px">${esc(u.name)}</span>` : ""}</div>
+<div class="ss">${schip(u.st)}${u.st.t !== stLine ? `<span>${esc(stLine)}</span>` : ""}${userTags2(u)}</div></div></div>`;
+  const kv = `<div class="p"><h3>Данные</h3><div class="kv">
+<span>Аккаунт</span><span>${a ? `${a.num ? "#" + a.num + " · " : ""}создан ${fmtD(a.created)} <span class="s" title="ID аккаунта" style="cursor:pointer" onclick="navigator.clipboard.writeText('${a.id}');toast('ID аккаунта скопирован')">${a.id.slice(0, 4)}…${a.id.slice(-4)} ⧉</span>${accs.length > 1 ? ` <span class="s">(аккаунтов на ПК: ${accs.length})</span>` : ""}` : '<span class="s">нет аккаунта</span>'}</span>
+<span>ID ПК</span><span class="s" style="cursor:pointer" title="Нажми, чтобы скопировать" onclick="navigator.clipboard.writeText('${u.uid}');toast('ID ПК скопирован')">${u.uid.slice(0, 4)}…${u.uid.slice(-4)} ⧉</span>
+<span>Версия</span><span>${vchip(u.version, R)}</span>
+<span>Страна / язык</span><span>${esc([u.country, u.city].filter(Boolean).join(", ") || "-")} · ${lang}</span>
+${a ? `<span>Steam</span><span>${lnk(L("steam"))}</span><span>Discord</span><span>${lnk(L("discord"))}</span>${links.filter(l => !["steam", "discord"].includes(l.p)).map(l => `<span>${esc(A_NAMES[l.p] || l.p)}</span><span>${lnk(l)}</span>`).join("")}` : ""}
+<span>Экран</span><span>${esc(u.res || "-")}${u.hz ? ", " + u.hz + " Гц" : ""}${u.mon > 1 ? ", мониторов: " + u.mon : ""}</span>
+<span>Первый запуск</span><span>${fmt(u.first)}</span><span>Последний раз</span><span>${u.st.v >= 4 ? "сейчас" : fmt(u.last) + " · " + ago(u.last, now)}</span>
+<span>Установок / запусков</span><span>${u.installs.length} / ${u.starts}</span></div></div>`;
+  const days = [];
+  for (let i = 29; i >= 0; i--) days.push(dayOf(now - i * DAY));
+  const mx = Math.max(1, ...days.map(d => rday[d] || 0));
+  const actv = `<div class="p"><h3>Активность за 30 дней <span class="s">${a ? "рейдов в день" : "дни, когда запускал"}</span></h3>
+<div class="ch" style="height:80px">${days.map(d => { const n = rday[d] || 0, on = dact.has(d); return `<div class="b" title="${d}: ${a ? "рейдов " + n : on ? "запускал" : "не запускал"}"><i style="height:${a ? Math.max(on ? 6 : 0, n / mx * 100) : on ? 100 : 0}%;${!n && on ? "background:#2E3A4E" : ""}"></i></div>`; }).join("")}</div>
+${a ? `<div class="kv" style="margin-top:12px"><span>Рейдов за 7 дн</span><span>${r7}${r7 ? ` (с другими игроками ${r7f})` : ""}</span><span>Рейдов всего</span><span>${a.raids || 0}</span>
+<span>Время в рейдах</span><span>${hm((a.raid_min || 0) * 60000)}</span><span>В Сперанце</span><span>${hm((a.sper_min || 0) * 60000)}</span>${a.arc_min ? `<span>ARC Raiders в Steam</span><span>${Math.round(a.arc_min / 60)} ч всего, ${Math.round((a.arc_2w || 0) / 60)} ч за 2 недели</span>` : ""}</div>` : ""}</div>`;
   const by = b => [b.device || b.fp_u || b.fp_m || b.fp_v ? "ПК" : "", b.ip ? "IP " + b.ip : ""].filter(Boolean).join(" и ");
-  const banHtml = u.banned ? `<div class="p banbox" style="margin-bottom:16px"><h3 style="color:#ffb3ba">⛔ ${u.banFull ? "Заблокирован полностью" : "Заблокирована обратная связь"}</h3>
-${u.bans.map(b => `<div style="margin-bottom:8px">Причина: <b>${esc(b.reason || "не указана")}</b><div class="s">${fmt(b.ts)} · по: ${esc(by(b))}${b.uid !== u.uid ? " · совпадение с блокировкой пользователя " + esc(b.nick || b.uid.slice(0, 8)) : ""}</div></div>`).join("")}
-<div class="s" style="margin:6px 0 12px">${u.banFull ? "При запуске программа покажет причину и закроется (действует в течение 5 минут у уже запущенной программы)." : "Программа работает, но отправить обратную связь нельзя."} Версии до 2.4.1 блокировку не проверяют.</div>
-<button class="btn" onclick="banAct('${u.uid}','unban')">Снять блокировку</button></div>`
-    : `<div class="p" style="margin-bottom:16px"><h3>Блокировка</h3><div class="frm">
-<label><input type="radio" name="bk" value="1" checked> Полностью - программа покажет причину и закроется</label>
-<label><input type="radio" name="bk" value="0"> Только обратная связь - таймер работает, сообщения не принимаются</label>
+  const fpN = [u.fp_u, u.fp_m, u.fp_v].filter(Boolean).length;
+  const banHtml = u.banned ? `<div class="p banbox"><h3 style="color:#ff8a8a">⛔ ${u.banFull ? "Заблокирован" : "Заблокирована обратная связь"}</h3>
+${u.bans.map(b => `<div style="margin-bottom:8px">Причина: <b>${esc(b.reason || "не указана")}</b><div class="s">${fmt(b.ts)} · по: ${esc(by(b))}${b.uid !== u.uid ? " · совпадение с блокировкой " + esc(b.nick || b.uid.slice(0, 8)) : ""}</div></div>`).join("")}
+<div class="acts"><button class="btn g" onclick="banAct('${u.uid}','unban')">${u.banFull ? "Разблокировать" : "Снять блокировку обратной связи"}</button></div></div>`
+    : `<div class="p"><h3>Блокировка</h3><div class="frm">
+<label><input type="radio" name="bk" value="1" checked> Заблокировать - программа покажет причину и закроется</label>
+<label><input type="radio" name="bk" value="0"> Блокировка обратной связи - программа работает, писать нельзя</label>
 <label><input type="checkbox" id="bip"> Также по IP${u.ip ? " (" + esc(u.ip) + ")" : ""}</label>
-<div class="warn">IP часто общий у многих абонентов (мобильный интернет) и меняется - блокируйте по IP, только если понимаете риск.</div>
-<input type="text" id="breason" maxlength="200" placeholder="Причина - ее увидит пользователь">
-<div><button class="btn ban" onclick="banAct('${u.uid}','ban')">Заблокировать</button></div>
-<div class="s">Блокировка по ПК: номер компьютера и отпечаток (${fpN ? fpN + " из 3" : "нет - версия до 2.4.1"}). Переустановка программы ее не снимает.</div></div></div>`;
-  const netHtml = `<div class="p"><h3>Сеть</h3><table>
-<tr><td class="s">IP</td><td>${esc(u.ip || "-")}</td></tr><tr><td class="s">Город</td><td>${esc([u.city, u.region].filter(Boolean).join(", ") || "-")}</td></tr>
-<tr><td class="s">Провайдер</td><td>${esc(u.org || "-")}</td></tr><tr><td class="s">Отпечаток ПК</td><td>${fpN ? fpN + " из 3 признаков" : "нет (версия до 2.4.1)"}</td></tr></table>
-${iph.length ? `<div class="lbl" style="margin-top:14px">История IP</div><table><tr><th>IP</th><th>Город</th><th>Провайдер</th><th>Последний раз</th><th>Раз</th></tr>
-${iph.map(r => `<tr><td>${esc(r.ip)}</td><td>${esc(r.city || "-")}</td><td title="${esc(r.org || "")}" style="max-width:180px;overflow:hidden;text-overflow:ellipsis">${esc(r.org || "-")}</td><td>${fmt(r.last)}</td><td>${r.n}</td></tr>`).join("")}</table>` : '<div class="s" style="margin-top:8px">IP собирается с версии сервера 2.4.1</div>'}</div>`;
-  const title = u.nick || u.name || "Пользователь без никнейма";
-  const onlineLine = u.online ? `в сети · сигнал ${ago(u.onlineAt, now)}` : u.state === "removed" ? u.status
-    : u.tracked ? `не в сети${u.stoppedAt ? " · закрыл программу " + ago(u.stoppedAt, now) : ""}` : "установлена (версия не сообщает, запущена ли программа)";
-  return page(`Lockstep - ${title}`, `<div class="sub"><a href="/stats/users?key=${k}">← ко всем пользователям</a></div>
-<h1>${esc(title)}${u.name && u.nick ? ` <span class="s" style="font-size:16px">${esc(u.name)}</span>` : ""}${userTags(u)}</h1>
-<div class="sub"><span class="st"><span class="dot ${u.state === "online" ? "on" : u.state === "removed" ? "rm" : "off"}"></span>${esc(onlineLine)}</span>
- · версия ${esc(u.version || "-")} · ${esc(u.country || "")} · ${u.lang === "en" ? "English" : u.lang === "de" ? "Deutsch" : "Русский"}</div>
-${banHtml}${u.sandbox ? '<div class="p" style="margin-bottom:16px;border-color:#5a4a1d;background:#1c1910">Похоже на автоматическую проверку антивирусом: виртуальная видеокарта/процессор и никнейм не введен. Такие записи не учитываются в цифрах на обзоре.</div>' : ""}
-<div class="g">${card("Впервые", `<span style="font-size:20px">${fmt(u.first)}</span>`, "первая установка")}${card("Последняя активность", `<span style="font-size:20px">${fmt(u.last)}</span>`, ago(u.last, now))}
-${card("Установок", u.installs.length, "включая переустановки")}${card("Запусков", u.starts, "за все время")}</div>
-<div class="two" style="margin-bottom:16px"><div class="p"><h3>Компьютер</h3><table>
-<tr><td class="s">Процессор</td><td>${esc(u.cpu || "-")}</td></tr><tr><td class="s">Видеокарта</td><td>${esc(u.gpu || "-")}</td></tr>
-<tr><td class="s">ОЗУ</td><td>${u.ram ? u.ram + " ГБ" : "-"}</td></tr><tr><td class="s">Windows</td><td>${esc(u.os || "-")}</td></tr>
-<tr><td class="s">Экран</td><td>${esc(u.res || "-")}${u.hz ? ", " + u.hz + " Гц" : ""}${u.mon > 1 ? ", мониторов: " + u.mon : ""}</td></tr>
-<tr><td class="s">Язык Windows</td><td>${esc(u.sl || "-")}</td></tr><tr><td class="s">Часовой пояс</td><td>${esc(u.tz || "-")}</td></tr>
-<tr><td class="s">Синхронизация</td><td>${u.ntp == null ? "-" : u.ntp < 0 ? "нет NTP" : "±" + u.ntp + " мс"}</td></tr></table></div>
-<div class="p"><h3>Настройки программы</h3>${u.cfg ? `<table>
-<tr><td class="s">Звуковой отсчет</td><td>${u.cfg.snd ? "включен" : "выключен"}</td></tr><tr><td class="s">Звук</td><td>${SOUNDS[u.cfg.sty] || "-"}</td></tr>
-<tr><td class="s">Секунда старта</td><td>:${String(u.cfg.tgt).padStart(2, "0")}</td></tr><tr><td class="s">Тема</td><td>${u.cfg.thm ? "светлая" : "темная"}</td></tr>
-<tr><td class="s">Компактный режим</td><td>${u.cfg.cmp ? "да" : "нет"}</td></tr><tr><td class="s">Только поверх игры</td><td>${u.cfg.game ? "да" : "нет"}</td></tr>
-<tr><td class="s">Размер оверлея</td><td>${u.cfg.scl}%</td></tr></table>` : '<div class="s">нет данных - появятся после запуска версии 2.3.3+</div>'}</div></div>
-<div class="two" style="margin-bottom:16px">${netHtml}</div>
-<div class="p" style="margin-bottom:16px;overflow-x:auto"><h3>Установки</h3><table><tr><th>#</th><th>Установил</th><th>Удалил</th><th>Версия</th><th>Запусков</th><th>Статус</th></tr>${inst}</table></div>
-${ufb.length ? `<h2>Обратная связь от пользователя</h2>${ufb.map(f => fbCard(f, k, now)).join("")}` : ""}
-<div class="p" style="overflow-x:auto"><h3>Журнал событий <span class="s">последние 500</span></h3><table><tr><th>Время</th><th>Событие</th><th>Версия</th><th>Страна</th></tr>
-${lg || '<tr><td colspan="4" class="s">журнал ведется с версии сервера 2.3.3 - более ранних событий здесь нет</td></tr>'}</table></div>`,
-    { key, tab: "users", unread: (await navCounts(db)).n });
+<div class="warn">IP часто общий у многих (мобильный интернет) и меняется - по IP только если понимаешь риск.</div>
+<input type="text" id="breason" maxlength="200" placeholder="Причина - её увидит пользователь">
+<div><button class="btn d" onclick="banAct('${u.uid}','ban')">Применить</button></div>
+<div class="s">По ПК: номер компьютера и отпечаток (${fpN ? fpN + " из 3" : "нет - версия до 2.4.1"}). Переустановка не снимает.</div></div></div>`;
+  const mxN = Math.max(1, ...mates.map(m => m.n));
+  const mHtml = `<div class="p"><h3>С кем играет <span class="s">${mates.length}</span><span class="rt s">вместе в рейдах, всё время</span></h3>${mates.length ? mates.map(m => `<div class="mate"><div class="mh" onclick="if(!event.target.closest('a'))this.parentNode.classList.toggle('op')">
+<span>${lnkU(userOf(m), k, esc(m.nick || "?"))}<div class="mbar"><i style="width:${Math.round(m.n / mxN * 100)}%"></i></div></span><span>${m.n}<span class="s">рейдов</span></span><span>${hm(m.t)}<span class="s">вместе</span></span><i>›</i></div>
+<div class="rl">${m.list.map(r => `<div class="rr"><span>${fmtD(r.s)}</span><span>${fmtT(r.s)}</span><b>${hm(r.t)}</b></div>`).join("")}${m.n > m.list.length ? `<div class="rr"><span class="s" style="grid-column:1/4">показаны последние ${m.list.length} из ${m.n}</span></div>` : ""}</div></div>`).join("")
+    : `<div class="s">${a ? "пока ни одного общего рейда с другими пользователями Lockstep" : "нет аккаунта - рейды не записываются"}</div>`}</div>`;
+  const fHtml = a ? `<div class="p"><h3>Друзья <span class="s">${friends.length}</span></h3>${friends.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px">${friends.map(f => `<span class="chip ${accOnline(f, now) ? "on" : ""}">${lnkU(userOf(f), k, esc(f.nick))}</span>`).join("")}</div>` : '<div class="s">друзей нет</div>'}</div>` : "";
+  const fbHtml = `<div class="p"><h3>Обратная связь <span class="s">${ufb.length}</span></h3>${ufb.length ? ufb.slice(0, 10).map(f => `<div class="ft"><a href="/stats/fb?key=${k}&v=${f.status === 3 ? "done" : "inbox"}#fb${f.rid}" title="${esc(f.body || "")}">${esc(f.subject || "(без темы)")}</a><span class="pill s${f.status || 0}">${FB_ST[f.status || 0]}</span></div>`).join("") : '<div class="s">не писал</div>'}</div>`;
+  const pc = `<div class="p"><h3>Компьютер и настройки</h3><div class="kv">
+<span>Процессор</span><span>${esc(u.cpu || "-")}</span><span>Видеокарта</span><span>${esc(u.gpu || "-")}</span><span>ОЗУ</span><span>${u.ram ? u.ram + " ГБ" : "-"}</span><span>Windows</span><span>${esc(u.os || "-")}</span>
+<span>Язык Windows</span><span>${esc(u.sl || "-")}</span><span>Часовой пояс</span><span>${esc(u.tz || "-")}</span><span>Синхронизация</span><span>${u.ntp == null ? "-" : u.ntp < 0 ? "нет NTP" : "±" + u.ntp + " мс"}</span>
+${u.cfg ? `<span>Звук</span><span>${u.cfg.snd ? esc(SOUNDS[u.cfg.sty] || "вкл") : "выключен"}</span><span>Секунда старта</span><span>:${String(u.cfg.tgt).padStart(2, "0")}</span><span>Тема</span><span>${u.cfg.thm ? "светлая" : "тёмная"}</span><span>Размер оверлея</span><span>${u.cfg.scl}%</span><span>Только поверх игры</span><span>${u.cfg.game ? "да" : "нет"}</span>` : ""}</div></div>`;
+  const net = `<div class="p"><h3>Сеть</h3><div class="kv"><span>IP</span><span>${esc(u.ip || "-")}</span><span>Город</span><span>${esc([u.city, u.region].filter(Boolean).join(", ") || "-")}</span><span>Провайдер</span><span>${esc(u.org || "-")}</span></div>
+${iph.length > 1 ? `<div class="lbl">История IP</div><div style="overflow-x:auto"><table><tr><th>IP</th><th>Город</th><th>Последний раз</th><th>Раз</th></tr>${iph.map(r => `<tr><td>${esc(r.ip)}</td><td>${esc(r.city || "-")}</td><td>${fmt(r.last)}</td><td>${r.n}</td></tr>`).join("")}</table></div>` : ""}</div>`;
+  const inst = rows.map((r, i) => `<tr class="${r.uninstalled_at ? "off" : ""}"><td>${i + 1}</td><td>${fmt(r.first_seen)}</td><td>${r.uninstalled_at ? fmt(r.uninstalled_at) : "-"}</td><td>${esc(r.version || "")}</td><td>${r.starts || 0}</td></tr>`).join("");
+  const lg = log.map(e => `<tr><td>${fmt(e.ts)}</td><td><span class="tag ${e.ev}">${EV_RU[e.ev] || e.ev}</span></td><td>${esc(e.version || "")}</td><td>${esc(e.country || "")}</td></tr>`).join("");
+  const hist = `<div class="p"><details><summary style="cursor:pointer;font-weight:600">Установки и журнал событий <span class="s">${rows.length} уст., ${log.length} событий</span></summary>
+<div style="overflow-x:auto;margin-top:10px"><table><tr><th>#</th><th>Установил</th><th>Удалил</th><th>Версия</th><th>Запусков</th></tr>${inst}</table></div>
+<div style="overflow-x:auto;margin-top:12px"><table><tr><th>Время</th><th>Событие</th><th>Версия</th><th>Страна</th></tr>${lg || '<tr><td colspan="4" class="s">нет событий</td></tr>'}</table></div></details></div>`;
+  const vm = u.sandbox ? '<div class="p" style="border-color:#6b5520">Похоже на автоматическую проверку антивирусом: виртуальная видеокарта/процессор и нет ника. В цифрах сводки не учитывается.</div>' : "";
+  const html = `${head}${vm}<div class="dcols"><div>${kv}${actv}${banHtml}${pc}${net}</div><div>${mHtml}${fHtml}${fbHtml}${hist}</div></div>`;
+  await alog(db, req, "card", u.uid, title, 60000);
+  if (frag) return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  const nc = await navCounts(db);
+  return page(`Lockstep - ${title}`, `<div class="sub"><a href="/stats/users?key=${k}">← все пользователи</a></div>${html}`, { key, unread: nc.n, bans: nc.b, tab: "users" });
 }
 
 // --- обратная связь: карточка и управление ---
@@ -588,6 +850,7 @@ async function handleFbPage(req, env) {
   if (!authed(url, env)) return new Response("Not found", { status: 404 });
   const db = env.DB;
   await ensureSchema(db);
+  await alog(db, req, "view", "/stats/fb" + (url.searchParams.get("v") ? "?v=" + url.searchParams.get("v") : ""), "", 60000);
   const now = Date.now();
   const view = FB_VIEWS[url.searchParams.get("v")] ? url.searchParams.get("v") : "inbox";
   const cat = url.searchParams.get("c"), q = (url.searchParams.get("q") || "").trim().slice(0, 80), sort = url.searchParams.get("s") === "old" ? "ASC" : "DESC";
@@ -623,7 +886,7 @@ ${cat !== null ? `<input type="hidden" name="c" value="${esc(cat)}">` : ""}<inpu
 <button class="btn">Найти</button>${q ? `<a href="${link({ q: null })}">сбросить</a>` : ""}<span style="flex:1"></span>
 <div class="seg"><a class="${sort === "DESC" ? "on" : ""}" href="${link({ s: null })}">Сначала новые</a><a class="${sort === "ASC" ? "on" : ""}" href="${link({ s: "old" })}">Сначала старые</a></div></form>
 ${rows.length ? rows.map(f => fbCard(f, k, now)).join("") : `<div class="p empty">${emptyText}${q || cat !== null ? " (с учетом фильтра)" : ""}</div>`}`,
-    { key, tab: "fb", unread: counts.new, view });
+    { key, tab: "fb", unread: counts.new, bans: (await navCounts(db)).b, view });
 }
 
 // POST /stats/fb/act?key=...  {rid, a, view, note}
@@ -641,6 +904,11 @@ async function handleFbAct(req, env) {
     delete: ["deleted_at = ?2", "Перемещено в корзину"], restore: ["deleted_at = NULL", "Восстановлено"], note: ["note = ?2", "Заметка сохранена"],
   };
   let msg = "Готово";
+  if (a === "readall" || a === "emptytrash") await alog(db, req, "fb:" + a, "", "");
+  else if (Number.isInteger(rid)) {
+    const f0 = await db.prepare(`SELECT nick, subject FROM feedback WHERE rowid = ?1`).bind(rid).first();
+    await alog(db, req, "fb:" + a, "#" + rid, f0 ? `${f0.subject || "(без темы)"} · от ${f0.nick || "?"}` + (a === "note" ? " · " + String(b.note || "").slice(0, 200) : "") : "");
+  }
   if (a === "readall") {
     await db.prepare(`UPDATE feedback SET status = 1 WHERE status = 0 AND deleted_at IS NULL`).run();
     msg = "Все отмечены прочитанными";
@@ -768,6 +1036,8 @@ async function handleFbFile(req, env) {
   const fid = String(url.searchParams.get("f") || "");
   if (!/^[0-9a-f]{32}$/.test(fid)) return new Response("Not found", { status: 404 });
   const db = env.DB;
+  await ensureSchema(db);
+  await alog(db, req, "file", fid, "", 60000);
   await ensureFbFiles(db);
   const r = await db.prepare(`SELECT * FROM fb_files WHERE fid = ?1`).bind(fid).first();
   const o = r && await env.FILES.get("fb/" + fid);
@@ -872,46 +1142,204 @@ async function steamLocation(cc, state, city) {
 }
 
 // POST /stats/ban?key=...  {u, a: "ban"|"unban", full, ip, reason}
+async function handleBansPage(req, env) {
+  const c = await adminCtx(req, env);
+  if (!c) return new Response("Not found", { status: 404 });
+  const { users, k, now, R, db } = c;
+  const list = users.filter(u => u.banned).sort((a, b) => (b.bans[0].ts || 0) - (a.bans[0].ts || 0));
+  const aps = (await db.prepare(`SELECT uid, install, status FROM feedback WHERE subject LIKE '[Обжалование блокировки]%' AND deleted_at IS NULL`).all()).results || [];
+  for (const u of list) {
+    const ids = new Set([u.uid, ...u.installs.map(r => r.id)]);
+    const mine = aps.filter(f => ids.has(f.uid) || ids.has(f.install));
+    u.ap = mine.length; u.apNew = mine.filter(f => (f.status || 0) === 0).length;
+  }
+  const nf = list.filter(u => u.banFull).length, nb = list.length - nf, waiting = list.reduce((s, u) => s + u.apNew, 0);
+  const tr = list.map(u => {
+    const b = u.bans.find(x => x.full) || u.bans[0];
+    return `<tr class="lnk" data-u data-uid="${u.uid}" data-f="${u.banFull ? "full" : "fb"}" data-s="${esc(((u.nick || "") + " " + (b.reason || "") + " " + u.uid).toLowerCase())}">
+<td class="ck"><input type="checkbox" class="uck" value="${u.uid}"></td><td class="nk">${lnkU(u.uid, k, esc(u.nick || (u.acc && u.acc.nick) || "-"))}</td>
+<td data-v="${u.banFull ? 1 : 0}"><span class="chip ban">${u.banFull ? "заблокирован" : "обратная связь заблокирована"}</span></td>
+<td data-l="Причина" style="white-space:normal;min-width:160px">${esc(b.reason || "не указана")}</td><td data-l="С" data-v="${b.ts || 0}">${fmt(b.ts)}</td>
+<td data-l="Обжалования" data-v="${u.ap}">${u.ap ? u.ap + (u.apNew ? ` · <span class="wa">ждёт ответа</span>` : "") : "-"}</td><td data-l="Страна">${esc(u.country || "-")}</td><td data-l="Версия" data-v="${verNum(u.version)}">${vchip(u.version, R)}</td></tr>`;
+  }).join("");
+  const b = (f, l, n, on) => `<button class="${on ? "on" : ""}" onclick="bf('${f}',this)">${l}<em>${n}</em></button>`;
+  return page("Lockstep - блокировки", `<div class="hd"><h1>Блокировки</h1><span class="s">активных: ${list.length}${waiting ? ` · обжалований ждут ответа: <span class="wa">${waiting}</span> · <a href="/stats/fb?key=${k}&q=${encodeURIComponent("[Обжалование")}">открыть</a>` : ""}</span></div>
+<div class="p"><h3>Список<span class="rt seg" id="bfl">${b("all", "все", list.length, 1)}${b("full", "заблокированы", nf)}${b("fb", "заблокирована обратная связь", nb)}</span></h3>
+<div class="tools"><input class="q" id="bq" placeholder="Ник, причина, ID ПК" oninput="bfApply()"></div>
+${bulkBar("bans")}<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall"></th><th>Ник</th><th>Что заблокировано</th><th>Причина</th><th>С</th><th>Обжалования</th><th>Страна</th><th>Версия</th></tr>
+${tr || '<tr><td colspan="8" class="empty">заблокированных нет</td></tr>'}</table></div></div>`, { ...c.nav, tab: "bans" });
+}
+
+async function handleRaids(req, env) {
+  const c = await adminCtx(req, env);
+  if (!c) return new Response("Not found", { status: 404 });
+  const { users, accs, now, k, db } = c;
+  const real = users.filter(u => !u.sandbox), active = real.filter(u => u.active);
+  const on = accs.filter(a => accOnline(a, now)), game = on.filter(a => a.game);
+  const raid = game.filter(a => a.loc === 2), sper = game.filter(a => a.loc === 1), poly = game.filter(a => a.loc === 3);
+  const grp = Object.values(raid.reduce((m, a) => ((m[a.raid || a.id] ||= []).push(a), m), {})).sort((a, b) => b.length - a.length);
+  const uOf = a => a.device || a.uid || "";
+  const nm = a => lnkU(uOf(a), k, esc(a.nick));
+  const r24 = (await db.prepare(`SELECT acc, raid, start, end FROM acc_raids WHERE start >= ?1`).bind(now - DAY).all()).results || [];
+  const byRaid = r24.reduce((m, r) => ((m[r.raid] ||= new Set()).add(r.acc), m), {});
+  const durs = r24.map(r => Math.min(r.end || now, r.start + RAID_CAP) - r.start).filter(x => x > 60000);
+  const avg = durs.length ? Math.round(durs.reduce((a, b) => a + b, 0) / durs.length / 60000) : 0;
+  const top7 = [...accs].filter(a => a.r7).sort((a, b) => b.r7 - a.r7).slice(0, 10);
+  const prov = p => accs.filter(a => a.lk.some(l => l.p === p)).length;
+  const withFr = accs.filter(a => a.fr > 0).length, frAvg = withFr ? (accs.reduce((s, a) => s + a.fr, 0) / withFr).toFixed(1) : "-";
+  const a7 = accs.filter(a => now - (a.seen || 0) < 7 * DAY).length;
+  const cnt = f => countBy(active, f);
+  const P = (t, inner, s = "") => `<div class="p"><h3>${t}${s ? ` <span class="s">${s}</span>` : ""}</h3>${inner}</div>`;
+  const ft = (l, v) => `<div class="ft"><span>${l}</span><b>${v}</b></div>`;
+  return page("Lockstep - рейды и функции", `<div class="hd"><h1>Рейды и функции</h1><span class="s">аккаунтов: ${accs.length}, активны за 7 дн: ${a7}</span></div>
+<div class="g"><div class="c hl"><div class="t"><span class="dot on"></span>В сети с аккаунтом</div><div class="v">${on.length}</div><div class="s">в игре: ${game.length}</div></div>
+<div class="c"><div class="t"><span class="dot raid"></span>В рейде</div><div class="v">${raid.length}</div><div class="s">групп: ${grp.filter(g => g.length > 1).length}</div></div>
+<div class="c"><div class="t">В Сперанце</div><div class="v">${sper.length}</div><div class="s">на полигоне: ${poly.length}</div></div>
+<div class="c"><div class="t">Нокнуты сейчас</div><div class="v">${raid.filter(a => a.down).length}</div><div class="s">ХП видно у ${raid.filter(a => a.hp != null).length} из ${raid.length}</div></div>
+<div class="c"><div class="t">Рейдов за 24 ч</div><div class="v">${r24.length}</div><div class="s">средний ${avg ? avg + " мин" : "-"}</div></div></div>
+<div class="row2"><div class="p"><h3>Сейчас в рейде</h3>${grp.length ? grp.map(g => `<div class="ft"><span>${g.map(nm).join(", ")}</span><b>${g.length > 1 ? "вместе · " : ""}${Math.max(1, Math.round((now - Math.min(...g.map(a => a.raid_at || now))) / 60000))} мин</b></div>`).join("") : '<div class="s">сейчас никого в рейде</div>'}
+${sper.length ? `<div class="lbl">В Сперанце</div><div style="display:flex;flex-wrap:wrap;gap:6px">${sper.map(a => `<span class="chip on">${nm(a)}</span>`).join("")}</div>` : ""}</div>
+${P("Больше всех рейдов за 7 дн", top7.length ? top7.map(a => ft(nm(a), a.r7)).join("") : '<div class="s">пока нет</div>')}</div>
+<div class="row3">${P("Аккаунты", ft("Steam", pctOf(prov("steam"), accs.length)) + ft("Discord", pctOf(prov("discord"), accs.length)) + ft("Telegram", pctOf(prov("telegram"), accs.length)) + ft("Twitch / YouTube", prov("twitch") + " / " + prov("youtube")) + ft("Есть друзья", pctOf(withFr, accs.length)) + ft("Друзей в среднем", frAvg))}
+${P("Рейды за 24 ч", ft("Всего", r24.length) + ft("Вместе с другими", pctOf(r24.filter(r => byRaid[r.raid].size > 1).length, r24.length)) + ft("Игроков", new Set(r24.map(r => r.acc)).size) + ft("Средняя длительность", avg ? avg + " мин" : "-"))}
+${P("Настройки программы", barList(cnt(u => !u.cfg ? null : u.cfg.snd ? "звук включен" : "звук выключен")) + barList(cnt(u => !u.cfg ? null : u.cfg.game ? "только поверх игры" : "всегда поверх")) + barList(cnt(u => !u.cfg ? null : u.cfg.thm ? "светлая тема" : "тёмная тема")), "у кого установлена")}</div>
+<h2>Железо и система <span class="s">у кого установлена</span></h2>
+<div class="two">${P("Видеокарты", barList(cnt(u => u.gpu || null), { max: 10 }))}${P("Процессоры", barList(cnt(u => u.cpu || null), { max: 10 }))}
+${P("Разрешение экрана", barList(cnt(u => u.res || null)))}${P("Частота экрана", barList(cnt(u => u.hz ? u.hz + " Гц" : null)))}
+${P("Оперативная память", barList(cnt(u => u.ram ? u.ram + " ГБ" : null)))}${P("Windows", barList(cnt(u => u.os || null)))}
+${P("Язык программы", barList(cnt(u => u.lang === "en" ? "English" : u.lang === "de" ? "Deutsch" : "Русский")))}${P("Звук отсчёта", barList(cnt(u => !u.cfg ? null : SOUNDS[u.cfg.sty] || "?")))}
+${P("Секунда старта", barList(cnt(u => !u.cfg ? null : ":" + String(u.cfg.tgt).padStart(2, "0"))))}${P("Точность синхронизации", barList(cnt(u => u.ntp == null ? null : u.ntp < 0 ? "нет NTP" : u.ntp <= 20 ? "до 20 мс" : u.ntp <= 50 ? "20-50 мс" : "больше 50 мс")))}</div>`, { ...c.nav, tab: "raids" });
+}
+
+async function handleAccAdmin(req, env, url) {
+  const c = await adminCtx(req, env);
+  if (!c) return new Response("Not found", { status: 404 });
+  const { accs, users, now, k, R } = c;
+  const uByKey = new Map();
+  for (const u of users) for (const x of [u.uid, ...u.installs.map(r => r.id), ...u.installs.map(r => r.device)]) if (x) uByKey.set(x, u);
+  const list = [...accs].sort((a, b) => (b.seen || 0) - (a.seen || 0));
+  const tr = list.map(a => {
+    const u = uByKey.get(a.device) || uByKey.get(a.uid);
+    const st = u ? u.st : accOnline(a, now) ? { c: "on", t: "в сети", v: 4 } : { c: "", t: "не в сети", v: 2 };
+    return `<tr class="lnk" data-u ${u ? `data-uid="${u.uid}"` : ""} data-f="" data-s="${esc((a.nick + " " + a.lk.map(l => l.name).join(" ") + " " + (a.num || "")).toLowerCase())}">
+<td class="nk">${a.num ? `<span class="s">#${a.num}</span> ` : ""}${u ? lnkU(u.uid, k, esc(a.nick)) : esc(a.nick)}</td><td data-v="${st.v}">${schip(st)}</td>
+<td data-l="Привязки" style="white-space:normal">${a.lk.map(l => `<span class="tag">${esc(A_NAMES[l.p] || l.p)}</span>`).join(" ") || "-"}</td><td data-l="Друзей" data-v="${a.fr}">${a.fr}</td>
+<td data-l="Рейдов 7 дн" data-v="${a.r7}">${a.r7}</td><td data-l="Версия" data-v="${verNum(a.ver)}">${vchip(a.ver, R)}</td><td data-l="Создан" data-v="${a.created || 0}">${fmt(a.created)}</td><td data-l="Был" data-v="${a.seen || 0}">${st.v >= 4 ? "сейчас" : ago(a.seen, now)}</td></tr>`;
+  }).join("");
+  return page("Lockstep - аккаунты", `<div class="hd"><h1>Аккаунты</h1><span class="s">всего: ${accs.length} · показано: <span id="ushown">${accs.length}</span></span></div>
+<div class="tools"><input class="q" id="uq" placeholder="Ник, номер, Steam, Discord" oninput="filterUsers()"></div>
+<div class="p" style="padding:6px 8px;overflow-x:auto"><table class="srt cards"><tr><th>Ник</th><th>Статус</th><th>Привязки</th><th>Друзей</th><th>Рейдов 7 дн</th><th>Версия</th><th>Создан</th><th>Последний раз</th></tr>
+${tr || '<tr><td colspan="8" class="empty">аккаунтов нет</td></tr>'}</table></div>`, { ...c.nav, tab: "acc" });
+}
+
 async function handleBan(req, env) {
   const url = new URL(req.url);
   if (!authed(url, env)) return new Response("Not found", { status: 404 });
   let b;
   try { b = await req.json(); } catch { return new Response("bad json", { status: 400 }); }
-  const uid = String(b.u || "");
-  if (!HEX.test(uid)) return new Response("bad data", { status: 400 });
+  const uids = (Array.isArray(b.us) ? b.us : [b.u]).map(String).filter(x => HEX.test(x)).slice(0, 500);
+  if (!uids.length) return new Response("bad data", { status: 400 });
   const db = env.DB;
   await ensureSchema(db);
   const now = Date.now();
   const { users } = await loadUsers(db, now);
-  const u = users.find(x => x.uid === uid);
-  if (!u) return new Response("Not found", { status: 404 });
+  const st = [], logs = [];
+  let done = 0;
   if (b.a === "unban") {
-    // свои блокировки - удалить; чужая блокировка, совпавшая только по общему IP, - снять с нее IP (сама она остается)
-    const ids = new Set(u.installs.map(r => r.id).concat([uid]));
-    const devs = new Set(u.installs.map(r => r.device).filter(Boolean));
-    const fps = new Set(u.installs.flatMap(r => [r.fp_u, r.fp_m, r.fp_v]).filter(Boolean));
-    const st = [];
-    for (const x of u.bans) {
-      const own = ids.has(x.uid) || (x.device && devs.has(x.device)) || [x.fp_u, x.fp_m, x.fp_v].some(f => f && fps.has(f));
-      st.push(own ? db.prepare(`DELETE FROM bans WHERE rid = ?1`).bind(x.rid) : db.prepare(`UPDATE bans SET ip = NULL WHERE rid = ?1`).bind(x.rid));
+    // kind: "fb" - снять только блокировку обратной связи; иначе - все блокировки пользователя.
+    // Свои блокировки удаляются; чужая, совпавшая только по общему IP, - с нее снимается IP (сама остается)
+    for (const uid of uids) {
+      const u = users.find(x => x.uid === uid);
+      if (!u) continue;
+      const ids = new Set(u.installs.map(r => r.id).concat([uid]));
+      const devs = new Set(u.installs.map(r => r.device).filter(Boolean));
+      const fps = new Set(u.installs.flatMap(r => [r.fp_u, r.fp_m, r.fp_v]).filter(Boolean));
+      const mine = u.bans.filter(x => b.kind !== "fb" || !x.full);
+      if (mine.length) { done++; logs.push([b.kind === "fb" ? "unbanfb" : "unban", uid, (u.nick || "?") + " · " + mine.map(x => x.reason || "без причины").join(", ")]); }
+      for (const x of mine) {
+        const own = ids.has(x.uid) || (x.device && devs.has(x.device)) || [x.fp_u, x.fp_m, x.fp_v].some(f => f && fps.has(f));
+        st.push(own ? db.prepare(`DELETE FROM bans WHERE rid = ?1`).bind(x.rid) : db.prepare(`UPDATE bans SET ip = NULL WHERE rid = ?1`).bind(x.rid));
+      }
     }
-    if (st.length) await db.batch(st);
-    return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } });
-  }
-  if (b.a !== "ban") return new Response("bad data", { status: 400 });
-  const reason = String(b.reason || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
-  const latest = [...u.installs].sort((x, y) => (y.last_seen || 0) - (x.last_seen || 0));
-  const pick = f => (latest.find(r => r[f]) || {})[f] || null;
-  const st = [];
-  // одна строка на каждую установку без номера компьютера (старые версии) + основная строка с ПК и отпечатком
-  st.push(db.prepare(`INSERT INTO bans (uid, nick, device, fp_u, fp_m, fp_v, ip, full, reason, ts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
-    .bind(uid, u.nick || null, pick("device"), pick("fp_u"), pick("fp_m"), pick("fp_v"), b.ip ? u.ip || null : null, b.full ? 1 : 0, reason, now));
-  for (const r of u.installs) if (!r.device && r.id !== uid)
-    st.push(db.prepare(`INSERT INTO bans (uid, nick, full, reason, ts) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(r.id, u.nick || null, b.full ? 1 : 0, reason, now));
-  await db.batch(st);
-  return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } });
+  } else if (b.a === "ban") {
+    const reason = String(b.reason || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
+    for (const uid of uids) {
+      const u = users.find(x => x.uid === uid);
+      if (!u || (u.banFull && b.full) || (u.banned && !b.full)) continue;  // уже заблокирован так же или строже
+      const latest = [...u.installs].sort((x, y) => (y.last_seen || 0) - (x.last_seen || 0));
+      const pick = f => (latest.find(r => r[f]) || {})[f] || null;
+      // одна строка на каждую установку без номера компьютера (старые версии) + основная строка с ПК и отпечатком
+      st.push(db.prepare(`INSERT INTO bans (uid, nick, device, fp_u, fp_m, fp_v, ip, full, reason, ts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
+        .bind(uid, u.nick || null, pick("device"), pick("fp_u"), pick("fp_m"), pick("fp_v"), b.ip ? u.ip || null : null, b.full ? 1 : 0, reason, now));
+      for (const r of u.installs) if (!r.device && r.id !== uid)
+        st.push(db.prepare(`INSERT INTO bans (uid, nick, full, reason, ts) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(r.id, u.nick || null, b.full ? 1 : 0, reason, now));
+      done++;
+      logs.push([b.full ? "ban" : "fbban", uid, (u.nick || "?") + " · " + (reason || "без причины") + (b.ip ? " · и по IP" : "")]);
+    }
+  } else return new Response("bad data", { status: 400 });
+  if (st.length) await db.batch(st);
+  for (const [a, t, d] of logs.slice(0, 100)) await alog(db, req, a, t, d);
+  return new Response(JSON.stringify({ ok: true, n: done }), { headers: { "content-type": "application/json" } });
 }
 
+// ===== журнал панели: кто и что делал в админке =====
+const ALOG_DAYS = 180;
+const ALOG_PAGES = { "/stats": "Сводка", "/stats/users": "Пользователи", "/stats/raids": "Рейды и функции", "/stats/fb": "Обратная связь", "/stats/acc": "Аккаунты",
+  "/stats/bans": "Блокировки", "/stats/log": "Журнал", "/stats/u": "Карточка пользователя", "/stats/file": "Вложение" };
+const ALOG_QS = { "f=online": "в сети", "f=old": "старые версии", "v=done": "Решено", "v=new": "Новые", "v=fav": "Избранное", "v=progress": "В работе", "v=trash": "Корзина", "v=inbox": "Входящие" };
+const ALOG_RU = { view: "открыл страницу", card: "открыл карточку", ban: "заблокировал", fbban: "заблокировал обратную связь", unban: "разблокировал",
+  unbanfb: "снял блокировку обратной связи", csv: "выгрузил CSV", file: "открыл вложение", badkey: "неверный ключ",
+  "fb:read": "ОС: прочитано", "fb:unread": "ОС: новое", "fb:progress": "ОС: в работу", "fb:done": "ОС: решено", "fb:fav": "ОС: в избранное", "fb:unfav": "ОС: из избранного",
+  "fb:delete": "ОС: в корзину", "fb:restore": "ОС: восстановлено", "fb:note": "ОС: заметка", "fb:purge": "ОС: удалено навсегда", "fb:readall": "ОС: всё прочитано", "fb:emptytrash": "ОС: корзина очищена" };
+const ALOG_KIND = a => a === "view" || a === "card" || a === "file" ? "view" : a === "badkey" ? "bad" : "act";
+async function alog(db, req, act, target = "", detail = "", throttleMs = 0) {
+  try {
+    const ip = req.headers.get("cf-connecting-ip") || "", cf = req.cf || {};
+    if (throttleMs) {
+      const r = await db.prepare(`SELECT 1 FROM admin_log WHERE ip = ?1 AND act = ?2 AND target = ?3 AND ts > ?4 LIMIT 1`).bind(ip, act, target, Date.now() - throttleMs).first();
+      if (r) return;
+    }
+    await db.prepare(`INSERT INTO admin_log (ts, who, ip, cc, city, ua, act, target, detail) VALUES (?1, ?9, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`)
+      .bind(Date.now(), ip, cf.country || "", cf.city || "", String(req.headers.get("user-agent") || "").slice(0, 300), act, String(target).slice(0, 200), String(detail).slice(0, 500), act === "badkey" ? "" : "владелец").run();
+  } catch (e) { /* журнал не должен ломать панель */ }
+}
+function uaShort(ua) {
+  const os = /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "?";
+  const br = /Edg\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /YaBrowser/.test(ua) ? "Яндекс" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  return os + (br ? " · " + br : "");
+}
+async function handleLogPage(req, env) {
+  const c = await adminCtx(req, env);
+  if (!c) return new Response("Not found", { status: 404 });
+  const { db, k, now } = c;
+  if (Math.random() < 0.05) await db.prepare(`DELETE FROM admin_log WHERE ts < ?1`).bind(now - ALOG_DAYS * DAY).run();
+  const rows = (await db.prepare(`SELECT * FROM admin_log ORDER BY ts DESC LIMIT 1000`).all()).results || [];
+  const n = f => rows.filter(r => ALOG_KIND(r.act) === f).length;
+  const ips = [...new Set(rows.filter(r => ALOG_KIND(r.act) !== "bad").map(r => r.ip))];
+  const tr = rows.map(r => {
+    const kd = ALOG_KIND(r.act);
+    if (r.act === "view" || r.act === "badkey") { const [pa, qs] = String(r.target || "").split("?"); r.target = (ALOG_PAGES[pa] || pa) + (qs ? " · " + (ALOG_QS[qs] || qs) : ""); }
+    const tgt = HEX.test(r.target || "") ? lnkU(r.target, k, esc(r.detail.split(" · ")[0] || r.target.slice(0, 8))) : esc(r.target || "");
+    const det = HEX.test(r.target || "") ? r.detail.split(" · ").slice(1).join(" · ") : r.detail;
+    return `<tr data-u data-f="${kd}" data-s="${esc((r.act + " " + (ALOG_RU[r.act] || "") + " " + r.target + " " + r.detail + " " + r.ip + " " + r.city).toLowerCase())}">
+<td data-v="${r.ts}">${fmt(r.ts)}</td><td class="nk"><span class="chip ${kd === "bad" ? "ban" : kd === "act" ? "vl" : ""}">${esc(ALOG_RU[r.act] || r.act)}</span></td>
+<td data-l="Что" style="white-space:normal;min-width:140px">${tgt}${det ? ` <span class="s">${esc(det)}</span>` : ""}</td>
+<td data-l="Откуда" title="${esc(r.ua)}">${esc(r.ip)} <span class="s">${esc([r.city, r.cc].filter(Boolean).join(", "))}</span></td><td data-l="Устройство">${esc(uaShort(r.ua || ""))}</td></tr>`;
+  }).join("");
+  const b = (f, l, cnt, on) => `<button class="${on ? "on" : ""}" onclick="uf('${f}',this)">${l}<em>${cnt}</em></button>`;
+  return page("Lockstep - журнал", `<div class="hd"><h1>Журнал панели</h1><span class="s">последние ${rows.length} записей, хранятся ${ALOG_DAYS} дней · входили с ${ips.length} IP</span></div>
+<div class="tools"><div class="seg" id="ufl">${b("all", "Всё", rows.length, 1)}${b("act", "Действия", n("act"))}${b("view", "Просмотры", n("view"))}${b("bad", "Неверный ключ", n("bad"))}</div>
+<input class="q" id="uq" placeholder="Поиск: действие, ник, IP, город" oninput="filterUsers()"><span class="s">показано: <span id="ushown">${rows.length}</span></span></div>
+<div class="p" style="padding:6px 8px;overflow-x:auto"><table class="srt cards"><tr><th>Время</th><th>Действие</th><th>Что</th><th>Откуда</th><th>Устройство</th></tr>
+${tr || '<tr><td colspan="5" class="empty">записей пока нет</td></tr>'}</table></div>`, { ...c.nav, tab: "log" });
+}
+async function handleLogPost(req, env) {
+  const url = new URL(req.url);
+  if (!authed(url, env)) return new Response("Not found", { status: 404 });
+  const b = await readJson(req);
+  if (b.act === "csv") await alog(env.DB, req, "csv", String(b.what || "").slice(0, 40), `${b.n | 0} строк`);
+  return new Response("{}", { headers: { "content-type": "application/json" } });
+}
 
 // ================= Аккаунты и друзья (тестовая версия) =================
 // Вход: через Steam (OpenID) или Discord (OAuth). Паролей нет.
@@ -980,9 +1408,21 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
+  // порядковый номер аккаунта (#1, #2, ...): выдается один раз и не меняется; номер удаленного аккаунта больше не выдается.
+  // Аккаунтам без номера (созданным до появления номеров) - по дате создания, после самого большого номера
+  const noNum = (await db.prepare(`SELECT id FROM acc WHERE num IS NULL ORDER BY created, id`).all()).results || [];
+  if (noNum.length) {
+    const mx = ((await db.prepare(`SELECT MAX(num) m FROM acc`).first()) || {}).m || 0;
+    for (let i = 0; i < noNum.length; i += 50)
+      await db.batch(noNum.slice(i, i + 50).map((r, j) => db.prepare(`UPDATE acc SET num = ?1 WHERE id = ?2 AND num IS NULL`).bind(mx + i + j + 1, r.id)));
+  }
+  try { await db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS acc_num ON acc (num)`).run(); } catch {}
+  // счетчик номеров: только растет, поэтому номер удаленного аккаунта не достанется новому
+  await db.prepare(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER)`).run();
+  await db.prepare(`INSERT OR IGNORE INTO meta (k, v) VALUES ('accnum', (SELECT COALESCE(MAX(num), 0) FROM acc))`).run();
   accReady = true;
 }
 
@@ -1169,7 +1609,8 @@ async function finishLink(db, pd, provider, ext, name, avatar = "") {
     const own = pd.nick && !nickError(pd.nick) ? pd.nick : "";
     const want = own || nickFromSteam(name) || "";
     const nick = await freeNick(db, want);
-    st.push(db.prepare(`INSERT INTO acc (id, nick, nick_lc, created, seen, device, uid, avatar, av_at) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7, ?8)`)
+    st.push(db.prepare(`UPDATE meta SET v = MAX(v, (SELECT COALESCE(MAX(num), 0) FROM acc)) + 1 WHERE k = 'accnum'`));
+    st.push(db.prepare(`INSERT INTO acc (id, nick, nick_lc, created, seen, device, uid, avatar, av_at, num) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7, ?8, (SELECT v FROM meta WHERE k = 'accnum'))`)
       .bind(accId, nick, nick.toLowerCase(), now, pd.device || null, pd.uid || null, avatar || null, avatar ? now : null));
     st.push(db.prepare(`INSERT INTO acc_links (provider, ext_id, acc, name, ts) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(provider, ext, accId, clean(name, 64), now));
   }
@@ -1734,27 +2175,16 @@ async function handleAccounts(req, env, url) {
 }
 
 // GET /stats/acc?key=... - аккаунты (тест): ник, привязки, друзья, когда был в сети
-async function handleAccAdmin(req, env, url) {
-  if (!authed(url, env)) return new Response("forbidden", { status: 403 });
-  const db = env.DB;
-  await ensureAcc(db);
-  const rows = ((await db.prepare(`SELECT a.id, a.nick, a.created, a.seen, a.game, a.raid, a.ver,
-      (SELECT group_concat(provider || ':' || COALESCE(name, ''), ', ') FROM acc_links l WHERE l.acc = a.id) links,
-      (SELECT COUNT(*) FROM acc_friends f WHERE (f.a = a.id OR f.b = a.id) AND f.status = 1) fr
-      FROM acc a ORDER BY a.seen DESC LIMIT 500`).all()).results) || [];
-  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const t = ts => ts ? new Date(ts).toISOString().replace("T", " ").slice(0, 16) : "";
-  const now = Date.now();
-  const tr = rows.map(r => `<tr><td>${esc(r.nick)}</td><td>${esc(r.links)}</td><td>${r.fr}</td><td>${now - (r.seen || 0) < A_ONLINE_MS ? (r.game ? "в игре" : "в сети") : t(r.seen)}</td><td>${r.raid ? esc(r.raid.slice(0, 8)) : ""}</td><td>${esc(r.ver)}</td><td>${t(r.created)}</td></tr>`).join("");
-  return new Response(`<!doctype html><meta charset="utf-8"><title>Аккаунты</title><style>body{font:14px system-ui;background:#11151c;color:#e8edf4;padding:20px}table{border-collapse:collapse}td,th{border-bottom:1px solid #2a3340;padding:6px 10px;text-align:left}th{color:#9aa6b6}</style>
-<h2>Аккаунты: ${rows.length}</h2><table><tr><th>Ник</th><th>Привязки</th><th>Друзей</th><th>В сети</th><th>Рейд</th><th>Версия</th><th>Создан (UTC)</th></tr>${tr}</table>`,
-    { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
-}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
       if (url.pathname.startsWith("/a/")) return await handleAccounts(req, env, url);
+      if (url.pathname.startsWith("/stats") && url.searchParams.has("key") && !authed(url, env)) {  // чужой ключ - в журнал (сам ключ не пишем)
+        await ensureSchema(env.DB);
+        await alog(env.DB, req, "badkey", url.pathname, "", 10 * 60000);
+        return new Response("Not found", { status: 404 });
+      }
       if (req.method === "POST" && url.pathname === "/e") return await handleEvent(req, env);
       if (req.method === "POST" && url.pathname === "/fb") return await handleFeedback(req, env);
       if (req.method === "POST" && url.pathname === "/fb/up") return await handleFbUpload(req, env);
@@ -1766,6 +2196,10 @@ export default {
       if (req.method === "POST" && url.pathname === "/stats/fb/act") return await handleFbAct(req, env);
       if (req.method === "POST" && url.pathname === "/stats/ban") return await handleBan(req, env);
       if (req.method === "GET" && url.pathname === "/stats/acc") return await handleAccAdmin(req, env, url);
+      if (req.method === "GET" && url.pathname === "/stats/bans") return await handleBansPage(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/log") return await handleLogPage(req, env);
+      if (req.method === "POST" && url.pathname === "/stats/log") return await handleLogPost(req, env);
     } catch (e) {
       return new Response("error: " + String(e && e.message || e).slice(0, 300), { status: 500 });
     }
