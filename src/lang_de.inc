@@ -820,3 +820,7 @@
 {L"сначала создайте группу", L"erstelle zuerst eine Gruppe"},
 {L"сообщение удалено", L"Nachricht gelöscht"},
 {L"уже в группе", L"bereits in der Gruppe"},
+{L"Бета-тестер", L"Betatester"},
+{L"Участник тестирования Lockstep", L"Hat beim Testen von Lockstep mitgewirkt"},
+{L"Выдан ", L"Verliehen am "},
+{L"ЗНАЧКИ", L"ABZEICHEN"},

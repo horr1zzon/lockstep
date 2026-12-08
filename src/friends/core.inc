@@ -229,11 +229,11 @@ static void accLoadToken() {
 }
 
 // ---------- состояние ----------
-struct FrRow { std::wstring id, nick, extra, av, sid; int st = 0, same = 0, seen = 0, idle = 0, loc = 0, ss = 0, rt = -1, down = 0, hp = -1, ar = 0, an = 0; };  // hp 0..100 (-1 нет данных), ar - броня 0..100%, an - блоков у щита (4/7/9, 0 - брони нет)  // down - нокнут  // rt - минут в рейде  // ss - статус Steam: 2 не беспокоить, 3/4 нет на месте  // loc: 1 - Сперанца, 2 - рейд
+struct FrRow { std::wstring id, nick, extra, av, sid, bd; int st = 0, same = 0, seen = 0, idle = 0, loc = 0, ss = 0, rt = -1, down = 0, hp = -1, ar = 0, an = 0; };  // hp 0..100 (-1 нет данных), ar - броня 0..100%, an - блоков у щита (4/7/9, 0 - брони нет)  // down - нокнут  // rt - минут в рейде  // ss - статус Steam: 2 не беспокоить, 3/4 нет на месте  // loc: 1 - Сперанца, 2 - рейд
 struct AccLink { std::wstring p, name; };
 static std::vector<FrRow> g_fr, g_frIn, g_frOut, g_frSug;
 static std::vector<AccLink> g_accLinks;
-static std::wstring g_accNick, g_accId, g_accAvatar;
+static std::wstring g_accNick, g_accId, g_accAvatar, g_accBd;  // g_accBd - свои значки (коды через запятую)
 static double g_accNickNext = 0;  // когда снова можно сменить ник (мс от 1970, 0 - можно сейчас)
 static int g_accSteamSt = 0;  // свой статус Steam (с сервера): 1 в сети, 2 не беспокоить, 3/4 нет на месте
 static volatile LONG g_accLogging = 0;   // идет вход/привязка в браузере
@@ -302,8 +302,59 @@ static void accClearLocal() {
     accSaveToken();
     accLock();
     g_fr.clear(); g_frIn.clear(); g_frOut.clear(); g_frSug.clear(); g_accLinks.clear();
-    g_accNick.clear(); g_accId.clear();
+    g_accNick.clear(); g_accId.clear(); g_accBd.clear();
     accUnlock();
+}
+
+// ---- значки (выдает админ). Картинки - заранее нарисованные PNG (ресурсы 400.. по размерам, src/badges)
+static const int BD_SIZES[] = {16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 56, 64, 72, 96, 128};
+static bool bdKnown(const std::wstring& k) { return k == L"beta"; }
+static std::vector<std::wstring> bdList(const std::wstring& s) {
+    std::vector<std::wstring> o;
+    size_t a = 0;
+    while (a <= s.size()) {
+        size_t b = s.find(L',', a);
+        if (b == std::wstring::npos) b = s.size();
+        std::wstring k = s.substr(a, b - a);
+        if (bdKnown(k)) o.push_back(k);
+        a = b + 1;
+    }
+    return o;
+}
+static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : L""; }
+static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : L""; }
+static Bitmap* bdBmp(int px) {  // наименьший размер не меньше нужного (уменьшаем качественно)
+    static Bitmap* cache[16] = {};
+    int i = 0;
+    while (i < 15 && BD_SIZES[i] < px) ++i;
+    if (!cache[i]) {
+        HRSRC r = FindResourceW(g_inst, MAKEINTRESOURCEW(400 + i), (LPCWSTR)RT_RCDATA);
+        HGLOBAL gl = r ? LoadResource(g_inst, r) : nullptr;
+        if (!gl) return nullptr;
+        IStream* st = SHCreateMemStream((const BYTE*)LockResource(gl), SizeofResource(g_inst, r));
+        if (!st) return nullptr;
+        Bitmap* b = Bitmap::FromStream(st);
+        st->Release();
+        if (!b || b->GetLastStatus() != Ok) { delete b; return nullptr; }
+        cache[i] = new Bitmap(b->GetWidth(), b->GetHeight(), PixelFormat32bppPARGB);
+        { Graphics g(cache[i]); g.DrawImage(b, 0, 0, (INT)b->GetWidth(), (INT)b->GetHeight()); }
+        delete b;
+    }
+    return cache[i];
+}
+static void bdDraw(Graphics& g, const std::wstring& k, const RectF& r, BYTE alpha = 255) {
+    if (!bdKnown(k)) return;
+    Bitmap* b = bdBmp((int)(r.Width + 0.5f));
+    if (!b) return;
+    InterpolationMode im = g.GetInterpolationMode();
+    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    if (alpha >= 255) g.DrawImage(b, r);
+    else {
+        ColorMatrix cm = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, alpha / 255.0f, 0}, {0, 0, 0, 0, 1}}};
+        ImageAttributes ia; ia.SetColorMatrix(&cm);
+        g.DrawImage(b, r, 0, 0, (REAL)b->GetWidth(), (REAL)b->GetHeight(), UnitPixel, &ia);
+    }
+    g.SetInterpolationMode(im);
 }
 
 static void parseRows(const JV& arr, std::vector<FrRow>& out) {
@@ -317,6 +368,7 @@ static void parseRows(const JV& arr, std::vector<FrRow>& out) {
         r.same = x[L"same"].num();
         r.seen = x[L"seen"].num();
         r.av = x[L"av"].str();
+        r.bd = x[L"bd"].str();
         r.idle = x[L"idle"].num();
         r.loc = x[L"loc"].num();
         r.down = x[L"down"].num();
@@ -454,6 +506,7 @@ static void accHeartbeat() {
     if (!nick.empty()) g_accNick = nick;
     if (j[L"av"].t == 3) g_accAvatar = j[L"av"].str();
     g_accSteamSt = j[L"ss"].num();
+    if (j[L"bd"].t == 3) g_accBd = j[L"bd"].str();
     parseRows(j[L"friends"], g_fr);
     parseRows(j[L"inc"], g_frIn);
     parseRows(j[L"out"], g_frOut);

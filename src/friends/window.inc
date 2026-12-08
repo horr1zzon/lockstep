@@ -22,7 +22,7 @@ static std::wstring g_frConfirmId;
 void grpShow();
 static void grpShowSettings(bool create);
 enum { FA_NONE, FA_CLOSE, FA_TAB0, FA_TAB1, FA_LOGIN_STEAM, FA_LOGIN_DISCORD, FA_CANCEL, FA_ADD, FA_ACCEPT, FA_DECLINE, FA_REMOVE, FA_CANCELREQ,
-       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP };
+       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE };
 struct FrHit { RectF r; int act; std::wstring arg; };
 static std::vector<FrHit> g_frHits;
 static const wchar_t* PROV[5] = {L"steam", L"discord", L"telegram", L"twitch", L"youtube"};
@@ -114,6 +114,40 @@ static void frCfgSave() {
 }
 
 static void frHit(const RectF& r, int act, const std::wstring& arg = L"") { g_frHits.push_back({r, act, arg}); }
+static REAL frMeasure(const std::wstring& s, Font* f) {  // ширина текста и без окна (для мест нажатия)
+    static Bitmap* bm = nullptr;
+    static Graphics* mg = nullptr;
+    if (!mg) { bm = new Bitmap(4, 4, PixelFormat32bppPARGB); mg = new Graphics(bm); mg->SetTextRenderingHint(TextRenderingHintClearTypeGridFit); }
+    return textW(*mg, s.c_str(), f);
+}
+// значки после ника: место нажатия (подсказка) у каждого; возвращает занятую ширину
+static REAL frBadges(Graphics* g, const std::wstring& bd, REAL x, REAL cy, REAL sz, const std::wstring& who) {
+    REAL w = 0;
+    for (auto& k : bdList(bd)) {
+        RectF r(x + w, cy - sz / 2, sz, sz);
+        frHit(r, FA_BADGE, k + L"|" + who);
+        if (g) bdDraw(*g, k, r);
+        w += sz + FS(4);
+    }
+    return w ? w + FS(2) : 0;
+}
+static void frBadgeTip(Graphics& g, const Pal& P, REAL W0) {  // подсказка над значком под курсором
+    if (g_frHotAct != FA_BADGE) return;
+    const RectF* rp = nullptr;
+    for (auto& h : g_frHits) if (h.act == FA_BADGE && h.arg == g_frHotArg) rp = &h.r;
+    if (!rp) return;
+    const RectF& r = *rp;
+    std::wstring k = g_frHotArg.substr(0, g_frHotArg.find(L'|'));
+    Font f(g_ffSemi, FS(12), g_semiStyle, UnitPixel);
+    REAL tw = frMeasure(bdTitle(k), &f) + FS(20), th = FS(26);
+    REAL x = max(FS(6), min(W0 - tw - FS(6), r.X + r.Width / 2 - tw / 2)), y = r.Y - th - FS(6);
+    if (y < FS(4)) y = r.GetBottom() + FS(6);
+    RectF b(x, y, tw, th);
+    fillRound(g, Color(110, 0, 0, 0), RectF(b.X, b.Y + FS(2), b.Width, b.Height), FS(8));
+    fillRound(g, P.card, b, FS(8));
+    strokeRound(g, withA(Color(255, 255, 196, 46), 150), 1.0f, b, FS(8));
+    drawTextIn(g, bdTitle(k), &f, P.text, b, 1);
+}
 static bool frIsHot(int act, const std::wstring& arg = L"") {
     return g_frHotAct != 0 && g_frHotAct == act && g_frHotArg == arg;
 }
@@ -240,6 +274,8 @@ struct ProfData {
     int level = -1;                     // уровень Steam (-1 - неизвестен)
     bool bansOk = false;
     int vac = 0, gban = 0, banDays = 0, comm = 0;
+    struct Bd { std::wstring k; double at = 0; };
+    std::vector<Bd> badges;              // значки (выдает админ)
 };
 static ProfData g_pf;
 static float g_pfHover[8] = {};  // анимация наведения на привязки (0..1)
@@ -281,6 +317,7 @@ static ProfData frParseProfile(int code, const std::string& out) {
         d.about = j[L"about"].str();
         d.lastTogether = j[L"lastTogether"].n;
         for (auto& x : j[L"links"].a) d.links.push_back({x[L"p"].str(), x[L"name"].str(), x[L"url"].str()});
+        for (auto& x : j[L"badges"].a) if (bdKnown(x[L"k"].str())) d.badges.push_back({x[L"k"].str(), x[L"at"].n});
         d.raids = j[L"raids"].num();
         d.raidMin = j[L"raidMin"].num();
         d.sperMin = j[L"sperMin"].num();
@@ -551,9 +588,15 @@ static void frLayout(Graphics* g) {
             if (g) {
                 if (frIsHot(FA_PROFILE, L"me")) fillRound(*g, withA(P.text, 30), RectF(av.X - FS(3), av.Y - FS(3), av.Width + FS(6), av.Height + FS(6)), FS(10));
                 frAvatar(*g, P, myAv, title, av, sub.empty() ? &sc : nullptr, false);
-                REAL tw = W0 - tx - FS(126) - (me.idle && sub.empty() ? FS(24) : 0);  // до кнопок свернуть/развернуть/закрыть
+            }
+            std::wstring myBd; accLock(); myBd = g_accBd; accUnlock();
+            REAL bdW = bdList(myBd).size() * FS(24);
+            REAL tw = W0 - tx - FS(126) - (me.idle && sub.empty() ? FS(24) : 0) - bdW;  // до кнопок свернуть/развернуть/закрыть
+            REAL bx = tx + min(tw, frMeasure(title, &fh)) + FS(6);
+            bx += frBadges(g, myBd, bx, FS(25), FS(20), L"me");
+            if (g) {
                 drawTextFit(*g, title.c_str(), &fh, P.text, RectF(tx, FS(13), tw, FS(24)), 0);
-                if (me.idle && sub.empty()) drawZzz(*g, tx + min(tw, textW(*g, title.c_str(), &fh)) + FS(5), FS(26), FS(16), withA(P.muted, 200));
+                if (me.idle && sub.empty()) drawZzz(*g, bx, FS(26), FS(16), withA(P.muted, 200));
                 if (sub.empty()) {
                     fillCircle(*g, sc, tx + FS(4), FS(38) + FS(17) / 2, FS(3.6f));
                     drawTextIn(*g, frStText(me).c_str(), &fs, sc, RectF(tx + FS(13), FS(38), FS(300), FS(17)));
@@ -759,6 +802,7 @@ static void frLayout(Graphics* g) {
             strokeRound(*g, withA(P.accent, 90), 1.0f, rr, FS(12));
             frAvatar(*g, P, r.av, r.nick, RectF(rr.X + FS(10), rr.Y + FS(10), FS(30), FS(30)), nullptr, false);
             drawTextIn(*g, r.nick.c_str(), &fn, P.text, RectF(rr.X + FS(50), rr.Y + FS(6), FS(170), FS(20)));
+            frBadges(g, r.bd, rr.X + FS(50) + min(FS(170), frMeasure(r.nick, &fn)) + FS(5), rr.Y + FS(16), FS(16), r.id);
             drawTextIn(*g, T(L"хочет добавить вас в друзья"), &fs, P.muted, RectF(rr.X + FS(50), rr.Y + FS(25), FS(190), FS(17)));
         }
         frBtn(g, P, RectF(rr.GetRight() - FS(10) - FS(34), rr.Y + FS(10), FS(34), FS(30)), L"✕", FA_DECLINE, r.id, 0, &fbtn, true, listTop, listBot);
@@ -774,7 +818,7 @@ static void frLayout(Graphics* g) {
             frHit(clipHit(rr), FA_ROW, r.id);
             RectF mb(rr.GetRight() - FS(40), rr.Y + FS(12), FS(30), FS(28));
             RectF avr(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34));
-            bool hot = !g_frDragging && (frIsHot(FA_ROW, r.id) || frIsHot(FA_MENU, r.id) || frIsHot(FA_AVATAR, r.id));
+            bool hot = !g_frDragging && (frIsHot(FA_ROW, r.id) || frIsHot(FA_MENU, r.id) || frIsHot(FA_AVATAR, r.id) || (g_frHotAct == FA_BADGE && g_frHotArg == L"beta|" + r.id));
             frHit(clipHit(mb), FA_MENU, r.id);  // всегда в списке - номера не сдвигаются, обводка не дергается
             frHit(clipHit(avr), FA_AVATAR, r.id);
             bool dragged = g_frDragging && g_frDragId == r.id;
@@ -790,6 +834,12 @@ static void frLayout(Graphics* g) {
                 roundPath(pp, rr.X + 0.5f, rr.Y + 0.5f, rr.Width - 1, rr.Height - 1, FS(12));
                 g->DrawPath(&dp, &pp);
             }
+            // после ника: значки (место для подсказки - и без отрисовки), zzz, звездочка
+            REAL nx = rr.X + FS(56);
+            REAL bdW = bdList(r.bd).size() * FS(22);
+            REAL nickW = rr.GetRight() - FS(48) - nx - (frIsFav(r.id) ? FS(20) : 0) - (r.idle ? FS(22) : 0) - bdW;  // ник - до кнопки «⋯»
+            REAL ax = nx + min(nickW, frMeasure(r.nick, &fln)) + FS(5);
+            if (bdW && !dragged && !g) frBadges(nullptr, r.bd, ax, rr.Y + FS(16.5f), FS(18), r.id);
             if (g && !dragged) {
                 Color gold = lSame;
                 if (frIsHot(FA_AVATAR, r.id)) fillRound(*g, withA(P.text, 30), RectF(avr.X - FS(3), avr.Y - FS(3), avr.Width + FS(6), avr.Height + FS(6)), FS(9));
@@ -799,15 +849,14 @@ static void frLayout(Graphics* g) {
                 } else if (hot) glassCard(*g, P, rr, FS(12), P.dark ? 150 : 220);
                 Color sc = r.same ? lSame : frRowColor(P, r);
                 frAvatar(*g, P, r.av, r.nick, RectF(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34)), r.st ? &sc : nullptr, !r.st);
-                REAL nx = rr.X + FS(56);
-                REAL nickW = rr.GetRight() - FS(48) - nx - (frIsFav(r.id) ? FS(20) : 0) - (r.idle ? FS(22) : 0);  // ник - до кнопки «⋯», с местом под звездочку и zzz
+                REAL bw = frBadges(g, r.bd, ax, rr.Y + FS(16.5f), FS(18), r.id);
                 if (frIsFav(r.id)) {  // звездочка у избранных
-                    REAL sx = nx + min(nickW, textW(*g, r.nick.c_str(), &fln)) + FS(6);
+                    REAL sx = ax + bw + FS(1);
                     if (r.idle) sx += FS(22);
                     drawStar(*g, sx, rr.Y + FS(9), FS(11), FR_GOLD);
                 }
                 drawTextFit(*g, r.nick.c_str(), &fln, r.st ? lNick : withA(lNick, 150), RectF(nx, rr.Y + FS(6), nickW, FS(21)), 0);
-                if (r.idle) drawZzz(*g, nx + min(nickW, textW(*g, r.nick.c_str(), &fln)) + FS(5), rr.Y + FS(17), FS(14), withA(P.muted, 200));
+                if (r.idle) drawZzz(*g, ax + bw, rr.Y + FS(17), FS(14), withA(P.muted, 200));
                 Color tc = r.st ? sc : withA(P.muted, 190);
                 fillCircle(*g, tc, nx + FS(3.5f), rr.Y + FS(27) + FS(17) / 2, FS(3.3f));
                 drawTextIn(*g, frStText(r).c_str(), &fls, lStatOwn && r.st && !r.same ? Color(g_look[E_FL_STAT].color) : tc,
@@ -966,6 +1015,7 @@ static void frLayout(Graphics* g) {
             }
     }
     if (g && !g_miniId.empty()) frDrawMini(*g, P, fr, W0);
+    if (g) frBadgeTip(*g, P, W0);
     drawMsg();
 }
 
@@ -1368,6 +1418,10 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
     Color sc = r->st ? frRowColor(P, *r) : withA(P.muted, 190);
     frAvatar(g, P, r->av, r->nick, RectF(c.X + FS(14), c.Y + FS(14), FS(54), FS(54)), r->st ? &sc : nullptr, !r->st);
     drawTextIn(g, r->nick.c_str(), &fh, P.text, RectF(c.X + FS(80), c.Y + FS(16), w - FS(92), FS(22)));
+    {  // значки после ника
+        REAL bx = c.X + FS(80) + min(w - FS(120), frMeasure(r->nick, &fh)) + FS(6);
+        for (auto& k : bdList(r->bd)) { bdDraw(g, k, RectF(bx, c.Y + FS(17), FS(18), FS(18))); bx += FS(22); }
+    }
     fillCircle(g, sc, c.X + FS(84), c.Y + FS(46), FS(3.3f));
     drawTextIn(g, frStText(*r).c_str(), &fs, sc, RectF(c.X + FS(92), c.Y + FS(38), w - FS(104), FS(16)));
     if (d.loaded && d.since > 0)
@@ -1469,6 +1523,7 @@ static void frClick(int idx) {
     case FA_MENU: frFriendMenu(h.arg); return;
     case FA_SECTION: { int k = _wtoi(h.arg.c_str()); if (k >= 0 && k < 6) g_frCollapsed[k] = !g_frCollapsed[k]; frCfgSave(); break; }
     case FA_PROFILE: case FA_AVATAR: g_miniId.clear(); frOpenProfile(h.arg); break;
+    case FA_BADGE: return;  // значок - только подсказка
     case FA_ROW: break;  // нажатие на строку ничего не делает - профиль только по аватарке
     case FA_FAVHINT: g_frFavHint = false; frCfgSave(); break;
     case FA_MIN: ShowWindow(g_frWnd, SW_MINIMIZE); return;

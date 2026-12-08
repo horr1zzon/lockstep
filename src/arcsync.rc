@@ -11,6 +11,23 @@
 13 RCDATA "logo_twitch.png"
 14 RCDATA "logo_youtube.png"
 15 RCDATA "logo_mark.png"
+// значок "Бета-тестер" (корона) в 16 размерах: 400.. = 16, 18, ... 128 px (src/badges, из beta.svg)
+400 RCDATA "badges/beta_16.png"
+401 RCDATA "badges/beta_18.png"
+402 RCDATA "badges/beta_20.png"
+403 RCDATA "badges/beta_22.png"
+404 RCDATA "badges/beta_24.png"
+405 RCDATA "badges/beta_26.png"
+406 RCDATA "badges/beta_28.png"
+407 RCDATA "badges/beta_32.png"
+408 RCDATA "badges/beta_36.png"
+409 RCDATA "badges/beta_40.png"
+410 RCDATA "badges/beta_48.png"
+411 RCDATA "badges/beta_56.png"
+412 RCDATA "badges/beta_64.png"
+413 RCDATA "badges/beta_72.png"
+414 RCDATA "badges/beta_96.png"
+415 RCDATA "badges/beta_128.png"
 1 24 "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
