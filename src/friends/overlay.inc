@@ -171,10 +171,11 @@ static void panelUndock() {
     flash(T(L"друзья: откреплены от таймера"), 1500);
 }
 
-// Таймер скрыли биндом "Скрыть таймер": прикрепленные друзья открепляются на месте (свой размер, без сдвига),
-// чтобы их можно было двигать и менять размер. Показали таймер снова и друзей не трогали - прикрепляются обратно.
+// Таймер скрыли биндом "Скрыть таймер": прикрепленные друзья открепляются на время, на месте и со своим размером, -
+// их можно двигать и менять размер. Показали таймер - всегда прикрепляются обратно (та же сторона и место).
+// Размер и место, выставленные без таймера, запоминаются как размер/место отдельной панели (для ручного открепления).
+// Временное открепление в config.ini не пишется: закрыли программу без таймера - после запуска друзья прикреплены.
 static int g_pnDockRestore = 0;  // куда были прикреплены до скрытия таймера
-static RECT g_pnUndockRc = {};    // где оставили при откреплении - если там же, значит не трогали
 static void panelTimerHidden(bool hidden) {
     if (!g_frStrip) return;
     if (hidden) {
@@ -182,20 +183,17 @@ static void panelTimerHidden(bool hidden) {
         RECT from;
         GetWindowRect(g_frStrip, &from);
         g_pnDockRestore = g_pnDock;
-        g_pnDock = 0;
-        panelCfgSaveDock();
+        g_pnDock = 0;  // без panelCfgSaveDock - в настройках остается прикрепление
         RECT to = {from.left, from.top, from.left + panelFreeW(), from.bottom};
-        g_pnUndockRc = to;
         panelStartAnim(3, from, to, 320);
         flash(T(L"друзья откреплены: таймер скрыт"), 1500);
     } else {
         int side = g_pnDockRestore;
         g_pnDockRestore = 0;
-        if (!side || g_pnDock || g_pnAnim.on) return;
+        if (!side || g_pnDock) return;
+        g_pnAnim.on = false;
         RECT cur;
         GetWindowRect(g_frStrip, &cur);
-        if (abs(cur.left - g_pnUndockRc.left) > 2 || abs(cur.top - g_pnUndockRc.top) > 2 ||
-            abs((cur.right - cur.left) - (g_pnUndockRc.right - g_pnUndockRc.left)) > 2) return;  // двигали или меняли размер - оставляем как есть
         g_pnDock = side;
         panelCfgSaveDock();
         panelStartAnim(1, cur, panelDockRect(side), 420);
