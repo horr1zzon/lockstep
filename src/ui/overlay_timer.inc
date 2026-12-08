@@ -90,18 +90,7 @@ static void paintOverlay(Graphics& g) {
 
     ULONGLONG nowT = GetTickCount64();
     g_animActive = false;
-    g_cdFadeK = 1;
-    cdFollowLeader();  // лидер группы переключил экран - сменить и здесь в назначенный момент
-    if (g_cdFadeT0) {  // переход таймер <-> отсчёт: оверлей гаснет, на середине меняется экран, проявляется
-        REAL t = (REAL)(nowT - g_cdFadeT0) / 520.0f;
-        if (t >= 1) { g_cdFadeT0 = 0; g_cdShow = g_cdFadeTo; }
-        else {
-            if (t >= 0.5f) g_cdShow = g_cdFadeTo;
-            REAL k = t < 0.5f ? 1 - t * 2 : t * 2 - 1;
-            g_cdFadeK = k * k * (3 - 2 * k);
-            g_animActive = true;
-        }
-    }
+    if (!g_cdInFrame) cdFollowLeader();  // лидер группы переключил экран - сменить и здесь в назначенный момент
 
     // рамка: закрепленный - тонкая подсветка, ярче сверху и гаснет книзу; открепленный - акцентная, чтобы видно режим
     if (cfg.locked) {
@@ -338,8 +327,142 @@ static HBITMAP g_ovDib;
 static void* g_ovBits;
 static int g_ovDibW, g_ovDibH;
 
+// ---- переход таймер <-> обратный отсчёт: «Наночастицы» 0,5× (3,4 с), 1 в 1 по docs/mockups/countdown_anim.html, вариант 1.
+// Оба экрана рисуются живыми в два буфера; окно рассыпается на частицы 8 px, облаком перелетает и собирается в новое, в конце блик.
+// Частицы вылетают за край оверлея, поэтому рисуются в отдельном прозрачном окне с запасом по краям; сам оверлей на это время скрыт.
+static const DWORD CD_ANIM_MS = 3400;
+static HWND g_cdAnimWnd;
+static HDC g_cdAnimDC;
+static HBITMAP g_cdAnimDib;
+static uint32_t* g_cdAnimBits;
+static int g_cdAnimW, g_cdAnimH;
+static std::vector<uint32_t> g_cdF0, g_cdF1;
+static double cdRnd(double i) { double s = sin(i * 127.1 + 311.7) * 43758.5453; return s - floor(s); }
+static double cdCl(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+// кусок src (sx,sy,cs x cs) с центром (cx,cy) в dst, поворот rot, масштаб sc, прозрачность a; буферы - PARGB
+static void cdPiece(const uint32_t* src, int sw, int sh, int sx, int sy, int cs, double cx, double cy, double rot, double sc, double a) {
+    if (a <= 0.004 || sc <= 0.01) return;
+    double co = cos(rot), si = sin(rot), half = cs * 0.5, rad = half * sc * 1.4143 + 1;
+    int x0 = max(0, (int)(cx - rad)), x1 = min(g_cdAnimW - 1, (int)(cx + rad)), y0 = max(0, (int)(cy - rad)), y1 = min(g_cdAnimH - 1, (int)(cy + rad));
+    unsigned A = (unsigned)(a * 256);
+    for (int y = y0; y <= y1; ++y) {
+        double dy = y + 0.5 - cy;
+        uint32_t* row = g_cdAnimBits + (size_t)y * g_cdAnimW;
+        for (int x = x0; x <= x1; ++x) {
+            double dx = x + 0.5 - cx;
+            double u = (dx * co + dy * si) / sc, v = (-dx * si + dy * co) / sc;
+            if (u < -half || u >= half || v < -half || v >= half) continue;
+            int px = sx + (int)(u + half), py = sy + (int)(v + half);
+            if (px < 0 || py < 0 || px >= sw || py >= sh) continue;
+            uint32_t c = src[(size_t)py * sw + px];
+            if (!c) continue;
+            unsigned ca = ((c >> 24) * A) >> 8, cr = (((c >> 16) & 255) * A) >> 8, cg = (((c >> 8) & 255) * A) >> 8, cb = ((c & 255) * A) >> 8;
+            uint32_t d = row[x];
+            unsigned inv = 255 - ca;
+            unsigned da = ca + (((d >> 24) * inv) / 255), dr = cr + ((((d >> 16) & 255) * inv) / 255), dg = cg + ((((d >> 8) & 255) * inv) / 255), db = cb + (((d & 255) * inv) / 255);
+            row[x] = (min(255u, da) << 24) | (min(255u, dr) << 16) | (min(255u, dg) << 8) | min(255u, db);
+        }
+    }
+}
+static void cdRenderFace(std::vector<uint32_t>& buf, bool cd) {
+    buf.assign((size_t)W * H, 0);
+    bool keep = g_cdShow;
+    g_cdShow = cd;
+    g_cdInFrame = true;
+    {
+        Bitmap bmp(W, H, W * 4, PixelFormat32bppPARGB, (BYTE*)buf.data());
+        Graphics g(&bmp);
+        paintOverlay(g);
+    }
+    g_cdInFrame = false;
+    g_cdShow = keep;
+}
+static void cdAnimEnd() {
+    if (g_cdAnimWnd) { DestroyWindow(g_cdAnimWnd); g_cdAnimWnd = nullptr; }
+    g_cdFadeT0 = 0;
+    g_cdShow = g_cdFadeTo;
+    g_cdFadeK = 1;
+}
+// кадр перехода; false - переход закончен (или прерван) и пора рисовать обычный оверлей
+static bool cdAnimFrame() {
+    if (!g_cdFadeT0) return false;
+    double t = (double)(GetTickCount64() - g_cdFadeT0) / CD_ANIM_MS;
+    if (t >= 1 || !g_hwnd || !IsWindowVisible(g_hwnd) || W <= 0 || H <= 0) { cdAnimEnd(); return false; }
+    double k = W / 360.0;                         // масштаб превью (карточка 360 px)
+    int M = (int)(170 * k) + 8;                   // запас по краям под разлет частиц
+    int DW = W + 2 * M, DH = H + 2 * M;
+    if (!g_cdAnimWnd) {
+        static bool reg = false;
+        if (!reg) {
+            WNDCLASSEXW wc = {}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = DefWindowProcW; wc.hInstance = g_inst; wc.lpszClassName = L"LockstepCdAnim_horr1zzon";
+            RegisterClassExW(&wc); reg = true;
+        }
+        g_cdAnimWnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"LockstepCdAnim_horr1zzon", L"",
+                                      WS_POPUP, cfg.x - M, cfg.y - M, DW, DH, nullptr, nullptr, g_inst, nullptr);
+        if (!g_cdAnimWnd) { cdAnimEnd(); return false; }
+        ShowWindow(g_cdAnimWnd, SW_SHOWNOACTIVATE);
+    }
+    HDC sdc = GetDC(nullptr);
+    if (!g_cdAnimDC) g_cdAnimDC = CreateCompatibleDC(sdc);
+    if (!g_cdAnimDib || g_cdAnimW != DW || g_cdAnimH != DH) {
+        if (g_cdAnimDib) DeleteObject(g_cdAnimDib);
+        BITMAPINFO bi = {};
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = DW; bi.bmiHeader.biHeight = -DH;
+        bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+        g_cdAnimDib = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, (void**)&g_cdAnimBits, nullptr, 0);
+        g_cdAnimW = DW; g_cdAnimH = DH;
+    }
+    if (!g_cdAnimDib) { ReleaseDC(nullptr, sdc); cdAnimEnd(); return false; }
+    bool to = g_cdFadeTo;
+    cdRenderFace(g_cdF0, !to);
+    cdRenderFace(g_cdF1, to);
+    memset(g_cdAnimBits, 0, (size_t)DW * DH * 4);
+    int cs = max(4, (int)lround(8 * k)), nx = (W + cs - 1) / cs, ny = (H + cs - 1) / cs, kk = 0;
+    for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i, ++kk) {
+            double hx = M + cs * (i + 0.5), hy = M + cs * (j + 0.5);
+            double a = cdCl((t - cdRnd(kk) * .2) / .4), ea = a * a * a;
+            if (a < 1)
+                cdPiece(g_cdF0.data(), W, H, cs * i, cs * j, cs, hx + ((cdRnd(kk + 1) - .5) * 240 * ea + 60 * ea) * k, hy + ((cdRnd(kk + 2) - .5) * 160 * ea - 40 * ea) * k,
+                        ea * 3, 1 - .6 * ea, 1 - a * a);
+            double b = cdCl((t - .45 - cdRnd(kk + 5) * .25) / .3), eb = 1 - (1 - b) * (1 - b) * (1 - b);
+            if (b > 0)
+                cdPiece(g_cdF1.data(), W, H, cs * i, cs * j, cs, hx + ((cdRnd(kk + 6) - .5) * 300 * (1 - eb) - 80 * (1 - eb)) * k,
+                        hy + ((cdRnd(kk + 7) - .5) * 200 * (1 - eb) + 60 * (1 - eb)) * k, (1 - eb) * 3, .4 + .6 * eb, cdCl(b * 2));
+        }
+    {   // блик по металлу в конце
+        double st = cdCl((t - .85) / .15);
+        if (st > 0 && st < 1) {
+            Bitmap bmp(DW, DH, DW * 4, PixelFormat32bppPARGB, (BYTE*)g_cdAnimBits);
+            Graphics g(&bmp);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            GraphicsPath card;
+            roundPath(card, M + 0.5f, M + 0.5f, W - 1.0f, H - 1.0f, X(cfg.compact ? 16 : 18));
+            g.SetClip(&card);
+            REAL px = (REAL)(M + (-80 + (360 + 160) * st) * k), bw = (REAL)(40 * k);
+            LinearGradientBrush lg(PointF(px - bw, 0), PointF(px + bw, 0), Color(0, 220, 236, 255), Color(0, 220, 236, 255));
+            Color cols[3] = {Color(0, 255, 255, 255), Color(56, 220, 236, 255), Color(0, 255, 255, 255)};
+            REAL pos[3] = {0, 0.5f, 1};
+            lg.SetInterpolationColors(cols, pos, 3);
+            g.FillRectangle(&lg, px - bw, (REAL)M, bw * 2, (REAL)H);
+        }
+    }
+    HGDIOBJ old = SelectObject(g_cdAnimDC, g_cdAnimDib);
+    POINT dst = {cfg.x - M, cfg.y - M}, src = {0, 0};
+    SIZE sz = {DW, DH};
+    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade), AC_SRC_ALPHA};
+    UpdateLayeredWindow(g_cdAnimWnd, sdc, &dst, &sz, g_cdAnimDC, &src, 0, &bf, ULW_ALPHA);
+    SetWindowPos(g_cdAnimWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SelectObject(g_cdAnimDC, old);
+    ReleaseDC(nullptr, sdc);
+    g_animActive = true;  // кадры подряд, пока идет
+    return true;
+}
+
 static void renderOverlay() {
     if (!g_hwnd || W <= 0 || H <= 0) return;
+    g_cdFadeK = 1;
+    if (cdAnimFrame()) g_cdFadeK = 0;  // идет переход: частицы в своем окне, оверлей прозрачен
     HDC sdc = GetDC(nullptr);
     if (!g_ovDC) g_ovDC = CreateCompatibleDC(sdc);
     if (!g_ovDib || g_ovDibW != W || g_ovDibH != H) {
@@ -362,6 +485,7 @@ static void renderOverlay() {
         Graphics g(&bmp);
         paintOverlay(g);
     }
+    if (g_cdFadeK == 0) g_animActive = true;  // переход еще идет - следующий кадр
     POINT src = {0, 0};
     SIZE sz = {W, H};
     BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade * g_cdFadeK), AC_SRC_ALPHA};

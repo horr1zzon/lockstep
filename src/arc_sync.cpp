@@ -29,6 +29,7 @@
 #include <dwrite.h>
 #include <uxtheme.h>
 #include <vector>
+#include <cstdint>
 #include "sounds_synth.h"
 #include <algorithm>
 using std::max;
@@ -51,7 +52,7 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.7.2";
+static const wchar_t* APP_VERSION = L"v2.7.3";
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -310,6 +311,7 @@ static int W, H;
 static RECT g_gearRect, g_frBtnRect, g_cdBtnRect;  // + кнопка «таймер / обратный отсчёт»
 static bool g_cdBtnDown = false;
 static bool g_cdShow = false;           // на оверлее обратный отсчёт вместо таймера
+static bool g_cdInFrame = false;        // рисуется кадр для перехода (не трогать состояние)
 static ULONGLONG g_cdFadeT0 = 0;        // переход таймер <-> отсчёт: начало
 static bool g_cdFadeTo = false;
 static REAL g_cdFadeK = 1;              // множитель прозрачности оверлея во время перехода
