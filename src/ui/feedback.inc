@@ -927,7 +927,7 @@ static void fbSend() {
     job->w = g_fb;
     job->body = "{\"id\":\"" + j8(g_statsId) + "\",\"d\":\"" + j8(g_deviceId) + "\",\"k\":\"" + j8(nick) + "\",\"n\":\"" + j8(g_profName) +
                 "\",\"c\":" + std::to_string(cat) + ",\"s\":\"" + j8(sb) + "\",\"t\":\"" + j8(get(g_fbText)) + "\",\"m\":\"" + j8(ct) + "\",\"v\":\"" + ver +
-                "\",\"l\":\"" + (cfg.lang == 2 ? "de" : cfg.lang ? "en" : "ru") + "\"" + fpJson();  // "}" и список вложений - в потоке
+                "\",\"l\":\"" + (cfg.lang == 2 ? "de" : cfg.lang ? "en" : "ru") + "\"" + (g_banAppeal ? ",\"ap\":1" : "") + fpJson();  // "}" и список вложений - в потоке
     for (auto& a : g_fbAtt) job->files.push_back({a.name, a.data});
     g_fbSending = true;
     wcscpy(g_fbStatus, T(job->files.empty() ? L"Отправка..." : L"Загрузка вложений..."));
@@ -1143,7 +1143,7 @@ static void showFeedbackDialog(HWND owner) {
         SetForegroundWindow(g_fb);
         return;
     }
-    if (g_banFb) {
+    if (g_banFb && !g_banAppeal) {
         static wchar_t m[512];
         swprintf(m, 512, T(L"Отправка сообщений для вашего компьютера ограничена автором.\nПричина: %ls"),
                  g_banReason[0] ? g_banReason : T(L"не указана"));

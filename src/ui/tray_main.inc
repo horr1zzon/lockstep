@@ -797,9 +797,18 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         updateVisibility(GetTickCount64());
         ShowWindow(hwnd, SW_HIDE);
         static wchar_t m[600];
-        swprintf(m, 600, T(L"Автор ограничил использование Lockstep на этом компьютере.\nПричина: %ls\n\nЕсли это ошибка - напишите автору."),
+        swprintf(m, 600, T(L"Автор ограничил использование Lockstep на этом компьютере.\nПричина: %ls\n\nЕсли это ошибка - нажмите \"Написать автору\"."),
                  g_banReason[0] ? g_banReason : T(L"не указана"));
-        appMessage(nullptr, T(L"Доступ к Lockstep заблокирован"), m, 3);
+        // "Написать автору" - обжалование через обычное окно обратной связи (сервер примет его, несмотря на блокировку)
+        if (appConfirm(nullptr, T(L"Доступ к Lockstep заблокирован"), m, T(L"Написать автору"), false, T(L"Закрыть"), 40)) {
+            g_banAppeal = true;
+            showFeedbackDialog(nullptr);
+            MSG q;  // ждем, пока окно обратной связи открыто, потом закрываемся
+            while (g_fb && IsWindow(g_fb) && GetMessageW(&q, nullptr, 0, 0) > 0) {
+                TranslateMessage(&q);
+                DispatchMessageW(&q);
+            }
+        }
         quitApp();
         ExitProcess(0);  // могли быть во вложенном окне (знакомство) - выходим сразу
         return 0;

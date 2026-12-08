@@ -729,7 +729,7 @@ async function handleFbUpload(req, env) {
   await ensureSchema(db);
   await ensureFbFiles(db);
   const ban = await findBan(db, uid, dev, { u: null, m: null, v: null }, netOf(req).ip);
-  if (ban) return new Response("banned", { status: 403 });
+  if (ban && !ban.full) return new Response("banned", { status: 403 });  // полностью заблокированным вложения можно - для обжалования
   // не больше 5 сообщений с вложениями в час: файлов за час - не больше 5×5
   const n = (await db.prepare(`SELECT COUNT(*) n FROM fb_files WHERE uid = ?1 AND ts > ?2`).bind(uid, now - 3600000).first()) || {};
   if ((n.n || 0) >= FB_FILES_N * FB_FILES_PER_HOUR) return new Response("too many", { status: 429 });
@@ -798,9 +798,12 @@ async function handleFeedback(req, env) {
   await ensureSchema(db);
   const net = netOf(req);
   const ban = await findBan(db, uid, dev, fpOf(b), net.ip);
-  if (ban) return new Response(JSON.stringify({ ban: { full: ban.full ? 1 : 0, reason: ban.reason || "" } }), { status: 403, headers: { "content-type": "application/json; charset=utf-8" } });
+  // полная блокировка: можно только обжаловать (окно блокировки -> "Написать автору"), не больше 3 сообщений в сутки;
+  // блокировка обратной связи - писать нельзя совсем
+  const appeal = !!(ban && ban.full && b.ap === 1);
+  if (ban && !appeal) return new Response(JSON.stringify({ ban: { full: ban.full ? 1 : 0, reason: ban.reason || "" } }), { status: 403, headers: { "content-type": "application/json; charset=utf-8" } });
   const recent = (await db.prepare(`SELECT COUNT(*) n FROM feedback WHERE uid = ?1 AND ts > ?2`).bind(uid, now - DAY).first()) || {};
-  if ((recent.n || 0) >= 10) return new Response("too many", { status: 429 });
+  if ((recent.n || 0) >= (appeal ? 3 : 10)) return new Response("too many", { status: 429 });
   // вложения: только свои, еще не прикрепленные, не больше 5 и 20 МБ вместе; сообщений с вложениями - не больше 5 в час
   const fids = Array.isArray(b.f) ? [...new Set(b.f.map(String).filter(x => /^[0-9a-f]{32}$/.test(x)))] : [];
   if (fids.length > FB_FILES_N) return new Response("too many files", { status: 413 });
@@ -815,7 +818,8 @@ async function handleFeedback(req, env) {
   }
   const ins = await db.prepare(`INSERT INTO feedback (ts, uid, install, nick, name, cat, subject, body, version, lang, country, contact)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`)
-    .bind(now, uid, id, nick, name, cat, subject, body, v, l, (req.cf && req.cf.country) || "??", contact || null).run();
+    .bind(now, uid, id, nick, name, cat, appeal ? ("[Обжалование блокировки] " + subject).slice(0, 120) : subject, body, v, l,
+      (req.cf && req.cf.country) || "??", contact || null).run();
   if (fids.length) {
     const rid = ins.meta.last_row_id;
     await db.batch(fids.map(f => db.prepare(`UPDATE fb_files SET fb = ?1 WHERE fid = ?2 AND uid = ?3`).bind(rid, f, uid)));

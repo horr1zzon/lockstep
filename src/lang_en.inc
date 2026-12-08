@@ -736,3 +736,5 @@
 {L"Полоса здоровья друга в одном рейде с вами. Когда здоровья мало (30% и меньше), она красная.", L"Health bar of a friend in the same raid as you. When health is low (30% or less), it turns red."},
 {L"Блоки брони друга в одном рейде с вами: 4, 7 или 9 - смотря какой щит надет.", L"Armor blocks of a friend in the same raid as you: 4, 7 or 9 depending on the shield worn."},
 {L"друзья откреплены: таймер скрыт", L"friends detached: timer hidden"},
+{L"Автор ограничил использование Lockstep на этом компьютере.\nПричина: %ls\n\nЕсли это ошибка - нажмите \"Написать автору\".", L"The author has restricted Lockstep on this computer.\nReason: %ls\n\nIf this is a mistake, press \"Write to the author\"."},
+{L"Написать автору", L"Write to the author"},

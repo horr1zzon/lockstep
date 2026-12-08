@@ -366,6 +366,7 @@ static std::string fpJson() {
 
 // --- блокировка (ответ сервера статистики) ---
 static volatile LONG g_banFull = 0, g_banFb = 0, g_banShown = 0;
+static bool g_banAppeal = false;  // полная блокировка: открыто окно "Написать автору" (обжалование)
 static wchar_t g_banReason[260];
 enum { WM_BANNED = WM_APP + 30 };
 // {"ban":{"full":1,"reason":"..."}} -> запомнить и сообщить окну программы

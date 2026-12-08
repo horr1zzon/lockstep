@@ -736,3 +736,5 @@
 {L"Полоса здоровья друга в одном рейде с вами. Когда здоровья мало (30% и меньше), она красная.", L"Gesundheitsbalken eines Freundes im selben Raid wie du. Bei wenig Gesundheit (30 % oder weniger) wird er rot."},
 {L"Блоки брони друга в одном рейде с вами: 4, 7 или 9 - смотря какой щит надет.", L"Rüstungsblöcke eines Freundes im selben Raid wie du: 4, 7 oder 9 - je nach getragenem Schild."},
 {L"друзья откреплены: таймер скрыт", L"Freunde gelöst: Timer ausgeblendet"},
+{L"Автор ограничил использование Lockstep на этом компьютере.\nПричина: %ls\n\nЕсли это ошибка - нажмите \"Написать автору\".", L"Der Autor hat Lockstep auf diesem Computer eingeschränkt.\nGrund: %ls\n\nWenn das ein Fehler ist, drücke \"Autor schreiben\"."},
+{L"Написать автору", L"Autor schreiben"},

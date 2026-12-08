@@ -961,7 +961,7 @@ struct PopItem { std::wstring text; wchar_t icon = 0; bool danger = false, disab
 static struct {
     int kind = 0;  // 1 меню, 2 подтверждение
     std::vector<PopItem> items;
-    std::wstring title, text, ok;
+    std::wstring title, text, ok, cancel;  // cancel пустой - "Отмена"
     bool danger = false;
     int hot = -1, result = -1;
     bool done = false;
@@ -1012,7 +1012,7 @@ static void popPaint(HWND w, Graphics& g) {
         g_pop.hits.push_back(no);
         g_pop.hits.push_back(ok);
         premiumBtn(g, P, no, FS(9), 0, g_pop.hot == 0 ? 1.0f : 0.0f);
-        drawTextIn(g, T(L"Отмена"), &fi, CARBON_TEXT, no, 1);
+        drawTextIn(g, g_pop.cancel.empty() ? T(L"Отмена") : g_pop.cancel.c_str(), &fi, CARBON_TEXT, no, 1);
         premiumBtn(g, P, ok, FS(9), 1, g_pop.hot == 1 ? 1.0f : 0.0f, g_pop.danger ? P.bad : Color(0, 0, 0, 0));
         drawTextIn(g, g_pop.ok.c_str(), &fi, CARBON_TEXT, ok, 1);
     }
@@ -1180,13 +1180,15 @@ static void edMenu(HWND ed) {
 }
 
 // подтверждение в стиле программы по центру окна-владельца
-static bool appConfirm(HWND owner, const std::wstring& title, const std::wstring& text, const std::wstring& ok, bool danger) {
+static bool appConfirm(HWND owner, const std::wstring& title, const std::wstring& text, const std::wstring& ok, bool danger,
+                       const std::wstring& cancel = L"", int hExtra = 0) {
     g_pop.kind = 2;
     g_pop.title = title;
     g_pop.text = text;
     g_pop.ok = ok;
+    g_pop.cancel = cancel;
     g_pop.danger = danger;
-    int w = (int)FS(380), h = (int)FS(170);
+    int w = (int)FS(380), h = (int)FS(170 + hExtra);
     RECT r = {0, 0, 0, 0};
     if (owner) GetWindowRect(owner, &r);
     else SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0);
