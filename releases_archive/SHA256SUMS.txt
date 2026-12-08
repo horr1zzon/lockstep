@@ -25,3 +25,4 @@ ff59b1dc7aefc98d016a8c62cdbb778fbaeede016e15d51cc4c30e58d8d77f0e  Lockstep-Setup
 4a71f07d218174f4a390ce52c9cd11c488944e3aee99780d33edbfcdf8fe7a02  Lockstep-Setup_v2.6.10.exe
 5dd0dcf183eae28328e6941b0dc212c9c2bd38cd566869e63477e18a30a9630c  Lockstep-Setup_v2.6.11.exe
 340c82a25bf5d70dbd82ea72b8e620fcfb896aea5ceb5716cce50a659c459f56  Lockstep-Setup_v2.6.12.exe
+05ac4eeea07576f0cc3f40d15a1a1f258b0181e94b1b9041ca77d5cbcdf05159  Lockstep-Setup_v2.6.13.exe
