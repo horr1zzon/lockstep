@@ -604,7 +604,10 @@ static void pfLayout(Graphics* g) {
     if (g) {
         fillRound(*g, P.bg, RectF(avr.X - FS(5), avr.Y - FS(5), avr.Width + FS(10), avr.Height + FS(10)), avS * 0.24f);
         frAvatar(*g, P, av, nick, avr, (st.st && !stranger) ? &sc : nullptr, false);
-        drawTextFit(*g, nick.c_str(), &fNick, P.text, RectF(LX, ly, LW, FS(32)), 0);
+        REAL bdW = d.badges.size() * FS(28);
+        drawTextFit(*g, nick.c_str(), &fNick, P.text, RectF(LX, ly, LW - bdW, FS(32)), 0);
+        REAL bx = LX + min(LW - bdW, textW(*g, nick.c_str(), &fNick)) + FS(7);
+        for (auto& b : d.badges) { bdDraw(*g, b.k, RectF(bx, ly + FS(4), FS(24), FS(24))); bx += FS(28); }
     }
     ly += FS(36);
     if (!d.cc.empty()) {  // страна
@@ -775,6 +778,27 @@ static void pfLayout(Graphics* g) {
         if (g) drawTextIn(*g, T(L"Загрузка профиля..."), &fb, P.muted, RectF(RX, ry, RW, FS(24)));
         ry += FS(40);
     } else {
+        // --- значки: крупно, с названием, описанием и датой выдачи
+        if (!d.badges.empty()) {
+            label(RX, ry, RW, L"ЗНАЧКИ");
+            ry += FS(24);
+            RectF c(RX, ry, RW, FS(16) + d.badges.size() * FS(68));
+            if (g) {
+                cardShadow(c, FS(16));
+                glassCard(*g, P, c, FS(16), P.dark ? 170 : 230);
+                Font ft(g_ffSemi, FS(15), g_semiStyle, UnitPixel), fd(g_ffUI, FS(12.5f), FontStyleRegular, UnitPixel), fw(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+                REAL by = c.Y + FS(8);
+                for (auto& b : d.badges) {
+                    bdDraw(*g, b.k, RectF(c.X + FS(16), by + FS(6), FS(56), FS(56)));
+                    REAL tx = c.X + FS(88), tw = c.GetRight() - tx - FS(16);
+                    drawTextIn(*g, bdTitle(b.k), &ft, P.text, RectF(tx, by + FS(8), tw, FS(20)));
+                    drawTextIn(*g, bdDesc(b.k), &fd, P.muted, RectF(tx, by + FS(29), tw, FS(18)));
+                    if (b.at > 0) drawTextIn(*g, (std::wstring(T(L"Выдан ")) + frDate(b.at)).c_str(), &fw, withA(P.muted, 170), RectF(tx, by + FS(47), tw, FS(16)));
+                    by += FS(68);
+                }
+            }
+            ry = c.GetBottom() + FS(14);
+        }
         // --- сейчас играет
         std::wstring game = d.game;
         bool arc = d.gid == L"1808500";

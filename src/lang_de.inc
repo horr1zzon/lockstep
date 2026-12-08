@@ -744,3 +744,7 @@
 {L"Заявка в друзья", L"Freundschaftsanfrage"},
 {L"Новых заявок в друзья: %d. Последняя от %ls.", L"Neue Freundschaftsanfragen: %d. Zuletzt von %ls."},
 {L"%ls хочет добавить тебя в друзья.", L"%ls möchte dich als Freund hinzufügen."},
+{L"Бета-тестер", L"Betatester"},
+{L"Участник тестирования Lockstep", L"Hat beim Testen von Lockstep mitgewirkt"},
+{L"Выдан ", L"Verliehen am "},
+{L"ЗНАЧКИ", L"ABZEICHEN"},

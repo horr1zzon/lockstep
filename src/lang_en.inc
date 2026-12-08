@@ -744,3 +744,7 @@
 {L"Заявка в друзья", L"Friend request"},
 {L"Новых заявок в друзья: %d. Последняя от %ls.", L"New friend requests: %d. Latest from %ls."},
 {L"%ls хочет добавить тебя в друзья.", L"%ls wants to add you as a friend."},
+{L"Бета-тестер", L"Beta tester"},
+{L"Участник тестирования Lockstep", L"Took part in testing Lockstep"},
+{L"Выдан ", L"Awarded "},
+{L"ЗНАЧКИ", L"BADGES"},
