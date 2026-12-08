@@ -31,13 +31,17 @@ static void doAction(int a) {
         break;
     case A_HIDE:
         g_hidden = !g_hidden;
-        if (!g_hidden) g_timerHidden = false;  // "показать все" возвращает и таймер
+        if (!g_hidden && g_timerHidden) {  // "показать все" возвращает и таймер
+            g_timerHidden = false;
+            panelTimerHidden(false);
+        }
         updateVisibility(GetTickCount64());
         break;
     case A_HIDETIMER:
         g_timerHidden = !g_timerHidden;
         if (!g_timerHidden) g_hidden = false;
         updateVisibility(GetTickCount64());
+        panelTimerHidden(g_timerHidden);  // прикрепленные друзья: открепить на время / вернуть
         break;
     case A_SOUND:
         cfg.sound = !cfg.sound;

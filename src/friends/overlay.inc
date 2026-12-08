@@ -171,6 +171,37 @@ static void panelUndock() {
     flash(T(L"друзья: откреплены от таймера"), 1500);
 }
 
+// Таймер скрыли биндом "Скрыть таймер": прикрепленные друзья открепляются на месте (свой размер, без сдвига),
+// чтобы их можно было двигать и менять размер. Показали таймер снова и друзей не трогали - прикрепляются обратно.
+static int g_pnDockRestore = 0;  // куда были прикреплены до скрытия таймера
+static RECT g_pnUndockRc = {};    // где оставили при откреплении - если там же, значит не трогали
+static void panelTimerHidden(bool hidden) {
+    if (!g_frStrip) return;
+    if (hidden) {
+        if (!g_pnDock) { g_pnDockRestore = 0; return; }
+        RECT from;
+        GetWindowRect(g_frStrip, &from);
+        g_pnDockRestore = g_pnDock;
+        g_pnDock = 0;
+        panelCfgSaveDock();
+        RECT to = {from.left, from.top, from.left + panelFreeW(), from.bottom};
+        g_pnUndockRc = to;
+        panelStartAnim(3, from, to, 320);
+        flash(T(L"друзья откреплены: таймер скрыт"), 1500);
+    } else {
+        int side = g_pnDockRestore;
+        g_pnDockRestore = 0;
+        if (!side || g_pnDock || g_pnAnim.on) return;
+        RECT cur;
+        GetWindowRect(g_frStrip, &cur);
+        if (abs(cur.left - g_pnUndockRc.left) > 2 || abs(cur.top - g_pnUndockRc.top) > 2 ||
+            abs((cur.right - cur.left) - (g_pnUndockRc.right - g_pnUndockRc.left)) > 2) return;  // двигали или меняли размер - оставляем как есть
+        g_pnDock = side;
+        panelCfgSaveDock();
+        panelStartAnim(1, cur, panelDockRect(side), 420);
+    }
+}
+
 // --- места для прикрепления вокруг таймера
 static void guidesRender() {
     if (!g_hwnd) return;
