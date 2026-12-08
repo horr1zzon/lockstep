@@ -1593,6 +1593,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         WritePrivateProfileStringW(L"stats", L"url", g_statsUrl, g_cfgPath);
     }
     updCheck(false);  // проверка обновлений идет параллельно с заставкой
+    updBackground();  // и дальше - раз в 20 минут, пока программа работает
 #endif
 
     g_iconBig = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,

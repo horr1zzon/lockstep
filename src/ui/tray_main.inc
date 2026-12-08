@@ -475,6 +475,27 @@ static bool cursorOnGear() {
     return PtInRect(&g_gearRect, p) != 0 || PtInRect(&g_frBtnRect, p) != 0;
 }
 
+// уведомление у часов о новой версии: только когда человек не в рейде (в меню игры, в Сперанце или игра не запущена)
+static void updMaybeNotify() {
+    if (!g_updPending || g_updNotified) return;
+    bool inRaid = g_gameOn && !g_inMenu && g_raidHash[0];
+    if (inRaid) return;
+    static ULONGLONG last = 0;  // не чаще раза в 2 с проверять (вызывается из таймера кадров)
+    if (GetTickCount64() - last < 2000) return;
+    last = GetTickCount64();
+    g_updPending = false;
+    g_updNotified = true;
+    g_balloonKind = 1;
+    NOTIFYICONDATAW n = g_nid;
+    n.uFlags = NIF_INFO;
+    n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+    n.hBalloonIcon = g_iconSmall;
+    swprintf(n.szInfoTitle, 64, T(L"Вышла новая версия Lockstep %ls"), g_updVer);
+    wcsncpy(n.szInfo, T(L"Нажмите, чтобы обновить. Программа перезапустится сама."), 255);
+    Shell_NotifyIconW(NIM_MODIFY, &n);
+    logLine(L"обновления: уведомление о версии %ls", g_updVer);
+}
+
 static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_ACC_UPDATE) {  // поток аккаунта: обновились друзья/вход
         accOnUpdate(wp);
@@ -486,6 +507,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     switch (msg) {
     case WM_TIMER: {
+        if (wp == TIMER_FRAME && g_updPending) updMaybeNotify();
         if (wp == TIMER_FRAME && GetTickCount64() - g_btnAnimAt < 80) {  // идет анимация кнопок - перерисовать окна программы
             EnumThreadWindows(GetCurrentThreadId(), [](HWND w, LPARAM) -> BOOL {
                 if (w != g_hwnd && IsWindowVisible(w)) {
@@ -730,6 +752,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_GRP_UPDATE: grpOnUpdate((int)wp); return 0;
     case WM_GRP_RESULT: grpOnResult(lp); return 0;
     case WM_FR_NOTIFY: {  // новая заявка в друзья: сообщение у часов Windows
+        g_balloonKind = 0;
         NOTIFYICONDATAW n = g_nid;
         n.uFlags = NIF_INFO;
         n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
@@ -743,7 +766,15 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_TRAY:
-        if (LOWORD(lp) == NIN_BALLOONUSERCLICK) { showFriends(); return 0; }
+        if (LOWORD(lp) == NIN_BALLOONUSERCLICK) {
+            if (g_balloonKind == 1) {  // уведомление об обновлении: скачать и поставить (программа перезапустится сама)
+                g_balloonKind = 0;
+                if (g_updState == UPD_AVAILABLE || g_updState == UPD_FAILED) { flash(T(L"скачиваю обновление..."), 2500); updDownload(); }
+                return 0;
+            }
+            showFriends();
+            return 0;
+        }
         if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) showMenu();
         else if (LOWORD(lp) == WM_LBUTTONDBLCLK) doAction(A_HIDE);
         return 0;
@@ -754,6 +785,8 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_updAsked = true;
             updDownload();
         }
+        if (wp == 2 && g_updState == UPD_AVAILABLE && !g_updNotified) g_updPending = true;  // фоновая: уведомить, когда не в рейде
+        updMaybeNotify();
         return 0;
     case WM_UPD_READY:
         if (wp) {

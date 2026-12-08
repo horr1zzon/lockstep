@@ -798,6 +798,7 @@ static void grpOnUpdate(int newMsgs) {
     accUnlock();
     for (auto& n : notes) {
         if (g_gw) gToast(n);
+        g_balloonKind = 0;
         NOTIFYICONDATAW nd = g_nid;
         nd.uFlags = NIF_INFO; nd.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON; nd.hBalloonIcon = g_iconSmall;
         wcsncpy(nd.szInfoTitle, T(L"Группа"), 63);

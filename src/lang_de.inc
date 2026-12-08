@@ -824,3 +824,6 @@
 {L"Участник тестирования Lockstep", L"Hat beim Testen von Lockstep mitgewirkt"},
 {L"Выдан ", L"Verliehen am "},
 {L"ЗНАЧКИ", L"ABZEICHEN"},
+{L"Вышла новая версия Lockstep %ls", L"Lockstep %ls ist verfügbar"},
+{L"Нажмите, чтобы обновить. Программа перезапустится сама.", L"Zum Aktualisieren klicken. Das Programm startet sich selbst neu."},
+{L"скачиваю обновление...", L"Update wird heruntergeladen..."},
