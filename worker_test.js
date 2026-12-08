@@ -415,7 +415,7 @@ function csvOut(btn){const t=(btn.closest(".p")||document).querySelector("table"
  for(const r of rows)out.push([...r.cells].filter((c,i)=>!skip[i]).map(c=>q(c.textContent)).concat(r.dataset.uid?[q(r.dataset.uid)]:[]).join(";"));
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\\ufeff"+out.join("\\r\\n")],{type:"text/csv;charset=utf-8"}));
  a.download="lockstep_"+(document.title.split(" - ")[1]||"export").replace(/\\s+/g,"_")+"_"+new Date().toISOString().slice(0,10)+".csv";a.click();
- post("/stats/log",{act:"csv",what:document.title.split(" - ")[1]||"",n:rows.length}).catch(()=>{});toast("CSV: "+rows.length+" строк")}
+ post("/stats/log",{act:"csv",what:document.title.split(" - ")[1]||"",n:rows.length,sel:p.size?1:0,f:[...document.querySelectorAll(".seg .on,select.q,input.q")].map(e=>e.tagName==="SELECT"?(e.value?e.options[e.selectedIndex].text:""):e.tagName==="INPUT"?(e.value?"поиск «"+e.value+"»":""):e.textContent.replace(/\\d+$/,"").trim()).filter(Boolean).join(", "),names:rows.map(r=>(r.querySelector(".nk")||r.cells[1]).textContent.trim()).join(", ")}).catch(()=>{});toast("CSV: "+rows.length+" строк")}
 // ---- фильтр на странице блокировок
 function bf(f,el){document.body.dataset.bf=f;document.querySelectorAll("#bfl button").forEach(b=>b.classList.toggle("on",b===el));bfApply()}
 function bfApply(){const f=document.body.dataset.bf||"all",q=((document.getElementById("bq")||{}).value||"").toLowerCase();
@@ -679,7 +679,7 @@ async function handleLogin(req, env) {
     if (st > 0) await db.prepare(`UPDATE admins SET totp_last = ?1 WHERE id = ?2`).bind(st, a.id).run();
     const tok = await newSession(db, req, a.id);
     req.adm = { login: a.login };
-    await alog(db, req, "login", a.login, "вход" + via);
+    await alog(db, req, "login", a.login, (via ? "по резервному коду" + via.replace(" · резервный код", "") : "по паролю и коду из приложения") + "; сессия до 12 ч без действий");
     return new Response(null, { status: 302, headers: { location: "/stats", "set-cookie": ADM_COOKIE(tok, ADM_MAX / 1000) } });
   }
   return loginPage(loginForm());
@@ -700,7 +700,7 @@ ${key ? `<input type="hidden" name="key" value="${esc(key)}">` : `<label>Тек�
 <button class="btn a">Дальше</button></form></div>`;
 }
 async function handleLogout(req, env) {
-  if (req.adm) { await env.DB.prepare(`DELETE FROM admin_sess WHERE th = ?1`).bind(req.adm.th).run(); await alog(env.DB, req, "logout", req.adm.login, ""); }
+  if (req.adm) { await env.DB.prepare(`DELETE FROM admin_sess WHERE th = ?1`).bind(req.adm.th).run(); await alog(env.DB, req, "logout", req.adm.login, "нажал «Выйти», сессия на этом устройстве завершена"); }
   return new Response(null, { status: 302, headers: { location: "/stats/login", "set-cookie": ADM_COOKIE("", 0) } });
 }
 
@@ -754,49 +754,52 @@ async function handleAdminsPost(req, env) {
       if (await db.prepare(`SELECT 1 FROM admins WHERE login = ?1`).bind(login).first()) return J2({ err: "Такой логин уже есть" }, 400);
       const pw = tmpPw(), salt = randHex(16);
       await db.prepare(`INSERT INTO admins (id, login, pass, salt, role, must_pw, created, by) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7)`).bind(randHex(16), login, await pwHash(pw, salt), salt, role, now, me.login).run();
-      await alog(db, req, "adm_add", login, "роль: " + roles[role].title);
+      await alog(db, req, "adm_add", login, `роль «${roles[role].title}»; права: ${[...roles[role].perms].map(x => (ADM_PERMS.find(p => p[0] === x) || [0, x])[1]).join(" / ") || "нет"}; выдан временный пароль, при первом входе придумает свой и подключит Google Authenticator`);
       return J2({ ok: 1, msg: `Создан ${login}. Временный пароль: ${pw}` , show: pw });
     }
     case "role":
       if (!roles[b.role] || (b.role === "owner" && !isOwner)) return J2({ err: "Нет такой роли" }, 400);
       if (t.role === "owner" && b.role !== "owner" && await owners() < 2) return J2({ err: "Должен остаться хотя бы один владелец" }, 400);
-      await db.prepare(`UPDATE admins SET role = ?1 WHERE id = ?2`).bind(b.role, t.id).run(); await lg("adm_role", roles[b.role].title); return J2({ ok: 1, msg: "Роль изменена" });
+      await db.prepare(`UPDATE admins SET role = ?1 WHERE id = ?2`).bind(b.role, t.id).run(); await lg("adm_role", `роль: «${(roles[t.role] || {}).title || t.role}» → «${roles[b.role].title}»`); return J2({ ok: 1, msg: "Роль изменена" });
     case "resetpw": {
       const pw = tmpPw(), salt = randHex(16);
       await db.batch([db.prepare(`UPDATE admins SET pass = ?1, salt = ?2, must_pw = 1, totp = NULL WHERE id = ?3`).bind(await pwHash(pw, salt), salt, t.id), db.prepare(`DELETE FROM admin_sess WHERE admin = ?1`).bind(t.id)]);
-      await lg("adm_resetpw", "временный пароль, код сброшен"); return J2({ ok: 1, msg: `Новый временный пароль для ${t.login}: ${pw}`, show: pw });
+      await lg("adm_resetpw", `выдан новый временный пароль; Google Authenticator сброшен (был ${t.totp ? "подключён" : "не подключён"}); при входе придумает пароль сам; сессии завершены; роль «${(roles[t.role] || {}).title || t.role}»`); return J2({ ok: 1, msg: `Новый временный пароль для ${t.login}: ${pw}`, show: pw });
     }
     case "reset2fa":
       await db.batch([db.prepare(`UPDATE admins SET totp = NULL, rcodes = NULL WHERE id = ?1`).bind(t.id), db.prepare(`DELETE FROM admin_sess WHERE admin = ?1`).bind(t.id)]);
-      await lg("adm_reset2fa", ""); return J2({ ok: 1, msg: "Код сброшен - при входе подключит заново" });
-    case "kick": await db.prepare(`DELETE FROM admin_sess WHERE admin = ?1`).bind(t.id).run(); await lg("adm_kick", ""); return J2({ ok: 1, msg: "Все сессии завершены" });
+      await lg("adm_reset2fa", `Google Authenticator: ${t.totp ? "подключён" : "не подключён"} → сброшен; резервные коды удалены (было ${JSON.parse(t.rcodes || "[]").length}); сессии завершены`); return J2({ ok: 1, msg: "Код сброшен - при входе подключит заново" });
+    case "kick": await db.prepare(`DELETE FROM admin_sess WHERE admin = ?1`).bind(t.id).run(); await lg("adm_kick", "все его сессии завершены"); return J2({ ok: 1, msg: "Все сессии завершены" });
     case "disable":
       if (b.v && t.role === "owner" && await owners() < 2) return J2({ err: "Должен остаться хотя бы один владелец" }, 400);
       await db.batch([db.prepare(`UPDATE admins SET disabled = ?1 WHERE id = ?2`).bind(b.v ? 1 : 0, t.id), db.prepare(`DELETE FROM admin_sess WHERE admin = ?1`).bind(t.id)]);
-      await lg(b.v ? "adm_off" : "adm_on", ""); return J2({ ok: 1, msg: b.v ? "Отключён" : "Включён" });
+      await lg(b.v ? "adm_off" : "adm_on", `вход: ${t.disabled ? "отключён" : "включён"} → ${b.v ? "отключён" : "включён"}; роль «${(roles[t.role] || {}).title || t.role}»${b.v ? "; сессии завершены" : ""}`); return J2({ ok: 1, msg: b.v ? "Отключён" : "Включён" });
     case "del":
       if (t.role === "owner" && await owners() < 2) return J2({ err: "Должен остаться хотя бы один владелец" }, 400);
       await db.batch([db.prepare(`DELETE FROM admins WHERE id = ?1`).bind(t.id), db.prepare(`DELETE FROM admin_sess WHERE admin = ?1`).bind(t.id)]);
-      await lg("adm_del", ""); return J2({ ok: 1, msg: "Удалён" });
+      await lg("adm_del", `роль была «${(roles[t.role] || {}).title || t.role}»; создан ${fmt(t.created)}${t.by ? " (создал " + t.by + ")" : ""}; последний вход ${t.last_login ? fmt(t.last_login) : "не входил"}`); return J2({ ok: 1, msg: "Удалён" });
     case "perm": {
       const r = roles[b.role];
       if (!r || b.role === "owner" || !ADM_PERMS.some(p => p[0] === b.p) || (b.p === "admins" && !isOwner)) return J2({ err: "Нельзя" }, 400);
       const set = new Set(r.perms); b.v ? set.add(b.p) : set.delete(b.p);
       await db.prepare(`UPDATE admin_roles SET perms = ?1 WHERE role = ?2`).bind(JSON.stringify([...set]), b.role).run();
-      await alog(db, req, "role_perm", r.title, (b.v ? "+ " : "− ") + ADM_PERMS.find(p => p[0] === b.p)[1]); return J2({ ok: 1, msg: "Сохранено" });
+      const nm = x => (ADM_PERMS.find(p => p[0] === x) || [0, x])[1], had = r.perms.has(b.p);
+      const who = ((await db.prepare(`SELECT group_concat(login, ', ') l FROM admins WHERE role = ?1`).bind(b.role).first()) || {}).l;
+      await alog(db, req, "role_perm", r.title, `«${nm(b.p)}»: ${had ? "☑ было включено" : "☐ было выключено"} → ${b.v ? "☑ включил" : "☐ выключил"}; прав у роли: ${r.perms.size} → ${set.size}; теперь: ${[...set].map(nm).join(" / ") || "нет"}; затронуты админы: ${who || "нет"}`);
+      return J2({ ok: 1, msg: "Сохранено" });
     }
     case "roleadd": {
       const title = String(b.title || "").trim().slice(0, 40);
       if (!title) return J2({ err: "Название роли?" }, 400);
       const role = "r" + randHex(4);
       await db.prepare(`INSERT INTO admin_roles (role, title, perms, sys) VALUES (?1, ?2, '["dash"]', 0)`).bind(role, title).run();
-      await alog(db, req, "role_add", title, ""); return J2({ ok: 1, msg: "Роль добавлена", reload: 1 });
+      await alog(db, req, "role_add", title, "новая роль, права: Сводка"); return J2({ ok: 1, msg: "Роль добавлена", reload: 1 });
     }
     case "roledel": {
       const r = roles[b.role];
       if (!r || r.sys) return J2({ err: "Эту роль удалить нельзя" }, 400);
       if (await db.prepare(`SELECT 1 FROM admins WHERE role = ?1`).bind(b.role).first()) return J2({ err: "У роли есть админы - сначала смени им роль" }, 400);
-      await db.prepare(`DELETE FROM admin_roles WHERE role = ?1`).bind(b.role).run(); await alog(db, req, "role_del", r.title, ""); return J2({ ok: 1, msg: "Роль удалена", reload: 1 });
+      await db.prepare(`DELETE FROM admin_roles WHERE role = ?1`).bind(b.role).run(); await alog(db, req, "role_del", r.title, `права были: ${[...r.perms].map(x => (ADM_PERMS.find(p => p[0] === x) || [0, x])[1]).join(" / ") || "нет"}`); return J2({ ok: 1, msg: "Роль удалена", reload: 1 });
     }
   }
   return J2({ err: "?" }, 400);
@@ -814,12 +817,12 @@ async function handleMe(req, env) {
       if (String(b.pw || "").length < 10) return J2({ err: "Новый пароль - не меньше 10 символов" }, 400);
       const salt = randHex(16);
       await db.batch([db.prepare(`UPDATE admins SET pass = ?1, salt = ?2 WHERE id = ?3`).bind(await pwHash(String(b.pw), salt), salt, me.id), db.prepare(`DELETE FROM admin_sess WHERE admin = ?1 AND th <> ?2`).bind(me.id, me.th)]);
-      await alog(db, req, "me_pw", me.login, "сменил пароль"); return J2({ ok: 1, msg: "Пароль изменён" });
+      await alog(db, req, "me_pw", me.login, "сменил пароль (проверены старый пароль и код); остальные сессии завершены"); return J2({ ok: 1, msg: "Пароль изменён" });
     }
     if (b.a === "rcodes") {
       const rc = rcodesNew();
       await db.prepare(`UPDATE admins SET rcodes = ?1 WHERE id = ?2`).bind(JSON.stringify(await Promise.all(rc.map(x => sha256(x)))), me.id).run();
-      await alog(db, req, "me_rcodes", me.login, "новые резервные коды"); return J2({ ok: 1, msg: "Новые коды созданы, старые больше не работают", codes: rc });
+      await alog(db, req, "me_rcodes", me.login, `резервные коды: было ${JSON.parse(a.rcodes || "[]").length} неиспользованных → 8 новых, старые отменены`); return J2({ ok: 1, msg: "Новые коды созданы, старые больше не работают", codes: rc });
     }
     return J2({ err: "?" }, 400);
   }
@@ -922,7 +925,7 @@ async function adminCtx(req, env) {
   const adm = req.adm;
   const { accs, idx } = await loadAcc(db, now);
   for (const u of users) { u.acc = accFor(u, idx); u.st = ustat(u, u.acc, now); }
-  await alog(db, req, "view", url.pathname + (url.searchParams.get("f") ? "?f=" + url.searchParams.get("f") : ""), "", 60000);
+  await alog(db, req, "view", url.pathname, viewDetail(url), 60000);
   const nc = await navCounts(db);
   return { url, key, k: encodeURIComponent(key), db, now, rows, users, bans, accs, idx, R: verRank(users), adm, nav: { adm, unread: nc.n, bans: nc.b } };
 }
@@ -1165,7 +1168,7 @@ ${iph.length > 1 ? `<div class="lbl">История IP</div><div style="overflow
 <div style="overflow-x:auto;margin-top:12px"><table><tr><th>Время</th><th>Событие</th><th>Версия</th><th>Страна</th></tr>${lg || '<tr><td colspan="4" class="s">нет событий</td></tr>'}</table></div></details></div>`;
   const vm = u.sandbox ? '<div class="p" style="border-color:#6b5520">Похоже на автоматическую проверку антивирусом: виртуальная видеокарта/процессор и нет ника. В цифрах сводки не учитывается.</div>' : "";
   const html = `${head}${vm}<div class="dcols"><div>${kv}${actv}${banHtml}${HW ? pc : ""}${PII ? net : ""}</div><div>${mHtml}${fHtml}${FB ? fbHtml : ""}${hist}</div></div>`;
-  await alog(db, req, "card", u.uid, title, 60000);
+  await alog(db, req, "card", u.uid, title + (PII ? " · с личными данными" : "") , 60000);
   if (frag) return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   const nc = await navCounts(db);
   return page(`Lockstep - ${title}`, `<div class="sub"><a href="/stats/users">← все пользователи</a></div>${html}`, { adm: req.adm, unread: nc.n, bans: nc.b, tab: "users" });
@@ -1219,7 +1222,7 @@ async function handleFbPage(req, env) {
   if (!authed(req)) return new Response("Not found", { status: 404 });
   const db = env.DB;
   await ensureSchema(db);
-  await alog(db, req, "view", "/stats/fb" + (url.searchParams.get("v") ? "?v=" + url.searchParams.get("v") : ""), "", 60000);
+  await alog(db, req, "view", "/stats/fb", viewDetail(url), 60000);
   const now = Date.now();
   const view = FB_VIEWS[url.searchParams.get("v")] ? url.searchParams.get("v") : "inbox";
   const cat = url.searchParams.get("c"), q = (url.searchParams.get("q") || "").trim().slice(0, 80), sort = url.searchParams.get("s") === "old" ? "ASC" : "DESC";
@@ -1273,10 +1276,19 @@ async function handleFbAct(req, env) {
     delete: ["deleted_at = ?2", "Перемещено в корзину"], restore: ["deleted_at = NULL", "Восстановлено"], note: ["note = ?2", "Заметка сохранена"],
   };
   let msg = "Готово";
-  if (a === "readall" || a === "emptytrash") await alog(db, req, "fb:" + a, "", "");
+  if (a === "readall" || a === "emptytrash") {
+    const n0 = ((await db.prepare(a === "readall" ? `SELECT COUNT(*) n FROM feedback WHERE status = 0 AND deleted_at IS NULL` : `SELECT COUNT(*) n FROM feedback WHERE deleted_at IS NOT NULL`).first()) || {}).n || 0;
+    await alog(db, req, "fb:" + a, "", a === "readall" ? `статус: Новое → Прочитано у ${n0} сообщений` : `удалено навсегда из корзины: ${n0} сообщений`);
+  }
   else if (Number.isInteger(rid)) {
-    const f0 = await db.prepare(`SELECT nick, subject FROM feedback WHERE rowid = ?1`).bind(rid).first();
-    await alog(db, req, "fb:" + a, "#" + rid, f0 ? `${f0.subject || "(без темы)"} · от ${f0.nick || "?"}` + (a === "note" ? " · " + String(b.note || "").slice(0, 200) : "") : "");
+    const f0 = await db.prepare(`SELECT nick, subject, status, fav, note, deleted_at FROM feedback WHERE rowid = ?1`).bind(rid).first();
+    if (f0) {
+      const ST = x => FB_ST[x || 0] || "?", nn = String(b.note || "").trim();
+      const ch = { read: `статус: ${ST(f0.status)} → ${ST(1)}`, unread: `статус: ${ST(f0.status)} → ${ST(0)}`, progress: `статус: ${ST(f0.status)} → ${ST(2)}`, done: `статус: ${ST(f0.status)} → ${ST(3)}`,
+        fav: `избранное: ${f0.fav ? "да" : "нет"} → да`, unfav: `избранное: ${f0.fav ? "да" : "нет"} → нет`, delete: `корзина: ${f0.deleted_at ? "да" : "нет"} → да`, restore: `корзина: ${f0.deleted_at ? "да" : "нет"} → нет`,
+        note: `заметка: «${f0.note || "пусто"}» → «${nn || "пусто"}»`, purge: "удалено навсегда вместе с вложениями" }[a] || a;
+      await alog(db, req, "fb:" + a, "#" + rid, `«${f0.subject || "(без темы)"}» от ${f0.nick || "?"} · ${ch}`);
+    }
   }
   if (a === "readall") {
     await db.prepare(`UPDATE feedback SET status = 1 WHERE status = 0 AND deleted_at IS NULL`).run();
@@ -1624,7 +1636,7 @@ async function handleBan(req, env) {
       const devs = new Set(u.installs.map(r => r.device).filter(Boolean));
       const fps = new Set(u.installs.flatMap(r => [r.fp_u, r.fp_m, r.fp_v]).filter(Boolean));
       const mine = u.bans.filter(x => b.kind !== "fb" || !x.full);
-      if (mine.length) { done++; logs.push([b.kind === "fb" ? "unbanfb" : "unban", uid, (u.nick || "?") + " · " + mine.map(x => x.reason || "без причины").join(", ")]); }
+      if (mine.length) { done++; logs.push([b.kind === "fb" ? "unbanfb" : "unban", uid, (u.nick || "?") + " · снято: " + mine.map(x => `${x.full ? "полная блокировка" : "блокировка обратной связи"} от ${fmt(x.ts)} (причина: ${x.reason || "не указана"}${x.ip ? ", была и по IP" : ""})`).join("; ") + `; было: ${u.banFull ? "заблокирован" : "заблокирована обратная связь"} → стало: ${u.bans.length === mine.length ? "без блокировок" : "осталась блокировка обратной связи"}${uids.length > 1 ? `; массово, всего выбрано ${uids.length}` : ""}`]); }
       for (const x of mine) {
         const own = ids.has(x.uid) || (x.device && devs.has(x.device)) || [x.fp_u, x.fp_m, x.fp_v].some(f => f && fps.has(f));
         st.push(own ? db.prepare(`DELETE FROM bans WHERE rid = ?1`).bind(x.rid) : db.prepare(`UPDATE bans SET ip = NULL WHERE rid = ?1`).bind(x.rid));
@@ -1643,7 +1655,7 @@ async function handleBan(req, env) {
       for (const r of u.installs) if (!r.device && r.id !== uid)
         st.push(db.prepare(`INSERT INTO bans (uid, nick, full, reason, ts) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(r.id, u.nick || null, b.full ? 1 : 0, reason, now));
       done++;
-      logs.push([b.full ? "ban" : "fbban", uid, (u.nick || "?") + " · " + (reason || "без причины") + (b.ip ? " · и по IP" : "")]);
+      logs.push([b.full ? "ban" : "fbban", uid, `${u.nick || "?"} · было: ${u.banned ? "заблокирована обратная связь" : "без блокировок"} → стало: ${b.full ? "заблокирован полностью" : "заблокирована обратная связь"} · причина: ${reason || "не указана"} · по: ПК${b.ip && u.ip ? " и IP " + u.ip : ""}${uids.length > 1 ? ` · массово, всего выбрано ${uids.length}` : ""}`]);
     }
   } else return new Response("bad data", { status: 400 });
   if (st.length) await db.batch(st);
@@ -1665,15 +1677,30 @@ Object.assign(ALOG_RU, { login: "вошёл", logout: "вышел", loginfail: "
   adm_off: "отключил админа", adm_on: "включил админа", adm_del: "удалил админа", role_perm: "изменил права роли", role_add: "добавил роль", role_del: "удалил роль",
   me_pw: "сменил свой пароль", me_rcodes: "новые резервные коды", me_kick: "вышел на других устройствах" });
 const ALOG_KIND = a => a === "view" || a === "card" || a === "file" ? "view" : a === "badkey" || a === "loginfail" || a === "denied" ? "bad" : ["login", "logout", "login2fa", "me_kick"].includes(a) ? "auth" : "act";
+// параметры адреса страницы - по-русски, для журнала
+function viewDetail(url) {
+  const P = url.searchParams, o = [];
+  const F = { online: "в сети", game: "в игре", raid: "в рейде", inst: "установлена", old: "старая версия", removed: "удалили", nonick: "без ника", vm: "антивирус", ban: "заблокированы" };
+  const PER = { a1: "активны за сутки", a7: "активны за 7 дней", a30: "активны за 30 дней", n7: "новые за 7 дней", n30: "новые за 30 дней" };
+  const V = { inbox: "Входящие", new: "Новые", fav: "Избранное", progress: "В работе", done: "Решено", trash: "Корзина" };
+  if (P.get("f")) o.push("фильтр: " + (F[P.get("f")] || P.get("f")));
+  if (P.get("per")) o.push("период: " + (PER[P.get("per")] || P.get("per")));
+  if (P.get("d")) o.push("график: " + P.get("d") + " дней");
+  if (P.get("v")) o.push("вкладка: " + (V[P.get("v")] || P.get("v")));
+  if (P.get("c")) o.push("категория: " + P.get("c"));
+  if (P.get("q")) o.push("поиск: «" + P.get("q").slice(0, 80) + "»");
+  if (P.get("s") === "old") o.push("сначала старые");
+  return o.join("; ");
+}
 async function alog(db, req, act, target = "", detail = "", throttleMs = 0) {
   try {
     const ip = req.headers.get("cf-connecting-ip") || "", cf = req.cf || {};
     if (throttleMs) {
-      const r = await db.prepare(`SELECT 1 FROM admin_log WHERE ip = ?1 AND act = ?2 AND target = ?3 AND ts > ?4 LIMIT 1`).bind(ip, act, target, Date.now() - throttleMs).first();
+      const r = await db.prepare(`SELECT 1 FROM admin_log WHERE ip = ?1 AND act = ?2 AND target = ?3 AND detail = ?5 AND ts > ?4 LIMIT 1`).bind(ip, act, target, Date.now() - throttleMs, String(detail).slice(0, 3000)).first();
       if (r) return;
     }
     await db.prepare(`INSERT INTO admin_log (ts, who, ip, cc, city, ua, act, target, detail) VALUES (?1, ?9, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`)
-      .bind(Date.now(), ip, cf.country || "", cf.city || "", String(req.headers.get("user-agent") || "").slice(0, 300), act, String(target).slice(0, 200), String(detail).slice(0, 500), req.adm ? req.adm.login || "" : "").run();
+      .bind(Date.now(), ip, cf.country || "", cf.city || "", String(req.headers.get("user-agent") || "").slice(0, 300), act, String(target).slice(0, 200), String(detail).slice(0, 3000), req.adm && act !== "loginfail" && act !== "badkey" ? req.adm.login || "" : "").run();
   } catch (e) { /* журнал не должен ломать панель */ }
 }
 function uaShort(ua) {
@@ -1694,15 +1721,16 @@ async function handleLogPage(req, env) {
     if (r.act === "view" || r.act === "badkey") { const [pa, qs] = String(r.target || "").split("?"); r.target = (ALOG_PAGES[pa] || pa) + (qs ? " · " + (ALOG_QS[qs] || qs) : ""); }
     const tgt = HEX.test(r.target || "") ? lnkU(r.target, k, esc(r.detail.split(" · ")[0] || r.target.slice(0, 8))) : esc(r.target || "");
     const det = HEX.test(r.target || "") ? r.detail.split(" · ").slice(1).join(" · ") : r.detail;
-    return `<tr data-u data-f="${kd}" data-s="${esc((r.act + " " + (ALOG_RU[r.act] || "") + " " + (r.who || "") + " " + r.target + " " + r.detail + " " + r.ip + " " + r.city).toLowerCase())}">
+    return `<tr data-u data-f="${kd}" data-ver="${esc(r.who || "")}" data-s="${esc((r.act + " " + (ALOG_RU[r.act] || "") + " " + (r.who || "") + " " + r.target + " " + r.detail + " " + r.ip + " " + r.city).toLowerCase())}">
 <td data-v="${r.ts}">${fmt(r.ts)}</td><td class="nk"><span class="chip ${kd === "bad" ? "ban" : kd === "act" ? "vl" : kd === "auth" ? "vp" : ""}">${esc(ALOG_RU[r.act] || r.act)}</span></td>
-<td data-l="Кто">${esc(r.who || "-")}</td><td data-l="Что" style="white-space:normal;min-width:140px">${tgt}${det ? ` <span class="s">${esc(det)}</span>` : ""}</td>
+<td data-l="Кто">${esc(r.who || "-")}</td><td data-l="Что" style="white-space:normal;min-width:260px;max-width:560px">${tgt}${det ? `<div class="s" style="font-size:12px;color:#aab3c2;margin-top:2px;line-height:1.5">${esc(det).replace(/; /g, ";<br>")}</div>` : ""}</td>
 <td data-l="Откуда" title="${esc(r.ua)}">${esc(r.ip)} <span class="s">${esc([r.city, r.cc].filter(Boolean).join(", "))}</span></td><td data-l="Устройство">${esc(uaShort(r.ua || ""))}</td></tr>`;
   }).join("");
   const b = (f, l, cnt, on) => `<button class="${on ? "on" : ""}" onclick="uf('${f}',this)">${l}<em>${cnt}</em></button>`;
   return page("Lockstep - журнал", `<div class="hd"><h1>Журнал панели</h1><span class="s">последние ${rows.length} записей, хранятся ${ALOG_DAYS} дней · входили с ${ips.length} IP</span></div>
 <div class="tools"><div class="seg" id="ufl">${b("all", "Всё", rows.length, 1)}${b("act", "Действия", n("act"))}${b("auth", "Входы", n("auth"))}${b("view", "Просмотры", n("view"))}${b("bad", "Отказы и ошибки входа", n("bad"))}</div>
-<input class="q" id="uq" placeholder="Поиск: действие, ник, IP, город" oninput="filterUsers()"><span class="s">показано: <span id="ushown">${rows.length}</span></span></div>
+<select class="q" id="uver" onchange="filterUsers()"><option value="">Все админы</option>${[...new Set(rows.map(r => r.who).filter(Boolean))].map(w => `<option value="${esc(w)}">${esc(w)} (${rows.filter(r => r.who === w).length})</option>`).join("")}</select>
+<input class="q" id="uq" placeholder="Поиск: действие, ник, IP, город, текст изменения" oninput="filterUsers()"><span class="s">показано: <span id="ushown">${rows.length}</span></span></div>
 <div class="p" style="padding:6px 8px;overflow-x:auto"><table class="srt cards"><tr><th>Время</th><th>Действие</th><th>Кто</th><th>Что</th><th>Откуда</th><th>Устройство</th></tr>
 ${tr || '<tr><td colspan="5" class="empty">записей пока нет</td></tr>'}</table></div>`, { ...c.nav, tab: "log" });
 }
@@ -1710,7 +1738,7 @@ async function handleLogPost(req, env) {
   const url = new URL(req.url);
   if (!authed(req)) return new Response("Not found", { status: 404 });
   const b = await readJson(req);
-  if (b.act === "csv") await alog(env.DB, req, "csv", String(b.what || "").slice(0, 40), `${b.n | 0} строк`);
+  if (b.act === "csv") await alog(env.DB, req, "csv", String(b.what || "").slice(0, 40), `${b.n | 0} строк${b.sel ? " (только отмеченные)" : " (все показанные)"}${b.f ? "; фильтр: " + String(b.f).slice(0, 200) : ""}${b.names ? "; кто: " + String(b.names).slice(0, 1500) : ""}`);
   return new Response("{}", { headers: { "content-type": "application/json" } });
 }
 
