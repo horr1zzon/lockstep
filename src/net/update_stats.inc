@@ -18,6 +18,8 @@ enum { UPD_IDLE, UPD_CHECKING, UPD_LATEST, UPD_AVAILABLE, UPD_ERROR, UPD_DOWNLOA
 static volatile LONG g_updState = UPD_IDLE, g_updPct = 0;
 static wchar_t g_updVer[32], g_updUrl[1024], g_updNotes[700], g_updFile[MAX_PATH];
 static bool g_updAsked = false;
+static bool g_updPending = false, g_updNotified = false;  // фоновая проверка нашла обновление: показать уведомление (не в рейде), один раз
+static int g_balloonKind = 0;                             // последнее уведомление у часов: 0 - друзья, 1 - обновление
 static wchar_t g_statsId[40], g_statsUrl[512];  // анонимная статистика (ниже)
 static wchar_t g_deviceId[40];  // номер компьютера: переживает переустановку (реестр, деинсталлятор не трогает)
 static void statsLaunch();
@@ -180,14 +182,14 @@ static DWORD WINAPI updCheckThread(LPVOID manual) {
             }
         }
     }
-    if (manual) {  // ручная проверка: "Проверка..." видна хотя бы мгновение, потом - время проверки
+    if ((INT_PTR)manual == 1) {  // ручная проверка: "Проверка..." видна хотя бы мгновение, потом - время проверки
         ULONGLONG dt = GetTickCount64() - t0;
         if (dt < 700) Sleep((DWORD)(700 - dt));
         GetLocalTime(&g_updCheckedAt);
         InterlockedExchange(&g_updManualShown, 1);
     }
     InterlockedExchange(&g_updState, st);
-    if (!manual) statsLaunch();  // после проверки - адрес сервера статистики уже известен
+    if (!manual) statsLaunch();  // 2 - фоновая проверка во время работы: статистика уже запущена  // после проверки - адрес сервера статистики уже известен
     logLine(L"обновления: код %d, состояние %ld, версия на GitHub %ls", code, st, st == UPD_AVAILABLE ? g_updVer : L"-");
     if (g_hwnd) PostMessageW(g_hwnd, WM_UPD_RESULT, (WPARAM)manual, 0);
     return 0;
@@ -196,6 +198,17 @@ static DWORD WINAPI updCheckThread(LPVOID manual) {
 static void updCheck(bool manual) {
     if (g_updState == UPD_CHECKING || g_updState == UPD_DOWNLOADING) return;
     CloseHandle(CreateThread(nullptr, 0, updCheckThread, (LPVOID)(INT_PTR)(manual ? 1 : 0), 0, nullptr));
+}
+// пока программа работает - проверять раз в 20 минут; найденное обновление не ставится само, а предлагается уведомлением
+static void updBackground() {
+    CloseHandle(CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
+        for (;;) {
+            Sleep(20 * 60 * 1000);
+            if (!g_updApi[0] || g_updNotified) continue;
+            if (g_updState == UPD_CHECKING || g_updState == UPD_DOWNLOADING) continue;
+            CloseHandle(CreateThread(nullptr, 0, updCheckThread, (LPVOID)(INT_PTR)2, 0, nullptr));
+        }
+    }, nullptr, 0, nullptr));
 }
 
 static DWORD WINAPI updDownloadThread(LPVOID) {

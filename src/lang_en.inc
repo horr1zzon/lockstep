@@ -748,3 +748,6 @@
 {L"Участник тестирования Lockstep", L"Took part in testing Lockstep"},
 {L"Выдан ", L"Awarded "},
 {L"ЗНАЧКИ", L"BADGES"},
+{L"Вышла новая версия Lockstep %ls", L"Lockstep %ls is available"},
+{L"Нажмите, чтобы обновить. Программа перезапустится сама.", L"Click to update. The app will restart on its own."},
+{L"скачиваю обновление...", L"downloading update..."},
