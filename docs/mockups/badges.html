@@ -123,7 +123,7 @@ function draw() {
     fr.map(([n, c, s, b]) => `<div class="f">${av(n, c)}<div><div class="nk">${n} ${b ? bd(18, 1) : ""}</div><div class="st" style="color:${c}">${s}</div></div></div>`).join("");
   document.getElementById("pr").innerHTML =
     `<div class="ph">${av("Andrew", "#3ddc84", 76)}<div><div class="pn">Andrew ${bd(24, 1)}</div><div class="st" style="color:#3ddc84;font-size:13px">В рейде · 12 мин</div><div style="color:#7b8597;font-size:12.5px;margin-top:4px">#27 · в Lockstep с 14.11.2026</div></div></div>
-     <div class="card"><div class="ct">ЗНАЧКИ</div><div class="bdg">${bd(56, 0, 1)}<div><div class="t">Бета-тестер</div><div class="d">Участник закрытого тестирования Lockstep. Проверял новые версии в рейдах и помогал собирать данные для распознавания.</div><div class="w">Выдан 08.12.2026</div></div></div></div>
+     <div class="card"><div class="ct">ЗНАЧКИ</div><div class="bdg">${bd(56, 0, 1)}<div><div class="t">Бета-тестер</div><div class="d">Участник закрытого тестирования Lockstep</div><div class="w">Выдан 08.12.2026</div></div></div></div>
      <div class="card"><div class="ct">СТАТИСТИКА</div><div class="stats"><div><b>184</b><span>рейдов</span></div><div><b>96 ч</b><span>в рейдах</span></div><div><b>412 ч</b><span>в ARC Raiders</span></div></div></div>`;
 }
 draw();
