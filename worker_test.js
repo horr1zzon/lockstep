@@ -584,8 +584,14 @@ function loginPage(inner, status = 200, headers = {}) {
 .lb input:focus{border-color:var(--acc)}.lb .btn{width:100%;justify-content:center;padding:11px}.lb label{display:block;color:var(--muted);font-size:12px;margin:2px 0 5px}
 .err{background:rgba(255,93,93,.1);border:1px solid #5a2626;color:#ff9a9a;border-radius:9px;padding:9px 12px;margin-bottom:12px;font-size:12.5px}
 .code{font:600 15px ui-monospace,Consolas,monospace;letter-spacing:2px;background:var(--tr);border-radius:8px;padding:9px;text-align:center;word-break:break-all;margin:8px 0}
+.pwerr{color:#ff6b6b;font-size:12.5px;margin:-4px 0 10px;min-height:0}.pwerr:empty{display:none}.lb input.bad{border-color:#ff5d5d}
 #qr{background:#fff;padding:10px;border-radius:10px;width:200px;height:200px;margin:10px auto}.rc{display:grid;grid-template-columns:1fr 1fr;gap:6px}.rc div{font:600 14px ui-monospace,Consolas,monospace;background:var(--tr);border-radius:7px;padding:7px;text-align:center}
-</style></head><body><div class="lw"><div class="lb"><div class="logo">LOCKSTEP<small>admin</small></div>${inner}</div></div></body></html>`,
+</style></head><body><div class="lw"><div class="lb"><div class="logo">LOCKSTEP<small>admin</small></div>${inner}</div></div>
+<script>document.querySelectorAll("form").forEach(f=>{const a=f.querySelector("[data-pw='1']"),b=f.querySelector("[data-pw='2']"),e=f.querySelector(".pwerr");if(!a||!b||!e)return;let touched=false;
+const chk=()=>{let m="";if(a.value&&a.value.length<10)m="Ошибка: пароль должен быть не короче 10 символов";else if(b.value&&touched&&a.value!==b.value)m="Ошибка: введённые пароли не совпадают";
+e.textContent=m;b.classList.toggle("bad",m.includes("не совпадают"));a.classList.toggle("bad",m.includes("короче"));return!m};
+a.addEventListener("input",chk);b.addEventListener("input",()=>{if(b.value.length>=a.value.length)touched=true;chk()});b.addEventListener("blur",()=>{touched=!!b.value;chk()});
+f.addEventListener("submit",ev=>{touched=true;if(!chk()||a.value!==b.value){ev.preventDefault();if(a.value!==b.value)e.textContent="Ошибка: введённые пароли не совпадают";b.classList.add("bad");b.focus()}})})</script></body></html>`,
     { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", ...headers } });
 }
 const otpUri = (login, secret) => `otpauth://totp/${encodeURIComponent("Lockstep admin:" + login)}?secret=${secret}&issuer=${encodeURIComponent("Lockstep admin")}&period=30&digits=6`;
@@ -595,7 +601,7 @@ function enrollHtml(tok, login, secret, err = "", pw = false) {
 <div id="qr"></div><a class="btn a" style="width:100%;justify-content:center;margin-bottom:8px" href="${esc(otpUri(login, secret))}">Открыть в приложении</a>
 <div class="s">или введи ключ вручную:</div><div class="code">${secret.replace(/(.{4})/g, "$1 ").trim()}</div>
 <form method="post" action="/stats/login" autocomplete="off"><input type="hidden" name="step" value="enroll"><input type="hidden" name="tok" value="${tok}">
-${pw ? `<label>Придумай свой пароль (не меньше 10 символов)</label><input type="password" name="np" minlength="10" required autocomplete="new-password"><input type="password" name="np2" minlength="10" required placeholder="ещё раз" autocomplete="new-password">` : ""}
+${pw ? `<label>Придумай свой пароль (не меньше 10 символов)</label><input type="password" name="np" minlength="10" required autocomplete="new-password" data-pw="1"><input type="password" name="np2" minlength="10" required placeholder="ещё раз" autocomplete="new-password" data-pw="2"><div class="pwerr"></div>` : ""}
 <label>2. Введи 6 цифр из приложения</label><input type="text" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" required autofocus>
 <button class="btn a">Подтвердить</button></form></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script><script>try{new QRCode(document.getElementById("qr"),{text:${JSON.stringify(otpUri(login, secret))},width:180,height:180})}catch(e){document.getElementById("qr").style.display="none"}</script>`;
@@ -633,7 +639,7 @@ async function handleLogin(req, env) {
     if (await admFailed(db, req, "setup")) return loginPage(setupForm("", "Слишком много попыток. Подожди 15 минут."), 429);
     const login = g("login").trim().toLowerCase(), pw = g("pw");
     if (!env.ADMIN_KEY || !safeEq(g("key"), env.ADMIN_KEY)) { await alog(db, req, "loginfail", "setup", "неверный ключ при первой настройке"); return loginPage(setupForm("", "Неверный ключ."), 403); }
-    const e = !/^[a-z0-9_.-]{3,32}$/.test(login) ? "Логин: 3-32 символа, латиница, цифры, _ . -" : pw.length < 10 ? "Пароль - не меньше 10 символов." : pw !== g("pw2") ? "Пароли не совпадают." : "";
+    const e = !/^[a-z0-9_.-]{3,32}$/.test(login) ? "Логин: 3-32 символа, латиница, цифры, _ . -" : pw.length < 10 ? "Пароль - не меньше 10 символов." : pw !== g("pw2") ? "Ошибка: введённые пароли не совпадают." : "";
     if (e) return loginPage(setupForm(g("key"), e));
     const salt = randHex(16), secret = b32enc(crypto.getRandomValues(new Uint8Array(20))), tok = randHex(24);
     await db.prepare(`INSERT INTO admin_pending (tok, kind, login, pass, salt, totp, created) VALUES (?1, 'setup', ?2, ?3, ?4, ?5, ?6)`).bind(tok, login, await pwHash(pw, salt), salt, secret, now).run();
@@ -643,7 +649,7 @@ async function handleLogin(req, env) {
     const p = await db.prepare(`SELECT * FROM admin_pending WHERE tok = ?1`).bind(g("tok")).first();
     if (!p) return loginPage(loginForm("Время вышло - войди заново."));
     const needPw = p.kind === "enroll" && !!(await db.prepare(`SELECT must_pw FROM admins WHERE id = ?1`).bind(p.admin).first() || {}).must_pw;
-    if (needPw && (g("np").length < 10 || g("np") !== g("np2"))) return loginPage(enrollHtml(p.tok, p.login, p.totp, g("np").length < 10 ? "Пароль - не меньше 10 символов." : "Пароли не совпадают.", true));
+    if (needPw && (g("np").length < 10 || g("np") !== g("np2"))) return loginPage(enrollHtml(p.tok, p.login, p.totp, g("np").length < 10 ? "Пароль - не меньше 10 символов." : "Ошибка: введённые пароли не совпадают.", true));
     const st = await totpCheck(p.totp, g("code"));
     if (!st) return loginPage(enrollHtml(p.tok, p.login, p.totp, "Код не подошёл. Проверь время на телефоне и введи новый код.", needPw));
     const rc = rcodesNew(), rch = JSON.stringify(await Promise.all(rc.map(c => sha256(c))));
@@ -703,7 +709,7 @@ function setupForm(key = "", err = "") {
 ${err ? `<div class="err">${esc(err)}</div>` : ""}<form method="post" action="/stats/login" autocomplete="off"><input type="hidden" name="step" value="setup">
 ${key ? `<input type="hidden" name="key" value="${esc(key)}">` : `<label>Текущий ключ панели (ADMIN_KEY)</label><input type="password" name="key" required>`}
 <label>Логин</label><input type="text" name="login" required autocapitalize="none" placeholder="например, horr1zzon">
-<label>Пароль (не меньше 10 символов)</label><input type="password" name="pw" minlength="10" required autocomplete="new-password"><input type="password" name="pw2" minlength="10" required placeholder="ещё раз" autocomplete="new-password">
+<label>Пароль (не меньше 10 символов)</label><input type="password" name="pw" minlength="10" required autocomplete="new-password" data-pw="1"><input type="password" name="pw2" minlength="10" required placeholder="ещё раз" autocomplete="new-password" data-pw="2"><div class="pwerr"></div>
 <button class="btn a">Дальше</button></form></div>`;
 }
 async function handleLogout(req, env) {
