@@ -3,7 +3,7 @@
 // Число пишет friends/core.inc после сигнала; g_notifT0 - когда пришло новое (пульсация 4 с)
 static volatile LONG g_notifN = 0;
 static ULONGLONG g_notifT0 = 0;
-enum { WM_FR_NOTIFY = WM_APP + 41 };
+enum { WM_FR_NOTIFY = WM_APP + 41, WM_UPD_HB = WM_APP + 44 };
 static void drawNotifBadge(Graphics& g, const Pal& P, REAL cx, REAL cy, REAL gr) {
     LONG n = g_notifN;
     if (n <= 0) return;

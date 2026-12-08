@@ -786,6 +786,16 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == 2 && g_updState == UPD_AVAILABLE && !g_updNotified) g_updPending = true;  // фоновая: уведомить, когда не в рейде
         updMaybeNotify();
         return 0;
+    case WM_UPD_HB:  // сервер сообщил о новой версии - сразу (не ждем проверки раз в 20 минут)
+        if (!g_updNotified && g_updState != UPD_DOWNLOADING && g_updState != UPD_CHECKING && !g_updAsked) {
+            wcsncpy(g_updVer, (const wchar_t*)wp, 31);
+            wcsncpy(g_updUrl, (const wchar_t*)lp, 1023);
+            InterlockedExchange(&g_updState, UPD_AVAILABLE);
+            g_updPending = true;
+            updMaybeNotify();
+            if (g_set) InvalidateRect(g_set, nullptr, FALSE);
+        }
+        return 0;
     case WM_UPD_READY:
         if (wp) {
             // тихая установка поверх; установщик сам закроет программу и запустит новую версию

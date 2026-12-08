@@ -1936,6 +1936,27 @@ async function ensureAcc(db) {
   accReady = true;
 }
 
+// последняя версия программы - из latest.json на GitHub (API без кэша CDN, с ETag; раз в минуту на экземпляр воркера).
+// Отдается в сигнале тем, у кого версия старее: программа сразу показывает уведомление об обновлении
+const UPD_SRC = "https://api.github.com/repos/horr1zzon/lockstep_prod_releases/contents/latest.json";
+const UPD_RAW = "https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/latest.json";
+const updCache = { at: 0, v: null, etag: "" };
+const verN = s => String(s || "").replace(/^v/i, "").split(".").reduce((a, x, i) => a + (parseInt(x) || 0) * [1e6, 1e3, 1][i], 0);
+async function latestVer() {
+  const now = Date.now();
+  if (now - updCache.at < 60000) return updCache.v;
+  updCache.at = now;
+  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url) }; };
+  try {
+    const r = await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
+    if (r.status === 304) return updCache.v;
+    if (r.ok) { updCache.etag = r.headers.get("etag") || ""; take(await r.json()); return updCache.v; }
+    const r2 = await fetch(UPD_RAW + "?t=" + now, { cf: { cacheTtl: 0 } });
+    if (r2.ok) take(await r2.json());
+  } catch {}
+  return updCache.v;
+}
+
 // значки: код -> название и описание (картинка - в программе, по коду)
 const BADGES = { beta: { t: "Бета-тестер", d: "Участник тестирования Lockstep" } };
 async function badgesOf(db, id) {
@@ -2659,7 +2680,10 @@ async function aHeartbeat(req, acc, db, env) {
     if (bn) ban = banJson(bn).ban;
   }
   const myBd = ((await db.prepare(`SELECT GROUP_CONCAT(badge) b FROM acc_badges WHERE acc = ?1`).bind(acc.id).first()) || {}).b || "";
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...(ban ? { ban } : {}) });
+  // новая версия: только тем, у кого старее (сравнение по номеру)
+  let upd = null;
+  if (b.v) { const lv = await latestVer(); if (lv && verN(lv.v) > verN(b.v)) upd = lv; }
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}) });
 }
 
 function accPage(title, text, ok) {
