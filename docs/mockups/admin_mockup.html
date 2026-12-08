@@ -80,6 +80,7 @@ input[type=checkbox]{accent-color:var(--ac)}
 .rr{display:grid;grid-template-columns:78px 44px 1fr 64px;gap:6px;font-size:11.5px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04)}.rr:last-child{border:0}.rr span:nth-child(3){color:var(--mu)}.rr b{font-weight:600;text-align:right}
 .mbar{height:4px;background:var(--tr);border-radius:2px;margin-top:5px;overflow:hidden}.mbar i{display:block;height:100%;background:var(--ac)}
 @media (max-width:760px){#pban{padding-bottom:230px}.card h3 .r{min-width:0}.bulk .btn{flex:1 1 100%}}
+.chip.vl{color:#FFC94D;border-color:#6b5520;background:rgba(255,176,32,.10)}.chip.vp{color:#7DBBFF;border-color:#24466e;background:rgba(77,163,255,.10)}
 </style></head><body><div class="app">
 <aside class="side">
  <div class="logo">LOCKSTEP<small>admin</small></div>
@@ -150,9 +151,9 @@ input[type=checkbox]{accent-color:var(--ac)}
   <div class="bulk"><b>Выбрано: 2</b><span style="color:var(--mu)">Morgan, vxn_kz</span><span class="r bg"><button class="btn d">Заблокировать</button><button class="btn d">Блокировка обратной связи</button><button class="btn a">⤓ CSV</button></span></div>
   <table class="ut"><tr><th><input type="checkbox"></th><th>Ник ▾</th><th>Статус</th><th>Версия</th><th>Страна</th><th>Друзья</th><th>Рейдов 7 дн</th><th>Экран</th><th>Последний раз</th></tr>
    <tr class="u"><td><input type="checkbox" checked></td><td data-l="Ник">Morgan</td><td data-l="Статус"><span class="chip raid">в рейде</span></td><td data-l="Версия">v2.6.9</td><td data-l="Страна">RU</td><td data-l="Друзья">5</td><td data-l="Рейдов 7 дн">31</td><td data-l="Экран">1440×1080</td><td data-l="Был">сейчас</td></tr>
-   <tr class="u"><td><input type="checkbox" checked></td><td data-l="Ник">vxn_kz</td><td data-l="Статус"><span class="chip">в Сперанце</span></td><td data-l="Версия"><span class="chip old">v2.6.0</span></td><td data-l="Страна">KZ</td><td data-l="Друзья">3</td><td data-l="Рейдов 7 дн">12</td><td data-l="Экран">1920×1080</td><td data-l="Был">сейчас</td></tr>
+   <tr class="u"><td><input type="checkbox" checked></td><td data-l="Ник">vxn_kz</td><td data-l="Статус"><span class="chip">в Сперанце</span></td><td data-l="Версия">v2.6.8</td><td data-l="Страна">KZ</td><td data-l="Друзья">3</td><td data-l="Рейдов 7 дн">12</td><td data-l="Экран">1920×1080</td><td data-l="Был">сейчас</td></tr>
    <tr class="u"><td><input type="checkbox"></td><td data-l="Ник">horr1zzon</td><td data-l="Статус"><span class="chip raid">в рейде</span></td><td data-l="Версия">v2.6.9</td><td data-l="Страна">KZ</td><td data-l="Друзья">8</td><td data-l="Рейдов 7 дн">44</td><td data-l="Экран">2560×1440</td><td data-l="Был">сейчас</td></tr>
-   <tr class="u"><td><input type="checkbox"></td><td data-l="Ник">Kessler</td><td data-l="Статус"><span class="chip ban">заблокирован</span></td><td data-l="Версия"><span class="chip old">v2.5.12</span></td><td data-l="Страна">DE</td><td data-l="Друзья">0</td><td data-l="Рейдов 7 дн">0</td><td data-l="Экран">1920×1080</td><td data-l="Был">3 дн назад</td></tr>
+   <tr class="u"><td><input type="checkbox"></td><td data-l="Ник">Kessler</td><td data-l="Статус"><span class="chip ban">заблокирован</span></td><td data-l="Версия">v2.5.12</td><td data-l="Страна">DE</td><td data-l="Друзья">0</td><td data-l="Рейдов 7 дн">0</td><td data-l="Экран">1920×1080</td><td data-l="Был">3 дн назад</td></tr>
   </table></div>
 </main><main class="main" id="pban" style="display:none">
  <div class="top"><h1>Блокировки</h1><span class="sub">5 активных · обжалований ждут ответа: 1</span></div>
@@ -202,8 +203,8 @@ function ln(d,col,fill){x.beginPath();d.forEach(function(v,i){var X=30+(w-34)*i/
  if(fill){x.lineTo(w-4,h-p);x.lineTo(30,h-p);x.closePath();x.fillStyle=fill;x.fill()}}
 ln(R,'#FFB020');ln(A,'#4DA3FF','rgba(77,163,255,.10)');ln(N,'#3DDC84');
 
-var D={Morgan:['в рейде · Голубые врата · 14 мин','v2.6.9'],vxn_kz:['в Сперанце','v2.6.0 (устарела)'],horr1zzon:['в рейде · Плотина · 3 мин','v2.6.9'],Kessler:['заблокирован · не в сети','v2.5.12 (устарела)'],spam_bot:['обратная связь заблокирована · в сети','v2.6.9'],toxic777:['заблокирован · не в сети','v2.6.8'],Lera_ARC:['обратная связь заблокирована · не в сети','v2.6.9'],nn_test:['заблокирован · не в сети','v2.6.7']};
-function op(n){n=n.trim();var d=D[n]||['не в сети','v2.6.8'];ua.innerHTML=/обратная связь заблок/.test(d[0])?'<button class="btn d">Заблокировать</button><button class="btn g">Снять блокировку обратной связи</button><button class="btn">Сбросить вход</button><button class="btn">Сменить ник</button>':/заблок/.test(d[0])?'<button class="btn g">Разблокировать</button><button class="btn">Сбросить вход</button><button class="btn">Сменить ник</button>':'<button class="btn d">Заблокировать</button><button class="btn d">Блокировка обратной связи</button><button class="btn">Сбросить вход</button><button class="btn">Сменить ник</button>';un.textContent=n;av.textContent=n[0].toUpperCase();us.textContent=d[0];uv.textContent=d[1];
+var D={Morgan:['в рейде · Голубые врата · 14 мин','v2.6.9'],vxn_kz:['в Сперанце','v2.6.8'],horr1zzon:['в рейде · Плотина · 3 мин','v2.6.9'],Kessler:['заблокирован · не в сети','v2.5.12'],spam_bot:['обратная связь заблокирована · в сети','v2.6.9'],toxic777:['заблокирован · не в сети','v2.6.8'],Lera_ARC:['обратная связь заблокирована · не в сети','v2.6.9'],nn_test:['заблокирован · не в сети','v2.6.7']};
+function op(n){n=n.trim();var d=D[n]||['не в сети','v2.6.8'];ua.innerHTML=/обратная связь заблок/.test(d[0])?'<button class="btn d">Заблокировать</button><button class="btn g">Снять блокировку обратной связи</button><button class="btn">Сбросить вход</button><button class="btn">Сменить ник</button>':/заблок/.test(d[0])?'<button class="btn g">Разблокировать</button><button class="btn">Сбросить вход</button><button class="btn">Сменить ник</button>':'<button class="btn d">Заблокировать</button><button class="btn d">Блокировка обратной связи</button><button class="btn">Сбросить вход</button><button class="btn">Сменить ник</button>';un.textContent=n;av.textContent=n[0].toUpperCase();us.textContent=d[0];uv.innerHTML=vchip(d[1]);
  av.style.borderColor=/рейде/.test(d[0])?'#3DDC84':/заблок/.test(d[0])?'#FF5D5D':'#4DA3FF';ub.textContent=/обратная связь заблок/.test(d[0])?'обратная связь с 02.12.2026 · причина: спам':/заблок/.test(d[0])?'полная с 05.12.2026 · причина: читы в отчётах · обжалований: 1':'не было';dr.classList.add('on');sh.classList.add('on');spark();mates(n);dr.scrollTop=0}
 function cl(){dr.classList.remove('on');sh.classList.remove('on')}
 document.querySelectorAll('#psum tr.u').forEach(function(r){r.onclick=function(e){if(e.target.type!='checkbox')op(r.cells[1].textContent)}});
@@ -230,4 +231,8 @@ function mates(n){var pool=['horr1zzon','vxn_kz','Lira','dimon','Kessler','spam_
   return '<div class="mate"><div class="mh"><span><span class="lnk" data-u="'+o.n+'">'+o.n+'</span><div class="mbar"><i style="width:'+Math.round(o.c/mx*100)+'%"></i></div></span><span>'+o.c+'<div class="s">рейдов</div></span><span>'+hh+' ч '+mm+' м<div class="s">вместе</div></span><i>›</i></div>'+
   '<div class="rl">'+o.r.map(function(r){return '<div class="rr"><span>'+r[0]+'</span><span>'+r[1]+'</span><span>'+r[2]+'</span><b>'+r[3]+' мин</b></div>'}).join('')+(o.c>6?'<div class="rr"><span class="lnk" style="grid-column:1/5">показать все '+o.c+' ›</span></div>':'')+'</div></div>'}).join('');
  mates_el.querySelectorAll('.mh').forEach(function(m){m.onclick=function(e){if(e.target.dataset.u){op(e.target.dataset.u);return}m.parentNode.classList.toggle('op')}})}
+
+var VL='v2.6.9',VP='v2.6.8';
+function vchip(v){v=v.replace(/\s.*$/,'');return v==VL?'<span class="chip vl">'+v+'</span>':v==VP?'<span class="chip vp">'+v+'</span>':v}
+document.querySelectorAll('td[data-l="Версия"]').forEach(function(t){t.innerHTML=vchip(t.textContent)});
 </script></body></html>
