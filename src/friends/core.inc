@@ -439,6 +439,7 @@ static GMsg grpMsgOf(const JV& x) {
     return m;
 }
 // вызывается из accHeartbeat под accLock; возвращает true, если что-то поменялось для окон
+static volatile ULONGLONG g_grpFastUntil = 0;  // до этого момента в группе сигнал раз в секунду (отсчет, проверка готовности, переписка, свои действия)
 static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newMsgs) {
     newMsgs = 0;
     const JV& n = j[L"gnote"];
@@ -486,6 +487,12 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
         if (m.id > g_grpLastMsg) g_grpLastMsg = m.id;
     }
     if (g_grpMsgs.size() > 200) g_grpMsgs.erase(g_grpMsgs.begin(), g_grpMsgs.end() - 200);
+    {   // что-то происходит - чаще: идет/скоро отсчет, переключение экрана, проверка готовности, новые сообщения
+        double sn = mine + g_grp.skew;
+        ULONGLONG t = GetTickCount64();
+        if (g_grp.cdAt > sn - 15000 || g_grp.viewAt > sn - 2000 || g_grp.rc > sn) g_grpFastUntil = max((ULONGLONG)g_grpFastUntil, t + 5000);
+        if (newMsgs > 0) g_grpFastUntil = max((ULONGLONG)g_grpFastUntil, t + 20000);
+    }
     InterlockedExchange(&g_grpIn, 1);
     return true;
 }
@@ -521,8 +528,11 @@ static void accHeartbeat() {
     if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, (WPARAM)gNew, 0);  // окна групп: перерисовать, приглашения, уведомления
     // уведомления: число на кнопке друзей; новое (после первого сигнала) - пульсация и сообщение в трее
     static bool first = true;
-    LONG was = InterlockedExchange(&g_notifN, nIn);
-    if (nIn > was && !first) {
+    static LONG was = 0;  // заявки в прошлый раз (на кнопке - заявки + непрочитанное в группе)
+    InterlockedExchange(&g_notifN, nIn + g_grpUnread);
+    bool more = nIn > was;
+    was = nIn;
+    if (more && !first) {
         g_notifT0 = GetTickCount64();
         static wchar_t nb[80];
         wcsncpy(nb, who.c_str(), 79); nb[79] = 0;
@@ -877,8 +887,9 @@ static DWORD WINAPI accThread(LPVOID) {
         // окно друзей открыто - 10 с; просто игра запущена - 60 с; иначе - 2 мин ("в сети" на сервере - 3 минуты)
         bool strip = g_frStrip && IsWindowVisible(g_frStrip);
         bool grp = g_grpIn != 0;  // в группе - раз в секунду: чат, готовность, отсчет, приглашения
-        // приглашение в группу живет 1 минуту - в игре сигнал раз в 10 с, в фоне раз в 30 с, чтобы его не пропустить
-        DWORD wait = strip || grp ? 1000 : g_frWnd || g_gameOn ? 10000 : 30000;
+        // в группе: раз в секунду, когда что-то происходит, иначе раз в 4 с. Не в группе - как раньше по смыслу, но чаще в игре:
+        // приглашение ждет доставки до 3 минут, а 1 минута на ответ считается с момента, когда оно пришло
+        DWORD wait = strip || (grp && GetTickCount64() < g_grpFastUntil) ? 1000 : grp ? 4000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
         WaitForSingleObject(g_accEvt, wait);
         for (;;) {
             std::function<void()> job;

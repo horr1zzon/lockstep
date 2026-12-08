@@ -2695,6 +2695,7 @@ async function aHeartbeat(req, acc, db, env) {
 // позже можно отдать то же состояние через WebSocket (Durable Objects).
 // Один человек - одна группа (grp_mem.acc - PRIMARY KEY). Группа живет, пока в ней >= 2 человек.
 // Вылет/сон/обрыв - не выход: из группы убирают только "Покинуть", исключение лидером и расформирование.
+const G_INV_WAIT = 180000;  // приглашение ждет доставки до 3 мин (программа спрашивает сервер не каждую секунду); 1 минута на ответ - с момента доставки
 const G_INV_TTL = 60000, G_INV_GAP = 5000, G_MSG_MAX = 300, G_MSG_KEEP = 200, G_HIST = 50, G_ANIM_MS = 3400;
 let grpReady = false;
 async function ensureGrp(db) {
@@ -2712,6 +2713,7 @@ async function ensureGrp(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS acc_noinv (acc TEXT, who TEXT, PRIMARY KEY (acc, who))`),  // acc запретил приглашать себя человеку who
   ]);
   for (const col of ["noinv INTEGER DEFAULT 0", "noinv_allow TEXT"]) { try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {} }
+  try { await db.prepare(`ALTER TABLE grp_inv ADD COLUMN seen INTEGER`).run(); } catch {}
   grpReady = true;
 }
 const gName = s => String(s || "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim();
@@ -2801,7 +2803,7 @@ async function aGroup(req, acc, db) {
       if (why) return J({ err: why }, 409);
       const prev = await db.prepare(`SELECT at FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(g.id, to.id).first();
       if (prev && now - prev.at < G_INV_GAP) return J({ err: "Не чаще раза в 5 секунд" }, 429);
-      await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(g.id, to.id, acc.id, now, now + G_INV_TTL).run();
+      await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen) VALUES (?1, ?2, ?3, ?4, ?5, NULL)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT).run();
       return J({ ok: 1 });
     }
     case "answer": {
@@ -2919,11 +2921,12 @@ async function aGroup(req, acc, db) {
 async function gHbPart(db, acc, now, gm, rowOf) {
   await ensureGrp(db);
   const out = {};
-  const inv = (await db.prepare(`SELECT i.gid, i.exp, g.name, a.nick fnick, a.id fid, (SELECT COUNT(*) FROM grp_mem m WHERE m.gid = i.gid) n
+  const inv = (await db.prepare(`SELECT i.gid, i.exp, i.seen, g.name, a.nick fnick, a.id fid, (SELECT COUNT(*) FROM grp_mem m WHERE m.gid = i.gid) n
       FROM grp_inv i JOIN grp g ON g.id = i.gid JOIN acc a ON a.id = i.from_acc WHERE i.to_acc = ?1 AND i.exp > ?2`).bind(acc.id, now).all()).results || [];
   if (inv.length) {
     out.ginv = [];
     for (const r of inv.slice(0, 5)) {  // с превью: последние сообщения чата группы
+      if (!r.seen) { r.exp = now + G_INV_TTL; await db.prepare(`UPDATE grp_inv SET seen = ?1, exp = ?2 WHERE gid = ?3 AND to_acc = ?4`).bind(now, r.exp, r.gid, acc.id).run(); }
       const pv = ((await db.prepare(`SELECT nick, txt, sys FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT 5`).bind(r.gid).all()).results || []).reverse();
       out.ginv.push({ gid: r.gid, name: r.name, from: r.fnick, fromId: r.fid, n: r.n, exp: r.exp, now, pv });
     }
