@@ -1,4 +1,39 @@
 // Значок "друзья": два силуэта (голова + плечи), задний меньше и прозрачнее. r - половина размера значка.
+// уведомления на кнопке друзей: заявки в друзья (позже - непрочитанные сообщения).
+// Число пишет friends/core.inc после сигнала; g_notifT0 - когда пришло новое (пульсация 4 с)
+static volatile LONG g_notifN = 0;
+static ULONGLONG g_notifT0 = 0;
+enum { WM_FR_NOTIFY = WM_APP + 41 };
+static void drawNotifBadge(Graphics& g, const Pal& P, REAL cx, REAL cy, REAL gr) {
+    LONG n = g_notifN;
+    if (n <= 0) return;
+    ULONGLONG now = GetTickCount64();
+    REAL dt = g_notifT0 ? (REAL)(now - g_notifT0) / 1000.0f : 99.0f;
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    if (dt < 4.0f) {  // новое: три расходящихся кольца вокруг кнопки
+        for (int i = 0; i < 2; ++i) {
+            REAL t = fmodf(dt + i * 0.5f, 1.0f);
+            if (dt + i * 0.5f > 4.0f) continue;
+            REAL rr = gr * (1.05f + 0.75f * t);
+            Pen rp(Color((BYTE)(170 * (1 - t)), 255, 93, 93), 2.0f * (1 - t) + 0.6f);
+            g.DrawEllipse(&rp, cx - rr, cy - rr, rr * 2, rr * 2);
+        }
+    }
+    // красный кружок с числом справа сверху
+    REAL pop = dt < 0.35f ? 1.0f + 0.35f * sinf(dt / 0.35f * 3.14159f) : 1.0f;
+    REAL br = gr * 0.5f * pop, bx = cx + gr * 0.72f, by = cy - gr * 0.72f;
+    fillCircle(g, Color(255, 10, 13, 18), bx, by, br + 1.5f);
+    fillCircle(g, P.bad, bx, by, br);
+    wchar_t s[8];
+    swprintf(s, 8, n > 9 ? L"9+" : L"%ld", n);
+    FontFamily ff(L"Segoe UI");
+    Font f(&ff, br * (n > 9 ? 0.95f : 1.25f), FontStyleBold, UnitPixel);
+    StringFormat sf;
+    sf.SetAlignment(StringAlignmentCenter);
+    sf.SetLineAlignment(StringAlignmentCenter);
+    SolidBrush wb(Color(255, 255, 255, 255));
+    g.DrawString(s, -1, &f, RectF(bx - br * 1.5f, by - br, br * 3, br * 2 + 1), &sf, &wb);
+}
 static void drawFriendsIcon(Graphics& g, REAL cx, REAL cy, REAL r, Color c) {
     auto person = [&](REAL x, REAL y, REAL s, Color col) {
         SolidBrush b(col);
@@ -150,6 +185,7 @@ static void paintOverlay(Graphics& g) {
         fillCircle(g, P.card, fcx, gcy, gr);
         g.DrawEllipse(&pen, fcx - gr, gcy - gr, gr * 2, gr * 2);
         drawFriendsIcon(g, fcx, gcy, gr * 0.62f, g_look[E_FRBTN].hasColor ? lookColor(E_FRBTN) : P.text);
+        drawNotifBadge(g, P, fcx, gcy, gr);
     } else {
         g_gearRect = {0, 0, 0, 0};
         g_frBtnRect = {0, 0, 0, 0};

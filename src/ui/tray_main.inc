@@ -727,7 +727,21 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONUP:
         if (!cfg.locked) showMenu();
         return 0;
+    case WM_FR_NOTIFY: {  // новая заявка в друзья: сообщение у часов Windows
+        NOTIFYICONDATAW n = g_nid;
+        n.uFlags = NIF_INFO;
+        n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+        n.hBalloonIcon = g_iconSmall;
+        wcsncpy(n.szInfoTitle, T(L"Заявка в друзья"), 63);
+        const wchar_t* who = (const wchar_t*)lp;
+        if ((int)wp > 1) swprintf(n.szInfo, 256, T(L"Новых заявок в друзья: %d. Последняя от %ls."), (int)wp, who);
+        else swprintf(n.szInfo, 256, T(L"%ls хочет добавить тебя в друзья."), who);
+        Shell_NotifyIconW(NIM_MODIFY, &n);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
     case WM_TRAY:
+        if (LOWORD(lp) == NIN_BALLOONUSERCLICK) { showFriends(); return 0; }
         if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) showMenu();
         else if (LOWORD(lp) == WM_LBUTTONDBLCLK) doAction(A_HIDE);
         return 0;

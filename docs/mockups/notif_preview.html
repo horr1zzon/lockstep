@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Уведомление на кнопке друзей</title>
+<style>body{margin:0;background:#0D1016;color:#E9EDF4;font:13px Montserrat,Segoe UI,sans-serif;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px}
+button{background:#1A202B;border:1px solid #262C38;color:#E9EDF4;border-radius:8px;padding:8px 14px;font:500 12px Segoe UI,sans-serif;cursor:pointer;margin:0 4px}
+p{color:#7B8597;margin:0}</style></head><body>
+<canvas id="c" width="720" height="220" style="width:360px;height:110px"></canvas>
+<div><button id="add">Пришла заявка</button><button id="clr">Принял все</button></div>
+<p>Число — сколько заявок ждут ответа. Новая заявка — кольца 4 секунды и сообщение у часов Windows.</p>
+<script>
+var c=document.getElementById('c'),x=c.getContext('2d'),n=0,t0=0;
+function circ(cx,cy,r,fill){x.beginPath();x.arc(cx,cy,r,0,Math.PI*2);x.fillStyle=fill;x.fill()}
+function rect(x0,y0,w,h,r){x.beginPath();x.moveTo(x0+r,y0);x.lineTo(x0+w-r,y0);x.arcTo(x0+w,y0,x0+w,y0+r,r);x.lineTo(x0+w,y0+h-r);x.arcTo(x0+w,y0+h,x0+w-r,y0+h,r);x.lineTo(x0+r,y0+h);x.arcTo(x0,y0+h,x0,y0+h-r,r);x.lineTo(x0,y0+r);x.arcTo(x0,y0,x0+r,y0,r);x.closePath()}
+function draw(){var s=2;x.setTransform(s,0,0,s,0,0);x.clearRect(0,0,360,110);
+ rect(4,4,352,102,16);x.fillStyle='#151A23';x.fill();x.strokeStyle='#4DA3FF';x.lineWidth=1.5;x.stroke();
+ x.fillStyle='#E9EDF4';x.font='bold 15px Segoe UI';x.fillText('LOCKSTEP',22,32);x.fillStyle='#626B7C';x.font='10px Segoe UI';x.fillText('v2.6.12',108,32);
+ x.fillStyle='#F5A623';x.font='bold 40px Segoe UI';x.fillText('58',150,86);
+ var gx=330,gy=28,gr=13,fx=gx-gr*2-6;
+ [gx,fx].forEach(function(cx){circ(cx,gy,gr,'#1F2530');x.beginPath();x.arc(cx,gy,gr,0,Math.PI*2);x.strokeStyle='#262C38';x.lineWidth=1;x.stroke()});
+ x.fillStyle='#E9EDF4';x.font='13px Segoe UI';x.textAlign='center';x.fillText('⚙',gx,gy+5);
+ circ(fx-3,gy-3,3,'#E9EDF4');circ(fx+4,gy-2,2.4,'#E9EDF4');x.beginPath();x.arc(fx-3,gy+6,5,Math.PI,0);x.fill();x.beginPath();x.arc(fx+4,gy+6,4,Math.PI,0);x.fill();
+ if(n>0){var dt=t0?(Date.now()-t0)/1000:99;
+  if(dt<4){for(var i=0;i<2;i++){var tt=(dt+i*0.5)%1;if(dt+i*0.5>4)continue;var rr=gr*(1.05+0.75*tt);x.beginPath();x.arc(fx,gy,rr,0,Math.PI*2);x.strokeStyle='rgba(255,93,93,'+(0.67*(1-tt))+')';x.lineWidth=2*(1-tt)+0.6;x.stroke()}}
+  var pop=dt<0.35?1+0.35*Math.sin(dt/0.35*Math.PI):1,br=gr*0.5*pop,bx=fx+gr*0.72,by=gy-gr*0.72;
+  circ(bx,by,br+1.5,'#0A0D12');circ(bx,by,br,'#FF5D5D');x.fillStyle='#fff';x.font='bold '+Math.round(br*(n>9?0.95:1.25))+'px Segoe UI';x.textBaseline='middle';x.fillText(n>9?'9+':String(n),bx,by+0.5);x.textBaseline='alphabetic'}
+ x.textAlign='left'}
+document.getElementById('add').onclick=function(){n++;t0=Date.now()};document.getElementById('clr').onclick=function(){n=0};
+n=1;t0=Date.now();setInterval(draw,33);
+</script></body></html>

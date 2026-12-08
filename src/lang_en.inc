@@ -741,3 +741,6 @@
 {L"Вам ограничен доступ на использование Lockstep.\n\nПричина: %ls\nБлокировка до: %ls\n\nЕсли это ошибка - свяжитесь с нами.", L"Your access to Lockstep has been restricted.\n\nReason: %ls\nBlocked until: %ls\n\nIf this is a mistake, please contact us."},
 {L"навсегда", L"permanently"},
 {L"Написать в поддержку", L"Contact support"},
+{L"Заявка в друзья", L"Friend request"},
+{L"Новых заявок в друзья: %d. Последняя от %ls.", L"New friend requests: %d. Latest from %ls."},
+{L"%ls хочет добавить тебя в друзья.", L"%ls wants to add you as a friend."},

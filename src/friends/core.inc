@@ -376,8 +376,26 @@ static void accHeartbeat() {
     parseRows(j[L"friends"], g_fr);
     parseRows(j[L"inc"], g_frIn);
     parseRows(j[L"out"], g_frOut);
+    LONG nIn = (LONG)g_frIn.size();
+    std::wstring who = nIn ? g_frIn.back().nick : L"";
     accUnlock();
     g_accLastHb = GetTickCount64();
+    // уведомления: число на кнопке друзей; новое (после первого сигнала) - пульсация и сообщение в трее
+    static bool first = true;
+    LONG was = InterlockedExchange(&g_notifN, nIn);
+    if (nIn > was && !first) {
+        g_notifT0 = GetTickCount64();
+        static wchar_t nb[80];
+        wcsncpy(nb, who.c_str(), 79); nb[79] = 0;
+        if (g_hwnd) PostMessageW(g_hwnd, WM_FR_NOTIFY, (WPARAM)nIn, (LPARAM)nb);
+    }
+    first = false;
+    // блокировка: сервер присылает ее в сигнале аккаунта - окно блокировки сразу, а не через 5 минут
+    if (r.find("\"ban\":{") != std::string::npos) {
+        LONG wasFull = g_banFull;
+        banParse(r);
+        if (g_banFull && !wasFull && g_hwnd) PostMessageW(g_hwnd, WM_BANNED, 1, 0);
+    }
 }
 
 static void accFetchSuggest() {

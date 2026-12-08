@@ -2494,6 +2494,7 @@ async function aProfile(req, acc, db, env) {
 
 // рейд еще идет, хотя программа прислала "меню" (карта, инвентарь): код тот же или пустой, рейд свежий
 const keepRaidHp = (acc, raid, loc, now) => loc === 1 && acc.raid && (!raid || raid === acc.raid) && now - (acc.raid_at || 0) < A_RAID_TTL;
+const hbBanAt = new Map();  // аккаунт -> когда последний раз проверяли блокировку
 async function aHeartbeat(req, acc, db, env) {
   const b = await readJson(req);
   const now = Date.now();
@@ -2589,7 +2590,16 @@ async function aHeartbeat(req, acc, db, env) {
       ...(same && r.hp !== null && r.hp !== undefined ? { hp: r.hp, ar: r.ar || 0, an: r.an || 0 } : {}) });
   }
   friends.sort((x, y) => y.same - x.same || y.st - x.st || x.nick.localeCompare(y.nick));
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), friends, inc, out });
+  // блокировка ПК: проверяем не чаще раза в 15 с на аккаунт - программа покажет окно сразу, а не через 5 минут
+  let ban = null;
+  const bk = hbBanAt.get(acc.id) || 0;
+  if (now - bk > 15000 && (acc.device || acc.uid)) {
+    hbBanAt.set(acc.id, now);
+    if (hbBanAt.size > 5000) hbBanAt.clear();
+    const bn = await findBan(db, acc.uid || "", acc.device || "", { u: null, m: null, v: null }, netOf(req).ip);
+    if (bn) ban = banJson(bn).ban;
+  }
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), friends, inc, out, ...(ban ? { ban } : {}) });
 }
 
 function accPage(title, text, ok) {
