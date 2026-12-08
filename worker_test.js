@@ -350,6 +350,11 @@ input[type=text],input[type=password],input[type=datetime-local],input.q,textare
 .drw::-webkit-scrollbar,.drw::-webkit-scrollbar-track,.drw::-webkit-scrollbar-corner{background:#11151C}.drw::-webkit-scrollbar-thumb{border-color:#11151C}
 @supports (-moz-appearance:none){html,.drw{scrollbar-width:thin;scrollbar-color:#262C38 #0A0D12}}
 ::selection{background:rgba(77,163,255,.35);color:#fff}
+
+html.ipc,html.ipc *{cursor:none!important}
+#ipc{position:fixed;left:0;top:0;z-index:9999;pointer-events:none;opacity:0;background:rgba(190,200,215,.42);box-shadow:0 0 0 .5px rgba(255,255,255,.25),0 2px 10px rgba(0,0,0,.25);transition:opacity .2s,background .2s,box-shadow .2s;will-change:transform,width,height}
+#ipc.btn{background:rgba(255,255,255,.075);box-shadow:0 0 0 1px rgba(255,255,255,.07),0 6px 18px rgba(0,0,0,.28)}
+#ipc.txt{background:#4DA3FF;box-shadow:none}#ipc.sm{background:rgba(190,200,215,.55)}
 `;
 
 
@@ -475,6 +480,37 @@ async function rolePerm(el){const r=await fetch("/stats/admins",{method:"POST",h
 async function meAct(a,o){const r=await fetch("/stats/me",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({a},o))});
  const j=await r.json().catch(()=>({err:"Ошибка"}));if(j.err){toast(j.err);return}toast(j.msg);
  if(j.codes)document.getElementById("rcout").innerHTML=j.codes.map(c=>"<div>"+c+"</div>").join("");else if(a!=="pw")setTimeout(()=>location.reload(),600);else document.querySelectorAll("input[type=password],#mc1").forEach(i=>i.value="")}
+
+// ---- указатель в стиле iPadOS (только мышь; на телефоне и при "уменьшить движение" - обычный курсор)
+(function(){if(!window.matchMedia||!matchMedia("(hover:hover) and (pointer:fine)").matches)return;
+ const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ const p=document.createElement("div");p.id="ipc";document.documentElement.classList.add("ipc");
+ const add=()=>document.body.appendChild(p);document.body?add():addEventListener("DOMContentLoaded",add);
+ const SEL="a,button,select,summary,label,.btn,.seg button,.seg a,.nv,.mtab a,input[type=checkbox],input[type=radio],[onclick],.mh,.chip a,.x";
+ const TXT="input[type=text],input[type=password],input[type=datetime-local],input:not([type]),input.q,textarea";
+ let mx=-99,my=-99,x=-99,y=-99,w=18,h=18,r=9,tw=18,th=18,tr=9,tx=0,ty=0,mode="dot",el=null,lift=null,down=false,vis=false;
+ const unlift=()=>{if(lift){lift.style.transform="";lift.style.transition="";lift=null}};
+ function pick(t){const i=t.closest&&t.closest(TXT);if(i&&!i.readOnly)return["text",i];
+  const b=t.closest&&t.closest(SEL);if(!b)return["dot",null];const q=b.getBoundingClientRect();
+  if(q.width>360||q.height>90||b.matches("label")&&q.width>240)return["small",b];return["btn",b]}
+ addEventListener("mousemove",e=>{mx=e.clientX;my=e.clientY;if(!vis){x=mx;y=my;vis=true;p.style.opacity=1}
+  const [m,b]=pick(e.target);mode=m;if(b!==el){unlift();el=b}});
+ addEventListener("mousedown",()=>{down=true});addEventListener("mouseup",()=>{down=false});
+ document.addEventListener("mouseleave",()=>{vis=false;p.style.opacity=0;unlift()});
+ addEventListener("scroll",()=>{if(el&&mode==="btn")unlift()},true);
+ function f(){requestAnimationFrame(f);if(!vis)return;let cx=mx,cy=my;
+  if(mode==="btn"&&el&&el.isConnected){const q=el.getBoundingClientRect(),cs=getComputedStyle(el);
+   const pad=Math.min(6,q.height*.18);tw=q.width+pad*2;th=q.height+pad*2;tr=Math.max(parseFloat(cs.borderTopLeftRadius)||0,8)+pad*.6;
+   const ox=(mx-(q.left+q.width/2))/q.width,oy=(my-(q.top+q.height/2))/q.height;
+   cx=q.left+q.width/2+ox*(calm?0:6);cy=q.top+q.height/2+oy*(calm?0:4);
+   if(!calm&&!el.matches("input")){if(lift!==el){unlift();lift=el;el.style.transition="transform .12s"}el.style.transform="translate("+(ox*4).toFixed(2)+"px,"+(oy*3).toFixed(2)+"px)"}
+   p.className="btn"}
+  else if(mode==="text"&&el){const fs=parseFloat(getComputedStyle(el).fontSize)||14;tw=2.5;th=fs*1.35;tr=2;p.className="txt"}
+  else{tw=th=mode==="small"?12:18;tr=tw/2;p.className=mode==="small"?"sm":""}
+  const k=calm?1:mode==="btn"?.28:.5;x+=(cx-x)*k;y+=(cy-y)*k;w+=(tw-w)*.3;h+=(th-h)*.3;r+=(tr-r)*.3;
+  const s=down?(mode==="btn"?.96:.8):1;
+  p.style.transform="translate("+(x-w/2).toFixed(1)+"px,"+(y-h/2).toFixed(1)+"px) scale("+s+")";p.style.width=w.toFixed(1)+"px";p.style.height=h.toFixed(1)+"px";p.style.borderRadius=r.toFixed(1)+"px"}
+ f()})();
 `;
 
 async function navCounts(db) {
@@ -625,6 +661,7 @@ function loginPage(inner, status = 200, headers = {}) {
 .pwerr{color:#ff6b6b;font-size:12.5px;margin:-4px 0 10px;min-height:0}.pwerr:empty{display:none}.lb input.bad{border-color:#ff5d5d}
 #qr{background:#fff;padding:10px;border-radius:10px;width:200px;height:200px;margin:10px auto}.rc{display:grid;grid-template-columns:1fr 1fr;gap:6px}.rc div{font:600 14px ui-monospace,Consolas,monospace;background:var(--tr);border-radius:7px;padding:7px;text-align:center}
 </style></head><body><div class="lw"><div class="lb"><div class="logo">LOCKSTEP<small>admin</small></div>${inner}</div></div>
+<script>(function(){if(!window.matchMedia||!matchMedia("(hover:hover) and (pointer:fine)").matches)return;  const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;  const p=document.createElement("div");p.id="ipc";document.documentElement.classList.add("ipc");  const add=()=>document.body.appendChild(p);document.body?add():addEventListener("DOMContentLoaded",add);  const SEL="a,button,select,summary,label,.btn,.seg button,.seg a,.nv,.mtab a,input[type=checkbox],input[type=radio],[onclick],.mh,.chip a,.x";  const TXT="input[type=text],input[type=password],input[type=datetime-local],input:not([type]),input.q,textarea";  let mx=-99,my=-99,x=-99,y=-99,w=18,h=18,r=9,tw=18,th=18,tr=9,tx=0,ty=0,mode="dot",el=null,lift=null,down=false,vis=false;  const unlift=()=>{if(lift){lift.style.transform="";lift.style.transition="";lift=null}};  function pick(t){const i=t.closest&&t.closest(TXT);if(i&&!i.readOnly)return["text",i];   const b=t.closest&&t.closest(SEL);if(!b)return["dot",null];const q=b.getBoundingClientRect();   if(q.width>360||q.height>90||b.matches("label")&&q.width>240)return["small",b];return["btn",b]}  addEventListener("mousemove",e=>{mx=e.clientX;my=e.clientY;if(!vis){x=mx;y=my;vis=true;p.style.opacity=1}   const [m,b]=pick(e.target);mode=m;if(b!==el){unlift();el=b}});  addEventListener("mousedown",()=>{down=true});addEventListener("mouseup",()=>{down=false});  document.addEventListener("mouseleave",()=>{vis=false;p.style.opacity=0;unlift()});  addEventListener("scroll",()=>{if(el&&mode==="btn")unlift()},true);  function f(){requestAnimationFrame(f);if(!vis)return;let cx=mx,cy=my;   if(mode==="btn"&&el&&el.isConnected){const q=el.getBoundingClientRect(),cs=getComputedStyle(el);    const pad=Math.min(6,q.height*.18);tw=q.width+pad*2;th=q.height+pad*2;tr=Math.max(parseFloat(cs.borderTopLeftRadius)||0,8)+pad*.6;    const ox=(mx-(q.left+q.width/2))/q.width,oy=(my-(q.top+q.height/2))/q.height;    cx=q.left+q.width/2+ox*(calm?0:6);cy=q.top+q.height/2+oy*(calm?0:4);    if(!calm&&!el.matches("input")){if(lift!==el){unlift();lift=el;el.style.transition="transform .12s"}el.style.transform="translate("+(ox*4).toFixed(2)+"px,"+(oy*3).toFixed(2)+"px)"}    p.className="btn"}   else if(mode==="text"&&el){const fs=parseFloat(getComputedStyle(el).fontSize)||14;tw=2.5;th=fs*1.35;tr=2;p.className="txt"}   else{tw=th=mode==="small"?12:18;tr=tw/2;p.className=mode==="small"?"sm":""}   const k=calm?1:mode==="btn"?.28:.5;x+=(cx-x)*k;y+=(cy-y)*k;w+=(tw-w)*.3;h+=(th-h)*.3;r+=(tr-r)*.3;   const s=down?(mode==="btn"?.96:.8):1;   p.style.transform="translate("+(x-w/2).toFixed(1)+"px,"+(y-h/2).toFixed(1)+"px) scale("+s+")";p.style.width=w.toFixed(1)+"px";p.style.height=h.toFixed(1)+"px";p.style.borderRadius=r.toFixed(1)+"px"}  f()})(); </script>
 <script>document.querySelectorAll("form").forEach(f=>{const a=f.querySelector("[data-pw='1']"),b=f.querySelector("[data-pw='2']"),e=f.querySelector(".pwerr");if(!a||!b||!e)return;let touched=false;
 const chk=()=>{let m="";if(a.value&&a.value.length<10)m="Ошибка: пароль должен быть не короче 10 символов";else if(b.value&&touched&&a.value!==b.value)m="Ошибка: введённые пароли не совпадают";
 e.textContent=m;b.classList.toggle("bad",m.includes("не совпадают"));a.classList.toggle("bad",m.includes("короче"));return!m};
