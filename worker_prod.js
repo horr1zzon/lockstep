@@ -401,20 +401,27 @@ async function fa(rid,a,extra){
  toast(j.msg||"Готово")}
 function noteEdit(rid){document.getElementById("ned"+rid).classList.toggle("on");document.querySelector("#ned"+rid+" textarea").focus()}
 function noteSave(rid){fa(rid,"note",{note:document.querySelector("#ned"+rid+" textarea").value})}
+// проверки антивирусом (vm) в общем списке свернуты в одну строку внизу; видны по фильтру «Антивирус», поиску или раскрытой строке
+function vmOpen(){try{return localStorage.getItem("lsVmOpen")==="1"}catch(e){return false}}
+function vmToggle(){try{localStorage.setItem("lsVmOpen",vmOpen()?"0":"1")}catch(e){}filterUsers()}
 function filterUsers(){const g=id=>(document.getElementById(id)||{}).value||"",q=g("uq").toLowerCase(),f=document.body.dataset.uf||"all",
- ver=g("uver"),cc=g("ucc"),per=g("uper"),now=Date.now(),D=86400000;let n=0;
+ ver=g("uver"),cc=g("ucc"),per=g("uper"),now=Date.now(),D=86400000;let n=0,vn=0,vl=0;const fold=f!=="vm"&&!q,open=vmOpen();
  document.querySelectorAll("tr[data-u]").forEach(tr=>{let ok=(f==="all"||tr.dataset.f.split(" ").includes(f))&&(!q||tr.dataset.s.includes(q))&&(!ver||tr.dataset.ver===ver)&&(!cc||tr.dataset.cc===cc);
   if(ok&&per){const days=+per.slice(1),t=+(per[0]==="a"?tr.dataset.last:tr.dataset.first);ok=now-t<=days*D}
+  if(ok&&fold&&tr.dataset.f.split(" ").includes("vm")){vn++;vl=Math.max(vl,+tr.dataset.last||0);if(!open)ok=false}
   tr.style.display=ok?"":"none";n+=ok});
+ const vr=document.getElementById("vmrow");if(vr){vr.style.display=fold&&vn?"":"none";
+  const a=Math.round((now-vl)/60000),ago=a<1?"только что":a<60?a+" мин назад":a<1440?Math.round(a/60)+" ч назад":Math.round(a/1440)+" дн назад";
+  vr.querySelector(".vmt").innerHTML=(open?"▾ ":"▸ ")+"Проверки антивирусом: <b>"+vn+"</b> · последняя "+ago+(open?" · свернуть":"")}
  const c=document.getElementById("ushown");if(c)c.textContent=n;if(typeof bulkUpd==="function")bulkUpd()}
 // сортировка таблиц class="srt": клик по заголовку - сначала от большего к меньшему, повторный - наоборот.
 // Значение ячейки - data-v (число или строка), иначе текст.
 function srt(th){const t=th.closest("table"),i=[...th.parentNode.children].indexOf(th),d=th.dataset.d==="d"?"a":"d";
  t.querySelectorAll("th").forEach(x=>delete x.dataset.d);th.dataset.d=d;
- const rows=[...t.querySelectorAll("tr")].filter(r=>r.querySelector("td")&&r.children.length>i);
+ const rows=[...t.querySelectorAll("tr")].filter(r=>r.id!=="vmrow"&&r.querySelector("td")&&r.children.length>i);
  const val=r=>{const c=r.children[i],v=c.dataset.v!==undefined?c.dataset.v:c.textContent.trim();const n=Number(v);return v!==""&&!isNaN(n)?n:v.toLowerCase()};
  rows.sort((a,b)=>{const x=val(a),y=val(b),r=typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y),"ru");return d==="d"?-r:r});
- const p=rows[0]&&rows[0].parentNode;rows.forEach(r=>p.appendChild(r))}
+ const p=rows[0]&&rows[0].parentNode;rows.forEach(r=>p.appendChild(r));const vr=t.querySelector("#vmrow");if(vr&&p)p.appendChild(vr)}
 document.addEventListener("click",e=>{const th=e.target.closest("table.srt th");if(th)srt(th)});
 function uf(f,el){document.body.dataset.uf=f;document.querySelectorAll("#ufl button").forEach(b=>b.classList.toggle("on",b===el));filterUsers()}
 const QK="?";
@@ -973,7 +980,7 @@ ${opt.short ? "" : `<td data-l="Уст./запусков" data-v="${u.starts || 
   }).join("");
   return `<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall" title="Отметить всех показанных"></th><th>Ник</th><th>Статус</th><th>Версия</th><th>Страна</th><th>Друзья</th><th>Рейдов 7 дн</th><th>Экран</th>
 ${opt.short ? "" : "<th>Впервые</th>"}<th>Последний раз</th>${opt.short ? "" : '<th title="Установок / запусков">Уст. / зап.</th>'}</tr>
-${rows || `<tr><td colspan="11" class="s">пока нет данных</td></tr>`}</table></div>`;
+${rows || `<tr><td colspan="11" class="s">пока нет данных</td></tr>`}${opt.vmFold && list.some(u => u.sandbox) ? `<tr id="vmrow" style="display:none"><td colspan="11"><button type="button" class="vmt" onclick="vmToggle()" style="background:none;border:0;color:#8d97a8;font:inherit;cursor:pointer;padding:6px 2px"></button></td></tr>` : ""}</table></div>`;
 }
 async function adminCtxLite(req, env) {
   const db = env.DB, nc = await navCounts(db);
@@ -1105,9 +1112,9 @@ async function handleUsers(req, env) {
     return Object.keys(cnt).sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; }).map(v => `<option value="${esc(v)}">${esc(v)} (${cnt[v]})</option>`).join("");
   };
   const ps = (v, t) => `<option value="${v}"${per === v ? " selected" : ""}>${t}</option>`;
-  const tbl2 = usersTable(users, c);
+  const tbl2 = usersTable(users, c, { vmFold: 1 });
   return page("Lockstep - пользователи", `<div class="hd"><h1>Пользователи</h1><span class="s">показано: <span id="ushown">${users.length}</span></span></div>
-<div class="tools"><div class="seg" id="ufl">${b("all", "Все", users.length)}${b("online", "В сети", n(u => u.st.v >= 4))}${b("game", "В игре", n(u => u.st.v >= 5))}${b("raid", "В рейде", n(u => u.st.v === 6))}
+<div class="tools"><div class="seg" id="ufl">${b("all", "Все", n(u => !u.sandbox))}${b("online", "В сети", n(u => u.st.v >= 4))}${b("game", "В игре", n(u => u.st.v >= 5))}${b("raid", "В рейде", n(u => u.st.v === 6))}
 ${b("inst", "Установлена", n(u => u.active))}${b("old", "Старая версия", n(u => u.isOld))}${b("removed", "Удалили", n(u => !u.active))}${b("nonick", "Без ника", n(u => u.noNick))}${b("vm", "Антивирус", n(u => u.sandbox))}${b("ban", "Заблокированы", n(u => u.banned))}</div></div>
 <div class="tools"><input class="q" id="uq" placeholder="Поиск: ник, Steam, Discord, город, IP, видеокарта, ID ПК" oninput="filterUsers()">
 <select class="q" id="uver" onchange="filterUsers()"><option value="">Все версии</option>${optsOf(users.map(u => u.version || ""), v => -verNum(v))}</select>
@@ -3214,7 +3221,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 site-img-group";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 vm-fold";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
