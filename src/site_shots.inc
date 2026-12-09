@@ -102,9 +102,9 @@ static void shotLang(int lang) {
         wchar_t q[700]; swprintf(q, 700, L"{\"id\":%d,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"%ls\",\"txt\":\"%ls\"%ls}", id, ms - ago, shotId(n).c_str(), nick, txt, react.c_str()); return std::wstring(q); };
     std::wstring r2 = L",\"react\":{\"\U0001F44D\":[\"" + shotId(1) + L"\",\"" + shotId(3) + L"\"]}";
     static const wchar_t* TX[3][6] = {
-        {L"Вечерний рейд", L"Собираемся, через пару минут заходим", L"Я готов, жду в Сперанце", L"Пять минут, докупаю патроны", L"Как все будут готовы, ставлю отсчёт на 10", L"Иду"},
-        {L"Evening raid", L"Gathering up, we queue in a couple of minutes", L"Ready, waiting in Speranza", L"Five minutes, buying ammo", L"Once everyone is ready I'll set a 10 s countdown", L"Coming"},
-        {L"Abendraid", L"Wir sammeln uns, in ein paar Minuten geht's los", L"Bin bereit, warte in Speranza", L"Fünf Minuten, kaufe noch Munition", L"Wenn alle bereit sind, stelle ich 10 s Countdown ein", L"Komme"}};
+        {L"Вечерний рейд", L"Собираемся, через пару минут заходим 🔥", L"Я готов, жду в Сперанце", L"Пять минут, докупаю патроны", L"Как все будут готовы, ставлю отсчёт на 10", L"Иду"},
+        {L"Evening raid", L"Gathering up, we queue in a couple of minutes 🔥", L"Ready, waiting in Speranza", L"Five minutes, buying ammo", L"Once everyone is ready I'll set a 10 s countdown", L"Coming"},
+        {L"Abendraid", L"Wir sammeln uns, in ein paar Minuten geht's los 🔥", L"Bin bereit, warte in Speranza", L"Fünf Minuten, kaufe noch Munition", L"Wenn alle bereit sind, stelle ich 10 s Countdown ein", L"Komme"}};
     wchar_t head[500];
     swprintf(head, 500, L"{\"grp\":{\"id\":\"g%d\",\"ver\":1,\"name\":\"%ls\",\"lead\":\"%ls\",\"me\":\"%ls\",\"code\":\"K7M2QX\",\"inv\":1,\"chat\":1,\"ready\":1,\"max\":4,\"cd\":10,\"cdAt\":0,\"viewAt\":0,\"view\":0,\"rc\":0,\"now\":%.0f,",
              lang + 1, TX[lang][0], shotId(1).c_str(), shotId(1).c_str(), ms);
