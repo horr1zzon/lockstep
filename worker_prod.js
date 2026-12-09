@@ -2596,7 +2596,9 @@ async function aHeartbeat(req, acc, db, env) {
   // в меню (ESC, свернул игру, Сперанца) программа присылает пустой код. Рейд при этом не заканчиваем:
   // держим прежний код и время начала - вернется в тот же рейд, и у друзей время не сбросится на 0.
   // "Играет с тобой" и минуты все равно показываем только тем, кто сейчас в рейде (loc = 2).
-  const keepRaid = game && !raid && loc === 1 && acc.raid && now - (acc.raid_at || 0) < A_RAID_TTL;
+  // код рейда виден не всегда (карта, инвентарь, программу перезапустили) - пустой код в игре рейд не заканчивает,
+  // иначе при следующем чтении того же кода время в рейде начиналось бы с нуля (и рейд считался дважды)
+  const keepRaid = game && !raid && acc.raid && now - (acc.raid_at || 0) < A_RAID_TTL;
   const raidStore = raid || (keepRaid ? acc.raid : "");
   const raidChanged = raidStore !== (acc.raid || "");
   if (raidChanged || game !== (acc.game || 0) || idle !== (acc.idle || 0) || loc !== (acc.loc || 0) || down !== (acc.down || 0) ||
@@ -3212,7 +3214,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-09 inv-5min-2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-09 raid-keep";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

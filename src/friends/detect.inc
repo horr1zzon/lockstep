@@ -603,7 +603,12 @@ static void setRaidCode(const std::wstring& code, bool manual) {
     accUnlock();
     g_raidSeenAt = GetTickCount64();
     InterlockedExchange(&g_raidManual, manual ? 1 : 0);
-    if (changed) {
+    // тот же код, что был до того, как он пропал с экрана (карта, инвентарь): рейд тот же - время в нём не сбрасываем
+    static char lastHash[65] = ""; static ULONGLONG lastStart = 0;
+    bool resumed = changed && !manual && lastHash[0] && !strcmp(lastHash, h) && GetTickCount64() - lastStart < 3 * 3600000ULL;
+    if (changed && !resumed) { strcpy(lastHash, h); lastStart = GetTickCount64(); }
+    if (resumed) { g_raidStartAt = lastStart; logLine(L"рейд: код снова виден, тот же рейд"); if (g_accEvt) SetEvent(g_accEvt); }
+    if (changed && !resumed) {
         g_raidStartAt = GetTickCount64();
         g_compassMiss = 0;  // новый код - новый рейд
         // новый код появляется уже при поиске матча, пока человек еще в Сперанце: если меню видно прямо сейчас,
