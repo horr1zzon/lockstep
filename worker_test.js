@@ -3031,7 +3031,7 @@ async function aDm(req, acc, db) {
     case "join": {  // вступить по пропущенному приглашению
       const m = await db.prepare(`SELECT * FROM dm WHERE id = ?1 AND to_acc = ?2 AND kind IN (1, 3)`).bind(b.id | 0, acc.id).first();
       if (!m) return J({ err: "Приглашение не найдено" }, 404);
-      if (m.kind === 3) return J({ err: "Приглашение отозвано", gone: 1, gn: m.gname }, 410);
+      if (m.kind === 3) return J({ err: "Приглашение отменено", gone: 1, gn: m.gname }, 410);
       if (now - m.at >= DM_INV_MS) return J({ err: "Приглашение устарело", gone: 1, gn: m.gname }, 410);
       const tg = await db.prepare(`SELECT * FROM grp WHERE id = ?1`).bind(m.gid).first();
       if (!tg) return J({ err: "Группа уже расформирована" }, 410);
@@ -3211,7 +3211,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-09 inv-5min";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-09 inv-5min-2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

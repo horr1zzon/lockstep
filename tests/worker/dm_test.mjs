@@ -83,4 +83,4 @@ await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Bearer ' 
 r = await GG('aa', { a: 'invite', to: H('bb') }); ok(r.raid === 1, 'vxn в рейде: в чат');
 r = await GG('aa', { a: 'uninvite', to: H('bb') });
 r = await D('bb', { a: 'hist', peer: H('aa') }); const rv = r[1].msgs.filter(m => m.k === 1).pop(); ok(rv.g === 5, 'отменённое в рейде - «отозвано»');
-r = await D('bb', { a: 'join', id: rv.id }); ok(r[0] === 410 && r[1].err === 'Приглашение отозвано', 'вступить нельзя: ' + r[1].err);
+r = await D('bb', { a: 'join', id: rv.id }); ok(r[0] === 410 && r[1].err === 'Приглашение отменено', 'вступить нельзя: ' + r[1].err);

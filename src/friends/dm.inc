@@ -132,7 +132,7 @@ static void dmJoinCall(const std::string& body) {
         if (code == 0) { res = new GRes; res->kind = 1; res->msg = T(L"Нет связи с сервером"); }
         else if (parsed && j[L"gone"].num()) {  // устарело или отозвано - строкой ниже в чате
             wchar_t t[240];
-            swprintf(t, 240, j[L"err"].str() == L"Приглашение отозвано" ? T(L"Приглашение в группу «%ls» отозвано") : T(L"Приглашение в группу «%ls» устарело и больше не действует"), j[L"gn"].str().c_str());
+            swprintf(t, 240, j[L"err"].str() == L"Приглашение отменено" ? T(L"Приглашение в группу «%ls» отменено") : T(L"Приглашение в группу «%ls» устарело и больше не действует"), j[L"gn"].str().c_str());
             accLock();
             if (peer == g_dmPeer) { DMsg m; m.id = --g_dmTmp; m.at = gNowMs(); m.k = 9; m.txt = t; m.me = false; g_dmMsgs.push_back(m); }
             accUnlock();
@@ -278,7 +278,7 @@ static void dwPaint(HWND w, Graphics& g) {
             if (m.g == 1 || m.g == 4) gBtn(g, P, g_dHits, g_dHotH, br, T(L"Вступить"), DA_JOIN, 3, &fb, std::to_wstring(m.id));
             else if (m.g == 2) gBtn(g, P, g_dHits, g_dHotH, RectF(br.X, br.Y, FS(160), br.Height), T(L"Открыть группу"), DA_GROUP, 0, &fb);
             else {
-                const wchar_t* why = m.g == 3 ? T(L"Группа заполнена") : m.g == 5 ? T(L"Приглашение отозвано") : T(L"Группа расформирована");
+                const wchar_t* why = m.g == 3 ? T(L"Группа заполнена") : m.g == 5 ? T(L"Приглашение отменено") : T(L"Группа расформирована");
                 drawTextIn(g, why, &fs, withA(P.muted, 220), RectF(br.X, br.Y, c.Width - FS(30), br.Height), 0);
             }
         } else if (it.kind == 6) {  // строка от программы: приглашение устарело / отозвано
