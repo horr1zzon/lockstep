@@ -265,28 +265,30 @@ static void dwPaint(HWND w, Graphics& g) {
             RectF c(view.X + FS(2), y + FS(6), min(view.Width - FS(4), FS(320)), h - FS(12));
             bool raid = m.txt == L"r";
             REAL bandH = raid ? FS(30) : 0, oy = raid ? bandH : 0;  // в рейде - сверху полоса с пояснением, текст ниже
-            fillRound(g, withA(FR_GOLD, P.dark ? 22 : 26), c, FS(12));
-            {   // всё, что у края, - по скруглению карточки, внутри обводки
+            glassCard(g, P, c, FS(12));  // серое стекло, как карточки программы
+            {   // всё, что у края, - по скруглению карточки, внутри рамки
                 GraphicsPath cp; roundPath(cp, c.X + 0.5f, c.Y + 0.5f, c.Width - 1, c.Height - 1, FS(12) - 0.5f);
                 Region old; g.GetClip(&old); g.SetClip(&cp, CombineModeIntersect);
-                if (raid) {  // полоса сверху: золотой отлив слева направо, снизу тонкая линия
+                {   // мягкий блик сверху вниз по всей карточке
+                    LinearGradientBrush sh(PointF(0, c.Y), PointF(0, c.GetBottom()), P.dark ? Color(14, 255, 255, 255) : Color(30, 255, 255, 255), Color(0, 255, 255, 255));
+                    g.FillRectangle(&sh, c);
+                }
+                if (raid) {  // шапка: стекло чуть светлее, снизу тонкая линия
                     RectF bd(c.X, c.Y, c.Width, bandH);
-                    LinearGradientBrush lg(PointF(bd.X, 0), PointF(bd.GetRight(), 0), P.dark ? Color(245, 46, 50, 59) : Color(245, 226, 229, 234),
-                                           P.dark ? Color(235, 37, 41, 49) : Color(235, 236, 238, 242));  // серая плашка
+                    LinearGradientBrush lg(PointF(0, bd.Y), PointF(0, bd.GetBottom()), P.dark ? Color(22, 255, 255, 255) : Color(14, 0, 0, 0),
+                                           P.dark ? Color(10, 255, 255, 255) : Color(6, 0, 0, 0));
                     g.FillRectangle(&lg, bd);
-                    LinearGradientBrush ln(PointF(bd.X, 0), PointF(bd.GetRight(), 0), withA(P.text, 40), withA(P.text, 12));
+                    LinearGradientBrush ln(PointF(bd.X, 0), PointF(bd.GetRight(), 0), withA(P.text, 34), withA(P.text, 8));
                     g.FillRectangle(&ln, bd.X, bd.GetBottom() - 1.0f, bd.Width, 1.0f);
-                    REAL dx = c.X + FS(18), dy = bd.Y + bandH / 2;  // точка-маячок, как в строке состояния
-                    fillCircle(g, withA(FR_GOLD, 60), dx, dy, FS(5));
+                    REAL dx = c.X + FS(18), dy = bd.Y + bandH / 2;  // золотая точка-маячок
+                    fillCircle(g, withA(FR_GOLD, 55), dx, dy, FS(5));
                     fillCircle(g, FR_GOLD, dx, dy, FS(2.6f));
                     Font fr(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel);
-                    drawTextFit(g, T(L"Приглашение поступило, пока ты был в рейде"), &fr, P.dark ? Color(255, 244, 214, 150) : Color(255, 150, 106, 20),
-                                RectF(c.X + FS(30), bd.Y, c.Width - FS(42), bandH), 0);
+                    drawTextFit(g, T(L"Приглашение поступило, пока ты был в рейде"), &fr, withA(P.text, 225), RectF(c.X + FS(30), bd.Y, c.Width - FS(42), bandH), 0);
                 }
-                SolidBrush sb(FR_GOLD); g.FillRectangle(&sb, c.X, c.Y, FS(3.5f), c.Height);  // золотая полоса слева во всю высоту
+                SolidBrush sb(FR_GOLD); g.FillRectangle(&sb, c.X, c.Y, FS(3), c.Height);  // золотая полоса слева во всю высоту
                 g.SetClip(&old);
             }
-            strokeRound(g, withA(FR_GOLD, 150), 1.0f, c, FS(12));
             drawTextIn(g, T(L"Приглашение в группу"), &ft, withA(FR_GOLD, 230), RectF(c.X + FS(16), c.Y + oy + FS(10), c.Width - FS(30), FS(16)), 0);
             drawTextFit(g, (L"«" + m.gn + L"»").c_str(), &fg, P.text, RectF(c.X + FS(16), c.Y + oy + FS(27), c.Width - FS(30), FS(22)), 0);
             if (!raid) {
