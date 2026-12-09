@@ -271,9 +271,10 @@ static void dwPaint(HWND w, Graphics& g) {
                 Region old; g.GetClip(&old); g.SetClip(&cp, CombineModeIntersect);
                 if (raid) {  // полоса сверху: золотой отлив слева направо, снизу тонкая линия
                     RectF bd(c.X, c.Y, c.Width, bandH);
-                    LinearGradientBrush lg(PointF(bd.X, 0), PointF(bd.GetRight(), 0), withA(FR_GOLD, P.dark ? 58 : 64), withA(FR_GOLD, P.dark ? 16 : 20));
+                    LinearGradientBrush lg(PointF(bd.X, 0), PointF(bd.GetRight(), 0), P.dark ? Color(245, 46, 50, 59) : Color(245, 226, 229, 234),
+                                           P.dark ? Color(235, 37, 41, 49) : Color(235, 236, 238, 242));  // серая плашка
                     g.FillRectangle(&lg, bd);
-                    LinearGradientBrush ln(PointF(bd.X, 0), PointF(bd.GetRight(), 0), withA(FR_GOLD, 120), withA(FR_GOLD, 20));
+                    LinearGradientBrush ln(PointF(bd.X, 0), PointF(bd.GetRight(), 0), withA(P.text, 40), withA(P.text, 12));
                     g.FillRectangle(&ln, bd.X, bd.GetBottom() - 1.0f, bd.Width, 1.0f);
                     REAL dx = c.X + FS(18), dy = bd.Y + bandH / 2;  // точка-маячок, как в строке состояния
                     fillCircle(g, withA(FR_GOLD, 60), dx, dy, FS(5));
