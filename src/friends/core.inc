@@ -565,7 +565,7 @@ static void accHeartbeat() {
     JV uj;
     if (r.find("\"upd\":{") != std::string::npos && jParseUtf8(r, uj)) {
         std::wstring v = uj[L"upd"][L"v"].str(), u = uj[L"upd"][L"url"].str();
-        bool host = u.rfind(L"https://raw.githubusercontent.com/horr1zzon/", 0) == 0 || u.rfind(L"https://github.com/horr1zzon/", 0) == 0;
+        bool host = u.rfind(L"https://raw.githubusercontent.com/horr1zzon/", 0) == 0 || u.rfind(L"https://github.com/horr1zzon/", 0) == 0 || u.rfind(L"https://lockstep.cadentastudio.com/", 0) == 0;
         if (!v.empty() && host && u.size() < 1000 && verNum(v.c_str()) > verNum(APP_VERSION) && g_hwnd) {
             static wchar_t sv[32], su[1024];
             wcsncpy(sv, v.c_str(), 31); sv[31] = 0;

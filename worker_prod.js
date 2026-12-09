@@ -1947,7 +1947,7 @@ async function latestVer() {
   const now = Date.now();
   if (now - updCache.at < 60000) return updCache.v;
   updCache.at = now;
-  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url) }; };
+  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
   try {
     const r = now < updCache.apiOff ? null : await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
     if (r && r.status === 304) return updCache.v;
@@ -3031,6 +3031,10 @@ const SITE_SUPPORT = false;  // блок «Поддержать» на стра�
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
 const CHANGELOG = [
+  { v: "2.7.5", d: "2026-12-09",
+    ru: { n: ["Во «Внешнем виде» появился раздел «Обратный отсчёт»: шрифт, размер и цвета отсчёта настраиваются отдельно. Что не настроено, берётся у таймера.", "Обновления скачиваются с сайта lockstep.cadentastudio.com.", "Меньше запросов к серверу, когда в группе ничего не происходит."] },
+    en: { n: ["Appearance has a new Countdown section: font, size and colors of the countdown are set separately. Anything not set is taken from the timer.", "Updates are downloaded from lockstep.cadentastudio.com.", "Fewer requests to the server when nothing is happening in the group."] },
+    de: { n: ["Im Aussehen gibt es den neuen Bereich Countdown: Schrift, Größe und Farben werden getrennt eingestellt. Was nicht eingestellt ist, kommt vom Timer.", "Updates werden von lockstep.cadentastudio.com heruntergeladen.", "Weniger Anfragen an den Server, wenn in der Gruppe nichts passiert."] } },
   { v: "2.7.3", d: "2026-12-08",
     ru: { n: ["Переключение между таймером и обратным отсчётом с анимацией."] },
     en: { n: ["Switching between the timer and the countdown is now animated."] },
@@ -3087,7 +3091,7 @@ const ST = {
     chH: "Изменения", chNew: "Новое", chFix: "Исправлено", chAll: "Все версии", chLess: "Свернуть",
     supH: "Поддержать",
     sup: "Lockstep бесплатный, рекламы в нём нет. Делаю его один, в свободное время. Если программа пригодилась, можно поддержать донатом.",
-    supBtn: "Поддержать", supTg: "Telegram-канал", supDs: "Discord",
+    tgNote: "Об обновлениях пишу в Telegram-канале", supBtn: "Поддержать", supTg: "Telegram-канал", supDs: "Discord",
     foot: "Lockstep не связан с Embark Studios. ARC Raiders — товарный знак Embark Studios.", by: "Cadenta Studio",
     studioLead: "Создаем быстрые и современные программы, программы-оверлеи для Вас!",
     studioOpen: "Открыть", studioLs: "Общий таймер старта, друзья и группы прямо в игре.",
@@ -3118,7 +3122,7 @@ const ST = {
     chH: "Changelog", chNew: "New", chFix: "Fixed", chAll: "All versions", chLess: "Show less",
     supH: "Support",
     sup: "Lockstep is free and has no ads. I build it alone in my spare time. If it has been useful to you, you can support it with a donation.",
-    supBtn: "Support", supTg: "Telegram channel", supDs: "Discord",
+    tgNote: "I post updates in the Telegram channel", supBtn: "Support", supTg: "Telegram channel", supDs: "Discord",
     foot: "Lockstep is not affiliated with Embark Studios. ARC Raiders is a trademark of Embark Studios.", by: "Cadenta Studio",
     studioLead: "We build fast, modern apps and in-game overlays for you.",
     studioOpen: "Open", studioLs: "Shared start timer, friends and groups right in the game.",
@@ -3149,7 +3153,7 @@ const ST = {
     chH: "Änderungen", chNew: "Neu", chFix: "Behoben", chAll: "Alle Versionen", chLess: "Weniger",
     supH: "Unterstützen",
     sup: "Lockstep ist kostenlos und ohne Werbung. Ich entwickle es allein in meiner Freizeit. Wenn es dir geholfen hat, kannst du es mit einer Spende unterstützen.",
-    supBtn: "Unterstützen", supTg: "Telegram-Kanal", supDs: "Discord",
+    tgNote: "Updates poste ich im Telegram-Kanal", supBtn: "Unterstützen", supTg: "Telegram-Kanal", supDs: "Discord",
     foot: "Lockstep steht in keiner Verbindung zu Embark Studios. ARC Raiders ist eine Marke von Embark Studios.", by: "Cadenta Studio",
     studioLead: "Wir entwickeln schnelle, moderne Programme und Overlays für dich.",
     studioOpen: "Öffnen", studioLs: "Gemeinsamer Start-Timer, Freunde und Gruppen direkt im Spiel.",
@@ -3216,7 +3220,7 @@ main{position:relative;z-index:1}
 .hero h1{font:700 clamp(34px,4.6vw,58px)/1.08 var(--disp);letter-spacing:-.01em;margin:0 0 22px;max-width:14ch}
 .hero p.lead{color:#b9c4d8;font-size:18px;max-width:52ch;margin:0 0 34px}
 .cta{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
-.meta{color:var(--mute);font-size:13.5px;margin-top:14px}
+.meta{color:var(--mute);font-size:13.5px;margin-top:14px}.meta a{color:var(--signal);text-decoration:none;font-weight:600}.meta a:hover{text-decoration:underline}
 .instr{position:relative}
 .ov{position:relative;width:100%;max-width:470px;margin-left:auto;border-radius:22px;padding:22px 26px 20px;
  background:linear-gradient(180deg,rgba(23,32,54,.94),rgba(12,18,32,.96));border:1px solid rgba(120,160,230,.2);
@@ -3310,6 +3314,18 @@ const siteLangSw = (lang, path) => `<div class="lang" role="group" aria-label="L
 const siteFoot = (t, lang, studio = true) => `<footer><div class="wrap"><div>© 2026 ${studio ? `<a href="/?lang=${lang}">${t.by}</a>` : t.by}. ${t.foot}</div><nav>${SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" rel="noopener">Telegram</a>` : ""}${SITE_LINKS.discord ? `<a href="${SITE_LINKS.discord}" rel="noopener">Discord</a>` : ""}${SITE_LINKS.mail ? `<a href="mailto:${SITE_LINKS.mail}">${SITE_LINKS.mail}</a>` : ""}</nav></div></footer>`;
 const siteSize = b => b ? (b / 1048576).toFixed(1).replace(".", ",") + (b >= 1048576 ? " МБ" : " MB") : "";
 
+// список изменений: changelog.json в репозитории релизов (кэш 10 мин), если недоступен - встроенный CHANGELOG
+const clCache = { at: 0, v: null };
+async function siteChangelog() {
+  const now = Date.now();
+  if (clCache.v && now - clCache.at < 600000) return clCache.v;
+  clCache.at = now;
+  try {
+    const r = await fetch("https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/changelog.json?t=" + Math.floor(now / 600000), { cf: { cacheTtl: 600 } });
+    if (r.ok) { const j = await r.json(); if (Array.isArray(j) && j.length && j[0].v) clCache.v = j; }
+  } catch {}
+  return clCache.v || CHANGELOG;
+}
 const siteRel = env => env.REL || env["lockstep-releases"];  // R2 с установщиками: привязка REL или lockstep-releases
 async function siteLockstep(req, env, url, lang) {
   const t = ST[lang];
@@ -3319,19 +3335,19 @@ async function siteLockstep(req, env, url, lang) {
   if (siteRel(env) && ver) { try { const h = await siteRel(env).head(`Lockstep-Setup_v${ver}.exe`); if (h) size = h.size; } catch {} }
   const sz = size ? (lang === "ru" ? (size / 1048576).toFixed(1).replace(".", ",") + " МБ" : (size / 1048576).toFixed(1) + " MB") : (lang === "ru" ? "1,1 МБ" : "1.1 MB");
   const vn = s => s.split(".").reduce((a, x, i) => a + (parseInt(x) || 0) * [1e6, 1e3, 1][i], 0);
-  const log = CHANGELOG.filter(c => !ver || vn(c.v) <= vn(ver));
+  const log = (await siteChangelog()).filter(c => !ver || vn(c.v) <= vn(ver));
   const fmtD = d => new Date(d + "T12:00:00Z").toLocaleDateString(lang === "ru" ? "ru-RU" : lang === "de" ? "de-DE" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
   const sub = url.hostname.toLowerCase().startsWith("lockstep.");  // свой поддомен: страница в корне
   const P = sub ? "/" : "/lockstep";
   const body = `<div class="sky"><i></i><i></i><i></i></div>
 <header class="top"><div class="wrap bar"><a class="brand" href="${P}?lang=${lang}">${siteLogo(38, "h")}LOCKSTEP</a>
-<nav class="nav"><a href="#features">${t.nav[0]}</a><a href="#changes">${t.nav[1]}</a>${SITE_SUPPORT ? `<a href="#support">${t.nav[2]}</a>` : ""}</nav>
+<nav class="nav"><a href="#features">${t.nav[0]}</a><a href="#changes">${t.nav[1]}</a>${SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" rel="noopener">Telegram</a>` : ""}${SITE_SUPPORT ? `<a href="#support">${t.nav[2]}</a>` : ""}</nav>
 ${siteLangSw(lang, P)}<a class="btn prime small" href="/download">${t.dl}</a></div></header>
 <main>
 <div class="wrap hero">
  <div><h1>${t.h1}</h1><p class="lead">${t.lead}</p>
   <div class="cta"><a class="btn prime" href="/download"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>${t.dlBtn}</a></div>
-  <div class="meta">${ver ? t.dlMeta(ver, sz) : ""}</div></div>
+  <div class="meta">${ver ? t.dlMeta(ver, sz) : ""}</div>${SITE_LINKS.tg ? `<div class="meta"><a href="${SITE_LINKS.tg}" rel="noopener">${t.tgNote}</a></div>` : ""}</div>
  <div class="instr"><canvas class="ovc" id="ovc" width="960" height="504" role="img" aria-label="Lockstep"></canvas>
   <p class="cap">${t.demoCap}</p></div>
 </div>
@@ -3424,7 +3440,12 @@ async function siteHandle(req, env, url, ctx) {
     if (rel) { try { files = (await rel.list()).objects.map(o => ({ name: o.key, size: o.size })); } catch (e) { err = String(e && e.message || e); } }
     return new Response(JSON.stringify({ binding: !!rel, bindings: Object.keys(env).filter(k => env[k] && typeof env[k].list === "function"), files, err }, null, 1), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
-  if (p === "/lockstep/latest.json") { const lv = await latestVer(); return new Response(JSON.stringify(lv ? { version: lv.v, url: `${url.origin}/download/${lv.v}` } : {}), { headers: { "content-type": "application/json", "cache-control": "public, max-age=60" } }); }
+  if (p === "/lockstep/latest.json") {  // для программы: то же, что latest.json на GitHub, но установщик - со своего сайта
+    const lv = await latestVer();
+    if (!lv) return new Response("{}", { status: 503, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ version: lv.v, url: `https://lockstep.cadentastudio.com/download/${lv.v}`, ...(updCache.stats ? { stats: updCache.stats } : {}), notes: updCache.notes || "" }),
+      { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  }
   const lang = siteLang(req, url);
   const sub = host.startsWith("lockstep.");
   if (sub && p === "/lockstep") return Response.redirect(`${url.origin}/${url.search}`, 301);

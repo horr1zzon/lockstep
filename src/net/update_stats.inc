@@ -3,7 +3,11 @@
 //   {"version": "2.2.1", "url": "https://raw.githubusercontent.com/.../ArcSync-Setup_v2.4.0.exe", "notes": "..."}
 // Программа сравнивает версию и по согласию скачивает установщик, ставит его тихо поверх и перезапускается.
 // Формат ответа GitHub Releases API (tag_name, browser_download_url, body) тоже понимается.
-static const wchar_t* UPD_API = L"https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/latest.json";
+// свой сайт (Cloudflare), запасной - GitHub
+static const wchar_t* UPD_API = L"https://lockstep.cadentastudio.com/lockstep/latest.json";
+static const wchar_t* UPD_API_GH = L"https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/latest.json";
+static const wchar_t* UPD_DL_SITE = L"https://lockstep.cadentastudio.com/download/%ls";
+static const wchar_t* UPD_DL_GH = L"https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/releases/Lockstep-Setup_v%ls.exe";
 #ifdef TEST_BUILD
 #ifdef DBG_LOCAL
 static const wchar_t* TEST_STATS_URL = L"http://localhost:8787";  // только для проверки у разработчика
@@ -133,6 +137,11 @@ static DWORD WINAPI updCheckThread(LPVOID manual) {
     swprintf(url, 1200, L"%ls%lst=%llu", g_updApi, wcschr(g_updApi, L'?') ? L"&" : L"?", (unsigned long long)time(nullptr));
     int code = httpGet(url, &body, nullptr, nullptr);
     if (code != 200 && code != 404) code = httpGet(g_updApi, &body, nullptr, nullptr);  // запасной путь - без метки
+    if (code != 200 && !wcscmp(g_updApi, UPD_API)) {  // сайт недоступен - GitHub
+        swprintf(url, 1200, L"%ls?t=%llu", UPD_API_GH, (unsigned long long)time(nullptr));
+        body.clear();
+        code = httpGet(url, &body, nullptr, nullptr);
+    }
     LONG st = UPD_ERROR;
     if (code == 404) st = UPD_LATEST;  // релизов еще нет
     else if (code == 200) {
@@ -218,8 +227,17 @@ static DWORD WINAPI updDownloadThread(LPVOID) {
     swprintf(g_updFile, MAX_PATH, L"%lsLockstep-Setup_v%ls.exe", tmp, g_updVer);
     bool ok = false;
     HANDLE f = CreateFileW(g_updFile, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f != INVALID_HANDLE_VALUE) {
-        int code = httpGet(g_updUrl, nullptr, f, &g_updPct);
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+    // откуда качать: адрес из latest.json, затем свой сайт, затем GitHub
+    wchar_t urls[3][1024]; int nu = 0;
+    wcsncpy(urls[nu++], g_updUrl, 1023);
+    swprintf(urls[nu], 1024, UPD_DL_SITE, g_updVer); if (wcscmp(urls[nu], urls[0])) ++nu;
+    swprintf(urls[nu], 1024, UPD_DL_GH, g_updVer); if (wcscmp(urls[nu], urls[0])) ++nu;
+    for (int ui = 0; ui < nu && !ok && f != INVALID_HANDLE_VALUE; ui++) {
+        f = CreateFileW(g_updFile, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE) break;
+        InterlockedExchange(&g_updPct, 0);
+        int code = httpGet(urls[ui], nullptr, f, &g_updPct);
         LARGE_INTEGER sz = {};
         GetFileSizeEx(f, &sz);
         CloseHandle(f);
