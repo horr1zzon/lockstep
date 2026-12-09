@@ -3027,6 +3027,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
+const SITE_BUILD = "2026-12-09 auto-1";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3442,7 +3443,7 @@ async function siteHandle(req, env, url, ctx) {
   if (p === "/lockstep/r2") {  // проверка хранилища установщиков
     const rel = siteRel(env); let files = null, err = "";
     if (rel) { try { files = (await rel.list()).objects.map(o => ({ name: o.key, size: o.size })); } catch (e) { err = String(e && e.message || e); } }
-    return new Response(JSON.stringify({ binding: !!rel, bindings: Object.keys(env).filter(k => env[k] && typeof env[k].list === "function"), files, err }, null, 1), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    return new Response(JSON.stringify({ build: SITE_BUILD, binding: !!rel, bindings: Object.keys(env).filter(k => env[k] && typeof env[k].list === "function"), files, err }, null, 1), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
   if (p === "/lockstep/latest.json") {  // для программы: то же, что latest.json на GitHub, но установщик - со своего сайта
     const lv = await latestVer();
