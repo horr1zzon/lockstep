@@ -515,7 +515,7 @@ ${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}
 <div class="more" id="more">${more.map(([id, h, ic, l]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${esc(l)}</a>`).join("")}<a class="nv" href="/stats/logout"><b>⎋</b>Выйти</a></div>` : "";
   const pcls = adm ? [...adm.perms].map(x => "p-" + x).join(" ") : "";
   return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><title>${esc(title)}</title>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>${CSS}</style></head><body class="${pcls}" data-view="${esc(opt.view || "")}"><div class="app">${side}<main class="w">${body}</main></div>${mtab}
 <div class="shade" id="dsh" onclick="drwClose()"></div><aside class="drw" id="drw"><button class="x" onclick="drwClose()" aria-label="Закрыть">×</button><div id="drwb"></div></aside>
@@ -629,7 +629,7 @@ const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/
 
 function loginPage(inner, status = 200, headers = {}) {
   return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><title>Lockstep - вход</title>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>Lockstep - вход</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet"><style>${CSS}
 .lw{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}.lb{width:100%;max-width:400px}.lb .logo{display:block;text-align:center;padding:0 0 18px}
 .lb input[type=text],.lb input[type=password]{width:100%;background:var(--tr);border:1px solid var(--line);border-radius:9px;padding:11px 13px;color:var(--text);font:14px Montserrat,sans-serif;outline:none;margin-bottom:10px}
@@ -2695,9 +2695,10 @@ async function aHeartbeat(req, acc, db, env) {
   // новая версия: только тем, у кого старее (сравнение по номеру)
   let upd = null;
   if (b.v) { const lv = await latestVer(); if (lv && verN(lv.v) > verN(b.v)) upd = lv; }
-  const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0 };
+  const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0 };
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}) });
+  const dp = await dmHbPart(db, acc, now, b);
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}) });
 }
 
 // ================= Группы (docs/GROUPS.md) =================
@@ -2814,6 +2815,12 @@ async function aGroup(req, acc, db) {
       if (why) return J({ err: why }, 409);
       const prev = await db.prepare(`SELECT at FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(g.id, to.id).first();
       if (prev && now - prev.at < G_INV_GAP) return J({ err: "Не чаще раза в 5 секунд" }, 429);
+      if (accInRaid(to, now) && verN(to.ver) >= verN("2.7.6")) {  // в рейде окно не всплывает: приглашение приходит в чат с другом (программа с чатом - с 2.7.6)
+        await ensureDm(db);
+        await dmPut(db, acc.id, to.id, now, "", 1, g.id, g.name);
+        await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen) VALUES (?1, ?2, ?3, ?4, ?4, ?4)`).bind(g.id, to.id, acc.id, now).run();  // для паузы 5 с
+        return J({ ok: 1, raid: 1 });
+      }
       await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen) VALUES (?1, ?2, ?3, ?4, ?5, NULL)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT).run();
       return J({ ok: 1 });
     }
@@ -2932,6 +2939,139 @@ async function aGroup(req, acc, db) {
 // Облегченный сигнал (2.7.5+): программа шлет ig (я в группе), gf (полный ответ: раз в 30 с и после своих действий), gv (версия группы).
 // Не полный и не в группе - групповую часть не собираем вовсе; не полный в группе - без приглашений и запретов,
 // а участников - только если группа поменялась (ver). Старые версии gf не шлют - им всегда полный.
+// ======================= чат с друзьями (личные сообщения) =======================
+// Хранится 7 дней и не больше 300 последних сообщений на пару. Непрочитанное - отдельная маленькая таблица dm_unread,
+// поэтому сигнал читает только строки с непрочитанным. Приглашение в группу, пока друг в рейде, не всплывает окном,
+// а приходит сюда записью kind = 1 (название группы, время, кнопка «Вступить»).
+const DM_KEEP_MS = 7 * 86400000, DM_KEEP_N = 300, DM_MAX = 300, DM_PAGE = 50, DM_GAP = 400, DM_INV_MS = 2 * 3600000;
+let dmReady = false;
+async function ensureDm(db) {
+  if (dmReady) return;
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS dm (id INTEGER PRIMARY KEY AUTOINCREMENT, pk TEXT, frm TEXT, to_acc TEXT, at INTEGER, txt TEXT, kind INTEGER DEFAULT 0, gid TEXT, gname TEXT)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS dm_pk ON dm (pk, id)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS dm_at ON dm (at)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS dm_unread (acc TEXT, peer TEXT, n INTEGER DEFAULT 0, inv INTEGER DEFAULT 0, last INTEGER DEFAULT 0, PRIMARY KEY (acc, peer))`),
+  ]);
+  dmReady = true;
+}
+const dmPk = (x, y) => x < y ? x + ":" + y : y + ":" + x;
+const dmTxt = s => String(s || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").replace(/\n{3,}/g, "\n\n").trim();
+// записать сообщение и отметить непрочитанное у получателя
+async function dmPut(db, from, to, now, txt, kind = 0, gid = null, gname = null) {
+  const r = await db.prepare(`INSERT INTO dm (pk, frm, to_acc, at, txt, kind, gid, gname) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id`)
+    .bind(dmPk(from, to), from, to, now, txt, kind, gid, gname).first();
+  await db.prepare(`INSERT INTO dm_unread (acc, peer, n, inv, last) VALUES (?1, ?2, 1, ?3, ?4)
+    ON CONFLICT (acc, peer) DO UPDATE SET n = n + 1, inv = inv + ?3, last = ?4`).bind(to, from, kind === 1 ? 1 : 0, r.id).run();
+  if (r.id % 25 === 0)  // изредка подрезать историю пары до 300 сообщений
+    await db.prepare(`DELETE FROM dm WHERE pk = ?1 AND id < (SELECT id FROM dm WHERE pk = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)`).bind(dmPk(from, to), DM_KEEP_N - 1).run();
+  return r.id;
+}
+const accInRaid = (a, now) => !!a && now - (a.seen || 0) < A_ONLINE_MS && !!a.game && (a.loc === 2 || keepRaidHp(a, "", a.loc, now));
+// сообщение для программы: me - моё, k - вид (1 - приглашение в группу), g - можно ли ещё вступить
+async function dmRows(db, rows, me, now) {
+  const out = [];
+  for (const r of rows) {
+    const m = { id: r.id, at: r.at, me: r.frm === me ? 1 : 0, txt: r.txt };
+    if (r.kind === 1) {
+      m.k = 1; m.gn = r.gname || "";
+      if (r.frm !== me && now - r.at < DM_INV_MS) {
+        const g = await db.prepare(`SELECT g.id, g.max, (SELECT COUNT(*) FROM grp_mem x WHERE x.gid = g.id) n, (SELECT gid FROM grp_mem y WHERE y.acc = ?2) mine
+          FROM grp g WHERE g.id = ?1`).bind(r.gid, me).first();
+        m.g = !g ? 0 : g.mine === g.id ? 2 : (g.max > 0 && g.n >= g.max) ? 3 : 1;  // 0 - группы нет, 1 - можно вступить, 2 - уже в ней, 3 - заполнена
+      } else m.g = 0;
+    }
+    out.push(m);
+  }
+  return out;
+}
+async function aDm(req, acc, db) {
+  await ensureGrp(db); await ensureDm(db);
+  const b = await readJson(req), a = String(b.a || ""), now = Date.now();
+  const peer = String(b.peer || "");
+  const isFriend = async id => !!(await db.prepare(`SELECT 1 FROM acc_friends WHERE status = 1 AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))`).bind(acc.id, id).first());
+  switch (a) {
+    case "hist": {  // последние 50 (или до before) и отметка «прочитано»
+      if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
+      const before = b.before | 0;
+      const rows = ((await db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND at > ?2 ${before ? "AND id < ?3" : ""} ORDER BY id DESC LIMIT ${DM_PAGE}`)
+        .bind(...[dmPk(acc.id, peer), now - DM_KEEP_MS, ...(before ? [before] : [])]).all()).results || []).reverse();
+      await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0 WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
+      return J({ ok: 1, msgs: await dmRows(db, rows, acc.id, now), more: rows.length === DM_PAGE ? 1 : 0, now });
+    }
+    case "send": {
+      if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
+      const txt = dmTxt(b.txt);
+      if (!txt) return J({ err: "Пустое сообщение" }, 400);
+      if ([...txt].length > DM_MAX) return J({ err: "Не больше 300 символов" }, 400);
+      const last = await db.prepare(`SELECT at FROM dm WHERE pk = ?1 AND frm = ?2 ORDER BY id DESC LIMIT 1`).bind(dmPk(acc.id, peer), acc.id).first();
+      if (last && now - last.at < DM_GAP) return J({ err: "Слишком часто" }, 429);
+      const id = await dmPut(db, acc.id, peer, now, txt);
+      return J({ ok: 1, id, at: now });
+    }
+    case "read": {
+      await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0 WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
+      return J({ ok: 1 });
+    }
+    case "join": {  // вступить по пропущенному приглашению
+      const m = await db.prepare(`SELECT * FROM dm WHERE id = ?1 AND to_acc = ?2 AND kind = 1`).bind(b.id | 0, acc.id).first();
+      if (!m || now - m.at > DM_INV_MS) return J({ err: "Приглашение устарело" }, 410);
+      const tg = await db.prepare(`SELECT * FROM grp WHERE id = ?1`).bind(m.gid).first();
+      if (!tg) return J({ err: "Группа уже расформирована" }, 410);
+      const g = await gOf(db, acc.id);
+      if (g && g.id === tg.id) return J({ ok: 1 });
+      if (g && !b.leave) return J({ need: "leave", cur: g.name, to: tg.name });
+      if (g) await gRemove(db, g, acc, `${acc.nick} покинул(а) группу`);
+      const e = await gJoin(db, tg, acc, now);
+      return e ? J({ err: e }, 409) : J({ ok: 1 });
+    }
+  }
+  return J({ err: "Неизвестное действие" }, 400);
+}
+// часть сигнала: непрочитанное по друзьям (dmu) и новые сообщения открытого чата (dm)
+async function dmHbPart(db, acc, now, b) {
+  if (!b.dmv) return {};
+  await ensureDm(db);
+  const out = {};
+  const u = (await db.prepare(`SELECT peer, n, inv FROM dm_unread WHERE acc = ?1 AND n > 0`).bind(acc.id).all()).results || [];
+  out.dmu = u.map(r => ({ p: r.peer, n: r.n, i: r.inv }));
+  const peer = String(b.dp || "");
+  if (/^[0-9a-f]{32}$/.test(peer)) {
+    const rows = (await db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND id > ?2 ORDER BY id LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0).all()).results || [];
+    if (rows.length) {
+      out.dm = { p: peer, msgs: await dmRows(db, rows, acc.id, now) };
+      if (rows.some(r => r.to_acc === acc.id)) {
+        await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0 WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
+        out.dmu = out.dmu.filter(x => x.p !== peer);
+      }
+    }
+  }
+  return out;
+}
+// раз в 5 минут (cron): кто не в сети больше 20 минут - выходит из группы; старая переписка удаляется
+const G_OFF_MS = 20 * 60000;
+async function grpSweep(db, now) {
+  await ensureGrp(db); await ensureDm(db);
+  const off = (await db.prepare(`SELECT m.acc, m.gid, a.nick FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE COALESCE(a.seen, 0) < ?1`).bind(now - G_OFF_MS).all()).results || [];
+  const byG = new Map();
+  for (const r of off) { if (!byG.has(r.gid)) byG.set(r.gid, []); byG.get(r.gid).push(r); }
+  for (const [gid, gone] of byG) {
+    const g = await db.prepare(`SELECT * FROM grp WHERE id = ?1`).bind(gid).first();
+    if (!g) { await db.prepare(`DELETE FROM grp_mem WHERE gid = ?1`).bind(gid).run(); continue; }
+    const st = [];
+    for (const r of gone) st.push(db.prepare(`DELETE FROM grp_mem WHERE acc = ?1`).bind(r.acc), gSys(db, gid, `${r.nick} не в сети больше 20 минут и покинул(а) группу`),
+      gNote(db, r.acc, `Вы были не в сети больше 20 минут и покинули группу «${g.name}»`));
+    await db.batch(st);
+    const left = (await db.prepare(`SELECT m.acc, a.nick FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1`).bind(gid).all()).results || [];
+    if (left.length < 2) { await gDisband(db, g, `Группа «${g.name}» расформирована: в ней остался один человек`); continue; }
+    if (gone.some(r => r.acc === g.leader)) {
+      const nl = left[crypto.getRandomValues(new Uint32Array(1))[0] % left.length];
+      await db.batch([db.prepare(`UPDATE grp SET leader = ?1, ver = ver + 1 WHERE id = ?2`).bind(nl.acc, gid), gSys(db, gid, `Лидер теперь ${nl.nick}`)]);
+    } else await gBump(db, gid).run();
+  }
+  await db.batch([db.prepare(`DELETE FROM dm WHERE at < ?1`).bind(now - DM_KEEP_MS), db.prepare(`DELETE FROM grp_inv WHERE exp < ?1`).bind(now - 3600000),
+    db.prepare(`DELETE FROM grp_note WHERE at < ?1`).bind(now - DM_KEEP_MS)]);
+}
 async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
   await ensureGrp(db);
   const out = {};
@@ -2940,6 +3080,14 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
   if (full) {
   const inv = (await db.prepare(`SELECT i.gid, i.exp, i.seen, g.name, a.nick fnick, a.id fid, (SELECT COUNT(*) FROM grp_mem m WHERE m.gid = i.gid) n
       FROM grp_inv i JOIN grp g ON g.id = i.gid JOIN acc a ON a.id = i.from_acc WHERE i.to_acc = ?1 AND i.exp > ?2`).bind(acc.id, now).all()).results || [];
+  if (inv.length && lite && lite.raid) {  // зашёл в рейд, пока приглашение ждало доставки
+    await ensureDm(db);
+    for (const r of inv.filter(r => !r.seen)) {
+      await dmPut(db, r.fid, acc.id, now, "", 1, r.gid, r.name);
+      await db.prepare(`DELETE FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(r.gid, acc.id).run();
+    }
+    inv.splice(0, inv.length, ...inv.filter(r => r.seen));
+  }
   if (inv.length) {
     out.ginv = [];
     for (const r of inv.slice(0, 5)) {  // с превью: последние сообщения чата группы
@@ -2976,7 +3124,7 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
 function accPage(title, text, ok) {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lockstep</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#11151c;color:#e8edf4;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+<title>Lockstep</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#11151c;color:#e8edf4;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
 .c{background:#1b212c;border:1px solid #2a3340;border-radius:16px;padding:36px 40px;max-width:420px;text-align:center}
 .i{width:56px;height:56px;border-radius:50%;margin:0 auto 16px;display:grid;place-items:center;font-size:28px;background:${ok ? "#1f3d2a" : "#3d1f22"};color:${ok ? "#51e15d" : "#ff6b6b"}}
 h1{font-size:22px;margin:0 0 8px}p{margin:0;color:#9aa6b6}</style></head><body><div class="c"><div class="i">${ok ? "✓" : "!"}</div>
@@ -3010,6 +3158,7 @@ async function handleAccounts(req, env, url) {
   if (req.method === "POST" && p === "/a/search") return aSearch(req, acc, db);
   if (req.method === "POST" && p === "/a/about") return aAbout(req, acc, db);
   if (req.method === "POST" && p === "/a/grp") return aGroup(req, acc, db);
+  if (req.method === "POST" && p === "/a/dm") return aDm(req, acc, db);
   return J({ err: "not found" }, 404);
 }
 
@@ -3027,7 +3176,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-09 auto-1";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-09 dm-2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3439,6 +3588,7 @@ async function siteHandle(req, env, url, ctx) {
   const p = url.pathname.replace(/\/+$/, "") || "/";
   if (/^\/(lockstep\/)?download(\/\d+\.\d+\.\d+)?$/.test(p)) return siteDownload(req, env, url, ctx);
   { const im = p.match(/^\/img\/([a-z0-9_]+)\.webp$/); if (im && SITE_IMG[im[1]]) { const b = Uint8Array.from(atob(SITE_IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/webp", "cache-control": "public, max-age=604800" } }); } }
+  if (p === "/favicon.ico") return Response.redirect(`${url.origin}/favicon.svg`, 301);
   if (p === "/favicon.svg") return new Response(siteLogo(64, "f").replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
   if (p === "/lockstep/r2") {  // проверка хранилища установщиков
     const rel = siteRel(env); let files = null, err = "";
@@ -3461,10 +3611,13 @@ async function siteHandle(req, env, url, ctx) {
 }
 
 export default {
+  async scheduled(ev, env, ctx) {  // cron раз в 5 минут (wrangler.toml)
+    ctx.waitUntil(grpSweep(env.DB, Date.now()).catch(e => console.log("sweep", e && e.message)));
+  },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     try {
-      if (SITE_HOSTS.includes(url.hostname.toLowerCase()) || /^\/(lockstep|download|favicon\.svg|img\/)/.test(url.pathname)) {
+      if (SITE_HOSTS.includes(url.hostname.toLowerCase()) || /^\/(lockstep|download|favicon\.(svg|ico)|img\/)/.test(url.pathname)) {
         const r = await siteHandle(req, env, url, ctx);
         if (r) return r;
       }

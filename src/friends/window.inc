@@ -23,7 +23,7 @@ void grpShow();
 static void grpShowSettings(bool create);
 static void grpJoinByCode();
 enum { FA_NONE, FA_CLOSE, FA_TAB0, FA_TAB1, FA_LOGIN_STEAM, FA_LOGIN_DISCORD, FA_CANCEL, FA_ADD, FA_ACCEPT, FA_DECLINE, FA_REMOVE, FA_CANCELREQ,
-       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN };
+       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN, FA_CHAT };
 struct FrHit { RectF r; int act; std::wstring arg; };
 static std::vector<FrHit> g_frHits;
 static const wchar_t* PROV[5] = {L"steam", L"discord", L"telegram", L"twitch", L"youtube"};
@@ -122,6 +122,33 @@ static REAL frMeasure(const std::wstring& s, Font* f) {  // ширина тек�
     return textW(*mg, s.c_str(), f);
 }
 // значки после ника: место нажатия (подсказка) у каждого; возвращает занятую ширину
+// значок чата: облачко с хвостиком
+static void frChatIcon(Graphics& g, const RectF& r, const Color& c) {
+    REAL w = FS(16), h = FS(12), x = r.X + (r.Width - w) / 2, y = r.Y + (r.Height - h) / 2 - FS(1.5f);
+    Pen p(c, FS(1.4f));
+    p.SetLineJoin(LineJoinRound);
+    GraphicsPath gp;
+    roundPath(gp, x, y, w, h, FS(4));
+    g.DrawPath(&p, &gp);
+    PointF t[3] = {PointF(x + FS(4), y + h - FS(0.5f)), PointF(x + FS(3), y + h + FS(4)), PointF(x + FS(8), y + h - FS(0.5f))};
+    SolidBrush sb(c);
+    g.FillPolygon(&sb, t, 3);
+    for (int i = 0; i < 3; ++i) fillCircle(g, c, x + w / 2 - FS(4) + i * FS(4), y + h / 2, FS(1.1f));
+}
+// непрочитанное от друга: красная капсула с числом; пропущенное приглашение в группу - золотая
+static void frChatBadge(Graphics& g, const Pal& P, const RectF& r, int n, bool inv, bool hot) {
+    wchar_t s[8]; swprintf(s, 8, n > 99 ? L"99+" : L"%d", n);
+    FontFamily ff(L"Segoe UI");
+    Font f(&ff, FS(11), FontStyleBold, UnitPixel);
+    REAL tw = textW(g, s, &f), w = max(FS(20), tw + FS(12)), h = FS(20);
+    RectF b(r.X + (r.Width - w) / 2, r.Y + (r.Height - h) / 2, w, h);
+    Color c = inv ? Color(255, 255, 196, 46) : P.bad;
+    fillRound(g, withA(c, hot ? 70 : 40), RectF(b.X - FS(3), b.Y - FS(3), b.Width + FS(6), b.Height + FS(6)), FS(13));  // мягкое свечение
+    LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), c, withA(c, 210));
+    GraphicsPath gp; roundPath(gp, b.X, b.Y, b.Width, b.Height, h / 2);
+    g.FillPath(&lg, &gp);
+    drawTextIn(g, s, &f, inv ? Color(255, 28, 20, 4) : Color(255, 255, 255, 255), b, 1);
+}
 static REAL frBadges(Graphics* g, const std::wstring& bd, REAL x, REAL cy, REAL sz, const std::wstring& who) {
     REAL w = 0;
     for (auto& k : bdList(bd)) {
@@ -819,7 +846,9 @@ static void frLayout(Graphics* g) {
             frHit(clipHit(rr), FA_ROW, r.id);
             RectF mb(rr.GetRight() - FS(40), rr.Y + FS(12), FS(30), FS(28));
             RectF avr(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34));
-            bool hot = !g_frDragging && (frIsHot(FA_ROW, r.id) || frIsHot(FA_MENU, r.id) || frIsHot(FA_AVATAR, r.id) || (g_frHotAct == FA_BADGE && g_frHotArg == L"beta|" + r.id));
+            bool hot = !g_frDragging && (frIsHot(FA_ROW, r.id) || frIsHot(FA_MENU, r.id) || frIsHot(FA_CHAT, r.id) || frIsHot(FA_AVATAR, r.id) || (g_frHotAct == FA_BADGE && g_frHotArg == L"beta|" + r.id));
+            RectF cb(mb.X - FS(36), rr.Y + FS(12), FS(32), FS(28));  // чат: метка непрочитанного, при наведении - значок
+            frHit(clipHit(cb), FA_CHAT, r.id);
             frHit(clipHit(mb), FA_MENU, r.id);  // всегда в списке - номера не сдвигаются, обводка не дергается
             frHit(clipHit(avr), FA_AVATAR, r.id);
             bool dragged = g_frDragging && g_frDragId == r.id;
@@ -838,7 +867,7 @@ static void frLayout(Graphics* g) {
             // после ника: значки (место для подсказки - и без отрисовки), zzz, звездочка
             REAL nx = rr.X + FS(56);
             REAL bdW = bdList(r.bd).size() * FS(22);
-            REAL nickW = rr.GetRight() - FS(48) - nx - (frIsFav(r.id) ? FS(20) : 0) - (r.idle ? FS(22) : 0) - bdW;  // ник - до кнопки «⋯»
+            REAL nickW = rr.GetRight() - FS(48) - FS(36) - nx - (frIsFav(r.id) ? FS(20) : 0) - (r.idle ? FS(22) : 0) - bdW;  // ник - до кнопок чата и «⋯»
             REAL ax = nx + min(nickW, frMeasure(r.nick, &fln)) + FS(5);
             if (bdW && !dragged && !g) frBadges(nullptr, r.bd, ax, rr.Y + FS(16.5f), FS(18), r.id);
             if (g && !dragged) {
@@ -862,6 +891,13 @@ static void frLayout(Graphics* g) {
                 fillCircle(*g, tc, nx + FS(3.5f), rr.Y + FS(27) + FS(17) / 2, FS(3.3f));
                 drawTextIn(*g, frStText(r).c_str(), &fls, lStatOwn && r.st && !r.same ? Color(g_look[E_FL_STAT].color) : tc,
                            RectF(nx + FS(12), rr.Y + FS(27), W - FS(110), FS(17)));
+                DUnread du;
+                accLock(); { auto it = g_dmU.find(r.id); if (it != g_dmU.end()) du = it->second; } accUnlock();
+                if (du.n > 0) frChatBadge(*g, P, cb, du.n, du.inv > 0, frIsHot(FA_CHAT, r.id));
+                else if (hot) {
+                    if (frIsHot(FA_CHAT, r.id)) fillRound(*g, withA(P.text, 24), cb, FS(7));
+                    frChatIcon(*g, cb, withA(P.text, frIsHot(FA_CHAT, r.id) ? 255 : 200));
+                }
                 if (hot) {
                     if (frIsHot(FA_MENU, r.id)) fillRound(*g, withA(P.text, 24), mb, FS(7));
                     for (int k = 0; k < 3; ++k) fillCircle(*g, P.text, mb.X + mb.Width / 2 - FS(7) + k * FS(7), mb.Y + mb.Height / 2, FS(1.9f));
@@ -1033,6 +1069,7 @@ static void frLayout(Graphics* g) {
 // ---------- свои всплывающие меню и подтверждения в стиле программы ----------
 struct PopItem { std::wstring text; wchar_t icon = 0; bool danger = false, disabled = false, sep = false; };
 static void grpFriendMenuItems(const FrRow& r, std::vector<PopItem>& items, std::vector<int>& codes);
+static void dmOpen(const std::wstring& id, const std::wstring& nick);
 static void grpFriendMenuDo(const FrRow& r, int code);
 static struct {
     int kind = 0;  // 1 меню, 2 подтверждение
@@ -1536,6 +1573,12 @@ static void frClick(int idx) {
         }
         break;
     case FA_MENU: frFriendMenu(h.arg); return;
+    case FA_CHAT: {
+        std::wstring nick;
+        accLock(); for (auto& r : g_fr) if (r.id == h.arg) nick = r.nick; accUnlock();
+        dmOpen(h.arg, nick);
+        return;
+    }
     case FA_SECTION: { int k = _wtoi(h.arg.c_str()); if (k >= 0 && k < 6) g_frCollapsed[k] = !g_frCollapsed[k]; frCfgSave(); break; }
     case FA_PROFILE: case FA_AVATAR: g_miniId.clear(); frOpenProfile(h.arg); break;
     case FA_BADGE: return;  // значок - только подсказка

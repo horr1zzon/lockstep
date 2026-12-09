@@ -147,6 +147,54 @@ static void shotLang(int lang) {
     }
 }
 
+
+// окно чата с другом и точка на закреплённом оверлее
+static void shotDm() {
+    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"Andrew\",\"st\":2,\"loc\":1,\"bd\":\"beta\"}]";
+    accLock(); parseRows(shotJson(fr), g_fr); accUnlock();
+    dmOpen(shotId(2), L"Andrew");
+    MSG m; ULONGLONG t0 = GetTickCount64();
+    while (GetTickCount64() - t0 < 1500) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(15); }
+    double now = sysNow() * 1000.0;
+    auto mk = [&](long long id, double ago, bool me, const wchar_t* t, int k = 0, const wchar_t* gn = L"", int gs = 0) { DMsg d; d.id = id; d.at = now - ago; d.me = me; d.txt = t; d.k = k; d.gn = gn; d.g = gs; return d; };
+    static const wchar_t* TX[3][6] = {
+        {L"Вечером будешь?", L"Да, после девяти", L"Звал тебя в группу, пока ты был в рейде", L"Видел, сейчас зайду", L"Вечерний рейд", L"Ок, жду"},
+        {L"Playing tonight?", L"Yes, after nine", L"Invited you to the group while you were in a raid", L"Saw it, joining now", L"Evening raid", L"Ok, waiting"},
+        {L"Spielst du heute Abend?", L"Ja, nach neun", L"Habe dich in die Gruppe eingeladen, als du im Raid warst", L"Gesehen, komme gleich", L"Abendraid", L"Ok, warte"}};
+    int l = g_lang;
+    accLock();
+    g_dmMsgs = {mk(1, 26 * 3600000.0, false, TX[l][0]), mk(2, 26 * 3600000.0 - 60000, true, TX[l][1]),
+                mk(3, 25 * 60000.0, false, L"", 1, TX[l][4], 1), mk(4, 24 * 60000.0, false, TX[l][2]),
+                mk(5, 2 * 60000.0, true, TX[l][3]), mk(6, 90000.0, false, TX[l][5])};
+    g_dmLoading = false; g_dmMore = false;
+    accUnlock();
+    g_dToast.clear();
+    SetCursorPos(2500, 1550);
+    if (g_dw) {
+        SetWindowPos(g_dw, HWND_TOP, 40, 40, 0, 0, SWP_NOSIZE);
+        InvalidateRect(g_dw, nullptr, TRUE); UpdateWindow(g_dw);
+        t0 = GetTickCount64();
+        while (GetTickCount64() - t0 < 1500) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(15); }
+        g_dToast.clear(); InvalidateRect(g_dw, nullptr, TRUE); UpdateWindow(g_dw); Sleep(300);
+        RECT wr; GetWindowRect(g_dw, &wr);
+        int w = wr.right - wr.left, h = wr.bottom - wr.top;
+        HDC sdc = GetDC(nullptr), mdc = CreateCompatibleDC(sdc);
+        HBITMAP hb = CreateCompatibleBitmap(sdc, w, h);
+        HGDIOBJ o = SelectObject(mdc, hb);
+        BitBlt(mdc, 0, 0, w, h, sdc, wr.left, wr.top, SRCCOPY);
+        SelectObject(mdc, o);
+        wchar_t b[64]; shotName(b, L"dm"); { Bitmap bb(hb, nullptr); shotSave(bb, b); }
+        DeleteObject(hb); DeleteDC(mdc); ReleaseDC(nullptr, sdc);
+        DestroyWindow(g_dw);
+    }
+    // точка на закреплённом оверлее: непрочитанное и приглашение
+    InterlockedExchange(&g_notifN, 2); InterlockedExchange(&g_dmInv, 1); g_notifT0 = 0;
+    cfg.target = 30;
+    shotOv(L"ov_dot", 21.6);
+    InterlockedExchange(&g_dmInv, 0);
+    shotOv(L"ov_dot_red", 21.6);
+    InterlockedExchange(&g_notifN, 0);
+}
 static void siteShots() {
     GetModuleFileNameW(nullptr, g_shotDir, MAX_PATH);
     *wcsrchr(g_shotDir, L'\\') = 0;
@@ -184,6 +232,7 @@ static void siteShots() {
     }
     char c[32]; snprintf(c, 32, "\"cols\":%d}", cols); meta += c;
     { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\ov_meta.json", g_shotDir); FILE* f = _wfopen(p, L"wb"); fwrite(meta.data(), 1, meta.size(), f); fclose(f); }
+    if (wcsstr(GetCommandLineW(), L"--dm-only")) { for (int l = 0; l < 3; l++) { g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout(); shotDm(); } return; }
     for (int l = 0; l < 3; l++) shotLang(l);
 }
 #endif

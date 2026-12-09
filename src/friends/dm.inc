@@ -1,0 +1,480 @@
+// ===== Чат с другом =====
+// Окно в стиле окна группы. История хранится на сервере 7 дней (не больше 300 сообщений на пару).
+// Новые сообщения приходят в сигнале (/a/hb: dp - открытый чат, dl - последнее полученное), пока окно в фокусе - раз в секунду.
+// Приглашение в группу, пришедшее во время рейда, показывается карточкой с кнопкой «Вступить».
+
+static const int DW_W = 460, DW_H = 640;
+enum { DA_NONE, DA_CLOSE, DA_MIN, DA_SEND, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP };
+static HWND g_dw, g_dwEd;
+static std::wstring g_dmNick;
+static bool g_dmLoading = false, g_dmMore = false, g_dmMoreBusy = false;
+static std::vector<GHit> g_dHits;
+static GHit g_dHotH{RectF(), -1, L""};
+static REAL g_dScroll = 0, g_dTotal = 0, g_dViewH = 0;
+static std::wstring g_dToast;
+static ULONGLONG g_dToastAt = 0;
+static long long g_dmTmp = 0;  // свои сообщения до ответа сервера: отрицательные номера
+
+static void dToast(const std::wstring& t) { g_dToast = t; g_dToastAt = GetTickCount64(); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
+static bool dmToastIf(const std::wstring& t) { if (!g_dw) return false; dToast(t); return true; }
+static void dmSyncTotals() {  // число на кнопке друзей и метки в списке
+    LONG n = 0, inv = 0;
+    accLock();
+    for (auto& u : g_dmU) { n += u.second.n; inv += u.second.inv; }
+    accUnlock();
+    InterlockedExchange(&g_dmTotal, n); InterlockedExchange(&g_dmInv, inv);
+    gNotifSync();
+    if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
+}
+// дата над сообщениями: «Сегодня», «Вчера» или «9 декабря»
+static std::wstring dDay(double ms, int* key) {
+    ULONGLONG v = (ULONGLONG)((ms + 11644473600000.0) * 10000.0);
+    FILETIME ft = {(DWORD)v, (DWORD)(v >> 32)}, lf; SYSTEMTIME st, now;
+    FileTimeToLocalFileTime(&ft, &lf); FileTimeToSystemTime(&lf, &st); GetLocalTime(&now);
+    *key = st.wYear * 1000 + st.wMonth * 40 + st.wDay;
+    FILETIME nf; SystemTimeToFileTime(&now, &nf);
+    ULONGLONG a = ((ULONGLONG)lf.dwHighDateTime << 32 | lf.dwLowDateTime) / 864000000000ULL, b = ((ULONGLONG)nf.dwHighDateTime << 32 | nf.dwLowDateTime) / 864000000000ULL;
+    if (a == b) return T(L"Сегодня");
+    if (a + 1 == b) return T(L"Вчера");
+    wchar_t out[64];
+    const wchar_t* loc = g_lang == 1 ? L"en-US" : g_lang == 2 ? L"de-DE" : L"ru-RU";
+    if (!GetDateFormatEx(loc, 0, &st, g_lang == 1 ? L"MMMM d" : g_lang == 2 ? L"d. MMMM" : L"d MMMM", out, 64, nullptr)) swprintf(out, 64, L"%02d.%02d", st.wDay, st.wMonth);
+    return out;
+}
+static void dmLoad(const std::wstring& peer, long long before) {
+    accPush([peer, before]() {
+        std::string r;
+        std::string body = "{\"a\":\"hist\",\"peer\":\"" + u8(peer) + "\"" + (before ? ",\"before\":" + std::to_string(before) : std::string()) + "}";
+        int code = apiCall(L"POST", L"/a/dm", body, &r);
+        JV j;
+        bool ok = code == 200 && jParseUtf8(r, j);
+        std::wstring err = code == 0 ? T(L"Нет связи с сервером") : ok ? L"" : (jParseUtf8(r, j) && !j[L"err"].str().empty() ? j[L"err"].str() : T(L"Не удалось загрузить переписку"));
+        accLock();
+        if (peer == g_dmPeer) {
+            if (ok) {
+                std::vector<DMsg> h;
+                dmParseMsgs(j[L"msgs"], h);
+                for (auto& m : g_dmMsgs) {  // то, что уже пришло сигналом, - не терять
+                    bool have = false;
+                    for (auto& o : h) if (o.id == m.id) have = true;
+                    if (!have && (before ? m.id < before : true)) {}
+                    if (!have) h.push_back(m);
+                }
+                std::sort(h.begin(), h.end(), [](const DMsg& a, const DMsg& b) {
+                    if ((a.id < 0) != (b.id < 0)) return a.id > 0;  // неотправленные - в конце
+                    return a.id < 0 ? a.id > b.id : a.id < b.id;
+                });
+                g_dmMsgs = h;
+                for (auto& m : h) if (m.id > g_dmLast) g_dmLast = m.id;
+                g_dmMore = j[L"more"].num() != 0;
+            }
+            g_dmLoading = false; g_dmMoreBusy = false;
+        }
+        accUnlock();
+        if (!err.empty()) { GRes* res = new GRes; res->kind = 1; res->msg = err; res->dm = true; if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res; }
+        if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, 0, 0);
+    });
+}
+static void dmSend() {
+    if (!g_dwEd) return;
+    wchar_t buf[700];
+    GetWindowTextW(g_dwEd, buf, 700);
+    std::wstring t = buf;
+    while (!t.empty() && iswspace(t.back())) t.pop_back();
+    size_t p0 = 0; while (p0 < t.size() && iswspace(t[p0])) ++p0;
+    t = t.substr(p0);
+    if (t.empty()) return;
+    SetWindowTextW(g_dwEd, L"");
+    std::wstring peer;
+    long long tmp;
+    accLock();
+    peer = g_dmPeer;
+    DMsg m; m.id = tmp = --g_dmTmp; m.at = gNowMs(); m.me = true; m.txt = t;
+    g_dmMsgs.push_back(m);
+    accUnlock();
+    g_dScroll = 0;
+    g_dmFastUntil = GetTickCount64() + 20000;
+    InvalidateRect(g_dw, nullptr, FALSE);
+    accPush([peer, t, tmp]() {
+        std::string r;
+        int code = apiCall(L"POST", L"/a/dm", "{\"a\":\"send\",\"peer\":\"" + u8(peer) + "\",\"txt\":\"" + gJs(t) + "\"}", &r);
+        JV j;
+        bool parsed = jParseUtf8(r, j);
+        std::wstring err = code == 0 ? T(L"Нет связи с сервером") : parsed && !j[L"err"].str().empty() ? j[L"err"].str() : L"";
+        accLock();
+        for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == tmp) {
+            if (!err.empty() || code != 200) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }
+            long long id = (long long)j[L"id"].n;
+            bool have = false;
+            for (auto& o : g_dmMsgs) if (o.id == id) have = true;
+            if (have) g_dmMsgs.erase(g_dmMsgs.begin() + i);  // сигнал успел принести это сообщение
+            else { g_dmMsgs[i].id = id; g_dmMsgs[i].at = j[L"at"].n; }
+            break;
+        }
+        accUnlock();
+        if (!err.empty()) { GRes* res = new GRes; res->kind = 1; res->msg = err; res->dm = true; if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res; }
+        accHeartbeat();
+        accNotify();
+        if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, 0, 0);
+    });
+}
+// вступить по пропущенному приглашению (при необходимости - после подтверждения выхода из текущей группы)
+static void dmJoinCall(const std::string& body) {
+    g_grpFastUntil = GetTickCount64() + 15000;
+    g_grpForceFull = true;
+    std::wstring peer = g_dmPeer;
+    accPush([body, peer]() {
+        std::string r;
+        int code = apiCall(L"POST", L"/a/dm", body, &r);
+        JV j;
+        bool parsed = jParseUtf8(r, j);
+        GRes* res = nullptr;
+        if (code == 0) { res = new GRes; res->kind = 1; res->msg = T(L"Нет связи с сервером"); }
+        else if (parsed && !j[L"err"].str().empty()) { res = new GRes; res->kind = 1; res->msg = j[L"err"].str(); }
+        else if (parsed && j[L"need"].str() == L"leave") { res = new GRes; res->kind = 2; res->cur = j[L"cur"].str(); res->to = j[L"to"].str(); res->body = body; }
+        else if (code == 200) g_gOpenOnJoin = true;
+        if (res) { res->dm = true; if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res; }
+        accHeartbeat();
+        accNotify();
+    });
+    if (!peer.empty()) dmLoad(peer, 0);  // обновить карточку приглашения
+}
+
+static void dwPaint(HWND w, Graphics& g) {
+    const Pal& P = pal();
+    g_dHits.clear();
+    RECT rc; GetClientRect(w, &rc);
+    drawAppBg(g, rc.right, rc.bottom, P);
+    g_profDpi = g_frDpi;
+    dlgChrome(g, P, DW_W, DW_H, false, false);
+    Font fh(g_ffSemi, FS(17), g_semiStyle, UnitPixel), fs(g_ffUI, FS(12), FontStyleRegular, UnitPixel), fb(g_ffSemi, FS(12.5f), g_semiStyle, UnitPixel),
+        ft(g_ffUI, FS(10.5f), FontStyleRegular, UnitPixel), fd(g_ffSemi, FS(11), g_semiStyle, UnitPixel), fg(g_ffSemi, FS(15), g_semiStyle, UnitPixel);
+    std::vector<DMsg> msgs; std::wstring peer; bool loading, more;
+    FrRow fr; bool haveRow = false;
+    accLock();
+    msgs = g_dmMsgs; peer = g_dmPeer; loading = g_dmLoading; more = g_dmMore;
+    for (auto& r : g_fr) if (r.id == peer) { fr = r; haveRow = true; }
+    accUnlock();
+    REAL W0 = FS(DW_W), H0 = FS(DW_H), pad = FS(18);
+    // шапка: аватар (профиль), ник, статус друга
+    RectF avr(pad, FS(16), FS(40), FS(40));
+    {
+        Color sc = haveRow ? (fr.same ? FR_GOLD : frRowColor(P, fr)) : P.muted;
+        bool on = haveRow && fr.st;
+        bool hot = g_dHotH.act == DA_PROFILE;
+        if (hot) fillRound(g, withA(P.text, 26), RectF(avr.X - FS(3), avr.Y - FS(3), avr.Width + FS(6), avr.Height + FS(6)), FS(10));
+        frAvatar(g, P, haveRow ? fr.av : L"", g_dmNick, avr, on ? &sc : nullptr, !on);
+        gHit(g_dHits, avr, DA_PROFILE);
+        REAL nx = avr.GetRight() + FS(12);
+        drawTextFit(g, g_dmNick.c_str(), &fh, P.text, RectF(nx, FS(16), W0 - nx - FS(100), FS(22)), 0);
+        if (haveRow) {  // значки после ника
+            REAL bx2 = nx + min(W0 - nx - FS(100), textW(g, g_dmNick.c_str(), &fh)) + FS(6);
+            for (auto& k : bdList(fr.bd)) { bdDraw(g, k, RectF(bx2, FS(18.5f), FS(17), FS(17))); bx2 += FS(21); }
+        }
+        std::wstring st = haveRow ? frStText(fr) : std::wstring(T(L"Не в друзьях"));
+        fillCircle(g, on ? sc : withA(P.muted, 190), nx + FS(3.5f), FS(46), FS(3.2f));
+        drawTextIn(g, st.c_str(), &fs, on ? sc : withA(P.muted, 220), RectF(nx + FS(12), FS(37), W0 - nx - FS(110), FS(18)), 0);
+    }
+    REAL bx = W0 - pad - FS(32);
+    gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"✕", DA_CLOSE, 0, &fb); bx -= FS(38);
+    gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"—", DA_MIN, 0, &fb);
+    // переписка
+    REAL top = FS(72), inH = FS(44);
+    RectF chat(pad, top, W0 - pad * 2, H0 - pad - top);
+    fillRound(g, withA(P.card, 230), chat, FS(12));
+    RectF view(chat.X + FS(12), chat.Y + FS(10), chat.Width - FS(24), chat.Height - FS(20) - inH - FS(10));
+    g_dViewH = view.Height;
+    REAL bubMax = view.Width * 0.78f, tPx = FS(13.5f), tPad = FS(11);
+    // элементы ленты: заметка о хранении, «показать раньше», даты, сообщения
+    struct It { int kind; int mi; std::wstring day; REAL h; REAL w; };  // kind: 0 заметка, 1 раньше, 2 дата, 3 сообщение, 4 карточка, 5 моё приглашение
+    std::vector<It> items;
+    items.push_back({0, -1, L"", FS(34), 0});
+    if (more) items.push_back({1, -1, L"", FS(36), 0});
+    int lastKey = 0; int lastMe = -1; double lastAt = 0;
+    for (size_t i = 0; i < msgs.size(); ++i) {
+        auto& m = msgs[i];
+        int key; std::wstring d = dDay(m.at, &key);
+        if (key != lastKey) { items.push_back({2, -1, d, FS(32), 0}); lastKey = key; lastMe = -1; }
+        if (m.k == 1 && !m.me) { items.push_back({4, (int)i, L"", FS(132), 0}); lastMe = -1; continue; }
+        if (m.k == 1) { items.push_back({5, (int)i, L"", dwHeight(m.txt.empty() ? L"x" : m.txt, FS(12), view.Width - FS(60)) + FS(18), 0}); lastMe = -1; continue; }
+        REAL tw = dwWidth(m.txt, tPx);
+        REAL inner = min(bubMax - tPad * 2, max(tw, FS(40)));
+        REAL th = dwHeight(m.txt, tPx, inner);
+        bool joined = lastMe == (int)m.me && m.at - lastAt < 5 * 60000.0;  // подряд от одного - плотнее
+        items.push_back({3, (int)i, joined ? L"j" : L"", th + FS(24) + (joined ? FS(3) : FS(8)), inner + tPad * 2});
+        lastMe = m.me; lastAt = m.at;
+    }
+    REAL total = 0;
+    for (auto& it : items) total += it.h;
+    g_dTotal = total;
+    REAL maxScroll = max(0.0f, total - view.Height);
+    if (g_dScroll > maxScroll) g_dScroll = maxScroll;
+    if (more && !g_dmMoreBusy && g_dScroll >= maxScroll - FS(2) && maxScroll > 0) {  // докрутили до верха - подгрузить раньше
+        g_dmMoreBusy = true;
+        long long first = 0; for (auto& m : msgs) if (m.id > 0) { first = m.id; break; }
+        if (first) dmLoad(peer, first);
+    }
+    g.SetClip(view);
+    REAL y = total < view.Height ? view.Y : view.GetBottom() - total + g_dScroll;
+    double now = gNowMs();
+    for (auto& it : items) {
+        REAL h = it.h;
+        if (y + h < view.Y || y > view.GetBottom()) { y += h; continue; }
+        if (it.kind == 0) {  // заметка: сколько хранится переписка
+            std::wstring t = T(L"Переписка хранится 7 дней");
+            REAL w = textW(g, t.c_str(), &ft) + FS(24);
+            RectF r(view.X + (view.Width - w) / 2, y + FS(6), w, FS(22));
+            fillRound(g, withA(P.text, 14), r, FS(11));
+            drawTextIn(g, t.c_str(), &ft, P.muted, r, 1);
+        } else if (it.kind == 1) {
+            RectF r(view.X + (view.Width - FS(170)) / 2, y + FS(4), FS(170), FS(28));
+            gBtn(g, P, g_dHits, g_dHotH, r, g_dmMoreBusy ? T(L"Загрузка…") : T(L"Показать раньше"), DA_MORE, 0, &fs);
+        } else if (it.kind == 2) {  // дата посередине между тонкими линиями
+            REAL w = textW(g, it.day.c_str(), &fd) + FS(20), cy = y + h / 2;
+            Pen lp(withA(P.text, 22), 1.0f);
+            g.DrawLine(&lp, view.X + FS(8), cy, view.X + (view.Width - w) / 2 - FS(6), cy);
+            g.DrawLine(&lp, view.X + (view.Width + w) / 2 + FS(6), cy, view.GetRight() - FS(8), cy);
+            drawTextIn(g, it.day.c_str(), &fd, P.muted, RectF(view.X + (view.Width - w) / 2, y, w, h), 1);
+        } else if (it.kind == 3) {
+            auto& m = msgs[it.mi];
+            bool joined = !it.day.empty();
+            REAL by = y + (joined ? FS(1) : FS(5)), bh = h - (joined ? FS(3) : FS(8));
+            RectF b(m.me ? view.GetRight() - it.w - FS(2) : view.X + FS(2), by, it.w, bh);
+            if (m.me) {  // свои - акцентом, с лёгким градиентом
+                LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), withA(P.accent, P.dark ? 150 : 210), withA(P.accent, P.dark ? 110 : 170));
+                GraphicsPath gp; roundPath(gp, b.X, b.Y, b.Width, b.Height, FS(12));
+                g.FillPath(&lg, &gp);
+            } else {
+                fillRound(g, P.dark ? withA(P.text, 18) : withA(P.text, 12), b, FS(12));
+                strokeRound(g, withA(P.text, P.dark ? 22 : 18), 1.0f, b, FS(12));
+            }
+            Color tc = m.me ? P.onAccent : P.text;
+            dwDraw(g, m.txt, RectF(b.X + tPad, b.Y + FS(7), b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view);
+            std::wstring tm = m.id < 0 ? std::wstring(L"…") : gTime(m.at);
+            drawTextIn(g, tm.c_str(), &ft, m.me ? withA(P.onAccent, 170) : P.muted, RectF(b.X + tPad, b.GetBottom() - FS(17), b.Width - tPad * 2, FS(14)), 2);
+        } else if (it.kind == 4) {  // пропущенное приглашение в группу - карточка с золотой кромкой
+            auto& m = msgs[it.mi];
+            RectF c(view.X + FS(2), y + FS(6), min(view.Width - FS(4), FS(320)), h - FS(12));
+            fillRound(g, withA(FR_GOLD, P.dark ? 22 : 26), c, FS(12));
+            strokeRound(g, withA(FR_GOLD, 150), 1.0f, c, FS(12));
+            {   // слева - тонкая золотая полоса
+                RectF s(c.X, c.Y + FS(10), FS(3), c.Height - FS(20));
+                fillRound(g, FR_GOLD, s, FS(1.5f));
+            }
+            drawTextIn(g, T(L"Приглашение в группу"), &ft, withA(FR_GOLD, 230), RectF(c.X + FS(16), c.Y + FS(10), c.Width - FS(30), FS(16)), 0);
+            drawTextFit(g, (L"«" + m.gn + L"»").c_str(), &fg, P.text, RectF(c.X + FS(16), c.Y + FS(27), c.Width - FS(30), FS(22)), 0);
+            wchar_t sub[200];
+            swprintf(sub, 200, T(L"Пришло во время рейда, в %ls"), gTime(m.at).c_str());
+            drawTextIn(g, sub, &fs, P.muted, RectF(c.X + FS(16), c.Y + FS(50), c.Width - FS(30), FS(18)), 0);
+            RectF br(c.X + FS(16), c.GetBottom() - FS(42), FS(130), FS(30));
+            if (m.g == 1) gBtn(g, P, g_dHits, g_dHotH, br, T(L"Вступить"), DA_JOIN, 3, &fb, std::to_wstring(m.id));
+            else if (m.g == 2) gBtn(g, P, g_dHits, g_dHotH, RectF(br.X, br.Y, FS(160), br.Height), T(L"Открыть группу"), DA_GROUP, 0, &fb);
+            else {
+                const wchar_t* why = m.g == 3 ? T(L"Группа заполнена") : now - m.at > 2 * 3600000.0 ? T(L"Приглашение устарело") : T(L"Группа расформирована");
+                drawTextIn(g, why, &fs, withA(P.muted, 220), RectF(br.X, br.Y, c.Width - FS(30), br.Height), 0);
+            }
+        } else if (it.kind == 5) {  // моё приглашение, пока друг был в рейде
+            auto& m = msgs[it.mi];
+            wchar_t t[240];
+            swprintf(t, 240, T(L"Вы пригласили в группу «%ls». Друг был в рейде, приглашение ждёт его здесь. %ls"), m.gn.c_str(), gTime(m.at).c_str());
+            dwDraw(g, t, RectF(view.X + FS(30), y + FS(6), view.Width - FS(60), h - FS(8)), FS(12), P.muted, true, 1, false, &view);
+        }
+        y += h;
+    }
+    g.ResetClip();
+    if (loading && msgs.empty()) drawTextIn(g, T(L"Загрузка…"), &fs, P.muted, view, 1);
+    else if (msgs.empty()) drawTextIn(g, T(L"Сообщений пока нет. Напишите первым."), &fs, P.muted, RectF(view.X, view.Y + FS(30), view.Width, view.Height - FS(30)), 1);
+    // всплывающее сообщение
+    if (!g_dToast.empty() && GetTickCount64() - g_dToastAt < 4000) {
+        RectF tr(chat.X + FS(20), chat.Y + FS(10), chat.Width - FS(40), FS(30));
+        fillRound(g, withA(P.accent, 70), tr, FS(9));
+        drawTextIn(g, g_dToast.c_str(), &fs, P.text, tr, 1);
+    }
+    // поле ввода: смайлики, отправить, счётчик
+    REAL iy = chat.GetBottom() - FS(10) - inH;
+    RectF in(chat.X + FS(12), iy, chat.Width - FS(24) - FS(52), inH);
+    fillRound(g, P.chip, in, FS(12));
+    bool canWrite = haveRow;
+    if (g_dwEd) {
+        ShowWindow(g_dwEd, canWrite ? SW_SHOW : SW_HIDE);
+        MoveWindow(g_dwEd, (int)(in.X + FS(14)), (int)(in.Y + FS(12)), (int)(in.Width - FS(60)), (int)FS(20), TRUE);
+    }
+    if (canWrite) {
+        RectF eb(in.GetRight() - FS(40), in.Y + FS(7), FS(32), FS(30));
+        bool he = g_dHotH.act == DA_EMOJI || (g_gEmo && g_emoOwner == g_dw);
+        if (he) fillRound(g, P.hover, eb, FS(8));
+        gHit(g_dHits, eb, DA_EMOJI);
+        dwDraw(g, L"\U0001F642", eb, FS(16), P.text, false, 1, false, nullptr, 1);
+        int len = g_dwEd ? GetWindowTextLengthW(g_dwEd) : 0;
+        if (len > 250) {
+            wchar_t c[16]; swprintf(c, 16, L"%d", 300 - len);
+            drawTextIn(g, c, &ft, len >= 300 ? P.bad : P.muted, RectF(in.GetRight() - FS(78), in.Y, FS(34), in.Height), 2);
+        }
+        RectF sb(in.GetRight() + FS(8), iy + FS(2), FS(40), FS(40));  // круглая кнопка отправки со стрелкой
+        bool hs = g_dHotH.act == DA_SEND;
+        gHit(g_dHits, sb, DA_SEND);
+        fillCircle(g, hs ? P.accent : withA(P.accent, 220), sb.X + sb.Width / 2, sb.Y + sb.Height / 2, sb.Width / 2);
+        Pen ap(P.onAccent, FS(2));
+        ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound); ap.SetLineJoin(LineJoinRound);
+        REAL cx = sb.X + sb.Width / 2, cy = sb.Y + sb.Height / 2;
+        g.DrawLine(&ap, cx, cy + FS(7), cx, cy - FS(7));
+        PointF arr[3] = {PointF(cx - FS(6), cy - FS(1)), PointF(cx, cy - FS(7)), PointF(cx + FS(6), cy - FS(1))};
+        g.DrawLines(&ap, arr, 3);
+    } else {
+        drawTextIn(g, T(L"Переписка доступна только с друзьями"), &fs, P.muted, in, 1);
+    }
+}
+static LRESULT CALLBACK dEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (m == WM_KEYDOWN && wp == VK_RETURN) { dmSend(); return 0; }
+    if (m == WM_KEYDOWN && wp == VK_ESCAPE) { ShowWindow(g_dw, SW_MINIMIZE); return 0; }
+    if (m == WM_CHAR && (wp == L'\r' || wp == 27)) return 0;
+    LRESULT r = DefSubclassProc(e, m, wp, lp);
+    if (m == WM_CHAR) InvalidateRect(g_dw, nullptr, FALSE);
+    return r;
+}
+static void dAct(const GHit& h) {
+    switch (h.act) {
+    case DA_CLOSE: DestroyWindow(g_dw); return;
+    case DA_MIN: ShowWindow(g_dw, SW_MINIMIZE); return;
+    case DA_SEND: dmSend(); return;
+    case DA_EMOJI: gEmojiPanel(h.r, g_dw, g_dwEd); return;
+    case DA_MORE: {
+        if (g_dmMoreBusy) return;
+        long long first = 0;
+        accLock(); for (auto& m : g_dmMsgs) if (m.id > 0) { first = m.id; break; } accUnlock();
+        if (first) { g_dmMoreBusy = true; dmLoad(g_dmPeer, first); }
+        break;
+    }
+    case DA_JOIN: dmJoinCall("{\"a\":\"join\",\"id\":" + u8(h.arg) + "}"); dToast(T(L"Вступаем в группу…")); break;
+    case DA_GROUP: grpShow(); return;
+    case DA_PROFILE: if (!g_dmPeer.empty()) frOpenProfile(g_dmPeer); return;
+    }
+    InvalidateRect(g_dw, nullptr, FALSE);
+}
+static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    const Pal& P = pal();
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps); RECT rc; GetClientRect(w, &rc);
+        HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
+        g_dwDC = mdc; g_dwRc = rc;
+        { Graphics g(mdc); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit); dwPaint(w, g); }
+        g_dwDC = nullptr;
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY); SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc); EndPaint(w, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND: return 1;
+    case WM_CTLCOLOREDIT: {
+        HDC dc = (HDC)wp;
+        SetTextColor(dc, RGB(P.text.GetR(), P.text.GetG(), P.text.GetB()));
+        SetBkColor(dc, RGB(P.chip.GetR(), P.chip.GetG(), P.chip.GetB()));
+        return (LRESULT)g_gBrush;
+    }
+    case WM_TIMER:
+        if (GetForegroundWindow() == w || (g_gEmo && g_emoOwner == w)) g_dmFastUntil = max((ULONGLONG)g_dmFastUntil, GetTickCount64() + 3000);
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_ACTIVATE:
+        if (LOWORD(wp) != WA_INACTIVE) {  // открыли чат - непрочитанное от этого друга снято
+            bool had = false;
+            accLock(); auto it = g_dmU.find(g_dmPeer); if (it != g_dmU.end()) { g_dmU.erase(it); had = true; } accUnlock();
+            if (had) {
+                std::wstring peer = g_dmPeer;
+                accPush([peer]() { std::string r; apiCall(L"POST", L"/a/dm", "{\"a\":\"read\",\"peer\":\"" + u8(peer) + "\"}", &r); });
+                dmSyncTotals();
+            }
+            if (g_dwEd) SetFocus(g_dwEd);
+        }
+        break;
+    case WM_MOUSEMOVE: {
+        REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        int h = gHitAt(g_dHits, x, y);
+        GHit nh = h >= 0 ? g_dHits[h] : GHit{RectF(), -1, L""};
+        if (nh.act != g_dHotH.act || nh.arg != g_dHotH.arg) { g_dHotH = nh; InvalidateRect(w, nullptr, FALSE); }
+        SetCursor(LoadCursorW(nullptr, h >= 0 && nh.act != DA_NONE ? IDC_HAND : IDC_ARROW));
+        TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
+        return 0;
+    }
+    case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT) return TRUE; break;
+    case WM_MOUSELEAVE: g_dHotH.act = -1; InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_MOUSEWHEEL: {
+        g_dScroll += (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(60);
+        if (g_dScroll < 0) g_dScroll = 0;
+        if (g_dScroll > max(0.0f, g_dTotal - g_dViewH)) g_dScroll = max(0.0f, g_dTotal - g_dViewH);
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {
+        int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
+        if (h < 0 || g_dHits[h].act == DA_NONE) {
+            if ((short)HIWORD(lp) < (int)FS(66)) { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }
+            return 0;
+        }
+        GHit hit = g_dHits[h];
+        dAct(hit);
+        return 0;
+    }
+    case WM_KEYDOWN: if (wp == VK_ESCAPE) ShowWindow(w, SW_MINIMIZE); return 0;
+    case WM_DESTROY:
+        if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
+        g_dw = g_dwEd = nullptr;
+        accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; accUnlock();
+        g_dmFastUntil = 0;
+        return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static void dmOpen(const std::wstring& id, const std::wstring& nick) {
+    if (id.empty()) return;
+    bool same;
+    accLock();
+    same = g_dw && g_dmPeer == id;
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmMore = false; }
+    g_dmU.erase(id);
+    accUnlock();
+    g_dmNick = nick;
+    dmSyncTotals();
+    g_dmFastUntil = GetTickCount64() + 20000;
+    if (!same) { g_dmLoading = true; g_dmMoreBusy = false; g_dScroll = 0; g_dToast.clear(); dmLoad(id, 0); }
+    if (g_dw) {
+        wchar_t t[120]; swprintf(t, 120, L"Lockstep - %ls", nick.c_str());
+        SetWindowTextW(g_dw, t);
+        if (!same && g_dwEd) SetWindowTextW(g_dwEd, L"");
+        ShowWindow(g_dw, SW_SHOWNORMAL);
+        SetForegroundWindow(g_dw);
+        InvalidateRect(g_dw, nullptr, FALSE);
+        return;
+    }
+    gEnsureGdi();
+    wchar_t t[120]; swprintf(t, 120, L"Lockstep - %ls", nick.c_str());
+    g_dw = gMakeWnd(L"LockstepChat_horr1zzon", dwProc, t, DW_W, DW_H, g_frWnd && IsWindowVisible(g_frWnd) ? nullptr : nullptr);
+    if (!g_dw) return;
+    if (g_frWnd && IsWindowVisible(g_frWnd)) {  // рядом с окном друзей, справа (если влезает)
+        RECT fr, wr, wa; GetWindowRect(g_frWnd, &fr); GetWindowRect(g_dw, &wr);
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+        int ww = wr.right - wr.left, x = fr.right + (int)FS(10);
+        if (x + ww > wa.right) x = fr.left - ww - (int)FS(10);
+        if (x >= wa.left) SetWindowPos(g_dw, nullptr, x, fr.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    }
+    g_dwEd = gMakeEdit(g_dw, 300, dEdProc);
+    {   // поле - шрифтом Segoe UI: Windows подставит смайлики
+        static HFONT ef = CreateFontW(-(int)FS(15), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        SendMessageW(g_dwEd, WM_SETFONT, (WPARAM)ef, TRUE);
+    }
+    SetTimer(g_dw, 1, 500, nullptr);
+    ShowWindow(g_dw, SW_SHOWNORMAL);
+    SetForegroundWindow(g_dw);
+    SetFocus(g_dwEd);
+}
+// сигнал принёс новое: перерисовать чат, метки и кнопку друзей; новое сообщение в свёрнутом чате - мигнуть в панели задач
+static void dmOnUpdate(int newMsgs) {
+    LONG n = 0, inv = 0;
+    accLock(); for (auto& u : g_dmU) { n += u.second.n; inv += u.second.inv; } accUnlock();
+    (void)n; (void)inv;
+    if (g_dw) {
+        InvalidateRect(g_dw, nullptr, FALSE);
+        if (newMsgs > 0 && GetForegroundWindow() != g_dw) { FLASHWINFO fi = {sizeof(fi), g_dw, FLASHW_TRAY | FLASHW_TIMERNOFG, 3, 0}; FlashWindowEx(&fi); }
+    }
+    if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
+    if (g_hwnd) InvalidateRect(g_hwnd, nullptr, FALSE);
+}

@@ -21,3 +21,7 @@ bucket_name = "lockstep-fb"
 [[r2_buckets]]
 binding = "REL"
 bucket_name = "lockstep-releases"
+
+# раз в 5 минут: выход из группы тех, кто не в сети больше 20 минут; очистка старой переписки
+[triggers]
+crons = ["*/5 * * * *"]

@@ -83,7 +83,7 @@ static void doAction(int a) {
         openSettings();
         return;
     case A_QUIT:
-        quitApp();
+        if (grpQuitAsk()) quitApp();
         return;
     }
     cfgSave();
@@ -464,7 +464,7 @@ static void showMenu() {
     case ID_FEEDBACK: showFeedbackDialog(nullptr); break;
     case ID_FRIENDS: showFriends(); break;
     case ID_RESYNC: doAction(A_RESYNC); break;
-    case ID_QUIT: quitApp(); break;
+    case ID_QUIT: if (grpQuitAsk()) quitApp(); break;
     }
 }
 
@@ -762,7 +762,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONUP:
         if (!cfg.locked) showMenu();
         return 0;
-    case WM_GRP_UPDATE: grpOnUpdate((int)wp); return 0;
+    case WM_GRP_UPDATE: grpOnUpdate((int)wp); dmOnUpdate((int)lp); return 0;
     case WM_GRP_RESULT: grpOnResult(lp); return 0;
     case WM_FR_NOTIFY: {  // новая заявка в друзья: сообщение у часов Windows
         g_balloonKind = 0;

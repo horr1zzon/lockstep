@@ -221,11 +221,14 @@ static void gRepaintAll() {
 }
 
 // ---- запросы. Ответ с ошибкой или с просьбой подтвердить выход - в главный поток (WM_GRP_RESULT)
-struct GRes { int kind = 0; std::wstring msg, gid, cur, to, code; std::string body; };  // kind: 1 ошибка, 2 нужно подтвердить выход, 3 успех с текстом
+struct GRes { int kind = 0; std::wstring msg, gid, cur, to, code; std::string body; bool dm = false; };  // dm - запрос из чата с другом (/a/dm)
+static void dmJoinCall(const std::string& body);
+static void dmOpen(const std::wstring& id, const std::wstring& nick);
+static bool dmToastIf(const std::wstring& t);  // kind: 1 ошибка, 2 нужно подтвердить выход, 3 успех с текстом
 static bool g_gOpenOnJoin = false;   // после «Создать»/«Принять» - открыть окно группы, когда сервер подтвердит
 static void gNotifSync() {  // число на кнопке друзей у таймера: заявки + непрочитанное в группе
     LONG n; accLock(); n = (LONG)g_frIn.size(); accUnlock();
-    InterlockedExchange(&g_notifN, n + g_grpUnread);
+    InterlockedExchange(&g_notifN, n + g_grpUnread + g_dmTotal);
     if (g_hwnd) InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 static void grpCall(const std::string& body, const std::wstring& okMsg = L"") {
@@ -241,12 +244,33 @@ static void grpCall(const std::string& body, const std::wstring& okMsg = L"") {
         else if (parsed && !j[L"err"].str().empty()) { res = new GRes; res->kind = 1; res->msg = j[L"err"].str(); }
         else if (parsed && j[L"need"].str() == L"leave") {
             res = new GRes; res->kind = 2; res->cur = j[L"cur"].str(); res->to = j[L"to"].str(); res->body = body;
-        } else if (code == 200 && !okMsg.empty()) { res = new GRes; res->kind = 3; res->msg = okMsg; }
+        } else if (code == 200 && parsed && j[L"raid"].num() == 1) { res = new GRes; res->kind = 3; res->msg = T(L"Друг в рейде: приглашение придёт ему в чат"); }
+        else if (code == 200 && !okMsg.empty()) { res = new GRes; res->kind = 3; res->msg = okMsg; }
         if (res && g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res);
         else delete res;
         accHeartbeat();  // сразу забрать новое состояние группы
         accNotify();
     });
+}
+// закрытие программы, когда человек в группе: предупредить, что он покинет группу (лидер - группа расформируется)
+static DWORD WINAPI grpLeaveThread(LPVOID) {
+    std::string r;
+    apiCall(L"POST", L"/a/grp", "{\"a\":\"leave\"}", &r);
+    return 0;
+}
+static bool grpQuitAsk() {
+    if (!g_grpIn) return true;
+    std::wstring name; bool lead;
+    accLock(); name = g_grp.name; lead = g_grp.lead == g_grp.me && !g_grp.me.empty(); accUnlock();
+    wchar_t t[400];
+    if (lead) swprintf(t, 400, T(L"Вы лидер группы «%ls».\nЕсли закрыть программу, группа будет расформирована."), name.c_str());
+    else swprintf(t, 400, T(L"Вы в группе «%ls».\nЕсли закрыть программу, вы покинете группу."), name.c_str());
+    if (!appConfirm(g_gw && IsWindowVisible(g_gw) ? g_gw : nullptr, T(L"Закрыть Lockstep?"), t,
+                    lead ? T(L"Расформировать и закрыть") : T(L"Покинуть и закрыть"), true, T(L"Отмена"), 20)) return false;
+    HANDLE th = CreateThread(nullptr, 0, grpLeaveThread, nullptr, 0, nullptr);  // выйти из группы до закрытия, не дольше 3 с
+    if (th) { WaitForSingleObject(th, 3000); CloseHandle(th); }
+    InterlockedExchange(&g_grpIn, 0);
+    return true;
 }
 static void grpOnResult(LPARAM lp) {
     GRes* r = (GRes*)lp;
@@ -259,10 +283,11 @@ static void grpOnResult(LPARAM lp) {
             std::string b = r->body;
             if (!b.empty() && b.back() == '}') b.insert(b.size() - 1, ",\"leave\":1");
             g_gOpenOnJoin = true;
-            grpCall(b);
+            if (r->dm) dmJoinCall(b); else grpCall(b);
         }
     } else if (r->kind == 1 || r->kind == 3) {
-        if (g_gw) gToast(r->msg);
+        if (r->dm && dmToastIf(r->msg)) {}
+        else if (g_gw) gToast(r->msg);
         else accSetMsg(r->msg.c_str(), r->kind == 1);
         if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
     }
@@ -830,6 +855,7 @@ static LRESULT CALLBACK gEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, 
     return r;
 }
 static int g_emoHot = -1;
+static HWND g_emoEd = nullptr, g_emoOwner = nullptr;  // куда вставлять смайлик: поле чата группы или чата с другом
 static const int EMO_COLS = 8;
 static LRESULT CALLBACK emoProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     const Pal& P = pal();
@@ -862,9 +888,9 @@ static LRESULT CALLBACK emoProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONDOWN:
-        if (g_emoHot >= 0 && g_gEd) {
-            SendMessageW(g_gEd, EM_REPLACESEL, TRUE, (LPARAM)G_EMOJI[g_emoHot]);
-            if (g_gw) InvalidateRect(g_gw, nullptr, FALSE);
+        if (g_emoHot >= 0 && g_emoEd && IsWindow(g_emoEd)) {
+            SendMessageW(g_emoEd, EM_REPLACESEL, TRUE, (LPARAM)G_EMOJI[g_emoHot]);
+            if (g_emoOwner) InvalidateRect(g_emoOwner, nullptr, FALSE);
         }
         if (!(GetKeyState(VK_SHIFT) < 0)) DestroyWindow(w);  // с Shift - несколько подряд
         return 0;
@@ -872,14 +898,16 @@ static LRESULT CALLBACK emoProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
     case WM_DESTROY:
         g_gEmo = nullptr; g_emoHot = -1;
-        if (g_gEd) SetFocus(g_gEd);
-        if (g_gw) InvalidateRect(g_gw, nullptr, FALSE);
+        if (g_emoEd && IsWindow(g_emoEd)) SetFocus(g_emoEd);
+        if (g_emoOwner && IsWindow(g_emoOwner)) InvalidateRect(g_emoOwner, nullptr, FALSE);
         return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
-static void gEmojiPanel(const RectF& anchor) {
+static void gEmojiPanel(const RectF& anchor, HWND owner = nullptr, HWND ed = nullptr) {
     if (g_gEmo) { DestroyWindow(g_gEmo); return; }
+    if (!owner) { owner = g_gw; ed = g_gEd; }
+    g_emoOwner = owner; g_emoEd = ed;
     static bool reg = false;
     if (!reg) {
         WNDCLASSEXW wc = {}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = emoProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
@@ -888,8 +916,8 @@ static void gEmojiPanel(const RectF& anchor) {
     int n = (int)(sizeof(G_EMOJI) / sizeof(G_EMOJI[0]));
     int cw = (int)(FS(16) + EMO_COLS * FS(36)), ch = (int)(FS(16) + ((n + EMO_COLS - 1) / EMO_COLS) * FS(36));
     POINT p = {(LONG)anchor.GetRight(), (LONG)anchor.Y};
-    ClientToScreen(g_gw, &p);
-    g_gEmo = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"LockstepEmoji_horr1zzon", L"", WS_POPUP, p.x - cw, p.y - ch - (int)FS(6), cw, ch, g_gw, nullptr, g_inst, nullptr);
+    ClientToScreen(owner, &p);
+    g_gEmo = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"LockstepEmoji_horr1zzon", L"", WS_POPUP, p.x - cw, p.y - ch - (int)FS(6), cw, ch, owner, nullptr, g_inst, nullptr);
     if (!g_gEmo) return;
     ShowWindow(g_gEmo, SW_SHOW);
     SetForegroundWindow(g_gEmo);
@@ -1056,6 +1084,7 @@ static void grpFriendMenuItems(const FrRow& r, std::vector<PopItem>& items, std:
     bool allowed = std::find(g_gno.allow.begin(), g_gno.allow.end(), r.id) != g_gno.allow.end();
     int all = g_gno.all;
     accUnlock();
+    {   PopItem c; c.icon = 0xE8BD; c.text = T(L"Написать сообщение"); items.push_back(c); codes.push_back(10); }
     PopItem it;
     it.icon = 0xE8FA;
     // не в группе - пункт создаст группу и сразу пригласит друга
@@ -1070,6 +1099,7 @@ static void grpFriendMenuItems(const FrRow& r, std::vector<PopItem>& items, std:
     items.push_back(b); codes.push_back(all ? (allowed ? 3 : 4) : (blocked ? 5 : 6));
 }
 static void grpFriendMenuDo(const FrRow& r, int code) {
+    if (code == 10) { dmOpen(r.id, r.nick); return; }
     if (code == 1) grpCall("{\"a\":\"invite\",\"to\":\"" + u8(r.id) + "\"}", T(L"Приглашение отправлено"));
     else if (code == 2) {  // группы нет: создать («Группа <мой ник>», до 16 символов) и пригласить
         std::wstring nm = std::wstring(T(L"Группа ")) + g_accNick;

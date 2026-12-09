@@ -2,6 +2,7 @@
 // уведомления на кнопке друзей: заявки в друзья (позже - непрочитанные сообщения).
 // Число пишет friends/core.inc после сигнала; g_notifT0 - когда пришло новое (пульсация 4 с)
 static volatile LONG g_notifN = 0;
+static volatile LONG g_dmTotal = 0, g_dmInv = 0;  // чат с друзьями: всего непрочитанных и пропущенных приглашений в группу
 static ULONGLONG g_notifT0 = 0;
 enum { WM_FR_NOTIFY = WM_APP + 41, WM_UPD_HB = WM_APP + 44 };
 static void drawNotifBadge(Graphics& g, const Pal& P, REAL cx, REAL cy, REAL gr) {
@@ -19,20 +20,13 @@ static void drawNotifBadge(Graphics& g, const Pal& P, REAL cx, REAL cy, REAL gr)
             g.DrawEllipse(&rp, cx - rr, cy - rr, rr * 2, rr * 2);
         }
     }
-    // красный кружок с числом справа сверху
+    // красная точка на краю кнопки, снаружи значка: видно сразу и значок не закрыт; пропущенное приглашение - золотая кромка
     REAL pop = dt < 0.35f ? 1.0f + 0.35f * sinf(dt / 0.35f * 3.14159f) : 1.0f;
-    REAL br = gr * 0.5f * pop, bx = cx + gr * 0.72f, by = cy - gr * 0.72f;
+    REAL br = gr * 0.3f * pop, bx = cx + gr * 0.76f, by = cy - gr * 0.76f;
+    fillCircle(g, Color(60, P.bad.GetR(), P.bad.GetG(), P.bad.GetB()), bx, by, br * 1.8f);  // свечение
     fillCircle(g, Color(255, 10, 13, 18), bx, by, br + 1.5f);
-    fillCircle(g, P.bad, bx, by, br);
-    wchar_t s[8];
-    swprintf(s, 8, n > 9 ? L"9+" : L"%ld", n);
-    FontFamily ff(L"Segoe UI");
-    Font f(&ff, br * (n > 9 ? 0.95f : 1.25f), FontStyleBold, UnitPixel);
-    StringFormat sf;
-    sf.SetAlignment(StringAlignmentCenter);
-    sf.SetLineAlignment(StringAlignmentCenter);
-    SolidBrush wb(Color(255, 255, 255, 255));
-    g.DrawString(s, -1, &f, RectF(bx - br * 1.5f, by - br, br * 3, br * 2 + 1), &sf, &wb);
+    fillCircle(g, g_dmInv > 0 ? Color(255, 255, 196, 46) : P.bad, bx, by, br);
+    fillCircle(g, Color(120, 255, 255, 255), bx - br * 0.3f, by - br * 0.3f, br * 0.35f);  // блик
 }
 static void drawFriendsIcon(Graphics& g, REAL cx, REAL cy, REAL r, Color c) {
     auto person = [&](REAL x, REAL y, REAL s, Color col) {
@@ -174,6 +168,11 @@ static void paintOverlay(Graphics& g) {
             drawTextIn(g, ver, &vf, withA(lookColor(E_TITLE), 120), RectF(vx, X(11.5f), vw + X(4), X(13)), 0);
     }
 
+    // закреплённый оверлей: кнопок нет, но о новом (заявки, сообщения, приглашения) говорит точка там, где кнопка друзей
+    if (cfg.locked && g_notifN > 0) {
+        REAL gr = X(10), gcy = X(18), fcx = W - X(19) - gr * 2 - X(5);
+        drawNotifBadge(g, P, fcx, gcy, gr);
+    }
     // шестеренка - только в режиме перемещения (закрепленный оверлей ее все равно не нажмет)
     if (!cfg.locked) {
         REAL gcx = W - X(19), gcy = X(18), gr = X(10);

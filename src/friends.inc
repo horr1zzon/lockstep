@@ -4,5 +4,6 @@
 #include "friends/window.inc"
 #include "friends/profile.inc"
 #include "friends/group.inc"
+#include "friends/dm.inc"
 #include "friends/overlay.inc"
 #include "friends/account.inc"

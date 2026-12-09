@@ -505,6 +505,49 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
     InterlockedExchange(&g_grpIn, 1);
     return true;
 }
+// ---------- чат с друзьями ----------
+struct DMsg { long long id = 0; double at = 0; bool me = false; std::wstring txt; int k = 0; std::wstring gn; int g = 0; };  // k = 1 - приглашение в группу
+struct DUnread { int n = 0, inv = 0; };
+static std::map<std::wstring, DUnread> g_dmU;  // непрочитанное по другу (id)
+static std::wstring g_dmPeer;                   // открытый чат
+static std::vector<DMsg> g_dmMsgs;
+static long long g_dmLast = 0;                  // последнее полученное сообщение открытого чата
+static volatile ULONGLONG g_dmFastUntil = 0;     // чат открыт и в фокусе - сигнал раз в секунду
+static void dmParseMsgs(const JV& a, std::vector<DMsg>& out) {
+    if (a.t != 4) return;
+    for (auto& v : a.a) {
+        DMsg m;
+        m.id = (long long)v[L"id"].n; m.at = v[L"at"].n; m.me = v[L"me"].num() != 0; m.txt = v[L"txt"].str();
+        m.k = (int)v[L"k"].num(); m.gn = v[L"gn"].str(); m.g = (int)v[L"g"].num();
+        if (m.id > 0) out.push_back(m);
+    }
+}
+// вызывать под accLock
+static int dmParseHb(const JV& j) {
+    int newMsgs = 0;
+    if (j[L"dmu"].t == 4) {
+        g_dmU.clear();
+        LONG n = 0, inv = 0;
+        for (auto& v : j[L"dmu"].a) {
+            DUnread u; u.n = (int)v[L"n"].num(); u.inv = (int)v[L"i"].num();
+            std::wstring p = v[L"p"].str();
+            if (p.empty() || p == g_dmPeer) continue;
+            g_dmU[p] = u; n += u.n; inv += u.inv;
+        }
+        InterlockedExchange(&g_dmTotal, n); InterlockedExchange(&g_dmInv, inv);
+    }
+    if (j[L"dm"].t == 5 && j[L"dm"][L"p"].str() == g_dmPeer && !g_dmPeer.empty()) {
+        std::vector<DMsg> nm;
+        dmParseMsgs(j[L"dm"][L"msgs"], nm);
+        for (auto& m : nm) {
+            bool have = false;
+            for (auto& o : g_dmMsgs) if (o.id == m.id) { o = m; have = true; break; }
+            if (!have) { g_dmMsgs.push_back(m); if (!m.me) ++newMsgs; }
+            if (m.id > g_dmLast) g_dmLast = m.id;
+        }
+    }
+    return newMsgs;
+}
 static void accHeartbeat() {
     if (!accLoggedIn()) return;
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
@@ -515,7 +558,12 @@ static void accHeartbeat() {
         ULONGLONG t = GetTickCount64();
         bool full = g_grpForceFull || t - g_grpFullAt > 30000;
         if (full) { g_grpForceFull = false; g_grpFullAt = t; }
-        body += std::string(",\"ig\":") + (g_grpIn ? "1" : "0") + ",\"gf\":" + (full ? "1" : "0") + ",\"gv\":" + std::to_string(g_grpVer) + "}";
+        body += std::string(",\"ig\":") + (g_grpIn ? "1" : "0") + ",\"gf\":" + (full ? "1" : "0") + ",\"gv\":" + std::to_string(g_grpVer);
+        std::wstring dp; long long dl;
+        accLock(); dp = g_dmPeer; dl = g_dmLast; accUnlock();
+        body += ",\"dmv\":1";  // чат с друзьями: непрочитанное и новые сообщения открытого чата
+        if (!dp.empty()) body += ",\"dp\":\"" + u8(dp) + "\",\"dl\":" + std::to_string(dl);
+        body += "}";
     }
     std::string r;
     int code = apiCall(L"POST", L"/a/hb", body, &r);
@@ -536,16 +584,20 @@ static void accHeartbeat() {
     std::vector<std::wstring> gNotes;
     int gNew = 0;
     grpParse(j, gNotes, gNew);
+    LONG dmWas = g_dmTotal + g_dmInv;
+    int dmNew = dmParseHb(j);
+    bool dmMore = g_dmTotal + g_dmInv > dmWas;
     for (auto& n : gNotes) g_grpNotes.push_back(n);
     LONG nIn = (LONG)g_frIn.size();
     std::wstring who = nIn ? g_frIn.back().nick : L"";
     accUnlock();
     g_accLastHb = GetTickCount64();
-    if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, (WPARAM)gNew, 0);  // окна групп: перерисовать, приглашения, уведомления
+    if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, (WPARAM)gNew, (LPARAM)dmNew);  // окна групп и чата: перерисовать, приглашения, уведомления
     // уведомления: число на кнопке друзей; новое (после первого сигнала) - пульсация и сообщение в трее
     static bool first = true;
     static LONG was = 0;  // заявки в прошлый раз (на кнопке - заявки + непрочитанное в группе)
-    InterlockedExchange(&g_notifN, nIn + g_grpUnread);
+    InterlockedExchange(&g_notifN, nIn + g_grpUnread + g_dmTotal);
+    if (dmMore && !first) g_notifT0 = GetTickCount64();  // новое сообщение от друга - кольца на кнопке друзей
     bool more = nIn > was;
     was = nIn;
     if (more && !first) {
@@ -907,7 +959,7 @@ static DWORD WINAPI accThread(LPVOID) {
         // приглашение ждет доставки до 3 минут, а 1 минута на ответ считается с момента, когда оно пришло
         // раз в секунду - только когда это видно: друг в одном рейде (ХП/броня), отсчет группы, переписка и свои действия;
         // иначе панель друзей или группа - раз в 5 с, окно друзей - 10 с, игра - 20 с, фон - 60 с
-        bool fast = (strip && g_frAnySame) || GetTickCount64() < g_grpFastUntil || (grp && g_cdShow);
+        bool fast = (strip && g_frAnySame) || GetTickCount64() < g_grpFastUntil || GetTickCount64() < g_dmFastUntil || (grp && g_cdShow);
         DWORD wait = fast ? 1000 : strip || grp ? 5000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
         WaitForSingleObject(g_accEvt, wait);
         for (;;) {

@@ -514,7 +514,7 @@ ${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}
 <div class="more" id="more">${more.map(([id, h, ic, l]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${esc(l)}</a>`).join("")}<a class="nv" href="/stats/logout"><b>⎋</b>Выйти</a></div>` : "";
   const pcls = adm ? [...adm.perms].map(x => "p-" + x).join(" ") : "";
   return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><title>${esc(title)}</title>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>${CSS}</style></head><body class="${pcls}" data-view="${esc(opt.view || "")}"><div class="app">${side}<main class="w">${body}</main></div>${mtab}
 <div class="shade" id="dsh" onclick="drwClose()"></div><aside class="drw" id="drw"><button class="x" onclick="drwClose()" aria-label="Закрыть">×</button><div id="drwb"></div></aside>
@@ -628,7 +628,7 @@ const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/
 
 function loginPage(inner, status = 200, headers = {}) {
   return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><title>Lockstep - вход</title>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>Lockstep - вход</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet"><style>${CSS}
 .lw{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}.lb{width:100%;max-width:400px}.lb .logo{display:block;text-align:center;padding:0 0 18px}
 .lb input[type=text],.lb input[type=password]{width:100%;background:var(--tr);border:1px solid var(--line);border-radius:9px;padding:11px 13px;color:var(--text);font:14px Montserrat,sans-serif;outline:none;margin-bottom:10px}
@@ -2814,7 +2814,7 @@ async function aGroup(req, acc, db) {
       if (why) return J({ err: why }, 409);
       const prev = await db.prepare(`SELECT at FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(g.id, to.id).first();
       if (prev && now - prev.at < G_INV_GAP) return J({ err: "Не чаще раза в 5 секунд" }, 429);
-      if (accInRaid(to, now)) {  // в рейде окно не всплывает: приглашение приходит в чат с другом
+      if (accInRaid(to, now) && verN(to.ver) >= verN("2.7.6")) {  // в рейде окно не всплывает: приглашение приходит в чат с другом (программа с чатом - с 2.7.6)
         await ensureDm(db);
         await dmPut(db, acc.id, to.id, now, "", 1, g.id, g.name);
         await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen) VALUES (?1, ?2, ?3, ?4, ?4, ?4)`).bind(g.id, to.id, acc.id, now).run();  // для паузы 5 с
@@ -3123,7 +3123,7 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
 function accPage(title, text, ok) {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lockstep</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#11151c;color:#e8edf4;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+<title>Lockstep</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#11151c;color:#e8edf4;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
 .c{background:#1b212c;border:1px solid #2a3340;border-radius:16px;padding:36px 40px;max-width:420px;text-align:center}
 .i{width:56px;height:56px;border-radius:50%;margin:0 auto 16px;display:grid;place-items:center;font-size:28px;background:${ok ? "#1f3d2a" : "#3d1f22"};color:${ok ? "#51e15d" : "#ff6b6b"}}
 h1{font-size:22px;margin:0 0 8px}p{margin:0;color:#9aa6b6}</style></head><body><div class="c"><div class="i">${ok ? "✓" : "!"}</div>
@@ -3175,7 +3175,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-09 auto-1";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-09 dm-2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3587,6 +3587,7 @@ async function siteHandle(req, env, url, ctx) {
   const p = url.pathname.replace(/\/+$/, "") || "/";
   if (/^\/(lockstep\/)?download(\/\d+\.\d+\.\d+)?$/.test(p)) return siteDownload(req, env, url, ctx);
   { const im = p.match(/^\/img\/([a-z0-9_]+)\.webp$/); if (im && SITE_IMG[im[1]]) { const b = Uint8Array.from(atob(SITE_IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/webp", "cache-control": "public, max-age=604800" } }); } }
+  if (p === "/favicon.ico") return Response.redirect(`${url.origin}/favicon.svg`, 301);
   if (p === "/favicon.svg") return new Response(siteLogo(64, "f").replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
   if (p === "/lockstep/r2") {  // проверка хранилища установщиков
     const rel = siteRel(env); let files = null, err = "";
@@ -3615,7 +3616,7 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     try {
-      if (SITE_HOSTS.includes(url.hostname.toLowerCase()) || /^\/(lockstep|download|favicon\.svg|img\/)/.test(url.pathname)) {
+      if (SITE_HOSTS.includes(url.hostname.toLowerCase()) || /^\/(lockstep|download|favicon\.(svg|ico)|img\/)/.test(url.pathname)) {
         const r = await siteHandle(req, env, url, ctx);
         if (r) return r;
       }
