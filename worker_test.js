@@ -3013,10 +3013,413 @@ async function handleAccounts(req, env, url) {
 }
 
 // GET /stats/acc?key=... - аккаунты (тест): ник, привязки, друзья, когда был в сети
+// ======================= сайт: cadentastudio.com и cadentastudio.com/lockstep =======================
+// Отдается этим же воркером по адресам сайта (SITE_HOSTS) и по /lockstep, /download на любом адресе.
+// Файлы установщиков - в хранилище R2 (привязка REL): при первом скачивании новой версии воркер сам
+// забирает ее с GitHub, кладет в R2 и дальше отдает со своего домена. Без привязки REL - отдает через себя с GitHub.
+// Ссылки (Telegram, Discord, поддержать) - в SITE_LINKS; пустая - кнопка не показывается.
+const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cadentastudio.com"];
+const SITE_LINKS = { tg: "", discord: "", donate: "", mail: "" };
+const SITE_LANGS = ["ru", "en", "de"];
+
+// список изменений: показывается только то, что уже вышло (версия не новее latest.json)
+const CHANGELOG = [
+  { v: "2.7.3", d: "2026-12-08",
+    ru: { n: ["Переключение между таймером и обратным отсчётом с анимацией."] },
+    en: { n: ["Switching between the timer and the countdown is now animated."] },
+    de: { n: ["Der Wechsel zwischen Timer und Countdown ist jetzt animiert."] } },
+  { v: "2.7.2", d: "2026-12-08",
+    ru: { n: ["Обратный отсчёт на оверлее: Ctrl+Alt+C - переключить, Ctrl+Alt+X - старт и стоп.", "В группе отсчёт запускает лидер, у всех участников он идёт одновременно.", "Горячие клавиши в настройках разбиты по блокам."] },
+    en: { n: ["Countdown on the overlay: Ctrl+Alt+C to switch, Ctrl+Alt+X to start and stop.", "In a group the leader starts the countdown and it runs for everyone at the same time.", "Hotkeys in the settings are grouped into sections."] },
+    de: { n: ["Countdown im Overlay: Strg+Alt+C zum Umschalten, Strg+Alt+X zum Starten und Stoppen.", "In einer Gruppe startet der Leiter den Countdown, er läuft bei allen gleichzeitig.", "Tastenkürzel in den Einstellungen sind in Bereiche gegliedert."] } },
+  { v: "2.7.1", d: "2026-12-08",
+    ru: { n: ["Смайлики и быстрые реакции в чате группы.", "Вход в группу по коду."], f: ["Реакции на сообщения не были видны другим участникам."] },
+    en: { n: ["Emoji and quick reactions in the group chat.", "Joining a group by code."], f: ["Reactions to messages were not visible to other members."] },
+    de: { n: ["Emojis und schnelle Reaktionen im Gruppenchat.", "Gruppenbeitritt per Code."], f: ["Reaktionen auf Nachrichten waren für andere Mitglieder nicht sichtbar."] } },
+  { v: "2.7.0", d: "2026-12-08",
+    ru: { n: ["Группы: чат, список участников, отметка «Готов» и проверка готовности.", "Лидер может передать лидерство или исключить участника.", "О новой версии программа сообщает уведомлением, когда вы не в рейде."] },
+    en: { n: ["Groups: chat, member list, ready marks and ready check.", "The leader can pass leadership or remove a member.", "The app tells you about a new version with a notification when you are not in a raid."] },
+    de: { n: ["Gruppen: Chat, Mitgliederliste, Bereit-Markierung und Bereitschaftsprüfung.", "Der Leiter kann die Leitung abgeben oder ein Mitglied entfernen.", "Über eine neue Version informiert das Programm per Benachrichtigung, wenn du nicht im Raid bist."] } },
+  { v: "2.6.13", d: "2026-12-08",
+    ru: { n: ["Значки у ника в списке друзей и в профиле. Первый - «Бета-тестер»."] },
+    en: { n: ["Badges next to the nickname in the friends list and in the profile. The first one is Beta tester."] },
+    de: { n: ["Abzeichen neben dem Namen in der Freundesliste und im Profil. Das erste ist Betatester."] } },
+  { v: "2.6.12", d: "2026-12-08",
+    ru: { n: ["Число заявок в друзья на кнопке друзей у таймера и уведомление о новой заявке."] },
+    en: { n: ["The number of friend requests on the friends button and a notification about a new request."] },
+    de: { n: ["Anzahl der Freundschaftsanfragen auf der Freunde-Taste und eine Benachrichtigung bei neuen Anfragen."] } },
+  { v: "2.6.10", d: "2026-12-07",
+    ru: { f: ["При повторном скрытии таймера панель друзей возвращается на прежнее место."] },
+    en: { f: ["When the timer is hidden again, the friends panel returns to where it was."] },
+    de: { f: ["Wird der Timer erneut ausgeblendet, kehrt das Freunde-Panel an seinen Platz zurück."] } },
+];
+
+const ST = {
+  ru: {
+    langName: "Русский", nav: ["Возможности", "Изменения", "Поддержать"], dl: "Скачать",
+    title: "Lockstep - общий старт для отряда в ARC Raiders",
+    desc: "Бесплатный оверлей для ARC Raiders: сверенный таймер для одновременного старта, друзья поверх игры, группы и обратный отсчёт.",
+    h1: "Весь отряд нажимает «Играть» в одну и ту же секунду",
+    lead: "Lockstep - оверлей для ARC Raiders. Он сверяет время с атомными часами, поэтому у всех, кто ждёт одну секунду старта, цифры совпадают до десятой доли.",
+    dlBtn: "Скачать для Windows", dlMeta: (v, s) => `Версия ${v}, ${s}. Windows 10 и 11, бесплатно`,
+    demoCap: "Это не запись: таймер идёт по сверенному времени, как в программе. Откройте страницу на двух устройствах - цифры совпадут.",
+    startAt: "старт :", ntp: "сверено", demoTip: (s) => `До старта ${s} с`, demoGo: "Жми",
+    howH: "Как договориться о старте",
+    how: [["Выберите секунду", "Например, :30. Её видят все, у кого стоит Lockstep, - в группе её задаёт лидер."], ["Смотрите на цифры", "За пять секунд до старта они становятся жёлтыми, на нужной секунде - зелёными."], ["Нажмите «Играть»", "Все попадают в подбор одновременно и чаще оказываются в одном рейде."]],
+    fH: "Что ещё умеет Lockstep",
+    f: [
+      ["Друзья поверх игры", "Кто в рейде, кто в Сперанце, сколько минут идёт рейд. Друг в одном рейде с вами отмечен золотом, видно его здоровье и броню."],
+      ["Группы", "Чат, отметка «Готов» и проверка готовности - не нужно спрашивать голосом. Вход по приглашению или по коду."],
+      ["Обратный отсчёт", "Лидер ставит, например, 10 секунд и нажимает «Старт». Отсчёт идёт у всех одновременно, по сверенному времени."],
+      ["Свой внешний вид", "Шрифты, размеры и цвета каждого элемента. Готовый стиль можно передать другу одной строкой."],
+    ],
+    fr: { you: "Вы", raid: "В рейде, 14 мин", same: "В твоём рейде", sper: "В Сперанце", off: "Не в сети", head: "Друзья, 3 в сети" },
+    gr: { name: "Отряд «Север»", m1: "Через минуту стартуем", m2: "Готов", m3: "Ставлю отсчёт на 10", ready: "Готовы 3 из 4" },
+    cd: { label: "Отсчёт группы", go: "Старт" },
+    lookCode: "Код стиля",
+    chH: "Изменения", chNew: "Новое", chFix: "Исправлено", chAll: "Все версии", chLess: "Свернуть",
+    supH: "Lockstep бесплатный и без рекламы",
+    sup: "Программу делает один разработчик в свободное время. Если Lockstep помогает вам стартовать вместе с друзьями, поддержите разработку - так новые версии выходят чаще.",
+    supBtn: "Поддержать разработку", supTg: "Канал с обновлениями", supDs: "Discord",
+    foot: "Lockstep не связан с Embark Studios. ARC Raiders - товарный знак Embark Studios.", by: "Студия Cadenta",
+    studioLead: "Делаем небольшие программы для игроков: аккуратные, быстрые и без лишнего.",
+    studioOpen: "Открыть", studioLs: "Оверлей для ARC Raiders: общий старт, друзья поверх игры, группы.",
+    dlNote: "Если загрузка не началась, нажмите на ссылку ещё раз.",
+  },
+  en: {
+    langName: "English", nav: ["Features", "Changelog", "Support"], dl: "Download",
+    title: "Lockstep - squad start sync for ARC Raiders",
+    desc: "Free overlay for ARC Raiders: a synced timer to start together, friends on top of the game, groups and a countdown.",
+    h1: "Your whole squad presses Play in the same second",
+    lead: "Lockstep is an overlay for ARC Raiders. It syncs with atomic time, so everyone waiting for the same start second sees the same digits, down to a tenth.",
+    dlBtn: "Download for Windows", dlMeta: (v, s) => `Version ${v}, ${s}. Windows 10 and 11, free`,
+    demoCap: "This is not a recording: the timer runs on synced time, just like the app. Open the page on two devices and the digits will match.",
+    startAt: "start :", ntp: "synced", demoTip: (s) => `${s} s to start`, demoGo: "Go",
+    howH: "How to agree on a start",
+    how: [["Pick a second", "For example :30. Everyone with Lockstep sees it - in a group the leader sets it."], ["Watch the digits", "Five seconds before the start they turn yellow, on the second itself - green."], ["Press Play", "Everyone enters matchmaking at once and is more likely to land in the same raid."]],
+    fH: "What else Lockstep does",
+    f: [
+      ["Friends on top of the game", "Who is in a raid, who is in Speranza, how long the raid has been going. A friend in your raid is marked in gold, with health and armor."],
+      ["Groups", "Chat, a ready mark and a ready check - no need to ask on voice. Join by invite or by code."],
+      ["Countdown", "The leader sets, say, 10 seconds and presses Start. The countdown runs for everyone at the same time, on synced time."],
+      ["Your own look", "Fonts, sizes and colors of every element. Share a finished style with a friend as a single line."],
+    ],
+    fr: { you: "You", raid: "In raid, 14 min", same: "In your raid", sper: "In Speranza", off: "Offline", head: "Friends, 3 online" },
+    gr: { name: "Squad North", m1: "Starting in a minute", m2: "Ready", m3: "Setting a 10 s countdown", ready: "3 of 4 ready" },
+    cd: { label: "Group countdown", go: "Go" },
+    lookCode: "Style code",
+    chH: "Changelog", chNew: "New", chFix: "Fixed", chAll: "All versions", chLess: "Show less",
+    supH: "Lockstep is free and has no ads",
+    sup: "One developer builds the app in his spare time. If Lockstep helps you start together with friends, support the development - new versions come out faster that way.",
+    supBtn: "Support development", supTg: "Updates channel", supDs: "Discord",
+    foot: "Lockstep is not affiliated with Embark Studios. ARC Raiders is a trademark of Embark Studios.", by: "Cadenta Studio",
+    studioLead: "We make small apps for players: neat, fast and nothing extra.",
+    studioOpen: "Open", studioLs: "Overlay for ARC Raiders: start together, friends on top of the game, groups.",
+    dlNote: "If the download did not start, click the link again.",
+  },
+  de: {
+    langName: "Deutsch", nav: ["Funktionen", "Änderungen", "Unterstützen"], dl: "Herunterladen",
+    title: "Lockstep - gemeinsamer Start für ARC Raiders",
+    desc: "Kostenloses Overlay für ARC Raiders: synchronisierter Timer für den gemeinsamen Start, Freunde im Spiel, Gruppen und Countdown.",
+    h1: "Der ganze Trupp drückt in derselben Sekunde auf Spielen",
+    lead: "Lockstep ist ein Overlay für ARC Raiders. Es gleicht die Zeit mit Atomuhren ab, deshalb sehen alle, die auf dieselbe Startsekunde warten, dieselben Ziffern - auf die Zehntelsekunde genau.",
+    dlBtn: "Für Windows herunterladen", dlMeta: (v, s) => `Version ${v}, ${s}. Windows 10 und 11, kostenlos`,
+    demoCap: "Das ist keine Aufnahme: Der Timer läuft nach der abgeglichenen Zeit, genau wie im Programm. Öffne die Seite auf zwei Geräten - die Ziffern stimmen überein.",
+    startAt: "Start :", ntp: "abgeglichen", demoTip: (s) => `Noch ${s} s bis zum Start`, demoGo: "Los",
+    howH: "So verabredet ihr den Start",
+    how: [["Sekunde wählen", "Zum Beispiel :30. Alle mit Lockstep sehen sie - in einer Gruppe legt sie der Leiter fest."], ["Auf die Ziffern achten", "Fünf Sekunden vor dem Start werden sie gelb, in der Startsekunde grün."], ["Auf Spielen drücken", "Alle gehen gleichzeitig ins Matchmaking und landen öfter im selben Raid."]],
+    fH: "Was Lockstep noch kann",
+    f: [
+      ["Freunde im Spiel", "Wer im Raid ist, wer in Speranza, wie lange der Raid schon läuft. Ein Freund in deinem Raid ist golden markiert, mit Gesundheit und Rüstung."],
+      ["Gruppen", "Chat, Bereit-Markierung und Bereitschaftsprüfung - ohne im Voice nachzufragen. Beitritt per Einladung oder Code."],
+      ["Countdown", "Der Leiter stellt zum Beispiel 10 Sekunden ein und drückt Start. Der Countdown läuft bei allen gleichzeitig."],
+      ["Eigenes Aussehen", "Schriften, Größen und Farben jedes Elements. Einen fertigen Stil teilst du mit einer einzigen Zeile."],
+    ],
+    fr: { you: "Du", raid: "Im Raid, 14 Min", same: "In deinem Raid", sper: "In Speranza", off: "Offline", head: "Freunde, 3 online" },
+    gr: { name: "Trupp Nord", m1: "Wir starten in einer Minute", m2: "Bereit", m3: "Ich stelle 10 s Countdown ein", ready: "3 von 4 bereit" },
+    cd: { label: "Gruppen-Countdown", go: "Los" },
+    lookCode: "Stil-Code",
+    chH: "Änderungen", chNew: "Neu", chFix: "Behoben", chAll: "Alle Versionen", chLess: "Weniger anzeigen",
+    supH: "Lockstep ist kostenlos und ohne Werbung",
+    sup: "Ein einzelner Entwickler baut das Programm in seiner Freizeit. Wenn Lockstep dir hilft, mit Freunden gemeinsam zu starten, unterstütze die Entwicklung - so erscheinen neue Versionen schneller.",
+    supBtn: "Entwicklung unterstützen", supTg: "Update-Kanal", supDs: "Discord",
+    foot: "Lockstep steht in keiner Verbindung zu Embark Studios. ARC Raiders ist eine Marke von Embark Studios.", by: "Cadenta Studio",
+    studioLead: "Wir machen kleine Programme für Spieler: sauber, schnell und ohne Überflüssiges.",
+    studioOpen: "Öffnen", studioLs: "Overlay für ARC Raiders: gemeinsamer Start, Freunde im Spiel, Gruppen.",
+    dlNote: "Falls der Download nicht startet, klicke erneut auf den Link.",
+  },
+};
+
+const siteEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function siteLang(req, url) {
+  const q = url.searchParams.get("lang");
+  if (SITE_LANGS.includes(q)) return q;
+  const ck = (req.headers.get("cookie") || "").match(/(?:^|;\s*)lang=(ru|en|de)/);
+  if (ck) return ck[1];
+  const al = (req.headers.get("accept-language") || "").toLowerCase();
+  for (const part of al.split(",")) { const l = part.trim().slice(0, 2); if (l === "ru" || l === "kk" || l === "uk" || l === "be") return "ru"; if (l === "de") return "de"; if (l === "en") return "en"; }
+  return "ru";
+}
+// логотип - тот же атом, что у программы (векторная перерисовка)
+const siteLogo = (s, id) => `<svg width="${s}" height="${s}" viewBox="0 0 512 512" aria-hidden="true"><defs>
+<radialGradient id="c${id}" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#d8edff"/><stop offset=".25" stop-color="#6fb6ff"/><stop offset=".65" stop-color="#2a6fe0"/><stop offset="1" stop-color="#0f2f8a"/></radialGradient>
+<linearGradient id="o${id}" x1="0" x2="1"><stop offset="0" stop-color="#7cc0ff" stop-opacity=".15"/><stop offset=".4" stop-color="#5aa9ff"/><stop offset="1" stop-color="#7cc0ff" stop-opacity=".2"/></linearGradient>
+<linearGradient id="p${id}" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset=".5" stop-color="#c9d4e6" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient></defs>
+<g transform="translate(256 256)"><ellipse rx="200" ry="70" transform="rotate(-14)" fill="none" stroke="url(#p${id})" stroke-width="9"/>
+<ellipse rx="200" ry="70" transform="rotate(16)" fill="none" stroke="url(#o${id})" stroke-width="12" stroke-linecap="round" stroke-dasharray="560 720" stroke-dashoffset="-40"/>
+<circle r="84" fill="url(#c${id})"/><path d="M-48 -38 A62 62 0 0 1 12 -64" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".85"/>
+<g fill="#fff"><g transform="rotate(-14)"><circle cx="-200" r="14"/><circle cx="200" r="14"/></g><g transform="rotate(16)"><circle cx="-200" r="14"/><circle cx="200" r="14"/></g></g></g></svg>`;
+
+const SITE_CSS = `
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/unbounded@5/500.css");
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/unbounded@5/700.css");
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/400.css");
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/600.css");
+:root{--night:#060a14;--deep:#0b1222;--panel:#111a2e;--line:#1f2b45;--ink:#eaf0fa;--mute:#8d9ab2;--signal:#4da3ff;--signal2:#2f6fe0;--go:#3ddc84;--warn:#ffc42e;--gold:#e9b949;
+--disp:"Unbounded","Montserrat",system-ui,sans-serif;--body:"Montserrat",system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--night);color:var(--ink);font:400 16px/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}img,svg{display:block}
+:focus-visible{outline:2px solid var(--signal);outline-offset:3px;border-radius:6px}
+.wrap{width:min(1160px,100% - 48px);margin:0 auto}
+/* небо: тонкая сетка орбит за первым экраном */
+.sky{position:absolute;inset:0 0 auto 0;height:980px;pointer-events:none;overflow:hidden;z-index:0}
+.sky:before{content:"";position:absolute;left:50%;top:-340px;width:1500px;height:1500px;transform:translateX(-50%);border-radius:50%;
+ background:radial-gradient(closest-side,rgba(47,111,224,.32),rgba(47,111,224,.08) 55%,transparent 75%)}
+.sky i{position:absolute;left:50%;top:430px;border:1px solid rgba(125,170,255,.13);border-radius:50%;transform:translate(-50%,-50%) rotate(-12deg)}
+.sky i:nth-child(1){width:980px;height:330px}.sky i:nth-child(2){width:1380px;height:470px;transform:translate(-50%,-50%) rotate(9deg);border-color:rgba(125,170,255,.08)}
+.sky i:nth-child(3){width:1800px;height:620px;border-color:rgba(125,170,255,.05)}
+header.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(6,10,20,.72);border-bottom:1px solid rgba(31,43,69,.6)}
+.bar{display:flex;align-items:center;gap:28px;height:68px}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;font:700 17px/1 var(--disp);letter-spacing:.08em}
+.nav{display:flex;gap:26px;margin-left:auto}.nav a{text-decoration:none;color:var(--mute);font-weight:600;font-size:14px}.nav a:hover{color:var(--ink)}
+.lang{display:flex;gap:2px;background:var(--deep);border:1px solid var(--line);border-radius:10px;padding:3px}
+.lang a{font:600 12px/1 var(--body);padding:7px 9px;border-radius:7px;text-decoration:none;color:var(--mute);text-transform:uppercase}
+.lang a[aria-current]{background:var(--panel);color:var(--ink)}
+.btn{display:inline-flex;align-items:center;gap:10px;font:600 15px/1 var(--body);text-decoration:none;border-radius:14px;padding:16px 24px;border:0;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s}
+.btn.prime{color:#fff;background:linear-gradient(180deg,#5aaeff,#2f6fe0);box-shadow:0 10px 30px -10px rgba(77,163,255,.7),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.prime:hover{transform:translateY(-1px);box-shadow:0 14px 40px -10px rgba(77,163,255,.85),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.small{padding:11px 16px;font-size:14px;border-radius:11px}
+.btn.ghost{color:var(--ink);background:transparent;border:1px solid var(--line)}.btn.ghost:hover{border-color:#34466b}
+.btn.gold{color:#1d1503;background:linear-gradient(180deg,#ffd774,#d9a335);box-shadow:0 10px 30px -12px rgba(233,185,73,.8),inset 0 1px 0 rgba(255,255,255,.5)}
+.btn.gold:hover{transform:translateY(-1px)}
+main{position:relative;z-index:1}
+/* первый экран: заголовок и живой таймер */
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center;padding:88px 0 72px}
+.hero h1{font:700 clamp(34px,4.6vw,58px)/1.08 var(--disp);letter-spacing:-.01em;margin:0 0 22px;max-width:14ch}
+.hero p.lead{color:#b9c4d8;font-size:18px;max-width:52ch;margin:0 0 34px}
+.cta{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.meta{color:var(--mute);font-size:13.5px;margin-top:14px}
+.instr{position:relative}
+.ov{position:relative;width:100%;max-width:470px;margin-left:auto;border-radius:22px;padding:22px 26px 20px;
+ background:linear-gradient(180deg,rgba(23,32,54,.94),rgba(12,18,32,.96));border:1px solid rgba(120,160,230,.2);
+ box-shadow:0 40px 90px -30px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.02) inset,0 1px 0 rgba(255,255,255,.06) inset}
+.ov .hd{display:flex;align-items:center;justify-content:space-between;font:700 12px/1 var(--disp);letter-spacing:.14em;color:#dfe7f6}
+.ov .hd small{display:block;font:600 9.5px/1 var(--body);letter-spacing:.02em;color:var(--mute);margin-top:5px}
+.dig{display:flex;justify-content:center;align-items:baseline;gap:6px;margin:14px 0 8px;font:700 clamp(84px,11vw,128px)/1 var(--disp);font-variant-numeric:tabular-nums;letter-spacing:-.02em;transition:color .25s}
+.dig .t{font-size:.34em;color:var(--mute);letter-spacing:0}
+.dig.warn{color:var(--warn)}.dig.go{color:var(--go);text-shadow:0 0 40px rgba(61,220,132,.45)}
+.trk{height:5px;border-radius:5px;background:#1b2740;overflow:hidden}.trk b{display:block;height:100%;width:0;background:linear-gradient(90deg,#3d8bff,#6fb6ff);border-radius:5px}
+.trk.warn b{background:var(--warn)}.trk.go b{background:var(--go)}
+.ovf{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:12.5px;color:var(--mute)}
+.pill{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--go)}.pill:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
+.cap{max-width:470px;margin:18px 0 0 auto;color:var(--mute);font-size:13px}
+/* остальные секции */
+section{padding:84px 0}
+h2{font:700 clamp(26px,3vw,38px)/1.15 var(--disp);margin:0 0 14px;letter-spacing:-.005em}
+.how{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-top:40px;border-top:1px solid var(--line)}
+.how div{padding:28px 28px 0 0;position:relative}
+.how div+div{padding-left:28px;border-left:1px solid var(--line)}
+.how b{display:block;font:700 15px/1 var(--disp);color:var(--signal);margin-bottom:14px}
+.how h3{margin:0 0 8px;font:600 19px/1.3 var(--body)}.how p{margin:0;color:var(--mute)}
+.feat{display:grid;grid-template-columns:1fr 1fr;gap:72px;align-items:center;padding:40px 0}
+.feat+.feat{border-top:1px solid rgba(31,43,69,.7)}
+.feat.flip .vis{order:-1}
+.feat h3{font:700 26px/1.2 var(--disp);margin:0 0 14px}.feat p{color:#b3bed2;font-size:17px;margin:0;max-width:44ch}
+.vis{position:relative;border-radius:22px;padding:22px;background:radial-gradient(120% 90% at 20% 0%,#16223b,#0b1222 70%);border:1px solid var(--line);min-height:250px;display:flex;align-items:center;justify-content:center}
+/* копия панели друзей */
+.fr{width:100%;max-width:400px;background:rgba(10,15,27,.92);border:1px solid #24324f;border-radius:16px;padding:12px 14px}
+.fr .h{font:600 11px/1 var(--body);color:var(--mute);padding:4px 4px 10px}
+.row{display:flex;align-items:center;gap:12px;padding:8px 6px;border-radius:11px}
+.row.same{background:linear-gradient(90deg,rgba(233,185,73,.16),rgba(233,185,73,.03));box-shadow:inset 0 0 0 1px rgba(233,185,73,.45)}
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 var(--body);color:#0b1222;flex:none;box-shadow:0 0 0 2px #0a0f1b,0 0 0 4px var(--r)}
+.row .n{font-weight:600;font-size:14px}.row .s{font-size:12px;color:var(--r)}
+.row .hp{margin-left:auto;width:96px}.hp i{display:block;height:5px;border-radius:3px;background:#2a3550;overflow:hidden;margin-top:4px}.hp i b{display:block;height:100%}
+/* группа */
+.gw{width:100%;max-width:430px;display:grid;grid-template-columns:1fr 130px;gap:12px}
+.chat,.mem{background:rgba(10,15,27,.92);border:1px solid #24324f;border-radius:14px;padding:12px}
+.chat .m{margin-bottom:10px;font-size:13px}.chat .m b{display:block;font-size:12px;color:var(--signal)}.chat .m b.l{color:var(--gold)}
+.re{display:inline-block;margin-top:5px;font-size:12px;background:#18233a;border-radius:10px;padding:1px 8px}
+.mem div{display:flex;align-items:center;gap:7px;font-size:12px;margin-bottom:8px}.mem div:before{content:"";width:8px;height:8px;border-radius:50%;background:#3a4763}.mem div.ok:before{background:var(--go);box-shadow:0 0 8px var(--go)}
+.mem p{font-size:11px;color:var(--mute);margin:8px 0 0}
+/* отсчёт */
+.cdv .dig{font-size:96px;margin:6px 0}
+/* стиль */
+.sw{display:flex;gap:10px;margin-bottom:16px}.sw i{width:34px;height:34px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(255,255,255,.15)}
+.code{font:500 12px/1.5 ui-monospace,Consolas,monospace;color:#9fb2d4;background:#0a0f1b;border:1px solid #24324f;border-radius:10px;padding:10px 12px;word-break:break-all}
+.code span{display:block;font:600 11px/1 var(--body);color:var(--mute);margin-bottom:6px}
+/* изменения */
+.log{margin-top:34px;position:relative;padding-left:28px;border-left:1px solid var(--line)}
+.ver{position:relative;padding:0 0 30px}
+.ver:before{content:"";position:absolute;left:-34px;top:6px;width:11px;height:11px;border-radius:50%;background:var(--night);border:2px solid var(--signal)}
+.ver h3{display:flex;align-items:baseline;gap:14px;margin:0 0 8px;font:700 18px/1 var(--disp)}.ver h3 time{font:400 13px/1 var(--body);color:var(--mute)}
+.ver h4{margin:10px 0 4px;font:600 13px/1 var(--body);color:var(--mute)}
+.ver ul{margin:0;padding-left:18px;color:#c3cde0}.ver li{margin:3px 0}
+.ver.more{display:none}.log.all .ver.more{display:block}
+/* поддержать */
+.sup{position:relative;overflow:hidden;border-radius:28px;padding:56px;border:1px solid rgba(233,185,73,.35);
+ background:radial-gradient(90% 140% at 100% 0%,rgba(233,185,73,.16),transparent 60%),linear-gradient(180deg,#121a2c,#0b1120)}
+.sup p{color:#c3cde0;max-width:58ch;font-size:17px;margin:0 0 28px}
+.sup .cta{gap:12px}
+footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--mute);font-size:13px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px;justify-content:space-between;align-items:center}
+footer nav{display:flex;gap:20px}footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+/* студия */
+.studio{padding:120px 0 80px}.studio h1{font:700 clamp(40px,6vw,76px)/1.02 var(--disp);margin:0 0 22px;letter-spacing:-.02em}
+.studio p.lead{font-size:20px;color:#b9c4d8;max-width:46ch;margin:0}
+.prod{display:grid;grid-template-columns:auto 1fr auto;gap:28px;align-items:center;margin-top:70px;padding:30px 34px;border-radius:24px;border:1px solid var(--line);
+ background:linear-gradient(180deg,#111a2e,#0b1222);text-decoration:none;transition:border-color .2s}
+.prod:hover{border-color:#34507f}.prod h2{margin:0 0 6px;font-size:26px}.prod p{margin:0;color:var(--mute)}
+@media (max-width:900px){.hero,.feat{grid-template-columns:1fr;gap:36px}.feat.flip .vis{order:0}.ov,.cap{margin-left:0}.how{grid-template-columns:1fr}.how div+div{border-left:0;padding-left:0;border-top:1px solid var(--line)}.how div{padding:24px 0}
+ .nav{display:none}.bar{gap:14px}.bar .lang{margin-left:auto}.sup{padding:34px 26px}.prod{grid-template-columns:1fr}.gw{grid-template-columns:1fr}}
+@media (max-width:560px){.bar>.btn{display:none}.dig{font-size:84px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+`;
+
+function sitePage(lang, url, title, desc, body, script) {
+  const others = SITE_LANGS.map(l => `<link rel="alternate" hreflang="${l}" href="${url.origin}${url.pathname}?lang=${l}">`).join("");
+  return new Response(`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${siteEsc(title)}</title><meta name="description" content="${siteEsc(desc)}"><meta name="theme-color" content="#060a14">
+<meta property="og:title" content="${siteEsc(title)}"><meta property="og:description" content="${siteEsc(desc)}"><meta property="og:type" content="website">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">${others}<style>${SITE_CSS}</style></head><body>${body}
+<script>document.querySelectorAll('.lang a').forEach(a=>a.addEventListener('click',()=>{document.cookie='lang='+a.dataset.l+';path=/;max-age=31536000;samesite=lax'}));${script || ""}</script></body></html>`,
+    { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "content-language": lang } });
+}
+const siteLangSw = (lang, path) => `<div class="lang" role="group" aria-label="Language">${SITE_LANGS.map(l => `<a href="${path}?lang=${l}" data-l="${l}" hreflang="${l}"${l === lang ? ' aria-current="true"' : ""}>${l}</a>`).join("")}</div>`;
+const siteFoot = (t, lang) => `<footer><div class="wrap"><div>© 2026 <a href="/?lang=${lang}">${t.by}</a>. ${t.foot}</div><nav>${SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" rel="noopener">Telegram</a>` : ""}${SITE_LINKS.discord ? `<a href="${SITE_LINKS.discord}" rel="noopener">Discord</a>` : ""}${SITE_LINKS.mail ? `<a href="mailto:${SITE_LINKS.mail}">${SITE_LINKS.mail}</a>` : ""}</nav></div></footer>`;
+const siteSize = b => b ? (b / 1048576).toFixed(1).replace(".", ",") + (b >= 1048576 ? " МБ" : " MB") : "";
+
+async function siteLockstep(req, env, url, lang) {
+  const t = ST[lang];
+  const lv = await latestVer();
+  const ver = lv ? lv.v : "";
+  let size = 0;
+  if (env.REL && ver) { try { const h = await env.REL.head(`Lockstep-Setup_v${ver}.exe`); if (h) size = h.size; } catch {} }
+  const sz = size ? (lang === "ru" ? (size / 1048576).toFixed(1).replace(".", ",") + " МБ" : (size / 1048576).toFixed(1) + " MB") : (lang === "ru" ? "1,1 МБ" : "1.1 MB");
+  const vn = s => s.split(".").reduce((a, x, i) => a + (parseInt(x) || 0) * [1e6, 1e3, 1][i], 0);
+  const log = CHANGELOG.filter(c => !ver || vn(c.v) <= vn(ver));
+  const fmtD = d => new Date(d + "T12:00:00Z").toLocaleDateString(lang === "ru" ? "ru-RU" : lang === "de" ? "de-DE" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const P = "/lockstep";
+  const body = `<div class="sky"><i></i><i></i><i></i></div>
+<header class="top"><div class="wrap bar"><a class="brand" href="${P}?lang=${lang}">${siteLogo(38, "h")}LOCKSTEP</a>
+<nav class="nav"><a href="#features">${t.nav[0]}</a><a href="#changes">${t.nav[1]}</a><a href="#support">${t.nav[2]}</a></nav>
+${siteLangSw(lang, P)}<a class="btn prime small" href="/download">${t.dl}</a></div></header>
+<main>
+<div class="wrap hero">
+ <div><h1>${t.h1}</h1><p class="lead">${t.lead}</p>
+  <div class="cta"><a class="btn prime" href="/download"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>${t.dlBtn}</a></div>
+  <div class="meta">${ver ? t.dlMeta(ver, sz) : ""}</div></div>
+ <div class="instr"><div class="ov" id="ov"><div class="hd"><div>LOCKSTEP<small>by horr1zzon</small></div>${siteLogo(26, "o")}</div>
+  <div class="dig" id="dg"><span id="ds">--</span><span class="t" id="dt">.-</span></div><div class="trk" id="tr"><b id="tb"></b></div>
+  <div class="ovf"><span class="pill" id="pl">${t.ntp}</span><span id="st">${t.startAt}30</span></div></div>
+  <p class="cap">${t.demoCap}</p></div>
+</div>
+<section id="how"><div class="wrap"><h2>${t.howH}</h2><div class="how">${t.how.map((h, i) => `<div><b>${i + 1}</b><h3>${h[0]}</h3><p>${h[1]}</p></div>`).join("")}</div></div></section>
+<section id="features"><div class="wrap"><h2>${t.fH}</h2>
+ <div class="feat"><div><h3>${t.f[0][0]}</h3><p>${t.f[0][1]}</p></div><div class="vis"><div class="fr"><div class="h">${t.fr.head}</div>
+  <div class="row same" style="--r:#e9b949"><div class="av" style="background:#8fb6ff">A</div><div><div class="n">Andrew</div><div class="s">${t.fr.same}</div></div><div class="hp"><i><b style="width:78%;background:#f2f4f8"></b></i><i><b style="width:60%;background:#4aa3ff"></b></i></div></div>
+  <div class="row" style="--r:#3ddc84"><div class="av" style="background:#9be3b8">K</div><div><div class="n">kirill_k</div><div class="s">${t.fr.raid}</div></div></div>
+  <div class="row" style="--r:#4da3ff"><div class="av" style="background:#c7b0ff">V</div><div><div class="n">Vlad</div><div class="s">${t.fr.sper}</div></div></div>
+  <div class="row" style="--r:#5d6a82;opacity:.7"><div class="av" style="background:#6d7890">S</div><div><div class="n">Saltymoth</div><div class="s">${t.fr.off}</div></div></div></div></div></div>
+ <div class="feat flip"><div><h3>${t.f[1][0]}</h3><p>${t.f[1][1]}</p></div><div class="vis"><div class="gw"><div class="chat">
+  <div class="m"><b class="l">horr1zzon</b>${t.gr.m1}</div><div class="m"><b>Andrew</b>${t.gr.m2}<br><span class="re">👍 2</span></div><div class="m"><b class="l">horr1zzon</b>${t.gr.m3}</div></div>
+  <div class="mem"><div class="ok">horr1zzon</div><div class="ok">Andrew</div><div class="ok">kirill_k</div><div>Vlad</div><p>${t.gr.ready}</p></div></div></div></div>
+ <div class="feat"><div><h3>${t.f[2][0]}</h3><p>${t.f[2][1]}</p></div><div class="vis cdv"><div class="ov" style="max-width:360px;margin:0"><div class="hd"><div>${t.cd.label}</div></div>
+  <div class="dig" id="cd"><span id="cds">10</span><span class="t" id="cdt">.0</span></div><div class="trk" id="ct"><b id="cb" style="width:100%"></b></div></div></div></div>
+ <div class="feat flip"><div><h3>${t.f[3][0]}</h3><p>${t.f[3][1]}</p></div><div class="vis"><div style="width:100%;max-width:380px">
+  <div class="sw"><i style="background:#4da3ff"></i><i style="background:#3ddc84"></i><i style="background:#ffc42e"></i><i style="background:#ff5d6c"></i><i style="background:#c7b0ff"></i><i style="background:#eaf0fa"></i></div>
+  <div class="code"><span>${t.lookCode}</span>ARCSYNC1:I3NlYwkwCmRpZ2l0cwkJQmFobnNjaHJpZnQJMTEwCTEJMAkjNGRhM2ZmCmJhcgkJCTEwMAkwCTAJIzNkZGM4NAo=</div></div></div></div>
+</div></section>
+<section id="changes"><div class="wrap"><h2>${t.chH}</h2><div class="log" id="log">${log.map((c, i) => { const x = c[lang] || c.ru;
+  return `<article class="ver${i > 2 ? " more" : ""}"><h3>${c.v}<time datetime="${c.d}">${fmtD(c.d)}</time></h3>${x.n ? `<h4>${t.chNew}</h4><ul>${x.n.map(s => `<li>${siteEsc(s)}</li>`).join("")}</ul>` : ""}${x.f ? `<h4>${t.chFix}</h4><ul>${x.f.map(s => `<li>${siteEsc(s)}</li>`).join("")}</ul>` : ""}</article>`; }).join("")}</div>
+ ${log.length > 3 ? `<button class="btn ghost small" id="more" type="button" aria-expanded="false">${t.chAll}</button>` : ""}</div></section>
+<section id="support"><div class="wrap"><div class="sup"><h2>${t.supH}</h2><p>${t.sup}</p><div class="cta">
+ ${SITE_LINKS.donate ? `<a class="btn gold" href="${SITE_LINKS.donate}" rel="noopener">${t.supBtn}</a>` : ""}
+ ${SITE_LINKS.tg ? `<a class="btn ghost" href="${SITE_LINKS.tg}" rel="noopener">${t.supTg}</a>` : ""}${SITE_LINKS.discord ? `<a class="btn ghost" href="${SITE_LINKS.discord}" rel="noopener">${t.supDs}</a>` : ""}
+ <a class="btn prime" href="/download">${t.dlBtn}</a></div></div></div></section>
+</main>${siteFoot(t, lang)}`;
+  // живой таймер по времени сервера (поправка на часы устройства); секунда старта - ближайшая :00/:30 впереди
+  const script = `(function(){var skew=${Date.now()}-Date.now(),T=${JSON.stringify({ tip: "", go: t.demoGo, at: t.startAt })};
+var ds=document.getElementById('ds'),dt=document.getElementById('dt'),dg=document.getElementById('dg'),tb=document.getElementById('tb'),tr=document.getElementById('tr'),st=document.getElementById('st');
+var cds=document.getElementById('cds'),cdt=document.getElementById('cdt'),cd=document.getElementById('cd'),cb=document.getElementById('cb'),ct=document.getElementById('ct');
+var red=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tick(){var now=Date.now()+skew,s=(now/1000)%60,sec=Math.floor(s),ten=Math.floor((s-sec)*10),target=s<30?30:0;
+ var left=(target-s+60)%60;ds.textContent=(sec<10?'0':'')+sec;dt.textContent='.'+ten;st.textContent=T.at+(target<10?'0':'')+target;
+ var w=left<=5&&left>0.0001,g=sec===target%60;dg.className='dig'+(g?' go':w?' warn':'');tr.className='trk'+(g?' go':w?' warn':'');tb.style.width=(s/60*100)+'%';
+ var c=(now/1000)%14,r=Math.max(0,10-c);var rs=Math.floor(r),rt=Math.floor((r-rs)*10);
+ cds.textContent=r<=0?'00':(rs<10?'0':'')+rs;cdt.textContent='.'+(r<=0?0:rt);cd.className='dig'+(r<=0?' go':r<=5?' warn':'');ct.className='trk'+(r<=0?' go':r<=5?' warn':'');cb.style.width=(r/10*100)+'%';}
+tick();setInterval(tick,red?1000:50);
+var mb=document.getElementById('more');if(mb)mb.addEventListener('click',function(){var l=document.getElementById('log'),o=l.classList.toggle('all');mb.setAttribute('aria-expanded',o);mb.textContent=o?${JSON.stringify(t.chLess)}:${JSON.stringify(t.chAll)};});})();`;
+  return sitePage(lang, url, t.title, t.desc, body, script);
+}
+
+function siteStudio(req, env, url, lang) {
+  const t = ST[lang];
+  const body = `<div class="sky"><i></i><i></i><i></i></div>
+<header class="top"><div class="wrap bar"><a class="brand" href="/?lang=${lang}">CADENTA</a><div style="margin-left:auto"></div>${siteLangSw(lang, "/")}</div></header>
+<main><div class="wrap studio"><h1>${t.by}</h1><p class="lead">${t.studioLead}</p>
+<a class="prod" href="/lockstep?lang=${lang}">${siteLogo(72, "s")}<div><h2>Lockstep</h2><p>${t.studioLs}</p></div><span class="btn ghost small">${t.studioOpen}</span></a></div></main>${siteFoot(t, lang)}`;
+  return sitePage(lang, url, t.by, t.studioLead, body, "");
+}
+
+// скачивание: /download - последняя версия, /download/2.7.3 - конкретная. Файл - из R2, если нет - забрать с GitHub и положить в R2.
+async function siteDownload(req, env, url, ctx) {
+  const m = url.pathname.match(/^\/(?:lockstep\/)?download(?:\/(\d+\.\d+\.\d+))?\/?$/);
+  let ver = m && m[1];
+  if (!ver) { const lv = await latestVer(); if (!lv) return new Response("Версия недоступна, попробуйте позже", { status: 503 }); ver = lv.v; }
+  const name = `Lockstep-Setup_v${ver}.exe`;
+  const hdr = (size) => ({ "content-type": "application/vnd.microsoft.portable-executable", "content-disposition": `attachment; filename="${name}"`,
+    "cache-control": "public, max-age=3600", ...(size ? { "content-length": String(size) } : {}) });
+  if (env.REL) {
+    try { const o = await env.REL.get(name); if (o) return new Response(o.body, { headers: hdr(o.size) }); } catch {}
+  }
+  const src = `https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/releases/${name}`;
+  const r = await fetch(src);
+  if (!r.ok) {
+    const arch = await fetch(`https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/archive/${name}`).catch(() => null);
+    if (!arch || !arch.ok) return new Response("Такой версии нет", { status: 404 });
+    return new Response(arch.body, { headers: hdr(0) });
+  }
+  if (env.REL && ctx) {  // копия себе: дальше файл отдается из R2 со своего домена
+    const [a, b] = r.body.tee();
+    const len = +r.headers.get("content-length") || 0;
+    ctx.waitUntil(new Response(b).arrayBuffer().then(buf => (!len || buf.byteLength === len) ? env.REL.put(name, buf, { httpMetadata: { contentType: "application/vnd.microsoft.portable-executable" } }) : null).catch(() => {}));
+    return new Response(a, { headers: hdr(len) });
+  }
+  return new Response(r.body, { headers: hdr(+r.headers.get("content-length") || 0) });
+}
+
+async function siteHandle(req, env, url, ctx) {
+  const host = url.hostname.toLowerCase();
+  const isSite = SITE_HOSTS.includes(host);
+  const p = url.pathname.replace(/\/+$/, "") || "/";
+  if (/^\/(lockstep\/)?download(\/\d+\.\d+\.\d+)?$/.test(p)) return siteDownload(req, env, url, ctx);
+  if (p === "/favicon.svg") return new Response(siteLogo(64, "f").replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+  if (p === "/lockstep/latest.json") { const lv = await latestVer(); return new Response(JSON.stringify(lv ? { version: lv.v, url: `${url.origin}/download/${lv.v}` } : {}), { headers: { "content-type": "application/json", "cache-control": "public, max-age=60" } }); }
+  const lang = siteLang(req, url);
+  if (p === "/lockstep" || (isSite && p === "/" && host.startsWith("lockstep."))) return siteLockstep(req, env, url, lang);
+  if (isSite && p === "/") return siteStudio(req, env, url, lang);
+  return null;
+}
+
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     try {
+      if (SITE_HOSTS.includes(url.hostname.toLowerCase()) || /^\/(lockstep|download|favicon\.svg)/.test(url.pathname)) {
+        const r = await siteHandle(req, env, url, ctx);
+        if (r) return r;
+      }
       if (url.pathname.startsWith("/a/")) return await handleAccounts(req, env, url);
       if (url.pathname === "/stats" || url.pathname.startsWith("/stats/")) {
         req.adm = await admAuth(req, env);

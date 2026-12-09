@@ -1,0 +1,179 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lockstep - общий старт для отряда в ARC Raiders</title><meta name="description" content="Бесплатный оверлей для ARC Raiders: сверенный таймер для одновременного старта, друзья поверх игры, группы и обратный отсчёт."><meta name="theme-color" content="#060a14">
+<meta property="og:title" content="Lockstep - общий старт для отряда в ARC Raiders"><meta property="og:description" content="Бесплатный оверлей для ARC Raiders: сверенный таймер для одновременного старта, друзья поверх игры, группы и обратный отсчёт."><meta property="og:type" content="website">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="alternate" hreflang="ru" href="https://cadentastudio.com/lockstep?lang=ru"><link rel="alternate" hreflang="en" href="https://cadentastudio.com/lockstep?lang=en"><link rel="alternate" hreflang="de" href="https://cadentastudio.com/lockstep?lang=de"><style>
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/unbounded@5/500.css");
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/unbounded@5/700.css");
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/400.css");
+@import url("https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/600.css");
+:root{--night:#060a14;--deep:#0b1222;--panel:#111a2e;--line:#1f2b45;--ink:#eaf0fa;--mute:#8d9ab2;--signal:#4da3ff;--signal2:#2f6fe0;--go:#3ddc84;--warn:#ffc42e;--gold:#e9b949;
+--disp:"Unbounded","Montserrat",system-ui,sans-serif;--body:"Montserrat",system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--night);color:var(--ink);font:400 16px/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}img,svg{display:block}
+:focus-visible{outline:2px solid var(--signal);outline-offset:3px;border-radius:6px}
+.wrap{width:min(1160px,100% - 48px);margin:0 auto}
+/* небо: тонкая сетка орбит за первым экраном */
+.sky{position:absolute;inset:0 0 auto 0;height:980px;pointer-events:none;overflow:hidden;z-index:0}
+.sky:before{content:"";position:absolute;left:50%;top:-340px;width:1500px;height:1500px;transform:translateX(-50%);border-radius:50%;
+ background:radial-gradient(closest-side,rgba(47,111,224,.32),rgba(47,111,224,.08) 55%,transparent 75%)}
+.sky i{position:absolute;left:50%;top:430px;border:1px solid rgba(125,170,255,.13);border-radius:50%;transform:translate(-50%,-50%) rotate(-12deg)}
+.sky i:nth-child(1){width:980px;height:330px}.sky i:nth-child(2){width:1380px;height:470px;transform:translate(-50%,-50%) rotate(9deg);border-color:rgba(125,170,255,.08)}
+.sky i:nth-child(3){width:1800px;height:620px;border-color:rgba(125,170,255,.05)}
+header.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(6,10,20,.72);border-bottom:1px solid rgba(31,43,69,.6)}
+.bar{display:flex;align-items:center;gap:28px;height:68px}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;font:700 17px/1 var(--disp);letter-spacing:.08em}
+.nav{display:flex;gap:26px;margin-left:auto}.nav a{text-decoration:none;color:var(--mute);font-weight:600;font-size:14px}.nav a:hover{color:var(--ink)}
+.lang{display:flex;gap:2px;background:var(--deep);border:1px solid var(--line);border-radius:10px;padding:3px}
+.lang a{font:600 12px/1 var(--body);padding:7px 9px;border-radius:7px;text-decoration:none;color:var(--mute);text-transform:uppercase}
+.lang a[aria-current]{background:var(--panel);color:var(--ink)}
+.btn{display:inline-flex;align-items:center;gap:10px;font:600 15px/1 var(--body);text-decoration:none;border-radius:14px;padding:16px 24px;border:0;cursor:pointer;transition:transform .15s,box-shadow .2s,background .2s}
+.btn.prime{color:#fff;background:linear-gradient(180deg,#5aaeff,#2f6fe0);box-shadow:0 10px 30px -10px rgba(77,163,255,.7),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.prime:hover{transform:translateY(-1px);box-shadow:0 14px 40px -10px rgba(77,163,255,.85),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.small{padding:11px 16px;font-size:14px;border-radius:11px}
+.btn.ghost{color:var(--ink);background:transparent;border:1px solid var(--line)}.btn.ghost:hover{border-color:#34466b}
+.btn.gold{color:#1d1503;background:linear-gradient(180deg,#ffd774,#d9a335);box-shadow:0 10px 30px -12px rgba(233,185,73,.8),inset 0 1px 0 rgba(255,255,255,.5)}
+.btn.gold:hover{transform:translateY(-1px)}
+main{position:relative;z-index:1}
+/* первый экран: заголовок и живой таймер */
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center;padding:88px 0 72px}
+.hero h1{font:700 clamp(34px,4.6vw,58px)/1.08 var(--disp);letter-spacing:-.01em;margin:0 0 22px;max-width:14ch}
+.hero p.lead{color:#b9c4d8;font-size:18px;max-width:52ch;margin:0 0 34px}
+.cta{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.meta{color:var(--mute);font-size:13.5px;margin-top:14px}
+.instr{position:relative}
+.ov{position:relative;width:100%;max-width:470px;margin-left:auto;border-radius:22px;padding:22px 26px 20px;
+ background:linear-gradient(180deg,rgba(23,32,54,.94),rgba(12,18,32,.96));border:1px solid rgba(120,160,230,.2);
+ box-shadow:0 40px 90px -30px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.02) inset,0 1px 0 rgba(255,255,255,.06) inset}
+.ov .hd{display:flex;align-items:center;justify-content:space-between;font:700 12px/1 var(--disp);letter-spacing:.14em;color:#dfe7f6}
+.ov .hd small{display:block;font:600 9.5px/1 var(--body);letter-spacing:.02em;color:var(--mute);margin-top:5px}
+.dig{display:flex;justify-content:center;align-items:baseline;gap:6px;margin:14px 0 8px;font:700 clamp(84px,11vw,128px)/1 var(--disp);font-variant-numeric:tabular-nums;letter-spacing:-.02em;transition:color .25s}
+.dig .t{font-size:.34em;color:var(--mute);letter-spacing:0}
+.dig.warn{color:var(--warn)}.dig.go{color:var(--go);text-shadow:0 0 40px rgba(61,220,132,.45)}
+.trk{height:5px;border-radius:5px;background:#1b2740;overflow:hidden}.trk b{display:block;height:100%;width:0;background:linear-gradient(90deg,#3d8bff,#6fb6ff);border-radius:5px}
+.trk.warn b{background:var(--warn)}.trk.go b{background:var(--go)}
+.ovf{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:12.5px;color:var(--mute)}
+.pill{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--go)}.pill:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
+.cap{max-width:470px;margin:18px 0 0 auto;color:var(--mute);font-size:13px}
+/* остальные секции */
+section{padding:84px 0}
+h2{font:700 clamp(26px,3vw,38px)/1.15 var(--disp);margin:0 0 14px;letter-spacing:-.005em}
+.how{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-top:40px;border-top:1px solid var(--line)}
+.how div{padding:28px 28px 0 0;position:relative}
+.how div+div{padding-left:28px;border-left:1px solid var(--line)}
+.how b{display:block;font:700 15px/1 var(--disp);color:var(--signal);margin-bottom:14px}
+.how h3{margin:0 0 8px;font:600 19px/1.3 var(--body)}.how p{margin:0;color:var(--mute)}
+.feat{display:grid;grid-template-columns:1fr 1fr;gap:72px;align-items:center;padding:40px 0}
+.feat+.feat{border-top:1px solid rgba(31,43,69,.7)}
+.feat.flip .vis{order:-1}
+.feat h3{font:700 26px/1.2 var(--disp);margin:0 0 14px}.feat p{color:#b3bed2;font-size:17px;margin:0;max-width:44ch}
+.vis{position:relative;border-radius:22px;padding:22px;background:radial-gradient(120% 90% at 20% 0%,#16223b,#0b1222 70%);border:1px solid var(--line);min-height:250px;display:flex;align-items:center;justify-content:center}
+/* копия панели друзей */
+.fr{width:100%;max-width:400px;background:rgba(10,15,27,.92);border:1px solid #24324f;border-radius:16px;padding:12px 14px}
+.fr .h{font:600 11px/1 var(--body);color:var(--mute);padding:4px 4px 10px}
+.row{display:flex;align-items:center;gap:12px;padding:8px 6px;border-radius:11px}
+.row.same{background:linear-gradient(90deg,rgba(233,185,73,.16),rgba(233,185,73,.03));box-shadow:inset 0 0 0 1px rgba(233,185,73,.45)}
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 var(--body);color:#0b1222;flex:none;box-shadow:0 0 0 2px #0a0f1b,0 0 0 4px var(--r)}
+.row .n{font-weight:600;font-size:14px}.row .s{font-size:12px;color:var(--r)}
+.row .hp{margin-left:auto;width:96px}.hp i{display:block;height:5px;border-radius:3px;background:#2a3550;overflow:hidden;margin-top:4px}.hp i b{display:block;height:100%}
+/* группа */
+.gw{width:100%;max-width:430px;display:grid;grid-template-columns:1fr 130px;gap:12px}
+.chat,.mem{background:rgba(10,15,27,.92);border:1px solid #24324f;border-radius:14px;padding:12px}
+.chat .m{margin-bottom:10px;font-size:13px}.chat .m b{display:block;font-size:12px;color:var(--signal)}.chat .m b.l{color:var(--gold)}
+.re{display:inline-block;margin-top:5px;font-size:12px;background:#18233a;border-radius:10px;padding:1px 8px}
+.mem div{display:flex;align-items:center;gap:7px;font-size:12px;margin-bottom:8px}.mem div:before{content:"";width:8px;height:8px;border-radius:50%;background:#3a4763}.mem div.ok:before{background:var(--go);box-shadow:0 0 8px var(--go)}
+.mem p{font-size:11px;color:var(--mute);margin:8px 0 0}
+/* отсчёт */
+.cdv .dig{font-size:96px;margin:6px 0}
+/* стиль */
+.sw{display:flex;gap:10px;margin-bottom:16px}.sw i{width:34px;height:34px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(255,255,255,.15)}
+.code{font:500 12px/1.5 ui-monospace,Consolas,monospace;color:#9fb2d4;background:#0a0f1b;border:1px solid #24324f;border-radius:10px;padding:10px 12px;word-break:break-all}
+.code span{display:block;font:600 11px/1 var(--body);color:var(--mute);margin-bottom:6px}
+/* изменения */
+.log{margin-top:34px;position:relative;padding-left:28px;border-left:1px solid var(--line)}
+.ver{position:relative;padding:0 0 30px}
+.ver:before{content:"";position:absolute;left:-34px;top:6px;width:11px;height:11px;border-radius:50%;background:var(--night);border:2px solid var(--signal)}
+.ver h3{display:flex;align-items:baseline;gap:14px;margin:0 0 8px;font:700 18px/1 var(--disp)}.ver h3 time{font:400 13px/1 var(--body);color:var(--mute)}
+.ver h4{margin:10px 0 4px;font:600 13px/1 var(--body);color:var(--mute)}
+.ver ul{margin:0;padding-left:18px;color:#c3cde0}.ver li{margin:3px 0}
+.ver.more{display:none}.log.all .ver.more{display:block}
+/* поддержать */
+.sup{position:relative;overflow:hidden;border-radius:28px;padding:56px;border:1px solid rgba(233,185,73,.35);
+ background:radial-gradient(90% 140% at 100% 0%,rgba(233,185,73,.16),transparent 60%),linear-gradient(180deg,#121a2c,#0b1120)}
+.sup p{color:#c3cde0;max-width:58ch;font-size:17px;margin:0 0 28px}
+.sup .cta{gap:12px}
+footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--mute);font-size:13px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px;justify-content:space-between;align-items:center}
+footer nav{display:flex;gap:20px}footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+/* студия */
+.studio{padding:120px 0 80px}.studio h1{font:700 clamp(40px,6vw,76px)/1.02 var(--disp);margin:0 0 22px;letter-spacing:-.02em}
+.studio p.lead{font-size:20px;color:#b9c4d8;max-width:46ch;margin:0}
+.prod{display:grid;grid-template-columns:auto 1fr auto;gap:28px;align-items:center;margin-top:70px;padding:30px 34px;border-radius:24px;border:1px solid var(--line);
+ background:linear-gradient(180deg,#111a2e,#0b1222);text-decoration:none;transition:border-color .2s}
+.prod:hover{border-color:#34507f}.prod h2{margin:0 0 6px;font-size:26px}.prod p{margin:0;color:var(--mute)}
+@media (max-width:900px){.hero,.feat{grid-template-columns:1fr;gap:36px}.feat.flip .vis{order:0}.ov,.cap{margin-left:0}.how{grid-template-columns:1fr}.how div+div{border-left:0;padding-left:0;border-top:1px solid var(--line)}.how div{padding:24px 0}
+ .nav{display:none}.bar{gap:14px}.bar .lang{margin-left:auto}.sup{padding:34px 26px}.prod{grid-template-columns:1fr}.gw{grid-template-columns:1fr}}
+@media (max-width:560px){.bar>.btn{display:none}.dig{font-size:84px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style></head><body><div class="sky"><i></i><i></i><i></i></div>
+<header class="top"><div class="wrap bar"><a class="brand" href="/lockstep?lang=ru"><svg width="38" height="38" viewBox="0 0 512 512" aria-hidden="true"><defs>
+<radialGradient id="ch" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#d8edff"/><stop offset=".25" stop-color="#6fb6ff"/><stop offset=".65" stop-color="#2a6fe0"/><stop offset="1" stop-color="#0f2f8a"/></radialGradient>
+<linearGradient id="oh" x1="0" x2="1"><stop offset="0" stop-color="#7cc0ff" stop-opacity=".15"/><stop offset=".4" stop-color="#5aa9ff"/><stop offset="1" stop-color="#7cc0ff" stop-opacity=".2"/></linearGradient>
+<linearGradient id="ph" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset=".5" stop-color="#c9d4e6" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient></defs>
+<g transform="translate(256 256)"><ellipse rx="200" ry="70" transform="rotate(-14)" fill="none" stroke="url(#ph)" stroke-width="9"/>
+<ellipse rx="200" ry="70" transform="rotate(16)" fill="none" stroke="url(#oh)" stroke-width="12" stroke-linecap="round" stroke-dasharray="560 720" stroke-dashoffset="-40"/>
+<circle r="84" fill="url(#ch)"/><path d="M-48 -38 A62 62 0 0 1 12 -64" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".85"/>
+<g fill="#fff"><g transform="rotate(-14)"><circle cx="-200" r="14"/><circle cx="200" r="14"/></g><g transform="rotate(16)"><circle cx="-200" r="14"/><circle cx="200" r="14"/></g></g></g></svg>LOCKSTEP</a>
+<nav class="nav"><a href="#features">Возможности</a><a href="#changes">Изменения</a><a href="#support">Поддержать</a></nav>
+<div class="lang" role="group" aria-label="Language"><a href="/lockstep?lang=ru" data-l="ru" hreflang="ru" aria-current="true">ru</a><a href="/lockstep?lang=en" data-l="en" hreflang="en">en</a><a href="/lockstep?lang=de" data-l="de" hreflang="de">de</a></div><a class="btn prime small" href="/download">Скачать</a></div></header>
+<main>
+<div class="wrap hero">
+ <div><h1>Весь отряд нажимает «Играть» в одну и ту же секунду</h1><p class="lead">Lockstep - оверлей для ARC Raiders. Он сверяет время с атомными часами, поэтому у всех, кто ждёт одну секунду старта, цифры совпадают до десятой доли.</p>
+  <div class="cta"><a class="btn prime" href="/download"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Скачать для Windows</a></div>
+  <div class="meta">Версия 2.7.3, 1,1 МБ. Windows 10 и 11, бесплатно</div></div>
+ <div class="instr"><div class="ov" id="ov"><div class="hd"><div>LOCKSTEP<small>by horr1zzon</small></div><svg width="26" height="26" viewBox="0 0 512 512" aria-hidden="true"><defs>
+<radialGradient id="co" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#d8edff"/><stop offset=".25" stop-color="#6fb6ff"/><stop offset=".65" stop-color="#2a6fe0"/><stop offset="1" stop-color="#0f2f8a"/></radialGradient>
+<linearGradient id="oo" x1="0" x2="1"><stop offset="0" stop-color="#7cc0ff" stop-opacity=".15"/><stop offset=".4" stop-color="#5aa9ff"/><stop offset="1" stop-color="#7cc0ff" stop-opacity=".2"/></linearGradient>
+<linearGradient id="po" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset=".5" stop-color="#c9d4e6" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient></defs>
+<g transform="translate(256 256)"><ellipse rx="200" ry="70" transform="rotate(-14)" fill="none" stroke="url(#po)" stroke-width="9"/>
+<ellipse rx="200" ry="70" transform="rotate(16)" fill="none" stroke="url(#oo)" stroke-width="12" stroke-linecap="round" stroke-dasharray="560 720" stroke-dashoffset="-40"/>
+<circle r="84" fill="url(#co)"/><path d="M-48 -38 A62 62 0 0 1 12 -64" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".85"/>
+<g fill="#fff"><g transform="rotate(-14)"><circle cx="-200" r="14"/><circle cx="200" r="14"/></g><g transform="rotate(16)"><circle cx="-200" r="14"/><circle cx="200" r="14"/></g></g></g></svg></div>
+  <div class="dig" id="dg"><span id="ds">--</span><span class="t" id="dt">.-</span></div><div class="trk" id="tr"><b id="tb"></b></div>
+  <div class="ovf"><span class="pill" id="pl">сверено</span><span id="st">старт :30</span></div></div>
+  <p class="cap">Это не запись: таймер идёт по сверенному времени, как в программе. Откройте страницу на двух устройствах - цифры совпадут.</p></div>
+</div>
+<section id="how"><div class="wrap"><h2>Как договориться о старте</h2><div class="how"><div><b>1</b><h3>Выберите секунду</h3><p>Например, :30. Её видят все, у кого стоит Lockstep, - в группе её задаёт лидер.</p></div><div><b>2</b><h3>Смотрите на цифры</h3><p>За пять секунд до старта они становятся жёлтыми, на нужной секунде - зелёными.</p></div><div><b>3</b><h3>Нажмите «Играть»</h3><p>Все попадают в подбор одновременно и чаще оказываются в одном рейде.</p></div></div></div></section>
+<section id="features"><div class="wrap"><h2>Что ещё умеет Lockstep</h2>
+ <div class="feat"><div><h3>Друзья поверх игры</h3><p>Кто в рейде, кто в Сперанце, сколько минут идёт рейд. Друг в одном рейде с вами отмечен золотом, видно его здоровье и броню.</p></div><div class="vis"><div class="fr"><div class="h">Друзья, 3 в сети</div>
+  <div class="row same" style="--r:#e9b949"><div class="av" style="background:#8fb6ff">A</div><div><div class="n">Andrew</div><div class="s">В твоём рейде</div></div><div class="hp"><i><b style="width:78%;background:#f2f4f8"></b></i><i><b style="width:60%;background:#4aa3ff"></b></i></div></div>
+  <div class="row" style="--r:#3ddc84"><div class="av" style="background:#9be3b8">K</div><div><div class="n">kirill_k</div><div class="s">В рейде, 14 мин</div></div></div>
+  <div class="row" style="--r:#4da3ff"><div class="av" style="background:#c7b0ff">V</div><div><div class="n">Vlad</div><div class="s">В Сперанце</div></div></div>
+  <div class="row" style="--r:#5d6a82;opacity:.7"><div class="av" style="background:#6d7890">S</div><div><div class="n">Saltymoth</div><div class="s">Не в сети</div></div></div></div></div></div>
+ <div class="feat flip"><div><h3>Группы</h3><p>Чат, отметка «Готов» и проверка готовности - не нужно спрашивать голосом. Вход по приглашению или по коду.</p></div><div class="vis"><div class="gw"><div class="chat">
+  <div class="m"><b class="l">horr1zzon</b>Через минуту стартуем</div><div class="m"><b>Andrew</b>Готов<br><span class="re">👍 2</span></div><div class="m"><b class="l">horr1zzon</b>Ставлю отсчёт на 10</div></div>
+  <div class="mem"><div class="ok">horr1zzon</div><div class="ok">Andrew</div><div class="ok">kirill_k</div><div>Vlad</div><p>Готовы 3 из 4</p></div></div></div></div>
+ <div class="feat"><div><h3>Обратный отсчёт</h3><p>Лидер ставит, например, 10 секунд и нажимает «Старт». Отсчёт идёт у всех одновременно, по сверенному времени.</p></div><div class="vis cdv"><div class="ov" style="max-width:360px;margin:0"><div class="hd"><div>Отсчёт группы</div></div>
+  <div class="dig" id="cd"><span id="cds">10</span><span class="t" id="cdt">.0</span></div><div class="trk" id="ct"><b id="cb" style="width:100%"></b></div></div></div></div>
+ <div class="feat flip"><div><h3>Свой внешний вид</h3><p>Шрифты, размеры и цвета каждого элемента. Готовый стиль можно передать другу одной строкой.</p></div><div class="vis"><div style="width:100%;max-width:380px">
+  <div class="sw"><i style="background:#4da3ff"></i><i style="background:#3ddc84"></i><i style="background:#ffc42e"></i><i style="background:#ff5d6c"></i><i style="background:#c7b0ff"></i><i style="background:#eaf0fa"></i></div>
+  <div class="code"><span>Код стиля</span>ARCSYNC1:I3NlYwkwCmRpZ2l0cwkJQmFobnNjaHJpZnQJMTEwCTEJMAkjNGRhM2ZmCmJhcgkJCTEwMAkwCTAJIzNkZGM4NAo=</div></div></div></div>
+</div></section>
+<section id="changes"><div class="wrap"><h2>Изменения</h2><div class="log" id="log"><article class="ver"><h3>2.7.3<time datetime="2026-12-08">8 декабря 2026 г.</time></h3><h4>Новое</h4><ul><li>Переключение между таймером и обратным отсчётом с анимацией.</li></ul></article><article class="ver"><h3>2.7.2<time datetime="2026-12-08">8 декабря 2026 г.</time></h3><h4>Новое</h4><ul><li>Обратный отсчёт на оверлее: Ctrl+Alt+C - переключить, Ctrl+Alt+X - старт и стоп.</li><li>В группе отсчёт запускает лидер, у всех участников он идёт одновременно.</li><li>Горячие клавиши в настройках разбиты по блокам.</li></ul></article><article class="ver"><h3>2.7.1<time datetime="2026-12-08">8 декабря 2026 г.</time></h3><h4>Новое</h4><ul><li>Смайлики и быстрые реакции в чате группы.</li><li>Вход в группу по коду.</li></ul><h4>Исправлено</h4><ul><li>Реакции на сообщения не были видны другим участникам.</li></ul></article><article class="ver more"><h3>2.7.0<time datetime="2026-12-08">8 декабря 2026 г.</time></h3><h4>Новое</h4><ul><li>Группы: чат, список участников, отметка «Готов» и проверка готовности.</li><li>Лидер может передать лидерство или исключить участника.</li><li>О новой версии программа сообщает уведомлением, когда вы не в рейде.</li></ul></article><article class="ver more"><h3>2.6.13<time datetime="2026-12-08">8 декабря 2026 г.</time></h3><h4>Новое</h4><ul><li>Значки у ника в списке друзей и в профиле. Первый - «Бета-тестер».</li></ul></article><article class="ver more"><h3>2.6.12<time datetime="2026-12-08">8 декабря 2026 г.</time></h3><h4>Новое</h4><ul><li>Число заявок в друзья на кнопке друзей у таймера и уведомление о новой заявке.</li></ul></article><article class="ver more"><h3>2.6.10<time datetime="2026-12-07">7 декабря 2026 г.</time></h3><h4>Исправлено</h4><ul><li>При повторном скрытии таймера панель друзей возвращается на прежнее место.</li></ul></article></div>
+ <button class="btn ghost small" id="more" type="button" aria-expanded="false">Все версии</button></div></section>
+<section id="support"><div class="wrap"><div class="sup"><h2>Lockstep бесплатный и без рекламы</h2><p>Программу делает один разработчик в свободное время. Если Lockstep помогает вам стартовать вместе с друзьями, поддержите разработку - так новые версии выходят чаще.</p><div class="cta">
+ 
+ 
+ <a class="btn prime" href="/download">Скачать для Windows</a></div></div></div></section>
+</main><footer><div class="wrap"><div>© 2026 <a href="/?lang=ru">Студия Cadenta</a>. Lockstep не связан с Embark Studios. ARC Raiders - товарный знак Embark Studios.</div><nav></nav></div></footer>
+<script>document.querySelectorAll('.lang a').forEach(a=>a.addEventListener('click',()=>{document.cookie='lang='+a.dataset.l+';path=/;max-age=31536000;samesite=lax'}));(function(){var skew=1796796885317-Date.now(),T={"tip":"","go":"Жми","at":"старт :"};
+var ds=document.getElementById('ds'),dt=document.getElementById('dt'),dg=document.getElementById('dg'),tb=document.getElementById('tb'),tr=document.getElementById('tr'),st=document.getElementById('st');
+var cds=document.getElementById('cds'),cdt=document.getElementById('cdt'),cd=document.getElementById('cd'),cb=document.getElementById('cb'),ct=document.getElementById('ct');
+var red=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tick(){var now=Date.now()+skew,s=(now/1000)%60,sec=Math.floor(s),ten=Math.floor((s-sec)*10),target=s<30?30:0;
+ var left=(target-s+60)%60;ds.textContent=(sec<10?'0':'')+sec;dt.textContent='.'+ten;st.textContent=T.at+(target<10?'0':'')+target;
+ var w=left<=5&&left>0.0001,g=sec===target%60;dg.className='dig'+(g?' go':w?' warn':'');tr.className='trk'+(g?' go':w?' warn':'');tb.style.width=(s/60*100)+'%';
+ var c=(now/1000)%14,r=Math.max(0,10-c);var rs=Math.floor(r),rt=Math.floor((r-rs)*10);
+ cds.textContent=r<=0?'00':(rs<10?'0':'')+rs;cdt.textContent='.'+(r<=0?0:rt);cd.className='dig'+(r<=0?' go':r<=5?' warn':'');ct.className='trk'+(r<=0?' go':r<=5?' warn':'');cb.style.width=(r/10*100)+'%';}
+tick();setInterval(tick,red?1000:50);
+var mb=document.getElementById('more');if(mb)mb.addEventListener('click',function(){var l=document.getElementById('log'),o=l.classList.toggle('all');mb.setAttribute('aria-expanded',o);mb.textContent=o?"Свернуть":"Все версии";});})();</script></body></html>
