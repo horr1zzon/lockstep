@@ -3025,6 +3025,7 @@ const SITE_IMG = {"friends_de": "UklGRoB0AABXRUJQVlA4THR0AAAvX8S9EDUPg7aNJKUT/qh
 const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cadentastudio.com"];
 const SITE_LINKS = { tg: "", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
+const SITE_STUDIO = false;
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
 const CHANGELOG = [
@@ -3304,7 +3305,7 @@ function sitePage(lang, url, title, desc, body, script) {
     { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", "content-language": lang } });
 }
 const siteLangSw = (lang, path) => `<div class="lang" role="group" aria-label="Language">${SITE_LANGS.map(l => `<a href="${path}?lang=${l}" data-l="${l}" hreflang="${l}"${l === lang ? ' aria-current="true"' : ""}>${l}</a>`).join("")}</div>`;
-const siteFoot = (t, lang) => `<footer><div class="wrap"><div>© 2026 <a href="/?lang=${lang}">${t.by}</a>. ${t.foot}</div><nav>${SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" rel="noopener">Telegram</a>` : ""}${SITE_LINKS.discord ? `<a href="${SITE_LINKS.discord}" rel="noopener">Discord</a>` : ""}${SITE_LINKS.mail ? `<a href="mailto:${SITE_LINKS.mail}">${SITE_LINKS.mail}</a>` : ""}</nav></div></footer>`;
+const siteFoot = (t, lang, studio = true) => `<footer><div class="wrap"><div>© 2026 ${studio ? `<a href="/?lang=${lang}">${t.by}</a>` : t.by}. ${t.foot}</div><nav>${SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" rel="noopener">Telegram</a>` : ""}${SITE_LINKS.discord ? `<a href="${SITE_LINKS.discord}" rel="noopener">Discord</a>` : ""}${SITE_LINKS.mail ? `<a href="mailto:${SITE_LINKS.mail}">${SITE_LINKS.mail}</a>` : ""}</nav></div></footer>`;
 const siteSize = b => b ? (b / 1048576).toFixed(1).replace(".", ",") + (b >= 1048576 ? " МБ" : " MB") : "";
 
 async function siteLockstep(req, env, url, lang) {
@@ -3317,7 +3318,8 @@ async function siteLockstep(req, env, url, lang) {
   const vn = s => s.split(".").reduce((a, x, i) => a + (parseInt(x) || 0) * [1e6, 1e3, 1][i], 0);
   const log = CHANGELOG.filter(c => !ver || vn(c.v) <= vn(ver));
   const fmtD = d => new Date(d + "T12:00:00Z").toLocaleDateString(lang === "ru" ? "ru-RU" : lang === "de" ? "de-DE" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
-  const P = "/lockstep";
+  const sub = url.hostname.toLowerCase().startsWith("lockstep.");  // свой поддомен: страница в корне
+  const P = sub ? "/" : "/lockstep";
   const body = `<div class="sky"><i></i><i></i><i></i></div>
 <header class="top"><div class="wrap bar"><a class="brand" href="${P}?lang=${lang}">${siteLogo(38, "h")}LOCKSTEP</a>
 <nav class="nav"><a href="#features">${t.nav[0]}</a><a href="#changes">${t.nav[1]}</a><a href="#support">${t.nav[2]}</a></nav>
@@ -3344,7 +3346,7 @@ ${siteLangSw(lang, P)}<a class="btn prime small" href="/download">${t.dl}</a></d
  ${SITE_LINKS.donate ? `<a class="btn gold" href="${SITE_LINKS.donate}" rel="noopener">${t.supBtn}</a>` : ""}
  ${SITE_LINKS.tg ? `<a class="btn ghost" href="${SITE_LINKS.tg}" rel="noopener">${t.supTg}</a>` : ""}${SITE_LINKS.discord ? `<a class="btn ghost" href="${SITE_LINKS.discord}" rel="noopener">${t.supDs}</a>` : ""}
  <a class="btn prime" href="/download">${t.dlBtn}</a></div></div></div></section>
-</main>${siteFoot(t, lang)}`;
+</main>${siteFoot(t, lang, !sub)}`;
   // живой таймер по времени сервера (поправка на часы устройства); секунда старта - ближайшая :00/:30 впереди
   const script = `(function(){var skew=${Date.now()}-Date.now(),M=${SITE_OVMETA};
 var cv=document.getElementById('ovc'),x=cv.getContext('2d'),red=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -3414,8 +3416,11 @@ async function siteHandle(req, env, url, ctx) {
   if (p === "/favicon.svg") return new Response(siteLogo(64, "f").replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
   if (p === "/lockstep/latest.json") { const lv = await latestVer(); return new Response(JSON.stringify(lv ? { version: lv.v, url: `${url.origin}/download/${lv.v}` } : {}), { headers: { "content-type": "application/json", "cache-control": "public, max-age=60" } }); }
   const lang = siteLang(req, url);
-  if (p === "/lockstep" || (isSite && p === "/" && host.startsWith("lockstep."))) return siteLockstep(req, env, url, lang);
-  if (isSite && p === "/") return siteStudio(req, env, url, lang);
+  const sub = host.startsWith("lockstep.");
+  if (sub && p === "/lockstep") return Response.redirect(`${url.origin}/${url.search}`, 301);
+  if (p === "/lockstep" || (isSite && p === "/" && sub)) return siteLockstep(req, env, url, lang);
+  // пока программа одна, основной адрес ведет на lockstep.cadentastudio.com; общая страница студии - SITE_STUDIO = true
+  if (isSite && p === "/") return SITE_STUDIO ? siteStudio(req, env, url, lang) : Response.redirect(`https://lockstep.cadentastudio.com/${url.search}`, 302);
   return null;
 }
 
