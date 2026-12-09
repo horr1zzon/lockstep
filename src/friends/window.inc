@@ -848,9 +848,8 @@ static void frLayout(Graphics* g) {
             frHit(clipHit(rr), FA_ROW, r.id);
             RectF mb(rr.GetRight() - FS(40), rr.Y + FS(12), FS(30), FS(28));
             RectF avr(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34));
-            bool hot = !g_frDragging && (frIsHot(FA_ROW, r.id) || frIsHot(FA_MENU, r.id) || frIsHot(FA_CHAT, r.id) || frIsHot(FA_AVATAR, r.id) || (g_frHotAct == FA_BADGE && g_frHotArg == L"beta|" + r.id));
-            RectF cb(mb.X - FS(36), rr.Y + FS(12), FS(32), FS(28));  // чат: метка непрочитанного, при наведении - значок
-            frHit(clipHit(cb), FA_CHAT, r.id);
+            bool hot = !g_frDragging && (frIsHot(FA_ROW, r.id) || frIsHot(FA_MENU, r.id) || frIsHot(FA_AVATAR, r.id) || (g_frHotAct == FA_BADGE && g_frHotArg == L"beta|" + r.id));
+            RectF cb(mb.X - FS(36), rr.Y + FS(12), FS(32), FS(28));  // метка непрочитанного (только показывает; чат - двойным щелчком по строке)
             frHit(clipHit(mb), FA_MENU, r.id);  // всегда в списке - номера не сдвигаются, обводка не дергается
             frHit(clipHit(avr), FA_AVATAR, r.id);
             bool dragged = g_frDragging && g_frDragId == r.id;
@@ -895,11 +894,7 @@ static void frLayout(Graphics* g) {
                            RectF(nx + FS(12), rr.Y + FS(27), W - FS(110), FS(17)));
                 DUnread du;
                 accLock(); { auto it = g_dmU.find(r.id); if (it != g_dmU.end()) du = it->second; } accUnlock();
-                if (du.n > 0) frChatBadge(*g, P, cb, du.n, du.inv > 0, frIsHot(FA_CHAT, r.id));
-                else if (hot) {
-                    if (frIsHot(FA_CHAT, r.id)) fillRound(*g, withA(P.text, 24), cb, FS(7));
-                    frChatIcon(*g, cb, withA(P.text, frIsHot(FA_CHAT, r.id) ? 255 : 200));
-                }
+                if (du.n > 0) frChatBadge(*g, P, cb, du.n, du.inv > 0, false);
                 if (hot) {
                     if (frIsHot(FA_MENU, r.id)) fillRound(*g, withA(P.text, 24), mb, FS(7));
                     for (int k = 0; k < 3; ++k) fillCircle(*g, P.text, mb.X + mb.Width / 2 - FS(7) + k * FS(7), mb.Y + mb.Height / 2, FS(1.9f));
@@ -1800,6 +1795,15 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         frLayout(nullptr);
         bool onHit = false;
         for (auto& hh : g_frHits) if (hh.r.Contains(x, y)) { onHit = true; break; }
+        int top = -1;  // верхняя зона под курсором: аватарка, «⋯», значок перекрывают строку
+        for (int i = (int)g_frHits.size() - 1; i >= 0; --i) if (g_frHits[i].r.Contains(x, y)) { top = i; break; }
+        if (top >= 0 && g_frHits[top].act == FA_ROW) {  // двойной щелчок по строке друга - чат с ним
+            std::wstring id = g_frHits[top].arg, nick;
+            accLock(); for (auto& r : g_fr) if (r.id == id) nick = r.nick; accUnlock();
+            if (!g_frDragId.empty()) { g_frDragId.clear(); g_frDragging = false; if (GetCapture() == w) ReleaseCapture(); }
+            if (!nick.empty()) dmOpen(id, nick);
+            return 0;
+        }
         if (y < FS(70) && !onHit && !frEdgesAt(POINT{(LONG)x, (LONG)y})) frToggleMax();
         else SendMessageW(w, WM_LBUTTONDOWN, wp, lp);  // быстрый второй щелчок по кнопке - обычное нажатие
         return 0;

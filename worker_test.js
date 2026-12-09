@@ -3220,7 +3220,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 dl-help";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 dl-help-2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3262,10 +3262,10 @@ const CHANGELOG = [
 const ST = {
   ru: {
     langName: "Русский", nav: ["Возможности", "Изменения", "Поддержать"], dl: "Скачать",
-    title: "Lockstep — оверлей для ARC Raiders",
+    title: "Lockstep: оверлей для ARC Raiders",
     desc: "Общий таймер старта, друзья и группы поверх ARC Raiders. Бесплатно.",
     h1: "Нажимайте «Играть» в одну секунду",
-    lead: "Lockstep показывает поверх ARC Raiders таймер, который у всех идёт одинаково. Договорились на :30 — нажали на :30 и чаще попадаете в один рейд.",
+    lead: "Lockstep показывает поверх ARC Raiders таймер, который у всех идёт одинаково. Договорились на :30, нажали на :30, и чаще попадаете в один рейд.",
     dlBtn: "Скачать для Windows", dlMeta: (v, s) => `Версия ${v}, ${s}, Windows 10 и 11`,
     demoCap: "Таймер на странице идёт так же, как в программе.",
     startAt: "старт :", ntp: "сверено", demoTip: (s) => `До старта ${s} с`, demoGo: "Жми",
@@ -3286,14 +3286,14 @@ const ST = {
     supH: "Поддержать",
     sup: "Lockstep бесплатный, рекламы в нём нет. Делаю его один, в свободное время. Если программа пригодилась, можно поддержать донатом.",
     tgNote: "Dev Log дублируется в Telegram-канал", supBtn: "Поддержать", supTg: "Telegram-канал", supDs: "Discord",
-    foot: "Lockstep не связан с Embark Studios. ARC Raiders — товарный знак Embark Studios.", by: "Cadenta Studio",
+    foot: "Lockstep не связан с Embark Studios. ARC Raiders является товарным знаком Embark Studios.", by: "Cadenta Studio",
     studioLead: "Создаем быстрые и современные программы, программы-оверлеи для Вас!",
     studioOpen: "Открыть", studioLs: "Общий таймер старта, друзья и группы прямо в игре.",
     dlNote: "Если загрузка не началась, нажмите ещё раз.",
-    dlhS: "Не скачивается или не устанавливается?", dlhLead: "Lockstep новый, поэтому браузер и Windows его пока не знают.", dlhVt: "Файл чистый — отчёт проверки 70 антивирусами:",
-    dlhList: ["Chrome или Edge пишут «Подозрительное скачивание»: откройте список загрузок, нажмите «›» → «Скачать подозрительный файл».",
-      "Синее окно «Система Windows защитила ваш компьютер»: «Подробнее» → «Выполнить в любом случае».",
-      "Windows предлагает выбрать, чем открыть файл: значит, загрузка не закончилась. Разрешите её в браузере и запустите файл Lockstep-Setup….exe."],
+    dlhS: "Не скачивается или не устанавливается?", dlhLead: "Lockstep новый, поэтому браузер и Windows его пока не знают.", dlhVt: "Файл чистый, отчёт проверки антивирусами:",
+    dlhList: ["Chrome или Edge пишут «Подозрительное скачивание»: откройте список загрузок, нажмите «›», затем «Скачать подозрительный файл».",
+      "Синее окно «Система Windows защитила ваш компьютер»: нажмите «Подробнее», затем «Выполнить в любом случае».",
+      "Windows предлагает выбрать, чем открыть файл: значит, загрузка не закончилась. Разрешите её в браузере и запустите скачанный файл Lockstep-Setup."],
   },
   en: {
     langName: "English", nav: ["Features", "Changelog", "Support"], dl: "Download",
@@ -3325,10 +3325,10 @@ const ST = {
     studioLead: "We build fast, modern apps and in-game overlays for you.",
     studioOpen: "Open", studioLs: "Shared start timer, friends and groups right in the game.",
     dlNote: "If the download did not start, click again.",
-    dlhS: "Download blocked or won't install?", dlhLead: "Lockstep is new, so your browser and Windows don't know it yet.", dlhVt: "The file is clean — scan report from 70 antivirus engines:",
-    dlhList: ["Chrome or Edge says \"Suspicious download blocked\": open your downloads, click \"›\" → \"Download suspicious file\".",
-      "Blue window \"Windows protected your PC\": \"More info\" → \"Run anyway\".",
-      "Windows asks which app to open the file with: the download didn't finish. Allow it in the browser and run Lockstep-Setup….exe."],
+    dlhS: "Download blocked or won't install?", dlhLead: "Lockstep is new, so your browser and Windows don't know it yet.", dlhVt: "The file is clean. Antivirus scan report:",
+    dlhList: ["Chrome or Edge says \"Suspicious download blocked\": open your downloads, click \"›\", then \"Download suspicious file\".",
+      "Blue window \"Windows protected your PC\": click \"More info\", then \"Run anyway\".",
+      "Windows asks which app to open the file with: the download didn't finish. Allow it in the browser and run the downloaded Lockstep-Setup file."],
   },
   de: {
     langName: "Deutsch", nav: ["Funktionen", "Änderungen", "Unterstützen"], dl: "Herunterladen",
@@ -3360,10 +3360,10 @@ const ST = {
     studioLead: "Wir entwickeln schnelle, moderne Programme und Overlays für dich.",
     studioOpen: "Öffnen", studioLs: "Gemeinsamer Start-Timer, Freunde und Gruppen direkt im Spiel.",
     dlNote: "Falls der Download nicht startet, klicke noch einmal.",
-    dlhS: "Download blockiert oder Installation klappt nicht?", dlhLead: "Lockstep ist neu, deshalb kennen Browser und Windows es noch nicht.", dlhVt: "Die Datei ist sauber — Prüfbericht von 70 Virenscannern:",
-    dlhList: ["Chrome oder Edge melden „Verdächtiger Download blockiert“: Downloads öffnen, auf „›“ klicken → „Verdächtige Datei herunterladen“.",
-      "Blaues Fenster „Der Computer wurde durch Windows geschützt“: „Weitere Informationen“ → „Trotzdem ausführen“.",
-      "Windows fragt, womit die Datei geöffnet werden soll: Der Download ist nicht fertig. Erlaube ihn im Browser und starte Lockstep-Setup….exe."],
+    dlhS: "Download blockiert oder Installation klappt nicht?", dlhLead: "Lockstep ist neu, deshalb kennen Browser und Windows es noch nicht.", dlhVt: "Die Datei ist sauber. Prüfbericht der Virenscanner:",
+    dlhList: ["Chrome oder Edge melden „Verdächtiger Download blockiert“: Downloads öffnen, auf „›“ klicken, dann „Verdächtige Datei herunterladen“.",
+      "Blaues Fenster „Der Computer wurde durch Windows geschützt“: auf „Weitere Informationen“ klicken, dann „Trotzdem ausführen“.",
+      "Windows fragt, womit die Datei geöffnet werden soll: Der Download ist nicht fertig. Erlaube ihn im Browser und starte die heruntergeladene Datei Lockstep-Setup."],
   },
 };
 

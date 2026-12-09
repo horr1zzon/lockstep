@@ -1184,8 +1184,7 @@ static LRESULT CALLBACK emoProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             emoUsed(e);
             if (g_emoOwner) InvalidateRect(g_emoOwner, nullptr, FALSE);
         }
-        if (!(GetKeyState(VK_SHIFT) < 0)) DestroyWindow(w);  // с Shift - несколько подряд
-        return 0;
+        return 0;  // панель остаётся открытой: можно выбрать несколько подряд; закрывается кликом мимо, Esc или кнопкой смайлика
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) DestroyWindow(w); return 0;
     case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
     case WM_DESTROY:
