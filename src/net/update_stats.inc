@@ -656,7 +656,8 @@ static void trayTipText(wchar_t* out, size_t n) {
     } else {
         wcscpy(st, g_syncing ? T(L"синхронизация...") : T(L"нет NTP (часы ПК)"));
     }
-    swprintf(out, n, T(L"Lockstep - %ls\nПКМ: меню, двойной клик: скрыть/показать"), st);
+    if (g_updAvail) swprintf(out, n, T(L"Lockstep - доступна версия %ls\nПКМ: меню, «Обновить»"), g_updAvailVer);
+    else swprintf(out, n, T(L"Lockstep - %ls\nПКМ: меню, двойной клик: скрыть/показать"), st);
 }
 
 static void trayTip() {

@@ -1,3 +1,4 @@
+static void updStart();
 
 static void trayAdd() {
     g_nid = {};
@@ -391,6 +392,12 @@ static void showMenu() {
     auto add = [](int kind, int cmd, int act, const wchar_t* text, wchar_t icon, bool danger = false) {
         g_tmRow[g_tmRows++] = {kind, cmd, act, text, icon, danger};
     };
+    static wchar_t updLabel[64];
+    if (g_updAvail && g_updState != UPD_DOWNLOADING) {  // новая версия - первым пунктом
+        swprintf(updLabel, 64, T(L"Обновить до %ls"), g_updAvailVer);
+        add(MK_ITEM, ID_UPDATE, -1, updLabel, 0xE896);
+        add(MK_SEP, 0, -1, nullptr, 0);
+    }
     add(MK_ITEM, ID_SETTINGS, A_SETTINGS, L"Настройки программы...", 0xE713);
     add(MK_ITEM, ID_FRIENDS, -1, L"Друзья...", 0xE716);
     add(MK_ITEM, ID_FEEDBACK, -1, L"Обратная связь...", 0xE8BD);
@@ -465,6 +472,7 @@ static void showMenu() {
     case ID_FRIENDS: showFriends(); break;
     case ID_RESYNC: doAction(A_RESYNC); break;
     case ID_QUIT: if (grpQuitAsk()) quitApp(); break;
+    case ID_UPDATE: updStart(); break;
     }
 }
 
@@ -477,6 +485,158 @@ static bool cursorOnGear() {
     return PtInRect(&g_gearRect, p) != 0 || PtInRect(&g_frBtnRect, p) != 0 || PtInRect(&g_cdBtnRect, p) != 0;
 }
 
+
+// ======================= новая версия: своё всплывающее окно, точка на значке в трее =======================
+// Windows прячет свои уведомления, пока игра открыта на весь экран, - поэтому окно своё: справа внизу, поверх всего,
+// не забирает фокус. Показывается вне рейда; «Позже» или 15 с без внимания - напомнит через 3 часа.
+static HWND g_ut;
+static ULONGLONG g_utT0 = 0, g_utCloseT = 0, g_utRemindAt = 0;
+static int g_utHot = -1;
+static REAL g_utK = 1;
+static RectF g_utBtn[2];
+static const int UT_W = 384, UT_H = 132;
+static void updStart() {
+    if (g_updState == UPD_AVAILABLE || g_updState == UPD_FAILED) { flash(T(L"скачиваю обновление..."), 2500); updDownload(); }
+}
+static HICON g_iconUpd = nullptr;
+static void trayIconSync() {  // значок в трее: с золотой точкой, пока есть новая версия
+    if (!g_nid.hWnd) return;
+    if (g_updAvail && !g_iconUpd && g_iconSmall) {
+        ICONINFO ii;
+        if (GetIconInfo(g_iconSmall, &ii)) {
+            BITMAP bm; GetObject(ii.hbmColor, sizeof(bm), &bm);
+            int w = bm.bmWidth, h = bm.bmHeight;
+            BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
+            bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+            std::vector<BYTE> px((size_t)w * h * 4);
+            HDC dc = GetDC(nullptr); GetDIBits(dc, ii.hbmColor, 0, h, px.data(), &bi, DIB_RGB_COLORS); ReleaseDC(nullptr, dc);
+            {
+                Bitmap b(w, h, w * 4, PixelFormat32bppARGB, px.data());
+                Bitmap out(w, h, PixelFormat32bppARGB);
+                Graphics g(&out); g.SetSmoothingMode(SmoothingModeAntiAlias);
+                g.DrawImage(&b, 0, 0, w, h);
+                REAL r = w * 0.2f, cx = w - r - 0.5f, cy = h - r - 0.5f;
+                SolidBrush ring(Color(255, 10, 13, 18)), dot(Color(255, 255, 196, 46));
+                g.FillEllipse(&ring, cx - r - 1, cy - r - 1, (r + 1) * 2, (r + 1) * 2);
+                g.FillEllipse(&dot, cx - r, cy - r, r * 2, r * 2);
+                out.GetHICON(&g_iconUpd);
+            }
+            DeleteObject(ii.hbmColor); DeleteObject(ii.hbmMask);
+        }
+    }
+    HICON want = g_updAvail && g_iconUpd ? g_iconUpd : g_iconSmall;
+    if (g_nid.hIcon != want) {
+        g_nid.hIcon = want;
+        g_nid.uFlags = NIF_ICON | NIF_TIP;
+        trayTipText(g_nid.szTip, 128);
+        Shell_NotifyIconW(NIM_MODIFY, &g_nid);
+        g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    }
+}
+static void updAvailSync() {  // после проверки/сигнала: флаги для оверлея, трея и меню
+    LONG a = (g_updState == UPD_AVAILABLE || g_updState == UPD_FAILED || g_updState == UPD_DOWNLOADING) && g_updVer[0] ? 1 : 0;
+    if (a) { wcsncpy(g_updAvailVer, g_updVer, 31); g_updAvailVer[31] = 0; }
+    InterlockedExchange(&g_updAvail, a);
+    trayIconSync();
+    if (g_hwnd) InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+static void utClose(bool remind) {
+    if (!g_ut || g_utCloseT) return;
+    g_utCloseT = GetTickCount64();
+    if (remind) g_utRemindAt = GetTickCount64() + 3 * 3600000ULL;
+}
+static void utPaint(HWND w, Graphics& g) {
+    const Pal& P = pal();
+    REAL k = g_utK, W = UT_W * k, H = UT_H * k;
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+    SolidBrush bg(Color(255, 15, 19, 27)); g.FillRectangle(&bg, 0.0f, 0.0f, W, H);
+    {   // мягкое золотое сияние слева сверху
+        GraphicsPath gp; gp.AddEllipse(-W * 0.3f, -H * 0.9f, W * 0.9f, H * 1.6f);
+        PathGradientBrush pg(&gp); Color c0(38, 233, 185, 73), c1(0, 233, 185, 73); int n = 1;
+        pg.SetCenterColor(c0); pg.SetSurroundColors(&c1, &n); g.FillPath(&pg, &gp);
+    }
+    Pen bp(Color(90, 233, 185, 73), 1.0f); g.DrawRectangle(&bp, 0.5f, 0.5f, W - 1, H - 1);
+    { SolidBrush gb(Color(255, 255, 196, 46)); g.FillRectangle(&gb, 0.0f, 0.0f, 3.5f * k, H); }
+    if (g_logo) g.DrawImage(g_logo, RectF(18 * k, 18 * k, 40 * k, 40 * k), 0, 0, (REAL)LOGO_SRC, (REAL)LOGO_SRC, UnitPixel);
+    Font ft(g_ffSemi, 14.5f * k, g_semiStyle, UnitPixel), fs(g_ffUI, 12 * k, FontStyleRegular, UnitPixel), fb(g_ffSemi, 12.5f * k, g_semiStyle, UnitPixel);
+    wchar_t t[96]; swprintf(t, 96, T(L"Вышла версия Lockstep %ls"), g_updAvailVer);
+    drawTextIn(g, t, &ft, Color(255, 236, 240, 247), RectF(70 * k, 16 * k, W - 86 * k, 22 * k), 0);
+    {   // описание в две строки
+        StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisWord);
+        SolidBrush tb(Color(255, 141, 151, 168));
+        g.DrawString(T(L"Обновление займёт меньше минуты, программа перезапустится сама."), -1, &fs, RectF(70 * k, 40 * k, W - 86 * k, 34 * k), &sf, &tb);
+    }
+    g_utBtn[0] = RectF(W - 16 * k - 124 * k, H - 16 * k - 32 * k, 124 * k, 32 * k);
+    g_utBtn[1] = RectF(g_utBtn[0].X - 8 * k - 92 * k, g_utBtn[0].Y, 92 * k, 32 * k);
+    Color c0 = goldBtn(g, g_utBtn[0], 9 * k, 1, g_utHot == 0 ? 1.0f : 0.0f);
+    drawTextIn(g, T(L"Обновить"), &fb, c0, g_utBtn[0], 1);
+    Color c1 = goldBtn(g, g_utBtn[1], 9 * k, 0, g_utHot == 1 ? 1.0f : 0.0f);
+    drawTextIn(g, T(L"Позже"), &fb, c1, g_utBtn[1], 1);
+}
+static LRESULT CALLBACK utProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps); RECT rc; GetClientRect(w, &rc);
+        HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
+        { Graphics g(mdc); utPaint(w, g); }
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY); SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc); EndPaint(w, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND: return 1;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_TIMER: {  // въезд справа с проявлением, выезд обратно; сам закрывается через 15 с, если не навели
+        ULONGLONG now = GetTickCount64();
+        RECT wa; HMONITOR mon = MonitorFromWindow(g_hwnd ? g_hwnd : w, MONITOR_DEFAULTTOPRIMARY);
+        MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(mon, &mi); wa = mi.rcWork;
+        int ww = (int)(UT_W * g_utK), hh = (int)(UT_H * g_utK);
+        double t = g_utCloseT ? 1.0 - min(1.0, (now - g_utCloseT) / 220.0) : min(1.0, (now - g_utT0) / 320.0);
+        double e = 1 - pow(1 - t, 3);
+        int x = wa.right - ww - (int)(16 * g_utK) + (int)((1 - e) * 46 * g_utK), y = wa.bottom - hh - (int)(16 * g_utK);
+        SetWindowPos(w, HWND_TOPMOST, x, y, ww, hh, SWP_NOACTIVATE);
+        SetLayeredWindowAttributes(w, 0, (BYTE)(250 * e), LWA_ALPHA);
+        if (g_utCloseT && t <= 0) { DestroyWindow(w); return 0; }
+        POINT cp; GetCursorPos(&cp); RECT wr; GetWindowRect(w, &wr);
+        if (PtInRect(&wr, cp)) g_utT0 = max(g_utT0, now - 15000 + 4000);  // навели - не закрывать, пока смотрят
+        else if (!g_utCloseT && now - g_utT0 > 15000) utClose(true);
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        int h = g_utBtn[0].Contains(x, y) ? 0 : g_utBtn[1].Contains(x, y) ? 1 : -1;
+        if (h != g_utHot) { g_utHot = h; InvalidateRect(w, nullptr, FALSE); }
+        SetCursor(LoadCursorW(nullptr, h >= 0 ? IDC_HAND : IDC_ARROW));
+        TRACKMOUSEEVENT tm = {sizeof(tm), TME_LEAVE, w, 0}; TrackMouseEvent(&tm);
+        return 0;
+    }
+    case WM_SETCURSOR: return TRUE;
+    case WM_MOUSELEAVE: g_utHot = -1; InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_LBUTTONUP:
+        if (g_utHot == 0) { utClose(false); updStart(); }
+        else if (g_utHot == 1) utClose(true);
+        return 0;
+    case WM_DESTROY: g_ut = nullptr; g_utCloseT = 0; g_utHot = -1; return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static void utShow() {
+    if (g_ut) return;
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSEXW wc = {}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = utProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.style = CS_DROPSHADOW; wc.lpszClassName = L"LockstepUpdate_horr1zzon"; RegisterClassExW(&wc); reg = true;
+    }
+    HDC sdc = GetDC(nullptr); g_utK = GetDeviceCaps(sdc, LOGPIXELSY) / 96.0f; ReleaseDC(nullptr, sdc);
+    g_ut = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"LockstepUpdate_horr1zzon", L"Lockstep", WS_POPUP,
+                           0, 0, (int)(UT_W * g_utK), (int)(UT_H * g_utK), nullptr, nullptr, g_inst, nullptr);
+    if (!g_ut) return;
+    int corner = 2; DwmSetWindowAttribute(g_ut, 33, &corner, sizeof(corner));
+    SetLayeredWindowAttributes(g_ut, 0, 0, LWA_ALPHA);
+    g_utT0 = GetTickCount64(); g_utCloseT = 0;
+    SetTimer(g_ut, 1, 15, nullptr);
+    ShowWindow(g_ut, SW_SHOWNOACTIVATE);
+}
 // уведомление у часов о новой версии: только когда человек не в рейде (в меню игры, в Сперанце или игра не запущена)
 static void updMaybeNotify() {
     if (!g_updPending || g_updNotified) return;
@@ -487,14 +647,8 @@ static void updMaybeNotify() {
     last = GetTickCount64();
     g_updPending = false;
     g_updNotified = true;
-    g_balloonKind = 1;
-    NOTIFYICONDATAW n = g_nid;
-    n.uFlags = NIF_INFO;
-    n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
-    n.hBalloonIcon = g_iconSmall;
-    swprintf(n.szInfoTitle, 64, T(L"Вышла новая версия Lockstep %ls"), g_updVer);
-    wcsncpy(n.szInfo, T(L"Нажмите, чтобы обновить. Программа перезапустится сама."), 255);
-    Shell_NotifyIconW(NIM_MODIFY, &n);
+    updAvailSync();
+    utShow();  // своё окно справа внизу: уведомления Windows скрыты, пока игра на весь экран
     logLine(L"обновления: уведомление о версии %ls", g_updVer);
 }
 
@@ -509,6 +663,14 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     switch (msg) {
     case WM_TIMER: {
+        if (wp == TIMER_FRAME) {
+            bool inRaidNow = g_gameOn && !g_inMenu && g_raidHash[0];
+            LONG ov = g_updAvail && !inRaidNow ? 1 : 0;
+            if (ov != g_updOverlay) { InterlockedExchange(&g_updOverlay, ov); InvalidateRect(hwnd, nullptr, FALSE); }
+            if (g_utRemindAt && GetTickCount64() >= g_utRemindAt && (g_updState == UPD_AVAILABLE || g_updState == UPD_FAILED)) {
+                g_utRemindAt = 0; g_updNotified = false; g_updPending = true;
+            }
+        }
         if (wp == TIMER_FRAME && g_updPending) updMaybeNotify();
         if (wp == TIMER_FRAME && GetTickCount64() - g_btnAnimAt < 80) {  // идет анимация кнопок - перерисовать окна программы
             EnumThreadWindows(GetCurrentThreadId(), [](HWND w, LPARAM) -> BOOL {
@@ -782,7 +944,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (LOWORD(lp) == NIN_BALLOONUSERCLICK) {
             if (g_balloonKind == 1) {  // уведомление об обновлении: скачать и поставить (программа перезапустится сама)
                 g_balloonKind = 0;
-                if (g_updState == UPD_AVAILABLE || g_updState == UPD_FAILED) { flash(T(L"скачиваю обновление..."), 2500); updDownload(); }
+                updStart();
                 return 0;
             }
             showFriends();
@@ -799,6 +961,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             updDownload();
         }
         if (wp == 2 && g_updState == UPD_AVAILABLE && !g_updNotified) g_updPending = true;  // фоновая: уведомить, когда не в рейде
+        updAvailSync();
         updMaybeNotify();
         return 0;
     case WM_UPD_HB:  // сервер сообщил о новой версии - сразу (не ждем проверки раз в 20 минут)
@@ -807,6 +970,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             wcsncpy(g_updUrl, (const wchar_t*)lp, 1023);
             InterlockedExchange(&g_updState, UPD_AVAILABLE);
             g_updPending = true;
+            updAvailSync();
             updMaybeNotify();
             if (g_set) InvalidateRect(g_set, nullptr, FALSE);
         }

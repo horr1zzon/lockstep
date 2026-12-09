@@ -2,7 +2,9 @@
 // уведомления на кнопке друзей: заявки в друзья (позже - непрочитанные сообщения).
 // Число пишет friends/core.inc после сигнала; g_notifT0 - когда пришло новое (пульсация 4 с)
 static volatile LONG g_notifN = 0;
-static volatile LONG g_dmTotal = 0, g_dmInv = 0;  // чат с друзьями: всего непрочитанных и пропущенных приглашений в группу
+static volatile LONG g_dmTotal = 0, g_dmInv = 0;
+static volatile LONG g_updAvail = 0, g_updOverlay = 0;  // есть новая версия; показать на оверлее (вне рейда)
+static wchar_t g_updAvailVer[32];  // чат с друзьями: всего непрочитанных и пропущенных приглашений в группу
 static ULONGLONG g_notifT0 = 0;
 enum { WM_FR_NOTIFY = WM_APP + 41, WM_UPD_HB = WM_APP + 44 };
 static void drawNotifBadge(Graphics& g, const Pal& P, REAL cx, REAL cy, REAL gr) {
@@ -182,6 +184,13 @@ static void paintOverlay(Graphics& g) {
         g.DrawEllipse(&pen, gcx - gr, gcy - gr, gr * 2, gr * 2);
         Color gearC = g_look[E_GEAR].hasColor ? lookColor(E_GEAR) : P.text;
         drawIcon(g, 0xE713, L"⚙", oIcon, oFont[E_STATUS], gearC, RectF(gcx - gr, gcy - gr, gr * 2, gr * 2));
+        if (g_updOverlay) {  // новая версия: золотая точка на шестерёнке
+            REAL br = gr * 0.3f, bx = gcx + gr * 0.76f, by = gcy - gr * 0.76f;
+            fillCircle(g, Color(60, 233, 185, 73), bx, by, br * 1.8f);
+            fillCircle(g, Color(255, 10, 13, 18), bx, by, br + 1.5f);
+            fillCircle(g, Color(255, 255, 196, 46), bx, by, br);
+            fillCircle(g, Color(120, 255, 255, 255), bx - br * 0.3f, by - br * 0.3f, br * 0.35f);
+        }
         // кнопка списка друзей - слева от шестеренки, такой же круг
         REAL fcx = gcx - gr * 2 - X(5);
         g_frBtnRect = {(LONG)(fcx - gr - X(2)), (LONG)(gcy - gr - X(2)), (LONG)(fcx + gr + X(2)), (LONG)(gcy + gr + X(2))};
@@ -288,9 +297,14 @@ static void paintOverlay(Graphics& g) {
     Color sc;
     bool flashing = g_flash[0] && GetTickCount64() < g_flashUntil;
     bool healthy = g_synced && g_errMs <= 50;
+    bool updShow = g_updOverlay && !flashing;
     if (flashing) {
         wcscpy(st, g_flash);
         sc = P.accent;
+    } else if (updShow) {  // вышла новая версия - золотом, пока не обновились (в рейде не показываем)
+        swprintf(st, 128, T(L"Доступна %ls"), g_updAvailVer);
+        sc = Color(255, 233, 185, 73);
+        healthy = false;
     } else if (healthy) {
         swprintf(st, 128, T(L"±%ld мс"), (long)g_errMs);
         sc = g_look[E_STATUS].hasColor ? lookColor(E_STATUS) : P.go;

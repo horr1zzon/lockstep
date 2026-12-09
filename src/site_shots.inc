@@ -212,6 +212,16 @@ static void shotWnd(HWND w, const wchar_t* name) {
     wchar_t b[64]; shotName(b, name); { Bitmap bb(hb, nullptr); shotSave(bb, b); }
     DeleteObject(hb); DeleteDC(mdc); ReleaseDC(nullptr, sdc);
 }
+// новая версия: точка на шестерёнке, строка «Доступна X», своё всплывающее окно
+static void shotUpd() {
+    for (int l = 0; l < 3; l++) {
+        g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout();
+        g_updState = UPD_AVAILABLE; wcscpy(g_updVer, L"2.7.6"); updAvailSync(); g_updOverlay = 1;
+        shotClock(25.3); wchar_t b[64]; shotName(b, L"upd_overlay"); shotOverlay(b);
+        utShow(); shotPump(700);
+        if (g_ut) { KillTimer(g_ut, 1); shotWnd(g_ut, L"upd_toast"); DestroyWindow(g_ut); shotPump(100); }
+    }
+}
 // окно друзей (низ), окно группы с панелью приглашения, чат с карточками приглашений
 static void shotUi() {
     g_shotSfx = L"_ru"; g_lang = cfg.lang = 0;
@@ -302,6 +312,7 @@ static void siteShots() {
     }
     char c[32]; snprintf(c, 32, "\"cols\":%d}", cols); meta += c;
     { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\ov_meta.json", g_shotDir); FILE* f = _wfopen(p, L"wb"); fwrite(meta.data(), 1, meta.size(), f); fclose(f); }
+    if (wcsstr(GetCommandLineW(), L"--upd-only")) { shotUpd(); return; }
     if (wcsstr(GetCommandLineW(), L"--ui-only")) { shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--dm-only")) { for (int l = 0; l < 3; l++) { g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout(); shotDm(); } return; }
     for (int l = 0; l < 3; l++) shotLang(l);

@@ -264,11 +264,13 @@ static void dwPaint(HWND w, Graphics& g) {
             auto& m = msgs[it.mi];
             RectF c(view.X + FS(2), y + FS(6), min(view.Width - FS(4), FS(320)), h - FS(12));
             fillRound(g, withA(FR_GOLD, P.dark ? 22 : 26), c, FS(12));
-            strokeRound(g, withA(FR_GOLD, 150), 1.0f, c, FS(12));
-            {   // слева - тонкая золотая полоса
-                RectF s(c.X, c.Y + FS(10), FS(3), c.Height - FS(20));
-                fillRound(g, FR_GOLD, s, FS(1.5f));
+            {   // слева - золотая полоса во всю высоту, по скруглению карточки, внутри обводки
+                GraphicsPath cp; roundPath(cp, c.X + 0.5f, c.Y + 0.5f, c.Width - 1, c.Height - 1, FS(12) - 0.5f);
+                Region old; g.GetClip(&old); g.SetClip(&cp, CombineModeIntersect);
+                SolidBrush sb(FR_GOLD); g.FillRectangle(&sb, c.X, c.Y, FS(3.5f), c.Height);
+                g.SetClip(&old);
             }
+            strokeRound(g, withA(FR_GOLD, 150), 1.0f, c, FS(12));
             drawTextIn(g, T(L"Приглашение в группу"), &ft, withA(FR_GOLD, 230), RectF(c.X + FS(16), c.Y + FS(10), c.Width - FS(30), FS(16)), 0);
             drawTextFit(g, (L"«" + m.gn + L"»").c_str(), &fg, P.text, RectF(c.X + FS(16), c.Y + FS(27), c.Width - FS(30), FS(22)), 0);
             wchar_t sub[200];
