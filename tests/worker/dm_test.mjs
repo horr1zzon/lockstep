@@ -62,3 +62,25 @@ const g2 = sq.prepare(`SELECT leader, (SELECT COUNT(*) FROM grp_mem m WHERE m.gi
 ok(g2 && g2.n === 2 && [H('bb'), H('cc')].includes(g2.leader), 'лидер не в сети: остались 2, лидер — один из них');
 const sys = sq.prepare(`SELECT txt FROM grp_msg WHERE sys = 1 ORDER BY id DESC LIMIT 2`).all().map(x => x.txt);
 ok(sys.some(t => t.includes('не в сети больше 20 минут')) && sys.some(t => t.startsWith('Лидер теперь')), 'системные сообщения: ' + sys.join(' | '));
+
+// приглашение живёт 5 минут; не ответил - карточка в чате (устарела); отмена
+sq.prepare(`UPDATE acc SET seen = ? WHERE id IN (?, ?, ?)`).run(Date.now(), H('aa'), H('bb'), H('cc'));
+await GG('bb', { a: 'leave' }); await GG('cc', { a: 'leave' }); await GG('aa', { a: 'leave' });
+await GG('aa', { a: 'create', name: 'Пять' });
+r = await GG('aa', { a: 'invite', to: H('dd') }); ok(r.ok && !r.raid, 'приглашение Lira (обычное)');
+hb = await HBX('dd'); ok(hb.ginv && hb.ginv[0].exp - hb.ginv[0].now > 290000, 'окно живёт 5 минут: ' + Math.round((hb.ginv[0].exp - hb.ginv[0].now) / 1000) + ' с');
+hb = await HBX('aa'); ok(hb.grp.pinv && hb.grp.pinv.includes(H('dd')), 'лидер видит, что приглашение отправлено');
+r = await GG('aa', { a: 'uninvite', to: H('dd') }); hb = await HBX('dd'); ok(!hb.ginv, 'отменено: окна у друга больше нет');
+hb = await HBX('aa'); ok(!(hb.grp.pinv || []).length, 'плюсик снова активен');
+sq.prepare(`UPDATE grp_inv SET at = at - 6000`).run();
+r = await GG('aa', { a: 'invite', to: H('dd') });
+sq.prepare(`UPDATE grp_inv SET exp = ?, at = ? WHERE to_acc = ?`).run(Date.now() - 1, Date.now() - 301000, H("dd"));
+hb = await HBX('dd'); ok(!hb.ginv && hb.dmu && hb.dmu.some(x => x.p === H('aa') && x.i === 1), 'не ответил за 5 минут - приглашение в чате');
+r = await D('dd', { a: 'hist', peer: H('aa') }); const om = r[1].msgs.find(m => m.k === 1); ok(om && om.g === 4, 'карточка устарела');
+r = await D('dd', { a: 'join', id: om.id }); ok(r[0] === 410 && r[1].err === 'Приглашение устарело', 'вступить нельзя: ' + r[1].err);
+// в рейде - в чат сразу, отмена делает карточку отозванной
+await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Bearer ' + tok.bb, 'content-type': 'application/json' }, body: JSON.stringify({ game: 1, loc: 2, v: '2.7.6', gf: 1, ig: 1, dmv: 1 }) }), env);
+r = await GG('aa', { a: 'invite', to: H('bb') }); ok(r.raid === 1, 'vxn в рейде: в чат');
+r = await GG('aa', { a: 'uninvite', to: H('bb') });
+r = await D('bb', { a: 'hist', peer: H('aa') }); const rv = r[1].msgs.filter(m => m.k === 1).pop(); ok(rv.g === 5, 'отменённое в рейде - «отозвано»');
+r = await D('bb', { a: 'join', id: rv.id }); ok(r[0] === 410 && r[1].err === 'Приглашение отозвано', 'вступить нельзя: ' + r[1].err);
