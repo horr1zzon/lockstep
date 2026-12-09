@@ -498,7 +498,31 @@ static void hwCollect() {
     int bias = -(int)tzi.Bias - (tzr == TIME_ZONE_ID_DAYLIGHT ? (int)tzi.DaylightBias : 0);  // минуты к UTC
     wchar_t tz[16];
     swprintf(tz, 16, L"UTC%+d%ls", bias / 60, bias % 60 ? (abs(bias % 60) == 30 ? L":30" : L":45") : L"");
-    g_hwJson = ",\"cpu\":\"" + u8(cpu) + "\",\"gpu\":\"" + u8(gpu) + "\",\"ram\":" + std::to_string(ramGb) + ",\"os\":\"" + u8(os) +
+    // все мониторы: «2560x1440@165/125*» - разрешение, Гц, масштаб Windows в %, * основной; через «|», основной первым
+    std::wstring mons;
+    {
+        struct M { std::wstring s; bool prim; };
+        static std::vector<M> list; list.clear();
+        EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM) -> BOOL {
+            MONITORINFOEXW mi = {}; mi.cbSize = sizeof(mi);
+            if (!GetMonitorInfoW(hm, &mi)) return TRUE;
+            DEVMODEW d = {}; d.dmSize = sizeof(d);
+            int w = mi.rcMonitor.right - mi.rcMonitor.left, h = mi.rcMonitor.bottom - mi.rcMonitor.top, f = 0;
+            if (EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &d)) { w = d.dmPelsWidth; h = d.dmPelsHeight; f = d.dmDisplayFrequency; }
+            int sc = 0;
+            typedef HRESULT(WINAPI * GDFM)(HMONITOR, int, UINT*, UINT*);
+            static GDFM gd = (GDFM)GetProcAddress(LoadLibraryW(L"shcore.dll"), "GetDpiForMonitor");
+            UINT dx = 0, dy = 0;
+            if (gd && SUCCEEDED(gd(hm, 0, &dx, &dy)) && dx) sc = (int)(dx * 100 / 96);
+            bool pr = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+            wchar_t b[64]; swprintf(b, 64, L"%dx%d@%d/%d%ls", w, h, f, sc, pr ? L"*" : L"");
+            list.push_back({b, pr});
+            return list.size() < 8;
+        }, 0);
+        std::stable_sort(list.begin(), list.end(), [](const M& a, const M& b) { return a.prim && !b.prim; });
+        for (auto& m : list) { if (!mons.empty()) mons += L"|"; mons += m.s; }
+    }
+    g_hwJson = ",\"mons\":\"" + u8(mons.c_str()) + "\",\"cpu\":\"" + u8(cpu) + "\",\"gpu\":\"" + u8(gpu) + "\",\"ram\":" + std::to_string(ramGb) + ",\"os\":\"" + u8(os) +
                "\",\"res\":\"" + u8(res) + "\",\"hz\":" + std::to_string(hz) + ",\"mon\":" + std::to_string(GetSystemMetrics(SM_CMONITORS)) +
                ",\"sl\":\"" + u8(sl) + "\",\"tz\":\"" + u8(tz) + "\"";
 }

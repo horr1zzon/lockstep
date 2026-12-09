@@ -23,7 +23,7 @@ const FB_CATS = ["Предложение по улучшению", "Ошибка
 // Схема базы проверяется один раз на экземпляр воркера, а не на каждый запрос (лимиты бесплатного тарифа).
 const COLS = { device: "TEXT", cpu: "TEXT", gpu: "TEXT", ram: "INTEGER", os: "TEXT", res: "TEXT", hz: "INTEGER", mon: "INTEGER",
                sl: "TEXT", tz: "TEXT", ntp: "INTEGER", cfg: "TEXT", online_at: "INTEGER", stopped_at: "INTEGER",
-               ip: "TEXT", city: "TEXT", region: "TEXT", org: "TEXT", fp_u: "TEXT", fp_m: "TEXT", fp_v: "TEXT" };
+               ip: "TEXT", city: "TEXT", region: "TEXT", org: "TEXT", fp_u: "TEXT", fp_m: "TEXT", fp_v: "TEXT", mons: "TEXT" };
 const FB_COLS = { status: "INTEGER DEFAULT 0", fav: "INTEGER DEFAULT 0", deleted_at: "INTEGER", note: "TEXT", contact: "TEXT" };
 let schemaReady = false;
 async function ensureSchema(db) {
@@ -96,7 +96,7 @@ async function handleEvent(req, env) {
   const txt = (x, n = 96) => String(x || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, n) || null;
   const int = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi ? x : null;
   const hw = { cpu: txt(b.cpu), gpu: txt(b.gpu), ram: int(b.ram, 1, 4096), os: txt(b.os, 40), res: txt(b.res, 20),
-               hz: int(b.hz, 1, 1000), mon: int(b.mon, 0, 16), sl: txt(b.sl, 16), tz: txt(b.tz, 12), ntp: int(b.ntp, -1, 100000) };
+               hz: int(b.hz, 1, 1000), mon: int(b.mon, 0, 16), mons: /^[0-9x@\/*|]{5,200}$/.test(String(b.mons || "")) ? String(b.mons) : null, sl: txt(b.sl, 16), tz: txt(b.tz, 12), ntp: int(b.ntp, -1, 100000) };
   let cfg = null;
   if (b.set && typeof b.set === "object") {
     const o = {};
@@ -134,6 +134,7 @@ async function handleEvent(req, env) {
       .bind(id, now, v, l, country, ev === "start" ? 1 : 0, name, nick, dev,
             hw.cpu, hw.gpu, hw.ram, hw.os, hw.res, hw.hz, hw.mon, hw.sl, hw.tz, hw.ntp, cfg,
             net.ip, net.city, net.region, net.org, fp.u, fp.m, fp.v));
+    if (hw.mons) st.push(db.prepare(`UPDATE installs SET mons = ?1 WHERE id = ?2`).bind(hw.mons, id));
     if (net.ip) st.push(db.prepare(`INSERT INTO ips (uid, ip, first, last, country, city, org, n) VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, 1)
         ON CONFLICT(uid, ip) DO UPDATE SET last = ?3, n = n + 1, country = ?4, city = ?5, org = ?6`)
       .bind(uid, net.ip, now, country, net.city, net.org));
@@ -194,7 +195,7 @@ function groupUsers(rows, now) {
     if ((r.last_seen || 0) >= u.last) {  // имя, версия, страна - из самой свежей установки
       u.last = r.last_seen || 0;
       u.nick = r.nick; u.name = r.name; u.version = r.version; u.country = r.country; u.lang = r.lang;
-      for (const f of ["cpu", "gpu", "ram", "os", "res", "hz", "mon", "sl", "tz", "ntp", "ip", "city", "region", "org", "fp_u", "fp_m", "fp_v"]) if (r[f] != null) u[f] = r[f];
+      for (const f of ["cpu", "gpu", "ram", "os", "res", "hz", "mon", "mons", "sl", "tz", "ntp", "ip", "city", "region", "org", "fp_u", "fp_m", "fp_v"]) if (r[f] != null) u[f] = r[f];
       if (r.cfg) { try { u.cfg = JSON.parse(r.cfg); } catch (e) { /* */ } }
     }
   }
@@ -965,6 +966,14 @@ function bulkBar(kind) {
   return `<div class="bulk b0" id="bulk"><b id="bn">Выбрано: 0</b><span class="hint" id="bh">отметь пользователей галочками</span>
 <span class="rt">${b}<button class="btn a" onclick="csvOut(this)">⤓ CSV</button></span></div>`;
 }
+// мониторы из программы (2.8+): «2560x1440@165/125*|1920x1080@60/100» -> строки «2560×1440, 165 Гц, масштаб 125%, основной»
+function monsHtml(s) {
+  return String(s).split("|").map((m, i, a) => {
+    const x = m.match(/^(\d+)x(\d+)@(\d+)\/(\d+)(\*?)$/);
+    if (!x) return esc(m);
+    return (a.length > 1 ? (i + 1) + ". " : "") + `${x[1]}×${x[2]}${+x[3] ? ", " + x[3] + " Гц" : ""}${+x[4] ? ", масштаб " + x[4] + "%" : ""}${x[5] && a.length > 1 ? ", основной" : ""}`;
+  }).join("<br>");
+}
 function usersTable(list, ctx, opt = {}) {
   const { k, now, R } = ctx, PII = !ctx.adm || ctx.adm.perms.has("pii"), HW = !ctx.adm || ctx.adm.perms.has("hw");
   const flags = u => [u.state, u.active ? "inst" : "", u.noNick ? "nonick" : "nick", u.sandbox ? "vm" : "real", u.banned ? "ban" : "", u.st.v >= 5 ? "game" : "", u.st.v === 6 ? "raid" : "", u.isOld ? "old" : ""].filter(Boolean).join(" ");
@@ -1196,7 +1205,7 @@ ${PII ? `<span>ID ПК</span><span class="s" style="cursor:pointer" title="На�
 <span>Версия</span><span>${vchip(u.version, R)}</span>
 <span>Страна / язык</span><span>${esc([u.country, PII ? u.city : ""].filter(Boolean).join(", ") || "-")} · ${lang}</span>
 ${a && PII ? `<span>Steam</span><span>${lnk(L("steam"))}</span><span>Discord</span><span>${lnk(L("discord"))}</span>${links.filter(l => !["steam", "discord"].includes(l.p)).map(l => `<span>${esc(A_NAMES[l.p] || l.p)}</span><span>${lnk(l)}</span>`).join("")}` : ""}
-${HW ? `<span>Экран</span><span>${esc(u.res || "-")}${u.hz ? ", " + u.hz + " Гц" : ""}${u.mon > 1 ? ", мониторов: " + u.mon : ""}</span>` : ""}
+${HW ? (u.mons ? `<span>${u.mons.split("|").length > 1 ? "Мониторы" : "Монитор"}</span><span>${monsHtml(u.mons)}</span>` : `<span>Экран</span><span>${esc(u.res || "-")}${u.hz ? ", " + u.hz + " Гц" : ""}${u.mon > 1 ? ", мониторов: " + u.mon : ""}</span>`) : ""}
 <span>Первый запуск</span><span>${fmt(u.first)}</span><span>Последний раз</span><span>${u.st.v >= 4 ? "сейчас" : fmt(u.last) + " · " + ago(u.last, now)}</span>
 <span>Установок / запусков</span><span>${u.installs.length} / ${u.starts}</span></div></div>`;
   const days = [];
@@ -3220,7 +3229,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 dl-name";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 mons";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
