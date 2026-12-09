@@ -1471,6 +1471,7 @@ static LONG WINAPI crashFilter(EXCEPTION_POINTERS* ep) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+#include "site_shots.inc"
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     SetUnhandledExceptionFilter(crashFilter);
     SetWindowsHookExW(WH_CBT, cbtProc, nullptr, GetCurrentThreadId());  // клик по заблокированному окну - тряска вместо звука
@@ -1656,6 +1657,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     applyStyle();
     ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
     startFade(1, GetTickCount64());  // мягкое появление
+#ifdef SITE_SHOTS
+    siteShots();
+    ExitProcess(0);
+#endif
 
     g_msgTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     g_step = L"значок в трее";

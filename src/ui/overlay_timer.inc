@@ -54,6 +54,9 @@ static void drawFriendsIcon(Graphics& g, REAL cx, REAL cy, REAL r, Color c) {
     person(cx - r * 0.22f, cy + r * 0.12f, r * 0.98f, c);
 }
 
+#ifdef SITE_SHOTS
+static bool g_shotBase = false;  // снимок фона для сайта: без цифр и заполнения полосы
+#endif
 static void paintOverlay(Graphics& g) {
     OvPal ovp;
     const Pal& P = pal();
@@ -243,17 +246,26 @@ static void paintOverlay(Graphics& g) {
     REAL total = g_digCell * 2 + gap + tenW;
     REAL x0 = (W - total) / 2;
     REAL baseline = X(80) + hy;
+#ifdef SITE_SHOTS
+    if (!g_shotBase) {
+#endif
     for (int i = 0; i < 2; ++i) {
         wchar_t ch[2] = {(wchar_t)(L'0' + (i == 0 ? sec / 10 : sec % 10)), 0};
         REAL cw = textW(g, ch, oFont[E_DIGITS]);
         drawTextBaseline(g, ch, oFont[E_DIGITS], secColor, x0 + i * g_digCell + (g_digCell - cw) / 2, baseline);
     }
     drawTextBaseline(g, sTen, oFont[E_TENTHS], lookColor(E_TENTHS), x0 + g_digCell * 2 + gap, baseline);
+#ifdef SITE_SHOTS
+    }
+#endif
 
     // полоса минуты с меткой секунды старта
     RectF track(X(20), X(88) + hy, W - X(40), X(4));
     fillRound(g, lookColor(E_TRACK), track, track.Height / 2);
     REAL fw = (REAL)(track.Width * (m / 60.0));
+#ifdef SITE_SHOTS
+    if (g_shotBase) fw = 0;
+#endif
     if (fw > 0.5f) {
         RectF fill(track.X, track.Y, max(fw, track.Height), track.Height);
         Color fc = animColor(g_animBar, d <= 5 ? secColor : lookColor(E_BAR), nowT);

@@ -6,6 +6,9 @@ struct GHit { RectF r; int act; std::wstring arg; };
 static ID2D1Factory* g_d2f;
 static IDWriteFactory* g_dwf;
 static ID2D1DCRenderTarget* g_dcrt;
+#ifdef SITE_SHOTS
+static void shotLog(const char*);
+#endif
 static HDC g_dwDC;  // буфер окна, которое сейчас рисуется
 static RECT g_dwRc;
 static bool dwInit() {
@@ -48,11 +51,59 @@ static REAL dwWidth(const std::wstring& t, REAL px, bool bold = false) {
 static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, const Color& c, bool wrap, int align = 0, bool bold = false,
                    const RectF* clip = nullptr, int valign = 0) {
     if (!g_dwDC || t.empty()) return;
+#ifdef SITE_SHOTS
+    {   // Wine без цветных смайликов: смайлик - готовой картинкой
+        UINT cp = t[0];
+        if (t.size() >= 2 && IS_HIGH_SURROGATE(t[0])) cp = 0x10000 + ((t[0] - 0xD800) << 10) + (t[1] - 0xDC00);
+        size_t n = cp >= 0x10000 ? 2 : 1;
+        if (t.size() > n && t[n] == 0xFE0F) ++n;
+        if ((cp >= 0x1F000 || (cp >= 0x2600 && cp < 0x27C0)) && n == t.size()) {
+            wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); *wcsrchr(p, L'\\') = 0;
+            wchar_t f[MAX_PATH]; swprintf(f, MAX_PATH, L"%ls\\emoji\\%x.png", p, cp);
+            Bitmap im(f);
+            if (im.GetLastStatus() == Ok) {
+                REAL s = px * 1.15f, hh = s * im.GetHeight() / (REAL)im.GetWidth();
+                REAL x = align == 1 ? r.X + (r.Width - s) / 2 : align == 2 ? r.GetRight() - s : r.X;
+                REAL y = valign == 1 ? r.Y + (r.Height - hh) / 2 : r.Y + px * 0.12f;
+                g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+                g.DrawImage(&im, RectF(x, y, s, hh));
+                return;
+            }
+        }
+    }
+#endif
     IDWriteTextLayout* l = dwLayout(t, px, bold, r.Width, wrap, align);
     if (!l) return;
     g.Flush(FlushIntentionSync);
+#ifdef SITE_SHOTS
+    // Wine: DC-цель не берет то, что уже нарисовано в буфере, - рисуем в маленький прямоугольник текста и подкладываем его копию
+    RECT sub;
+    {
+        DWRITE_TEXT_METRICS mt; l->GetMetrics(&mt);
+        REAL yy = valign == 1 ? r.Y + (r.Height - mt.height) / 2 : r.Y;
+        REAL x0 = r.X - 4, y0 = yy - 4, x1 = r.X + max(r.Width, mt.widthIncludingTrailingWhitespace) + 8, y1 = yy + mt.height + 8;
+        if (clip) { x0 = max(x0, clip->X); y0 = max(y0, clip->Y); x1 = min(x1, clip->GetRight()); y1 = min(y1, clip->GetBottom()); }
+        sub = {max((LONG)g_dwRc.left, (LONG)floor(x0)), max((LONG)g_dwRc.top, (LONG)floor(y0)), min((LONG)g_dwRc.right, (LONG)ceil(x1)), min((LONG)g_dwRc.bottom, (LONG)ceil(y1))};
+    }
+    if (sub.right <= sub.left || sub.bottom <= sub.top) { l->Release(); return; }
+    if (SUCCEEDED(g_dcrt->BindDC(g_dwDC, &sub))) {
+        g_dcrt->BeginDraw();
+        {
+            int bw = sub.right - sub.left, bh = sub.bottom - sub.top;
+            BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = bw; bi.bmiHeader.biHeight = -bh;
+            bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+            void* bits = nullptr; HDC md = CreateCompatibleDC(g_dwDC); HBITMAP hb = CreateDIBSection(g_dwDC, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+            HGDIOBJ o = SelectObject(md, hb); BitBlt(md, 0, 0, bw, bh, g_dwDC, sub.left, sub.top, SRCCOPY); GdiFlush();
+            ID2D1Bitmap* bmp = nullptr;
+            g_dcrt->CreateBitmap(D2D1::SizeU(bw, bh), bits, bw * 4, D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &bmp);
+            if (bmp) { g_dcrt->DrawBitmap(bmp, D2D1::RectF(0, 0, (float)bw, (float)bh), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR); bmp->Release(); }
+            SelectObject(md, o); DeleteObject(hb); DeleteDC(md);
+            g_dcrt->SetTransform(D2D1::Matrix3x2F::Translation(-(float)(sub.left - g_dwRc.left), -(float)(sub.top - g_dwRc.top)));
+        }
+#else
     if (SUCCEEDED(g_dcrt->BindDC(g_dwDC, &g_dwRc))) {
         g_dcrt->BeginDraw();
+#endif
         if (clip) g_dcrt->PushAxisAlignedClip(D2D1::RectF(clip->X, clip->Y, clip->GetRight(), clip->GetBottom()), D2D1_ANTIALIAS_MODE_ALIASED);
         ID2D1SolidColorBrush* br = nullptr;
         g_dcrt->CreateSolidColorBrush(D2D1::ColorF(c.GetR() / 255.0f, c.GetG() / 255.0f, c.GetB() / 255.0f, c.GetA() / 255.0f), &br);
@@ -61,6 +112,9 @@ static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, 
         if (br) g_dcrt->DrawTextLayout(D2D1::Point2F(r.X, y), l, br, (D2D1_DRAW_TEXT_OPTIONS)4 /* ENABLE_COLOR_FONT */);
         if (br) br->Release();
         if (clip) g_dcrt->PopAxisAlignedClip();
+#ifdef SITE_SHOTS
+        g_dcrt->SetTransform(D2D1::Matrix3x2F::Identity());
+#endif
         if (g_dcrt->EndDraw() == D2DERR_RECREATE_TARGET) { g_dcrt->Release(); g_dcrt = nullptr; }
     }
     l->Release();

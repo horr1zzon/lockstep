@@ -1,0 +1,189 @@
+// Снимки для сайта: сборка с -DSITE_SHOTS, запуск "Lockstep.exe --nosplash" - рисует настоящими функциями
+// программы оверлей, панель друзей, отсчёт и окно группы с примерными данными и сохраняет PNG в папку shots рядом с exe.
+#ifdef SITE_SHOTS
+static wchar_t g_shotDir[MAX_PATH];
+static bool shotClsid(CLSID* c) {
+    UINT n = 0, s = 0;
+    GetImageEncodersSize(&n, &s);
+    std::vector<BYTE> b(s);
+    auto* p = (ImageCodecInfo*)b.data();
+    GetImageEncoders(n, s, p);
+    for (UINT i = 0; i < n; i++) if (!wcscmp(p[i].MimeType, L"image/png")) { *c = p[i].Clsid; return true; }
+    return false;
+}
+static void shotSave(Bitmap& b, const wchar_t* name) {
+    CLSID c; shotClsid(&c);
+    wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\%ls.png", g_shotDir, name);
+    b.Save(p, &c, nullptr);
+}
+static void shotClock(double sec) {  // часы программы: нужная секунда минуты
+    double now = sysNow();
+    EnterCriticalSection(&g_cs);
+    g_anchorTrue = floor(now / 60) * 60 + 60 + sec;
+    g_anchorPerf = perfNow();
+    LeaveCriticalSection(&g_cs);
+}
+static void shotOverlay(const wchar_t* name, int frames = 2) {
+    Bitmap bmp(W, H, PixelFormat32bppPARGB);
+    for (int i = 0; i < frames; i++) {  // второй кадр - после плавной смены цвета
+        Graphics g(&bmp);
+        paintOverlay(g);
+        if (i + 1 < frames) Sleep(700);
+    }
+    shotSave(bmp, name);
+}
+static void shotHide(int e, bool hide) {
+    static Look saved[E_COUNT];
+    if (hide) { saved[e] = g_look[e]; Color c = lookColor(e); g_look[e].hasColor = 1; g_look[e].color = Color(0, c.GetR(), c.GetG(), c.GetB()).GetValue(); }
+    else g_look[e] = saved[e];
+}
+static std::string shotJ(const wchar_t* k, double v) { char b[64]; snprintf(b, 64, "\"%ls\":%.3f,", k, v); return b; }
+static JV shotJson(const std::wstring& s) { JV v; size_t i = 0; jParse(s, i, v); return v; }
+static std::wstring shotId(int n) { wchar_t b[40]; swprintf(b, 40, L"%032d", n); return b; }
+
+static const wchar_t* g_shotSfx = L"";
+static void shotLog(const char* m) { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\log.txt", g_shotDir); FILE* f = _wfopen(p, L"ab"); if (f) { fprintf(f, "%s\n", m); fclose(f); } }
+static void shotName(wchar_t* b, const wchar_t* n) { swprintf(b, 64, L"%ls%ls", n, g_shotSfx); }
+static void shotOv(const wchar_t* n, double sec) {  // кадр таймера: часы ставим с запасом на плавную смену цвета
+    shotClock(sec - 1.5);
+    wchar_t b[64]; shotName(b, n);
+    Bitmap bmp(W, H, PixelFormat32bppPARGB);
+    for (int i = 0; i < 2; i++) { Graphics g(&bmp); g.Clear(Color(0, 0, 0, 0)); paintOverlay(g); if (!i) Sleep(1500); }
+    shotSave(bmp, b);
+}
+static void shotLang(int lang) {
+    static const wchar_t* sfx[] = {L"_ru", L"_en", L"_de"};
+    g_shotSfx = sfx[lang];
+    g_lang = cfg.lang = lang;
+    makeOverlayFonts(); layout();
+    wchar_t b[64];
+    // фон таймера без цифр и заполнения полосы: секунда 0.0 (полоса пустая), цифры прозрачные; старт :00 и :30
+    g_shotBase = true;
+    for (int tg : {0, 30}) { cfg.target = tg; shotOv(tg ? L"ov_base30" : L"ov_base00", 12.5); }
+    g_shotBase = false;
+    if (wcsstr(GetCommandLineW(), L"--base-only")) return;
+    cfg.target = 30;
+    shotOv(L"ov_full_21", 21.6); shotOv(L"ov_full_27", 27.4); shotOv(L"ov_full_30", 30.3);
+    {   // свой вид
+        Look sv[E_COUNT]; memcpy(sv, g_look, sizeof(sv));
+        auto setc = [](int e, ARGB c) { g_look[e].hasColor = 1; g_look[e].color = c; };
+        setc(E_DIGITS, 0xFFF3C969); setc(E_BAR, 0xFFE0A83A); setc(E_TENTHS, 0xFFB89A5A); setc(E_BG, 0xF0181208); setc(E_TITLE, 0xFFF3E3B8);
+        ++g_lookGen; makeOverlayFonts(); layout();
+        shotOv(L"ov_style_gold", 14.2);
+        memcpy(g_look, sv, sizeof(sv));
+        setc(E_DIGITS, 0xFF7CF5E4); setc(E_BAR, 0xFF2FD3C0); setc(E_BG, 0xF0061A1C);
+        ++g_lookGen; makeOverlayFonts(); layout();
+        shotOv(L"ov_style_teal", 44.6);
+        memcpy(g_look, sv, sizeof(sv));
+        ++g_lookGen; makeOverlayFonts(); layout();
+    }
+    // друзья
+    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"Andrew\",\"st\":2,\"loc\":2,\"same\":1,\"rt\":14,\"hp\":78,\"ar\":64,\"an\":7,\"bd\":\"beta\"},"
+                      L"{\"id\":\"" + shotId(3) + L"\",\"nick\":\"kirill_k\",\"st\":2,\"loc\":2,\"rt\":6},"
+                      L"{\"id\":\"" + shotId(4) + L"\",\"nick\":\"Vlad\",\"st\":2,\"loc\":1},"
+                      L"{\"id\":\"" + shotId(6) + L"\",\"nick\":\"m1sha\",\"st\":1},"
+                      L"{\"id\":\"" + shotId(5) + L"\",\"nick\":\"Saltymoth\",\"st\":0,\"seen\":300}]";
+    std::vector<FrRow> rows;
+    parseRows(shotJson(fr), rows);
+    {
+        int w = 1120; REAL k = w / 280.0f;
+        ULONGLONG t0 = GetTickCount64();
+        while (GetTickCount64() - t0 < 9000) { ULONGLONG n = GetTickCount64(); grpLayoutUpdate(rows, n); for (auto& r : rows) vitUpdate(r, n); Sleep(16); }
+        int h = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
+        Bitmap bmp(w, h, PixelFormat32bppPARGB);
+        { Graphics g(&bmp); panelPaint(g, rows, (int)rows.size(), w, h, k, false); }
+        shotName(b, L"friends"); shotSave(bmp, b);
+    }
+    // группа
+    double ms = sysNow() * 1000.0;
+    auto mem = [&](int n, const wchar_t* nick, int rd, int ld, int me, int st, int loc) {
+        wchar_t q[300]; swprintf(q, 300, L"{\"id\":\"%ls\",\"nick\":\"%ls\",\"st\":%d,\"loc\":%d,\"rd\":%d,\"ld\":%d,\"me\":%d}", shotId(n).c_str(), nick, st, loc, rd, ld, me); return std::wstring(q); };
+    auto msg = [&](int id, int n, const wchar_t* nick, const wchar_t* txt, double ago, const std::wstring& react) {
+        wchar_t q[700]; swprintf(q, 700, L"{\"id\":%d,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"%ls\",\"txt\":\"%ls\"%ls}", id, ms - ago, shotId(n).c_str(), nick, txt, react.c_str()); return std::wstring(q); };
+    std::wstring r2 = L",\"react\":{\"\U0001F44D\":[\"" + shotId(1) + L"\",\"" + shotId(3) + L"\"]}";
+    static const wchar_t* TX[3][6] = {
+        {L"Вечерний рейд", L"Собираемся, через пару минут заходим", L"Я готов, жду в Сперанце", L"Пять минут, докупаю патроны", L"Как все будут готовы, ставлю отсчёт на 10", L"Иду"},
+        {L"Evening raid", L"Gathering up, we queue in a couple of minutes", L"Ready, waiting in Speranza", L"Five minutes, buying ammo", L"Once everyone is ready I'll set a 10 s countdown", L"Coming"},
+        {L"Abendraid", L"Wir sammeln uns, in ein paar Minuten geht's los", L"Bin bereit, warte in Speranza", L"Fünf Minuten, kaufe noch Munition", L"Wenn alle bereit sind, stelle ich 10 s Countdown ein", L"Komme"}};
+    wchar_t head[500];
+    swprintf(head, 500, L"{\"grp\":{\"id\":\"g%d\",\"ver\":1,\"name\":\"%ls\",\"lead\":\"%ls\",\"me\":\"%ls\",\"code\":\"K7M2QX\",\"inv\":1,\"chat\":1,\"ready\":1,\"max\":4,\"cd\":10,\"cdAt\":0,\"viewAt\":0,\"view\":0,\"rc\":0,\"now\":%.0f,",
+             lang + 1, TX[lang][0], shotId(1).c_str(), shotId(1).c_str(), ms);
+    std::wstring js = head;
+    js += L"\"mem\":[" + mem(1, L"horr1zzon", 1, 1, 1, 2, 1) + L"," + mem(2, L"Andrew", 1, 0, 0, 2, 1) + L"," + mem(3, L"kirill_k", 1, 0, 0, 2, 1) + L"," + mem(4, L"Vlad", 0, 0, 0, 1, 0) + L"],";
+    js += L"\"msgs\":[" + msg(1, 1, L"horr1zzon", TX[lang][1], 240000, L"") + L"," + msg(2, 2, L"Andrew", TX[lang][2], 180000, L"") + L"," +
+          msg(3, 3, L"kirill_k", TX[lang][3], 150000, r2) + L"," + msg(4, 1, L"horr1zzon", TX[lang][4], 60000, L"") + L"," + msg(5, 4, L"Vlad", TX[lang][5], 20000, L"") + L"]}}";
+    std::vector<std::wstring> notes; int nm = 0;
+    accLock(); grpParse(shotJson(js), notes, nm); accUnlock();
+    InterlockedExchange(&g_grpIn, 1);
+    g_cdShow = true;
+    auto cdShot = [&](const wchar_t* n, double left) {
+        shotClock(12.0);
+        accLock(); g_grp.cdAt = left < 0 ? 0 : clockNow() * 1000.0 - (10000 - left * 1000) + 1500; accUnlock();
+        shotOv(n, 13.5);
+    };
+    cdShot(L"ov_countdown", 7.6); cdShot(L"ov_countdown_warn", 3.4); cdShot(L"ov_countdown_idle", -1);
+    g_cdShow = false;
+    if (g_gw) { DestroyWindow(g_gw); g_gw = nullptr; }
+    SetCursorPos(2500, 1550);
+    shotLog("grpShow"); grpShow(); shotLog("shown");
+    ULONGLONG t0 = GetTickCount64();
+    MSG m;
+    while (GetTickCount64() - t0 < 2500) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(15); }
+    shotLog("pumped");
+    if (g_gw) {
+        SetWindowPos(g_gw, HWND_TOP, 40, 40, 0, 0, SWP_NOSIZE);
+        InvalidateRect(g_gw, nullptr, TRUE); UpdateWindow(g_gw);
+        t0 = GetTickCount64();
+        while (GetTickCount64() - t0 < 600) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(15); }
+        RECT wr; GetWindowRect(g_gw, &wr);
+        int w = wr.right - wr.left, h = wr.bottom - wr.top;
+        HDC sdc = GetDC(nullptr), mdc = CreateCompatibleDC(sdc);
+        HBITMAP hb = CreateCompatibleBitmap(sdc, w, h);
+        HGDIOBJ o = SelectObject(mdc, hb);
+        BitBlt(mdc, 0, 0, w, h, sdc, wr.left, wr.top, SRCCOPY);
+        SelectObject(mdc, o);
+        { Bitmap bb(hb, nullptr); shotName(b, L"group"); shotSave(bb, b); }
+        DeleteObject(hb); DeleteDC(mdc); ReleaseDC(nullptr, sdc);
+    }
+}
+
+static void siteShots() {
+    GetModuleFileNameW(nullptr, g_shotDir, MAX_PATH);
+    *wcsrchr(g_shotDir, L'\\') = 0;
+    wcscat(g_shotDir, L"\\shots");
+    CreateDirectoryW(g_shotDir, nullptr);
+    cfg.locked = 1; g_hintIntro = false; cfg.theme = 0; cfg.opacity = 100; cfg.compact = 0;
+    InterlockedExchange(&g_synced, 1); InterlockedExchange(&g_errMs, 4);
+    cfg.scale = 400; makeOverlayFonts(); layout();
+    g_accNick = L"horr1zzon"; g_accId = shotId(1); g_accBd = L"beta";
+    std::string meta = "{";
+    meta += shotJ(L"W", W) + shotJ(L"H", H) + shotJ(L"cell", g_digCell) + shotJ(L"gap", X(3)) +
+            shotJ(L"base", X(80)) + shotJ(L"tx", X(20)) + shotJ(L"ty", X(88)) + shotJ(L"tw", W - X(40)) + shotJ(L"th", X(4)) + shotJ(L"k", X(1));
+    Bitmap t1(1, 1, PixelFormat32bppPARGB); Graphics gt(&t1);
+    meta += "\"tenW\":[";
+    int tw = 0;
+    for (int i = 0; i < 10; i++) { wchar_t q[4]; swprintf(q, 4, L".%d", i); REAL v = textW(gt, q, oFont[E_TENTHS]); tw = max(tw, (int)ceil(v)); char c[32]; snprintf(c, 32, "%s%.3f", i ? "," : "", v); meta += c; }
+    meta += "],";
+    auto col = [&](const char* k, int e) { Color c = lookColor(e); char q[64]; snprintf(q, 64, "\"%s\":[%d,%d,%d,%d],", k, c.GetR(), c.GetG(), c.GetB(), c.GetA()); meta += q; };
+    col("cDig", E_DIGITS); col("cWarn", E_WARN); col("cGo", E_GO); col("cTen", E_TENTHS); col("cBar", E_BAR); col("cTrack", E_TRACK);
+    int cols = max((int)ceil(g_digCell), tw) + 2;
+    {   // спрайты цифр: строки - обычный, жёлтый, зелёный; четвертая - десятые
+        Bitmap sp(cols * 10, H * 4, PixelFormat32bppPARGB);
+        Graphics g(&sp);
+        g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetPixelOffsetMode(PixelOffsetModeHalf); g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        g.Clear(Color(0, 0, 0, 0));
+        int es[3] = {E_DIGITS, E_WARN, E_GO};
+        for (int r = 0; r < 3; r++)
+            for (int d = 0; d < 10; d++) {
+                wchar_t ch[2] = {(wchar_t)(L'0' + d), 0};
+                REAL w = textW(g, ch, oFont[E_DIGITS]);
+                drawTextBaseline(g, ch, oFont[E_DIGITS], lookColor(es[r]), d * cols + (g_digCell - w) / 2, X(80) + r * H);
+            }
+        for (int d = 0; d < 10; d++) { wchar_t q[4]; swprintf(q, 4, L".%d", d); drawTextBaseline(g, q, oFont[E_TENTHS], lookColor(E_TENTHS), d * cols, X(80) + 3 * H); }
+        shotSave(sp, L"ov_digits");
+    }
+    char c[32]; snprintf(c, 32, "\"cols\":%d}", cols); meta += c;
+    { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\ov_meta.json", g_shotDir); FILE* f = _wfopen(p, L"wb"); fwrite(meta.data(), 1, meta.size(), f); fclose(f); }
+    for (int l = 0; l < 3; l++) shotLang(l);
+}
+#endif
