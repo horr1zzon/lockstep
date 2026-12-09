@@ -203,7 +203,7 @@ static void dwPaint(HWND w, Graphics& g) {
         int key; std::wstring d = dDay(m.at, &key);
         if (key != lastKey) { items.push_back({2, -1, d, FS(32), 0}); lastKey = key; lastMe = -1; }
         if (m.k == 9) { items.push_back({6, (int)i, L"", dwHeight(m.txt, FS(12), view.Width - FS(60)) + FS(14), 0}); lastMe = -1; continue; }
-        if (m.k == 1 && !m.me) { items.push_back({4, (int)i, L"", FS(132), 0}); lastMe = -1; continue; }
+        if (m.k == 1 && !m.me) { items.push_back({4, (int)i, L"", m.txt == L"r" ? FS(142) : FS(132), 0}); lastMe = -1; continue; }
         if (m.k == 1) { items.push_back({5, (int)i, L"", dwHeight(m.txt.empty() ? L"x" : m.txt, FS(12), view.Width - FS(60)) + FS(18), 0}); lastMe = -1; continue; }
         REAL tw = dwWidth(m.txt, tPx);
         REAL inner = min(bubMax - tPad * 2, max(tw, FS(40)));
@@ -263,19 +263,36 @@ static void dwPaint(HWND w, Graphics& g) {
         } else if (it.kind == 4) {  // пропущенное приглашение в группу - карточка с золотой кромкой
             auto& m = msgs[it.mi];
             RectF c(view.X + FS(2), y + FS(6), min(view.Width - FS(4), FS(320)), h - FS(12));
+            bool raid = m.txt == L"r";
+            REAL bandH = raid ? FS(30) : 0, oy = raid ? bandH : 0;  // в рейде - сверху полоса с пояснением, текст ниже
             fillRound(g, withA(FR_GOLD, P.dark ? 22 : 26), c, FS(12));
-            {   // слева - золотая полоса во всю высоту, по скруглению карточки, внутри обводки
+            {   // всё, что у края, - по скруглению карточки, внутри обводки
                 GraphicsPath cp; roundPath(cp, c.X + 0.5f, c.Y + 0.5f, c.Width - 1, c.Height - 1, FS(12) - 0.5f);
                 Region old; g.GetClip(&old); g.SetClip(&cp, CombineModeIntersect);
-                SolidBrush sb(FR_GOLD); g.FillRectangle(&sb, c.X, c.Y, FS(3.5f), c.Height);
+                if (raid) {  // полоса сверху: золотой отлив слева направо, снизу тонкая линия
+                    RectF bd(c.X, c.Y, c.Width, bandH);
+                    LinearGradientBrush lg(PointF(bd.X, 0), PointF(bd.GetRight(), 0), withA(FR_GOLD, P.dark ? 58 : 64), withA(FR_GOLD, P.dark ? 16 : 20));
+                    g.FillRectangle(&lg, bd);
+                    LinearGradientBrush ln(PointF(bd.X, 0), PointF(bd.GetRight(), 0), withA(FR_GOLD, 120), withA(FR_GOLD, 20));
+                    g.FillRectangle(&ln, bd.X, bd.GetBottom() - 1.0f, bd.Width, 1.0f);
+                    REAL dx = c.X + FS(18), dy = bd.Y + bandH / 2;  // точка-маячок, как в строке состояния
+                    fillCircle(g, withA(FR_GOLD, 60), dx, dy, FS(5));
+                    fillCircle(g, FR_GOLD, dx, dy, FS(2.6f));
+                    Font fr(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel);
+                    drawTextFit(g, T(L"Приглашение поступило, пока ты был в рейде"), &fr, P.dark ? Color(255, 244, 214, 150) : Color(255, 150, 106, 20),
+                                RectF(c.X + FS(30), bd.Y, c.Width - FS(42), bandH), 0);
+                }
+                SolidBrush sb(FR_GOLD); g.FillRectangle(&sb, c.X, c.Y, FS(3.5f), c.Height);  // золотая полоса слева во всю высоту
                 g.SetClip(&old);
             }
             strokeRound(g, withA(FR_GOLD, 150), 1.0f, c, FS(12));
-            drawTextIn(g, T(L"Приглашение в группу"), &ft, withA(FR_GOLD, 230), RectF(c.X + FS(16), c.Y + FS(10), c.Width - FS(30), FS(16)), 0);
-            drawTextFit(g, (L"«" + m.gn + L"»").c_str(), &fg, P.text, RectF(c.X + FS(16), c.Y + FS(27), c.Width - FS(30), FS(22)), 0);
-            wchar_t sub[200];
-            swprintf(sub, 200, m.txt == L"r" ? T(L"Пришло во время рейда, в %ls") : T(L"Пришло в %ls"), gTime(m.at).c_str());
-            drawTextIn(g, sub, &fs, P.muted, RectF(c.X + FS(16), c.Y + FS(50), c.Width - FS(30), FS(18)), 0);
+            drawTextIn(g, T(L"Приглашение в группу"), &ft, withA(FR_GOLD, 230), RectF(c.X + FS(16), c.Y + oy + FS(10), c.Width - FS(30), FS(16)), 0);
+            drawTextFit(g, (L"«" + m.gn + L"»").c_str(), &fg, P.text, RectF(c.X + FS(16), c.Y + oy + FS(27), c.Width - FS(30), FS(22)), 0);
+            if (!raid) {
+                wchar_t sub[200];
+                swprintf(sub, 200, T(L"Пришло в %ls"), gTime(m.at).c_str());
+                drawTextIn(g, sub, &fs, P.muted, RectF(c.X + FS(16), c.Y + FS(50), c.Width - FS(30), FS(18)), 0);
+            }
             RectF br(c.X + FS(16), c.GetBottom() - FS(42), FS(130), FS(30));
             if (m.g == 1 || m.g == 4) gBtn(g, P, g_dHits, g_dHotH, br, T(L"Вступить"), DA_JOIN, 3, &fb, std::to_wstring(m.id));
             else if (m.g == 2) gBtn(g, P, g_dHits, g_dHotH, RectF(br.X, br.Y, FS(160), br.Height), T(L"Открыть группу"), DA_GROUP, 0, &fb);

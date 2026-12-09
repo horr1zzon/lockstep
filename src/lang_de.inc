@@ -920,3 +920,4 @@
 {L"Обновление займёт меньше минуты, программа перезапустится сама.", L"Das Update dauert weniger als eine Minute, die App startet von selbst neu."},
 {L"Позже", L"Später"},
 {L"Lockstep - доступна версия %ls\nПКМ: меню, «Обновить»", L"Lockstep - Version %ls verfügbar\nRechtsklick: Menü, „Aktualisieren“"},
+{L"Приглашение поступило, пока ты был в рейде", L"Die Einladung kam, während du im Raid warst"},
