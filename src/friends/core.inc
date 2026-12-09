@@ -308,7 +308,8 @@ static void accClearLocal() {
 
 // ---- значки (выдает админ). Картинки - заранее нарисованные PNG (ресурсы 400.. по размерам, src/badges)
 static const int BD_SIZES[] = {16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 56, 64, 72, 96, 128};
-static bool bdKnown(const std::wstring& k) { return k == L"beta"; }
+static int bdIdx(const std::wstring& k) { return k == L"beta" ? 0 : k == L"bee" ? 1 : -1; }  // картинки: beta - ресурсы 400.., bee - 430..
+static bool bdKnown(const std::wstring& k) { return bdIdx(k) >= 0; }
 static std::vector<std::wstring> bdList(const std::wstring& s) {
     std::vector<std::wstring> o;
     size_t a = 0;
@@ -321,14 +322,15 @@ static std::vector<std::wstring> bdList(const std::wstring& s) {
     }
     return o;
 }
-static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : L""; }
-static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : L""; }
-static Bitmap* bdBmp(int px) {  // наименьший размер не меньше нужного (уменьшаем качественно)
-    static Bitmap* cache[16] = {};
+static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : k == L"bee" ? T(L"BEE_TITLE") : L""; }
+static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"BEE_DESC") : L""; }
+static Bitmap* bdBmp(int kind, int px) {  // наименьший размер не меньше нужного (уменьшаем качественно)
+    static Bitmap* cacheAll[2][16] = {};
+    Bitmap** cache = cacheAll[kind];
     int i = 0;
     while (i < 15 && BD_SIZES[i] < px) ++i;
     if (!cache[i]) {
-        HRSRC r = FindResourceW(g_inst, MAKEINTRESOURCEW(400 + i), (LPCWSTR)RT_RCDATA);
+        HRSRC r = FindResourceW(g_inst, MAKEINTRESOURCEW((kind == 1 ? 430 : 400) + i), (LPCWSTR)RT_RCDATA);
         HGLOBAL gl = r ? LoadResource(g_inst, r) : nullptr;
         if (!gl) return nullptr;
         IStream* st = SHCreateMemStream((const BYTE*)LockResource(gl), SizeofResource(g_inst, r));
@@ -344,7 +346,7 @@ static Bitmap* bdBmp(int px) {  // наименьший размер не мен
 }
 static void bdDraw(Graphics& g, const std::wstring& k, const RectF& r, BYTE alpha = 255) {
     if (!bdKnown(k)) return;
-    Bitmap* b = bdBmp((int)(r.Width + 0.5f));
+    Bitmap* b = bdBmp(bdIdx(k), (int)(r.Width + 0.5f));
     if (!b) return;
     InterpolationMode im = g.GetInterpolationMode();
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);

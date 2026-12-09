@@ -848,7 +848,7 @@ static void frLayout(Graphics* g) {
             frHit(clipHit(rr), FA_ROW, r.id);
             RectF mb(rr.GetRight() - FS(40), rr.Y + FS(12), FS(30), FS(28));
             RectF avr(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34));
-            bool hot = !g_frDragging && (frIsHot(FA_ROW, r.id) || frIsHot(FA_MENU, r.id) || frIsHot(FA_AVATAR, r.id) || (g_frHotAct == FA_BADGE && g_frHotArg == L"beta|" + r.id));
+            bool hot = !g_frDragging && (frIsHot(FA_ROW, r.id) || frIsHot(FA_MENU, r.id) || frIsHot(FA_AVATAR, r.id) || (g_frHotAct == FA_BADGE && g_frHotArg.size() > r.id.size() && g_frHotArg.compare(g_frHotArg.size() - r.id.size() - 1, std::wstring::npos, L"|" + r.id) == 0));
             RectF cb(mb.X - FS(36), rr.Y + FS(12), FS(32), FS(28));  // метка непрочитанного (только показывает; чат - двойным щелчком по строке)
             frHit(clipHit(mb), FA_MENU, r.id);  // всегда в списке - номера не сдвигаются, обводка не дергается
             frHit(clipHit(avr), FA_AVATAR, r.id);
