@@ -96,7 +96,7 @@ async function handleEvent(req, env) {
   const txt = (x, n = 96) => String(x || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, n) || null;
   const int = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi ? x : null;
   const hw = { cpu: txt(b.cpu), gpu: txt(b.gpu), ram: int(b.ram, 1, 4096), os: txt(b.os, 40), res: txt(b.res, 20),
-               hz: int(b.hz, 1, 1000), mon: int(b.mon, 0, 16), mons: /^[0-9x@\/*|]{5,200}$/.test(String(b.mons || "")) ? String(b.mons) : null, sl: txt(b.sl, 16), tz: txt(b.tz, 12), ntp: int(b.ntp, -1, 100000) };
+               hz: int(b.hz, 1, 1000), mon: int(b.mon, 0, 16), mons: /^[0-9x@\/*]+(~[^|~<>"&\u0000-\u001f]{1,40})?(\|[0-9x@\/*]+(~[^|~<>"&\u0000-\u001f]{1,40})?){0,7}$/.test(String(b.mons || "")) ? String(b.mons) : null, sl: txt(b.sl, 16), tz: txt(b.tz, 12), ntp: int(b.ntp, -1, 100000) };
   let cfg = null;
   if (b.set && typeof b.set === "object") {
     const o = {};
@@ -966,12 +966,12 @@ function bulkBar(kind) {
   return `<div class="bulk b0" id="bulk"><b id="bn">Выбрано: 0</b><span class="hint" id="bh">отметь пользователей галочками</span>
 <span class="rt">${b}<button class="btn a" onclick="csvOut(this)">⤓ CSV</button></span></div>`;
 }
-// мониторы из программы (2.8+): «2560x1440@165/125*|1920x1080@60/100» -> строки «2560×1440, 165 Гц, масштаб 125%, основной»
+// мониторы из программы (2.8+): «2560x1440@165/125*~Dell S2721DGF|1920x1080@60/100» -> строки «2560×1440, 165 Гц, масштаб 125%, основной»
 function monsHtml(s) {
   return String(s).split("|").map((m, i, a) => {
-    const x = m.match(/^(\d+)x(\d+)@(\d+)\/(\d+)(\*?)$/);
+    const x = m.match(/^(\d+)x(\d+)@(\d+)\/(\d+)(\*?)(?:~(.+))?$/);
     if (!x) return esc(m);
-    return (a.length > 1 ? (i + 1) + ". " : "") + `${x[1]}×${x[2]}${+x[3] ? ", " + x[3] + " Гц" : ""}${+x[4] ? ", масштаб " + x[4] + "%" : ""}${x[5] && a.length > 1 ? ", основной" : ""}`;
+    return (a.length > 1 ? (i + 1) + ". " : "") + (x[6] ? `<b>${esc(x[6])}</b>, ` : "") + `${x[1]}×${x[2]}${+x[3] ? ", " + x[3] + " Гц" : ""}${+x[4] ? ", масштаб " + x[4] + "%" : ""}${x[5] && a.length > 1 ? ", основной" : ""}`;
   }).join("<br>");
 }
 function usersTable(list, ctx, opt = {}) {
@@ -3229,7 +3229,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 mons";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 mons-model";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

@@ -498,8 +498,50 @@ static void hwCollect() {
     int bias = -(int)tzi.Bias - (tzr == TIME_ZONE_ID_DAYLIGHT ? (int)tzi.DaylightBias : 0);  // минуты к UTC
     wchar_t tz[16];
     swprintf(tz, 16, L"UTC%+d%ls", bias / 60, bias % 60 ? (abs(bias % 60) == 30 ? L":30" : L":45") : L"");
-    // все мониторы: «2560x1440@165/125*» - разрешение, Гц, масштаб Windows в %, * основной; через «|», основной первым
+    // все мониторы: «2560x1440@165/125*~Dell S2721DGF» - разрешение, Гц, масштаб Windows в %, * основной, ~ марка и модель (из EDID);
+    // через «|», основной первым
     std::wstring mons;
+    static std::map<std::wstring, std::wstring> monName;  // \\.\DISPLAY1 -> «Dell S2721DGF»
+    monName.clear();
+    {
+        UINT32 np = 0, nm = 0;
+        if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) == ERROR_SUCCESS && np) {
+            std::vector<DISPLAYCONFIG_PATH_INFO> paths(np);
+            std::vector<DISPLAYCONFIG_MODE_INFO> modes(nm);
+            if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths.data(), &nm, modes.data(), nullptr) == ERROR_SUCCESS)
+                for (UINT32 i = 0; i < np; ++i) {
+                    DISPLAYCONFIG_SOURCE_DEVICE_NAME sn = {};
+                    sn.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME; sn.header.size = sizeof(sn);
+                    sn.header.adapterId = paths[i].sourceInfo.adapterId; sn.header.id = paths[i].sourceInfo.id;
+                    DISPLAYCONFIG_TARGET_DEVICE_NAME tn = {};
+                    tn.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME; tn.header.size = sizeof(tn);
+                    tn.header.adapterId = paths[i].targetInfo.adapterId; tn.header.id = paths[i].targetInfo.id;
+                    if (DisplayConfigGetDeviceInfo(&sn.header) != ERROR_SUCCESS || DisplayConfigGetDeviceInfo(&tn.header) != ERROR_SUCCESS) continue;
+                    // производитель - три буквы PnP из EDID (сжатые по 5 бит), модель - имя монитора из EDID
+                    UINT16 id = tn.edidManufactureId; id = (UINT16)((id >> 8) | (id << 8));
+                    wchar_t pnp[4] = {(wchar_t)(L'A' - 1 + ((id >> 10) & 31)), (wchar_t)(L'A' - 1 + ((id >> 5) & 31)), (wchar_t)(L'A' - 1 + (id & 31)), 0};
+                    static const struct { const wchar_t *k, *v; } BR[] = {{L"SAM", L"Samsung"}, {L"DEL", L"Dell"}, {L"GSM", L"LG"}, {L"AUS", L"ASUS"},
+                        {L"ACR", L"Acer"}, {L"AOC", L"AOC"}, {L"BNQ", L"BenQ"}, {L"MSI", L"MSI"}, {L"PHL", L"Philips"}, {L"HWP", L"HP"}, {L"HPN", L"HP"},
+                        {L"LEN", L"Lenovo"}, {L"VSC", L"ViewSonic"}, {L"GBT", L"Gigabyte"}, {L"XMI", L"Xiaomi"}, {L"HKC", L"HKC"}, {L"IVM", L"Iiyama"},
+                        {L"NEC", L"NEC"}, {L"SNY", L"Sony"}, {L"AAA", L"Asus/Eizo"}, {L"ENC", L"Eizo"}, {L"HUW", L"Huawei"}, {L"KOS", L"KOORUI"},
+                        {L"TCL", L"TCL"}, {L"MAX", L"Maxdata"}, {L"BOE", L"BOE"}, {L"AUO", L"AU Optronics"}, {L"LGD", L"LG Display"}, {L"SHP", L"Sharp"},
+                        {L"CMN", L"Chimei Innolux"}, {L"SDC", L"Samsung Display"}, {L"APP", L"Apple"}, {L"MZT", L"Titan Army"}, {L"FNK", L"Fnatic"}};
+                    std::wstring br = pnp[0] >= L'A' && pnp[0] <= L'Z' && pnp[1] >= L'A' && pnp[1] <= L'Z' && pnp[2] >= L'A' && pnp[2] <= L'Z' ? pnp : L"";
+                    for (auto& b : BR) if (br == b.k) { br = b.v; break; }
+                    std::wstring nm2 = tn.monitorFriendlyDeviceName;
+                    std::wstring full = nm2;
+                    if (!br.empty()) {  // марку не повторяем, если она уже есть в имени
+                        std::wstring up = nm2, ub = br;
+                        for (auto& c : up) c = towupper(c);
+                        for (auto& c : ub) c = towupper(c);
+                        full = up.find(ub) != std::wstring::npos ? nm2 : br + (nm2.empty() ? L"" : L" " + nm2);
+                    }
+                    for (auto& c : full) if (c == L'|' || c == L'~' || c == L'"' || c == L'\\' || c < 32) c = L' ';
+                    if (full.size() > 40) full.resize(40);
+                    monName[sn.viewGdiDeviceName] = full;
+                }
+        }
+    }
     {
         struct M { std::wstring s; bool prim; };
         static std::vector<M> list; list.clear();
@@ -516,7 +558,10 @@ static void hwCollect() {
             if (gd && SUCCEEDED(gd(hm, 0, &dx, &dy)) && dx) sc = (int)(dx * 100 / 96);
             bool pr = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
             wchar_t b[64]; swprintf(b, 64, L"%dx%d@%d/%d%ls", w, h, f, sc, pr ? L"*" : L"");
-            list.push_back({b, pr});
+            std::wstring one = b;
+            auto it = monName.find(mi.szDevice);
+            if (it != monName.end() && !it->second.empty()) one += L"~" + it->second;
+            list.push_back({one, pr});
             return list.size() < 8;
         }, 0);
         std::stable_sort(list.begin(), list.end(), [](const M& a, const M& b) { return a.prim && !b.prim; });
