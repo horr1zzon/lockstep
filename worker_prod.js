@@ -3214,7 +3214,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-09 raid-keep";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 site-friends";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3267,7 +3267,7 @@ const ST = {
     how: [["Договоритесь о секунде", "Например, на :30. В группе её ставит лидер, и она видна всем."], ["Ждите зелёного", "За 5 секунд цифры желтеют, на нужной секунде становятся зелёными."], ["Жмите «Играть»", "Все уходят в поиск одновременно."]],
     fH: "Ещё в программе",
     f: [
-      ["Друзья", "Видно, кто в рейде и сколько уже там, кто в Сперанце. Если друг попал в ваш рейд, его строка подсвечивается золотом, рядом его ХП и броня."],
+      ["Друзья", "Видно, кто в рейде и сколько уже там, кто в Сперанце. Если друг попал в ваш рейд, он перемещается наверх в оверлее списка друзей и попадает в золотую рамку, рядом его ХП и броня."],
       ["Группы", "Общий чат, кнопка «Готов» и проверка готовности. Позвать можно из списка друзей или дать код группы."],
       ["Обратный отсчёт", "Лидер ставит время, например 10 секунд, и жмёт «Старт». Отсчёт начинается у всех в одну и ту же секунду."],
       ["Внешний вид", "Можно поменять шрифт, размер и цвет любого элемента. Свой стиль копируется одной строкой, её можно скинуть другу."],
@@ -3298,7 +3298,7 @@ const ST = {
     how: [["Pick a second", "Say :30. In a group the leader sets it and everyone sees it."], ["Wait for green", "Five seconds out the digits turn yellow, on the second itself they turn green."], ["Press Play", "Everyone queues at the same time."]],
     fH: "Also in the app",
     f: [
-      ["Friends", "See who is in a raid and for how long, and who is in Speranza. If a friend ends up in your raid, their row turns gold and shows their HP and armor."],
+      ["Friends", "See who is in a raid and for how long, and who is in Speranza. If a friend ends up in your raid, they move to the top of the friends overlay inside a gold frame, with their HP and armor next to them."],
       ["Groups", "Group chat, a Ready button and a ready check. Invite from your friends list or share the group code."],
       ["Countdown", "The leader sets a time, for example 10 seconds, and presses Start. The countdown begins for everyone in the same second."],
       ["Look", "Change the font, size and color of any element. Your style copies as a single line you can send to a friend."],
@@ -3329,7 +3329,7 @@ const ST = {
     how: [["Sekunde ausmachen", "Zum Beispiel :30. In einer Gruppe stellt sie der Leiter ein, alle sehen sie."], ["Auf Grün warten", "Fünf Sekunden vorher werden die Ziffern gelb, in der Sekunde selbst grün."], ["Spielen drücken", "Alle gehen gleichzeitig in die Suche."]],
     fH: "Außerdem im Programm",
     f: [
-      ["Freunde", "Du siehst, wer im Raid ist und wie lange schon, und wer in Speranza ist. Landet ein Freund in deinem Raid, wird seine Zeile golden, daneben seine HP und Rüstung."],
+      ["Freunde", "Du siehst, wer im Raid ist und wie lange schon, und wer in Speranza ist. Landet ein Freund in deinem Raid, rückt er im Freunde-Overlay nach oben in einen goldenen Rahmen, daneben seine HP und Rüstung."],
       ["Gruppen", "Gruppenchat, ein Bereit-Knopf und eine Bereitschaftsprüfung. Einladen geht über die Freundesliste oder mit dem Gruppencode."],
       ["Countdown", "Der Leiter stellt eine Zeit ein, zum Beispiel 10 Sekunden, und drückt Start. Der Countdown beginnt bei allen in derselben Sekunde."],
       ["Aussehen", "Schrift, Größe und Farbe jedes Elements lassen sich ändern. Dein Stil lässt sich als eine Zeile kopieren und an Freunde schicken."],
