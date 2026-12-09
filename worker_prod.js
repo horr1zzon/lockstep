@@ -3392,7 +3392,7 @@ async function siteDownload(req, env, url, ctx) {
   const hdr = (size) => ({ "content-type": "application/vnd.microsoft.portable-executable", "content-disposition": `attachment; filename="${name}"`,
     "cache-control": "public, max-age=3600", ...(size ? { "content-length": String(size) } : {}) });
   if (siteRel(env)) {
-    try { const o = await siteRel(env).get(name); if (o) return new Response(o.body, { headers: hdr(o.size) }); } catch {}
+    try { const o = await siteRel(env).get(name); if (o) return new Response(o.body, { headers: { ...hdr(o.size), "x-ls-src": "r2" } }); } catch {}
   }
   const src = `https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/releases/${name}`;
   const r = await fetch(src);
@@ -3401,11 +3401,13 @@ async function siteDownload(req, env, url, ctx) {
     if (!arch || !arch.ok) return new Response("Такой версии нет", { status: 404 });
     return new Response(arch.body, { headers: hdr(0) });
   }
-  if (siteRel(env) && ctx) {  // копия себе: дальше файл отдается из R2 со своего домена
-    const [a, b] = r.body.tee();
-    const len = +r.headers.get("content-length") || 0;
-    ctx.waitUntil(new Response(b).arrayBuffer().then(buf => (!len || buf.byteLength === len) ? siteRel(env).put(name, buf, { httpMetadata: { contentType: "application/vnd.microsoft.portable-executable" } }) : null).catch(() => {}));
-    return new Response(a, { headers: hdr(len) });
+  const rel = siteRel(env);
+  if (rel) {  // копия себе: дальше файл отдается из R2 со своего домена
+    const buf = await r.arrayBuffer();
+    let src = "github>r2";
+    try { await rel.put(name, buf, { httpMetadata: { contentType: "application/vnd.microsoft.portable-executable" } }); }
+    catch (e) { src = "github (r2: " + String(e && e.message || e).slice(0, 80) + ")"; }
+    return new Response(buf, { headers: { ...hdr(buf.byteLength), "x-ls-src": src } });
   }
   return new Response(r.body, { headers: hdr(+r.headers.get("content-length") || 0) });
 }
@@ -3417,6 +3419,11 @@ async function siteHandle(req, env, url, ctx) {
   if (/^\/(lockstep\/)?download(\/\d+\.\d+\.\d+)?$/.test(p)) return siteDownload(req, env, url, ctx);
   { const im = p.match(/^\/img\/([a-z0-9_]+)\.webp$/); if (im && SITE_IMG[im[1]]) { const b = Uint8Array.from(atob(SITE_IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/webp", "cache-control": "public, max-age=604800" } }); } }
   if (p === "/favicon.svg") return new Response(siteLogo(64, "f").replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+  if (p === "/lockstep/r2") {  // проверка хранилища установщиков
+    const rel = siteRel(env); let files = null, err = "";
+    if (rel) { try { files = (await rel.list()).objects.map(o => ({ name: o.key, size: o.size })); } catch (e) { err = String(e && e.message || e); } }
+    return new Response(JSON.stringify({ binding: !!rel, bindings: Object.keys(env).filter(k => env[k] && typeof env[k].list === "function"), files, err }, null, 1), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  }
   if (p === "/lockstep/latest.json") { const lv = await latestVer(); return new Response(JSON.stringify(lv ? { version: lv.v, url: `${url.origin}/download/${lv.v}` } : {}), { headers: { "content-type": "application/json", "cache-control": "public, max-age=60" } }); }
   const lang = siteLang(req, url);
   const sub = host.startsWith("lockstep.");
