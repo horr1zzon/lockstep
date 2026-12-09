@@ -3230,7 +3230,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 mons-model";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 dl-help-3";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3303,7 +3303,8 @@ const ST = {
     dlhS: "Не скачивается или не устанавливается?", dlhLead: "Lockstep новый, поэтому браузер и Windows его пока не знают.", dlhVt: "Файл чистый, отчёт проверки антивирусами:",
     dlhList: ["Chrome или Edge пишут «Подозрительное скачивание»: откройте список загрузок, нажмите «›», затем «Скачать подозрительный файл».",
       "Синее окно «Система Windows защитила ваш компьютер»: нажмите «Подробнее», затем «Выполнить в любом случае».",
-      "Windows предлагает выбрать, чем открыть файл: значит, загрузка не закончилась. Разрешите её в браузере и запустите скачанный файл Lockstep-Setup."],
+      "Windows просит выбрать приложение для файла .crdownload: это недокачанный файл. Нажмите в браузере Ctrl+J, найдите Lockstep-Setup и нажмите «Скачать подозрительный файл».",
+      "Защитник Windows удалил файл или пишет об угрозе: откройте «Безопасность Windows», затем «Защита от вирусов и угроз» и «Журнал защиты». Найдите Lockstep-Setup, нажмите «Действия», затем «Разрешить на устройстве» или «Восстановить»."],
   },
   en: {
     langName: "English", nav: ["Features", "Changelog", "Support"], dl: "Download",
@@ -3338,7 +3339,8 @@ const ST = {
     dlhS: "Download blocked or won't install?", dlhLead: "Lockstep is new, so your browser and Windows don't know it yet.", dlhVt: "The file is clean. Antivirus scan report:",
     dlhList: ["Chrome or Edge says \"Suspicious download blocked\": open your downloads, click \"›\", then \"Download suspicious file\".",
       "Blue window \"Windows protected your PC\": click \"More info\", then \"Run anyway\".",
-      "Windows asks which app to open the file with: the download didn't finish. Allow it in the browser and run the downloaded Lockstep-Setup file."],
+      "Windows asks which app to open a .crdownload file with: the download didn't finish. Press Ctrl+J in the browser, find Lockstep-Setup and click \"Download suspicious file\".",
+      "Windows Defender removed the file or reports a threat: open \"Windows Security\", then \"Virus & threat protection\" and \"Protection history\". Find Lockstep-Setup, click \"Actions\", then \"Allow on device\" or \"Restore\"."],
   },
   de: {
     langName: "Deutsch", nav: ["Funktionen", "Änderungen", "Unterstützen"], dl: "Herunterladen",
@@ -3373,7 +3375,8 @@ const ST = {
     dlhS: "Download blockiert oder Installation klappt nicht?", dlhLead: "Lockstep ist neu, deshalb kennen Browser und Windows es noch nicht.", dlhVt: "Die Datei ist sauber. Prüfbericht der Virenscanner:",
     dlhList: ["Chrome oder Edge melden „Verdächtiger Download blockiert“: Downloads öffnen, auf „›“ klicken, dann „Verdächtige Datei herunterladen“.",
       "Blaues Fenster „Der Computer wurde durch Windows geschützt“: auf „Weitere Informationen“ klicken, dann „Trotzdem ausführen“.",
-      "Windows fragt, womit die Datei geöffnet werden soll: Der Download ist nicht fertig. Erlaube ihn im Browser und starte die heruntergeladene Datei Lockstep-Setup."],
+      "Windows fragt, womit eine .crdownload-Datei geöffnet werden soll: Der Download ist nicht fertig. Drücke im Browser Strg+J, suche Lockstep-Setup und klicke auf „Verdächtige Datei herunterladen“.",
+      "Der Windows Defender hat die Datei entfernt oder meldet eine Bedrohung: Öffne „Windows-Sicherheit“, dann „Viren- & Bedrohungsschutz“ und „Schutzverlauf“. Suche Lockstep-Setup, klicke auf „Aktionen“, dann „Auf Gerät zulassen“ oder „Wiederherstellen“."],
   },
 };
 
