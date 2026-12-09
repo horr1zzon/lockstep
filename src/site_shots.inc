@@ -234,7 +234,7 @@ static void shotUi() {
                       L"{\"id\":\"" + shotId(7) + L"\",\"nick\":\"Lira\",\"st\":2,\"loc\":2,\"rt\":3},"
                       L"{\"id\":\"" + shotId(8) + L"\",\"nick\":\"Morgan\",\"st\":1},"
                       L"{\"id\":\"" + shotId(5) + L"\",\"nick\":\"Saltymoth\",\"st\":0,\"seen\":300}]";
-    accLock(); parseRows(shotJson(fr), g_fr); accUnlock();
+    accLock(); parseRows(shotJson(fr), g_fr); { DUnread u; u.n = 2; g_dmU[shotId(4)] = u; } accUnlock();
     showFriends(); shotPump(1200);
     shotWnd(g_frWnd, L"ui_friends");
     if (g_frWnd) DestroyWindow(g_frWnd);
