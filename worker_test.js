@@ -3026,6 +3026,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
+const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
 const CHANGELOG = [
@@ -3322,7 +3323,7 @@ async function siteLockstep(req, env, url, lang) {
   const P = sub ? "/" : "/lockstep";
   const body = `<div class="sky"><i></i><i></i><i></i></div>
 <header class="top"><div class="wrap bar"><a class="brand" href="${P}?lang=${lang}">${siteLogo(38, "h")}LOCKSTEP</a>
-<nav class="nav"><a href="#features">${t.nav[0]}</a><a href="#changes">${t.nav[1]}</a><a href="#support">${t.nav[2]}</a></nav>
+<nav class="nav"><a href="#features">${t.nav[0]}</a><a href="#changes">${t.nav[1]}</a>${SITE_SUPPORT ? `<a href="#support">${t.nav[2]}</a>` : ""}</nav>
 ${siteLangSw(lang, P)}<a class="btn prime small" href="/download">${t.dl}</a></div></header>
 <main>
 <div class="wrap hero">
@@ -3342,10 +3343,10 @@ ${siteLangSw(lang, P)}<a class="btn prime small" href="/download">${t.dl}</a></d
 <section id="changes"><div class="wrap"><h2>${t.chH}</h2><div class="log" id="log">${log.map((c, i) => { const x = c[lang] || c.ru;
   return `<article class="ver${i > 2 ? " more" : ""}"><h3>${c.v}<time datetime="${c.d}">${fmtD(c.d)}</time></h3>${x.n ? `<h4>${t.chNew}</h4><ul>${x.n.map(s => `<li>${siteEsc(s)}</li>`).join("")}</ul>` : ""}${x.f ? `<h4>${t.chFix}</h4><ul>${x.f.map(s => `<li>${siteEsc(s)}</li>`).join("")}</ul>` : ""}</article>`; }).join("")}</div>
  ${log.length > 3 ? `<button class="btn ghost small" id="more" type="button" aria-expanded="false">${t.chAll}</button>` : ""}</div></section>
-<section id="support"><div class="wrap"><div class="sup"><h2>${t.supH}</h2><p>${t.sup}</p><div class="cta">
+${SITE_SUPPORT ? `<section id="support"><div class="wrap"><div class="sup"><h2>${t.supH}</h2><p>${t.sup}</p><div class="cta">
  ${SITE_LINKS.donate ? `<a class="btn gold" href="${SITE_LINKS.donate}" rel="noopener">${t.supBtn}</a>` : ""}
  ${SITE_LINKS.tg ? `<a class="btn ghost" href="${SITE_LINKS.tg}" rel="noopener">${t.supTg}</a>` : ""}${SITE_LINKS.discord ? `<a class="btn ghost" href="${SITE_LINKS.discord}" rel="noopener">${t.supDs}</a>` : ""}
- <a class="btn prime" href="/download">${t.dlBtn}</a></div></div></div></section>
+ <a class="btn prime" href="/download">${t.dlBtn}</a></div></div></div></section>` : ""}
 </main>${siteFoot(t, lang, !sub)}`;
   // живой таймер по времени сервера (поправка на часы устройства); секунда старта - ближайшая :00/:30 впереди
   const script = `(function(){var skew=${Date.now()}-Date.now(),M=${SITE_OVMETA};
