@@ -54,7 +54,7 @@ Lockstep (бывший Arc Sync) — оверлей-таймер 0–59 для A
   - `account.inc` — вкладка «Аккаунт», вход при запуске, смена ника.
 - `src/lang_en.inc`, `src/lang_de.inc` — переводы. Формат: `{L"рус", L"перевод"},`.
 - `src/arcsync.rc`, `src/app.manifest`, `src/installer.nsi` — ресурсы, манифест, установщик NSIS.
-- `worker_prod.js` — воркер для прода. Деплой — Cloudflare Workers Builds по пушу в main (`wrangler.toml`: D1 `DB`, R2 `FILES` и `REL`, keep_vars); до подключения сборки — вручную. `worker_test.js` — тестовый. Код у них один; при изменениях в `worker_test.js` обновлять и `worker_prod.js`.
+- `worker_prod.js` — воркер для прода. Деплой — Cloudflare Workers Builds по пушу в main, подключено 09.12 (`wrangler.toml`: D1 `DB`, R2 `FILES` и `REL`, keep_vars; сборка только при изменении `worker_prod.js`/`wrangler.toml`). Проверка, что деплой прошёл: `SITE_BUILD` в `/lockstep/r2`. Вручную вставлять больше не нужно; при каждом изменении воркера обновлять `SITE_BUILD`. `worker_test.js` — тестовый. Код у них один; при изменениях в `worker_test.js` обновлять и `worker_prod.js`.
 - `tests/hud/` — проверка распознавания ХП/брони на скриншотах (заглушка `grabPart`, вход — .raw BGRA).
 
 ## Сборка
