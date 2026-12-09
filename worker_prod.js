@@ -3221,7 +3221,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 vt-clean-only";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 dl-name";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3623,7 +3623,7 @@ async function siteDownload(req, env, url, ctx) {
   let ver = m && m[1];
   if (!ver) { const lv = await latestVer(); if (!lv) return new Response("Версия недоступна, попробуйте позже", { status: 503 }); ver = lv.v; }
   const name = `Lockstep-Setup_v${ver}.exe`;
-  const hdr = (size) => ({ "content-type": "application/vnd.microsoft.portable-executable", "content-disposition": `attachment; filename="${name}"`,
+  const hdr = (size) => ({ "content-type": "application/vnd.microsoft.portable-executable", "content-disposition": `attachment; filename="Lockstep-Setup.exe"`,
     "cache-control": "public, max-age=3600", ...(size ? { "content-length": String(size) } : {}) });
   if (siteRel(env)) {
     try { const o = await siteRel(env).get(name); if (o) return new Response(o.body, { headers: { ...hdr(o.size), "x-ls-src": "r2" } }); } catch {}
