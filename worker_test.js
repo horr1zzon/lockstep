@@ -1953,7 +1953,7 @@ async function latestVer() {
   const now = Date.now();
   if (now - updCache.at < 60000) return updCache.v;
   updCache.at = now;
-  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) ? { sha: String(j.sha256).toLowerCase() } : {}) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
+  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) && j.vtClean === true ? { sha: String(j.sha256).toLowerCase() } : {}) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
   try {
     const r = now < updCache.apiOff ? null : await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
     if (r && r.status === 304) return updCache.v;
@@ -3220,7 +3220,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 dl-help-2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 vt-clean-only";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
