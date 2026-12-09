@@ -176,6 +176,7 @@ static void gNotifSync() {  // число на кнопке друзей у та
 }
 static void grpCall(const std::string& body, const std::wstring& okMsg = L"") {
     g_grpFastUntil = GetTickCount64() + 15000;  // свое действие - ответ и изменения у всех видны сразу
+    g_grpForceFull = true;
     accPush([body, okMsg]() {
         std::string r;
         int code = apiCall(L"POST", L"/a/grp", body, &r);
@@ -910,7 +911,10 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (!gone) gone = GetTickCount64();
             else if (GetTickCount64() - gone > 3000) { gone = 0; DestroyWindow(w); return 0; }
         }
-        if (GetForegroundWindow() == w) g_grpFastUntil = max((ULONGLONG)g_grpFastUntil, GetTickCount64() + 3000);  // окно группы открыто и в фокусе - чат живой
+        if (GetForegroundWindow() == w) {  // окно группы открыто и в фокусе - чат живой, участники каждые 5 с
+            g_grpFastUntil = max((ULONGLONG)g_grpFastUntil, GetTickCount64() + 3000);
+            if (GetTickCount64() - g_grpFullAt > 5000) g_grpForceFull = true;
+        }  // окно группы открыто и в фокусе - чат живой
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
@@ -1020,6 +1024,7 @@ static void grpFriendMenuDo(const FrRow& r, int code) {
         std::string cb = "{\"a\":\"create\",\"name\":\"" + gJs(nm) + "\",\"inv\":0,\"chat\":1,\"ready\":0,\"max\":0}";
         std::string ib = "{\"a\":\"invite\",\"to\":\"" + u8(r.id) + "\"}";
         g_grpFastUntil = GetTickCount64() + 15000;
+        g_grpForceFull = true;
         g_gOpenOnJoin = true;
         accPush([cb, ib]() {
             std::string out;

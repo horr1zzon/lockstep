@@ -440,6 +440,10 @@ static GMsg grpMsgOf(const JV& x) {
     return m;
 }
 // вызывается из accHeartbeat под accLock; возвращает true, если что-то поменялось для окон
+static int g_grpVer = -1;                 // версия группы с сервера: не изменилась - участников сервер не присылает (gv)
+static ULONGLONG g_grpFullAt = 0;         // последний полный сигнал (участники, приглашения, запреты) - раз в 30 с
+static volatile bool g_grpForceFull = true;  // после своего действия с группой - следующий сигнал полный
+static volatile bool g_frAnySame = false;    // кто-то из друзей в одном рейде со мной - сигнал раз в секунду (ХП/броня)
 static volatile ULONGLONG g_grpFastUntil = 0;  // до этого момента в группе сигнал раз в секунду (отсчет, проверка готовности, переписка, свои действия)
 static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newMsgs) {
     newMsgs = 0;
@@ -457,12 +461,13 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
     if (no.t == 5) { g_gno.all = no[L"all"].num(); g_gno.ids.clear(); g_gno.allow.clear(); for (auto& x : no[L"ids"].a) g_gno.ids.push_back(x.str()); for (auto& x : no[L"allow"].a) g_gno.allow.push_back(x.str()); }
     const JV& g = j[L"grp"];
     if (g.t != 5) {
-        if (g_grp.in) { g_grp = GState(); g_grpMsgs.clear(); g_grpLastMsg = 0; g_grpUnread = 0; }
+        if (g_grp.in) { g_grp = GState(); g_grpMsgs.clear(); g_grpLastMsg = 0; g_grpUnread = 0; g_grpVer = -1; }
         InterlockedExchange(&g_grpIn, 0);
         return true;
     }
     std::wstring gid = g[L"id"].str();
-    if (gid != g_grp.id) { g_grpMsgs.clear(); g_grpLastMsg = 0; g_grpUnread = 0; }
+    if (gid != g_grp.id) { g_grpMsgs.clear(); g_grpLastMsg = 0; g_grpUnread = 0; g_grp.mem.clear(); }
+    g_grpVer = g[L"ver"].num();
     g_grp.in = true; g_grp.id = gid; g_grp.name = g[L"name"].str(); g_grp.lead = g[L"lead"].str(); g_grp.me = g[L"me"].str(); g_grp.code = g[L"code"].str();
     g_grp.inv = g[L"inv"].num(); g_grp.chat = g[L"chat"].num(); g_grp.ready = g[L"ready"].num(); g_grp.max = g[L"max"].num(); g_grp.cd = g[L"cd"].num();
     g_grp.cdAt = jnum(g[L"cdAt"]); g_grp.viewAt = jnum(g[L"viewAt"]); g_grp.view = g[L"view"].num(); g_grp.rc = jnum(g[L"rc"]);
@@ -471,6 +476,7 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
     g_grp.skew = jnum(g[L"now"]) - mine;
     g_grpReactAt = jnum(g[L"now"]) - 1500;  // с запасом: реакция, поставленная во время ответа, не потеряется
     std::vector<FrRow> rows;
+    if (g[L"mem"].t == 4) {  // участников нет в ответе - группа не менялась, оставляем прежних
     parseRows(g[L"mem"], rows);
     g_grp.mem.clear();
     size_t k = 0;
@@ -480,6 +486,7 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
         GMem m; static_cast<FrRow&>(m) = rows[k++];
         m.rd = x[L"rd"].num(); m.ld = x[L"ld"].num(); m.me = x[L"me"].num();
         g_grp.mem.push_back(m);
+    }
     }
     for (auto& x : g[L"msgs"].a) {
         GMsg m = grpMsgOf(x);
@@ -503,7 +510,13 @@ static void accHeartbeat() {
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
                        ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
                        (g_gameOn && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
-                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"gm\":" + std::to_string(g_grpLastMsg) + ",\"gr\":" + std::to_string((long long)g_grpReactAt) + "}";
+                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"gm\":" + std::to_string(g_grpLastMsg) + ",\"gr\":" + std::to_string((long long)g_grpReactAt);
+    {   // облегченный сигнал: ig - я в группе, gv - известная версия группы, gf - полный ответ (раз в 30 с и после своих действий)
+        ULONGLONG t = GetTickCount64();
+        bool full = g_grpForceFull || t - g_grpFullAt > 30000;
+        if (full) { g_grpForceFull = false; g_grpFullAt = t; }
+        body += std::string(",\"ig\":") + (g_grpIn ? "1" : "0") + ",\"gf\":" + (full ? "1" : "0") + ",\"gv\":" + std::to_string(g_grpVer) + "}";
+    }
     std::string r;
     int code = apiCall(L"POST", L"/a/hb", body, &r);
     g_accOffline = code == 0;
@@ -517,6 +530,7 @@ static void accHeartbeat() {
     g_accSteamSt = j[L"ss"].num();
     if (j[L"bd"].t == 3) g_accBd = j[L"bd"].str();
     parseRows(j[L"friends"], g_fr);
+    { bool any = false; for (auto& f : g_fr) if (f.same) any = true; g_frAnySame = any; }
     parseRows(j[L"inc"], g_frIn);
     parseRows(j[L"out"], g_frOut);
     std::vector<std::wstring> gNotes;
@@ -891,7 +905,10 @@ static DWORD WINAPI accThread(LPVOID) {
         bool grp = g_grpIn != 0;  // в группе - раз в секунду: чат, готовность, отсчет, приглашения
         // в группе: раз в секунду, когда что-то происходит, иначе раз в 4 с. Не в группе - как раньше по смыслу, но чаще в игре:
         // приглашение ждет доставки до 3 минут, а 1 минута на ответ считается с момента, когда оно пришло
-        DWORD wait = strip || (grp && (GetTickCount64() < g_grpFastUntil || g_cdShow)) ? 1000 : grp ? 4000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
+        // раз в секунду - только когда это видно: друг в одном рейде (ХП/броня), отсчет группы, переписка и свои действия;
+        // иначе панель друзей или группа - раз в 5 с, окно друзей - 10 с, игра - 20 с, фон - 60 с
+        bool fast = (strip && g_frAnySame) || GetTickCount64() < g_grpFastUntil || (grp && g_cdShow);
+        DWORD wait = fast ? 1000 : strip || grp ? 5000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
         WaitForSingleObject(g_accEvt, wait);
         for (;;) {
             std::function<void()> job;

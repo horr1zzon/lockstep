@@ -1939,7 +1939,8 @@ async function ensureAcc(db) {
 // Отдается в сигнале тем, у кого версия старее: программа сразу показывает уведомление об обновлении
 const UPD_SRC = "https://api.github.com/repos/horr1zzon/lockstep_prod_releases/contents/latest.json";
 const UPD_RAW = "https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/latest.json";
-const updCache = { at: 0, v: null, etag: "" };
+const updCache = { at: 0, v: null, etag: "", apiOff: 0 };
+const hbBdCache = new Map();
 const verN = s => String(s || "").replace(/^v/i, "").split(".").reduce((a, x, i) => a + (parseInt(x) || 0) * [1e6, 1e3, 1][i], 0);
 async function latestVer() {
   const now = Date.now();
@@ -1947,9 +1948,10 @@ async function latestVer() {
   updCache.at = now;
   const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url) }; };
   try {
-    const r = await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
-    if (r.status === 304) return updCache.v;
-    if (r.ok) { updCache.etag = r.headers.get("etag") || ""; take(await r.json()); return updCache.v; }
+    const r = now < updCache.apiOff ? null : await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
+    if (r && r.status === 304) return updCache.v;
+    if (r && r.ok) { updCache.etag = r.headers.get("etag") || ""; take(await r.json()); return updCache.v; }
+    if (r && (r.status === 403 || r.status === 429)) updCache.apiOff = now + 15 * 60000;  // лимит GitHub без ключа - 60 в час
     const r2 = await fetch(UPD_RAW + "?t=" + now, { cf: { cacheTtl: 0 } });
     if (r2.ok) take(await r2.json());
   } catch {}
@@ -2676,17 +2678,24 @@ async function aHeartbeat(req, acc, db, env) {
   // блокировка ПК: проверяем не чаще раза в 15 с на аккаунт - программа покажет окно сразу, а не через 5 минут
   let ban = null;
   const bk = hbBanAt.get(acc.id) || 0;
-  if (now - bk > 15000 && (acc.device || acc.uid)) {
+  if (now - bk > 30000 && (acc.device || acc.uid)) {
     hbBanAt.set(acc.id, now);
     if (hbBanAt.size > 5000) hbBanAt.clear();
     const bn = await findBan(db, acc.uid || "", acc.device || "", { u: null, m: null, v: null }, netOf(req).ip);
     if (bn) ban = banJson(bn).ban;
   }
-  const myBd = ((await db.prepare(`SELECT GROUP_CONCAT(badge) b FROM acc_badges WHERE acc = ?1`).bind(acc.id).first()) || {}).b || "";
+  let myBd = hbBdCache.get(acc.id);  // свои значки меняются редко - раз в минуту
+  if (!myBd || now - myBd.at > 60000) {
+    myBd = { at: now, v: ((await db.prepare(`SELECT GROUP_CONCAT(badge) b FROM acc_badges WHERE acc = ?1`).bind(acc.id).first()) || {}).b || "" };
+    hbBdCache.set(acc.id, myBd);
+    if (hbBdCache.size > 5000) hbBdCache.clear();
+  }
+  myBd = myBd.v;
   // новая версия: только тем, у кого старее (сравнение по номеру)
   let upd = null;
   if (b.v) { const lv = await latestVer(); if (lv && verN(lv.v) > verN(b.v)) upd = lv; }
-  const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr);
+  const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0 };
+  const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
   return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}) });
 }
 
@@ -2696,7 +2705,7 @@ async function aHeartbeat(req, acc, db, env) {
 // Один человек - одна группа (grp_mem.acc - PRIMARY KEY). Группа живет, пока в ней >= 2 человек.
 // Вылет/сон/обрыв - не выход: из группы убирают только "Покинуть", исключение лидером и расформирование.
 const G_INV_WAIT = 180000;  // приглашение ждет доставки до 3 мин (программа спрашивает сервер не каждую секунду); 1 минута на ответ - с момента доставки
-const G_INV_TTL = 60000, G_INV_GAP = 5000, G_MSG_MAX = 300, G_MSG_KEEP = 200, G_HIST = 50, G_ANIM_MS = 3400;
+const G_INV_TTL = 60000, G_INV_GAP = 5000, G_MSG_MAX = 300, G_MSG_KEEP = 200, G_HIST = 20, G_ANIM_MS = 3400;
 let grpReady = false;
 async function ensureGrp(db) {
   if (grpReady) return;
@@ -2919,9 +2928,15 @@ async function aGroup(req, acc, db) {
   return J({ err: "unknown action" }, 400);
 }
 // часть сигнала /a/hb: моя группа, приглашения мне, уведомления. rowOf - строка участника как у друзей
-async function gHbPart(db, acc, now, gm, rowOf, gr) {
+// Облегченный сигнал (2.7.5+): программа шлет ig (я в группе), gf (полный ответ: раз в 30 с и после своих действий), gv (версия группы).
+// Не полный и не в группе - групповую часть не собираем вовсе; не полный в группе - без приглашений и запретов,
+// а участников - только если группа поменялась (ver). Старые версии gf не шлют - им всегда полный.
+async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
   await ensureGrp(db);
   const out = {};
+  const full = !lite || lite.gf !== 0;
+  if (!full && !lite.ig) return out;
+  if (full) {
   const inv = (await db.prepare(`SELECT i.gid, i.exp, i.seen, g.name, a.nick fnick, a.id fid, (SELECT COUNT(*) FROM grp_mem m WHERE m.gid = i.gid) n
       FROM grp_inv i JOIN grp g ON g.id = i.gid JOIN acc a ON a.id = i.from_acc WHERE i.to_acc = ?1 AND i.exp > ?2`).bind(acc.id, now).all()).results || [];
   if (inv.length) {
@@ -2936,11 +2951,13 @@ async function gHbPart(db, acc, now, gm, rowOf, gr) {
   const nb = (await db.prepare(`SELECT who FROM acc_noinv WHERE acc = ?1`).bind(acc.id).all()).results || [];
   out.gno = { all: acc.noinv ? 1 : 0, ids: nb.map(x => x.who) };
   try { out.gno.allow = JSON.parse(acc.noinv_allow || "[]"); } catch { out.gno.allow = []; }
+  }
   const notes = (await db.prepare(`SELECT rowid, txt FROM grp_note WHERE acc = ?1 ORDER BY at`).bind(acc.id).all()).results || [];
   if (notes.length) { out.gnote = notes.map(n => n.txt); await db.prepare(`DELETE FROM grp_note WHERE acc = ?1 AND rowid <= ?2`).bind(acc.id, notes[notes.length - 1].rowid).run(); }
   const g = await gOf(db, acc.id);
   if (!g) return out;
-  const mem = (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, (SELECT GROUP_CONCAT(badge) FROM acc_badges bg WHERE bg.acc = a.id) bd,
+  const memSame = !full && lite && lite.gv === g.ver;  // группа не менялась - участников не шлем (программа оставит прежних)
+  const mem = memSame ? null : (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, (SELECT GROUP_CONCAT(badge) FROM acc_badges bg WHERE bg.acc = a.id) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 ORDER BY m.joined`).bind(g.id).all()).results || [];
   const since = Math.max(0, gm | 0);
   // новые сообщения и те, у которых с прошлого сигнала поменялись реакции (gr - время сервера в прошлом ответе)
@@ -2950,7 +2967,7 @@ async function gHbPart(db, acc, now, gm, rowOf, gr) {
   const isLead = g.leader === acc.id;
   out.grp = { id: g.id, name: g.name, lead: g.leader, me: acc.id, inv: g.inv, chat: g.chat, ready: g.ready, max: g.max, ver: g.ver,
     code: isLead || g.inv ? g.code : "", cd: g.cd, cdAt: g.cd_at, view: g.view, viewAt: g.view_at, rc: g.rc_until > now ? g.rc_until : 0, now,
-    mem: mem.map(r => ({ ...rowOf(r), rd: r.ready ? 1 : 0, ld: r.id === g.leader ? 1 : 0, me: r.id === acc.id ? 1 : 0 })),
+    ...(mem ? { mem: mem.map(r => ({ ...rowOf(r), rd: r.ready ? 1 : 0, ld: r.id === g.leader ? 1 : 0, me: r.id === acc.id ? 1 : 0 })) } : {}),
     msgs: msgs.map(m => ({ id: m.id, at: m.at, from: m.acc, nick: m.nick, txt: m.txt, sys: m.sys, reply: m.reply || 0, react: m.react ? JSON.parse(m.react) : undefined })) };
   return out;
 }

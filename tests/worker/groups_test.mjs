@@ -59,4 +59,10 @@ hb = await HB('aa'); ok(hb.grp && hb.grp.mem.length === 2 && hb.grp.msgs.some(m 
 r = await G('aa', { a: 'leave' }); hb = await HB('bb'); ok(!hb.grp && hb.gnote && hb.gnote[0].includes('остался один'), 'остался один — расформирована: ' + (hb.gnote || [])[0]);
 r = await G('dd', { a: 'leave' }); hb = await HB('cc'); ok(!hb.grp && hb.gnote[0].includes('лидер покинул'), 'лидер вышел — расформирована: ' + hb.gnote[0]);
 r = await G('aa', { a: 'create', name: 'Код' }); const code = (await HB('aa')).grp.code; r = await G('dd', { a: 'join', code: code.toLowerCase() }); hb = await HB('aa'); ok(hb.grp.mem.length === 2, 'вход по коду ' + code);
+// облегченный сигнал
+{ const HL = async (u, o) => (await (await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Bearer ' + tok[u], 'content-type': 'application/json' }, body: JSON.stringify({ game: 1, loc: 1, v: '2.7.5', gm: 0, gr: 0, ...o }) }), env)).json());
+  let h = await HL('aa', { ig: 1, gf: 1, gv: -1 }); const ver = h.grp.ver; ok(h.grp && h.grp.mem && h.gno, 'полный: участники и запреты');
+  h = await HL('aa', { ig: 1, gf: 0, gv: ver }); ok(h.grp && !h.grp.mem && !h.gno, 'лёгкий, группа не менялась: без участников');
+  h = await HL('aa', { ig: 1, gf: 0, gv: ver - 1 }); ok(h.grp && h.grp.mem, 'лёгкий, группа поменялась: участники есть');
+  h = await HL('bb', { ig: 0, gf: 0, gv: -1 }); ok(!h.grp && !h.ginv && h.friends, 'не в группе, лёгкий: групповой части нет, друзья есть'); }
 console.log('таблицы:', sq.prepare("select count(*) n from grp").get().n, 'групп');
