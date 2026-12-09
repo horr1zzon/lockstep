@@ -1,0 +1,23 @@
+# Деплой воркера прода через Cloudflare Workers Builds (по пушу в main).
+# Секреты и переменные из панели Cloudflare не трогаются (keep_vars).
+name = "arcsync-stats"
+main = "worker_prod.js"
+compatibility_date = "2026-11-30"
+workers_dev = false
+keep_vars = true
+
+[observability]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "arcsync"
+database_id = "70d121f8-25a9-4ac8-ab39-e945b0aa6158"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "lockstep-fb"
+
+[[r2_buckets]]
+binding = "REL"
+bucket_name = "lockstep-releases"
