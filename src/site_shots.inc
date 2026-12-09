@@ -244,7 +244,7 @@ static void shotUi() {
     static wchar_t head[4000];
     swprintf(head, 4000, L"{\"grp\":{\"id\":\"g9\",\"ver\":1,\"name\":\"Вечерний рейд\",\"lead\":\"%ls\",\"me\":\"%ls\",\"code\":\"K7M2QX\",\"inv\":1,\"chat\":1,\"ready\":0,\"max\":0,\"cd\":10,\"cdAt\":0,\"now\":%.0f,\"pinv\":[\"%ls\"],"
              L"\"mem\":[{\"id\":\"%ls\",\"nick\":\"horr1zzon\",\"st\":2,\"loc\":1,\"rd\":1,\"ld\":1,\"me\":1},{\"id\":\"%ls\",\"nick\":\"Andrew\",\"st\":2,\"loc\":1,\"rd\":1},{\"id\":\"%ls\",\"nick\":\"Vlad\",\"st\":2,\"loc\":1}],"
-             L"\"msgs\":[{\"id\":1,\"at\":%.0f,\"from\":\"\",\"nick\":\"\",\"txt\":\"horr1zzon создал(а) группу «Вечерний рейд»\",\"sys\":1},{\"id\":2,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"horr1zzon\",\"txt\":\"Собираемся, через пару минут заходим\"},{\"id\":3,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"Andrew\",\"txt\":\"Я готов, жду в Сперанце\"}]}}",
+             L"\"msgs\":[{\"id\":1,\"at\":%.0f,\"from\":\"\",\"nick\":\"\",\"txt\":\"horr1zzon создал(а) группу «Вечерний рейд»\",\"sys\":1},{\"id\":2,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"horr1zzon\",\"txt\":\"Собираемся, через пару минут заходим 🔥👍\"},{\"id\":3,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"Andrew\",\"txt\":\"Я готов, жду в Сперанце 😎\"}]}}",
              shotId(1).c_str(), shotId(1).c_str(), ms, shotId(6).c_str(), shotId(1).c_str(), shotId(2).c_str(), shotId(4).c_str(), ms - 300000, ms - 200000, shotId(1).c_str(), ms - 100000, shotId(2).c_str());
     std::vector<std::wstring> notes; int nm = 0;
     accLock(); grpParse(shotJson(head), notes, nm); accUnlock();
@@ -257,6 +257,10 @@ static void shotUi() {
         gToast(T(L"Приглашение отправлено")); shotPump(400); shotWnd(g_gw, L"ui_group_toast");
         gInvToggle(false); shotPump(900); g_gToast.clear();
         gCdEdit(); shotPump(300); shotWnd(g_gw, L"ui_group_cdedit"); gCdEditEnd(false);
+        shotWnd(g_gw, L"ui_group_emo_chat");
+        gEmojiPanel(RectF(600, 500, 40, 40)); shotPump(600); shotWnd(g_gEmo, L"ui_emoji_recent");
+        if (g_gEmo) { g_emoTab = 1; SendMessageW(g_gEmo, WM_CREATE, 0, 0); g_emoHot = 9; InvalidateRect(g_gEmo, nullptr, FALSE); shotPump(300); shotWnd(g_gEmo, L"ui_emoji_faces"); }
+        if (g_gEmo) { g_emoTab = 3; SendMessageW(g_gEmo, WM_CREATE, 0, 0); g_emoHot = -1; InvalidateRect(g_gEmo, nullptr, FALSE); shotPump(300); shotWnd(g_gEmo, L"ui_emoji_game"); }
         return;
     }
     g_gHotH = GHit{RectF(), GA_INVUN, shotId(6)};

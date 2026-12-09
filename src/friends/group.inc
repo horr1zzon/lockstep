@@ -19,6 +19,8 @@ static bool dwInit() {
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0f, 96.0f);
     return SUCCEEDED(g_d2f->CreateDCRenderTarget(&rp, &g_dcrt));
 }
+#include "emoji.inc"
+
 static IDWriteTextLayout* dwLayout(const std::wstring& t, REAL px, bool bold, REAL w, bool wrap, int align = 0) {
     if (!dwInit() || t.empty()) return nullptr;
     IDWriteTextFormat* f = nullptr;
@@ -33,6 +35,7 @@ static IDWriteTextLayout* dwLayout(const std::wstring& t, REAL px, bool bold, RE
     IDWriteTextLayout* l = nullptr;
     g_dwf->CreateTextLayout(t.c_str(), (UINT32)t.size(), f, max(1.0f, w), 10000.0f, &l);
     f->Release();
+    emoInlineAll(l, t, px);  // наши смайлики - картинками Noto
     return l;
 }
 static REAL dwHeight(const std::wstring& t, REAL px, REAL w, bool bold = false) {
@@ -51,6 +54,16 @@ static REAL dwWidth(const std::wstring& t, REAL px, bool bold = false) {
 static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, const Color& c, bool wrap, int align = 0, bool bold = false,
                    const RectF* clip = nullptr, int valign = 0) {
     if (!g_dwDC || t.empty()) return;
+    {   // строка - один смайлик (панель, реакции): сразу картинкой
+        int ei = emoWhole(t);
+        if (ei >= 0) {
+            REAL s = px * 1.22f;
+            REAL x = align == 1 ? r.X + (r.Width - s) / 2 : align == 2 ? r.GetRight() - s : r.X;
+            REAL y = valign == 1 ? r.Y + (r.Height - s) / 2 : r.Y + px * 0.08f;
+            emoDraw(g, ei, RectF(x, y, s, s));
+            return;
+        }
+    }
 #ifdef SITE_SHOTS
     {   // Wine без цветных смайликов: смайлик - готовой картинкой
         UINT cp = t[0];
@@ -115,7 +128,7 @@ static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, 
 #ifdef SITE_SHOTS
         g_dcrt->SetTransform(D2D1::Matrix3x2F::Identity());
 #endif
-        if (g_dcrt->EndDraw() == D2DERR_RECREATE_TARGET) { g_dcrt->Release(); g_dcrt = nullptr; }
+        if (g_dcrt->EndDraw() == D2DERR_RECREATE_TARGET) { emoD2Reset(); g_dcrt->Release(); g_dcrt = nullptr; }
     }
     l->Release();
 }
@@ -1078,40 +1091,97 @@ static void gCdEdit() {  // ввод секунд отсчёта с клавиа
 }
 static int g_emoHot = -1;
 static HWND g_emoEd = nullptr, g_emoOwner = nullptr;  // куда вставлять смайлик: поле чата группы или чата с другом
-static const int EMO_COLS = 8;
+// панель смайликов: вкладки (контурные значки) - Часто, Лица, Жесты, Игра, Сердца, Символы; сетка 8 в ряд с прокруткой
+static const int EMO_COLS = 8, EMO_ROWS = 6;
+static int g_emoTab = 0, g_emoTabHot = -1;
+static REAL g_emoScroll = 0;
+static std::vector<int> emoTabList(int tab) {
+    if (tab == 0) return emoRecent();
+    std::vector<int> r;
+    for (int i = 0; i < EMO_N; ++i) if (EMO[i].cat == tab - 1) r.push_back(i);
+    return r;
+}
+static const wchar_t* emoTabName(int tab) {
+    static const wchar_t* n[] = {L"Часто", L"Лица", L"Жесты", L"Игра", L"Сердца и праздник", L"Символы"};
+    return T(n[tab]);
+}
+static REAL emoPad() { return FS(8); }
+static REAL emoCell() { return FS(38); }
+static REAL emoTabsH() { return FS(42); }
+static RectF emoGrid() { REAL p = emoPad(); return RectF(p, emoTabsH() + FS(26), EMO_COLS * emoCell(), EMO_ROWS * emoCell()); }
+static RectF emoTabRect(int k) { REAL p = emoPad(), w = EMO_COLS * emoCell() / 6; return RectF(p + k * w, FS(6), w, emoTabsH() - FS(10)); }
 static LRESULT CALLBACK emoProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     const Pal& P = pal();
-    int n = (int)(sizeof(G_EMOJI) / sizeof(G_EMOJI[0]));
-    auto cell = [&](int i) { return RectF(FS(8) + (i % EMO_COLS) * FS(36), FS(8) + (i / EMO_COLS) * FS(36), FS(34), FS(34)); };
+    static std::vector<int> list;
+    if (msg == WM_CREATE || list.empty()) list = emoTabList(g_emoTab);
+    RectF gr = emoGrid();
+    REAL ce = emoCell();
+    int rowsAll = ((int)list.size() + EMO_COLS - 1) / EMO_COLS;
+    REAL maxScroll = max(0.0f, rowsAll * ce - gr.Height);
+    auto cell = [&](int i) { return RectF(gr.X + (i % EMO_COLS) * ce, gr.Y + (i / EMO_COLS) * ce - g_emoScroll, ce, ce); };
     switch (msg) {
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps); RECT rc; GetClientRect(w, &rc);
         HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
-        g_dwDC = mdc; g_dwRc = rc;
         {
-            Graphics g(mdc); g.SetSmoothingMode(SmoothingModeAntiAlias);
+            Graphics g(mdc); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
             SolidBrush bg(P.card); g.FillRectangle(&bg, 0, 0, rc.right, rc.bottom);
             Pen bp(withA(P.border, 255), 1.0f); g.DrawRectangle(&bp, 0.5f, 0.5f, rc.right - 1.0f, rc.bottom - 1.0f);
-            for (int i = 0; i < n; ++i) {
+            for (int k = 0; k < 6; ++k) {  // вкладки
+                RectF t = emoTabRect(k);
+                bool on = k == g_emoTab;
+                if (on) fillRound(g, P.chip, t, FS(8));
+                else if (k == g_emoTabHot) fillRound(g, withA(P.hover, 160), t, FS(8));
+                REAL is = FS(20);
+                emoTabIcon(g, k, RectF(t.X + (t.Width - is) / 2, t.Y + (t.Height - is) / 2, is, is), on ? FR_GOLD : k == g_emoTabHot ? P.text : P.muted);
+                if (on) fillRound(g, FR_GOLD, RectF(t.X + t.Width / 2 - FS(9), t.GetBottom() + FS(1), FS(18), FS(2.5f)), FS(1.2f));
+            }
+            Pen ln(withA(P.text, 22), 1.0f); g.DrawLine(&ln, emoPad(), emoTabsH(), rc.right - emoPad(), emoTabsH());
+            Font ft(g_ffSemi, FS(11), g_semiStyle, UnitPixel);
+            drawTextIn(g, emoTabName(g_emoTab), &ft, P.muted, RectF(emoPad() + FS(4), emoTabsH() + FS(3), FS(240), FS(22)), 0);
+            g.SetClip(gr);
+            for (int i = 0; i < (int)list.size(); ++i) {
                 RectF c = cell(i);
-                if (i == g_emoHot) fillRound(g, P.hover, c, FS(7));
-                dwDraw(g, G_EMOJI[i], c, FS(19), P.text, false, 1, false, nullptr, 1);
+                if (c.GetBottom() < gr.Y || c.Y > gr.GetBottom()) continue;
+                if (i == g_emoHot) fillRound(g, P.hover, RectF(c.X + FS(2), c.Y + FS(2), c.Width - FS(4), c.Height - FS(4)), FS(8));
+                REAL es = FS(27);
+                emoDraw(g, list[i], RectF(c.X + (c.Width - es) / 2, c.Y + (c.Height - es) / 2, es, es));
+            }
+            g.ResetClip();
+            if (maxScroll > 0) {  // полоса прокрутки
+                REAL th = max(FS(24), gr.Height * gr.Height / (rowsAll * ce)), ty = gr.Y + (gr.Height - th) * (g_emoScroll / maxScroll);
+                fillRound(g, withA(P.text, 60), RectF(rc.right - FS(5), ty, FS(3), th), FS(1.5f));
             }
         }
-        g_dwDC = nullptr;
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY); SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc); EndPaint(w, &ps);
         return 0;
     }
     case WM_ERASEBKGND: return 1;
     case WM_MOUSEMOVE: {
-        int h = -1;
-        for (int i = 0; i < n; ++i) if (cell(i).Contains((REAL)(short)LOWORD(lp), (REAL)(short)HIWORD(lp))) h = i;
-        if (h != g_emoHot) { g_emoHot = h; InvalidateRect(w, nullptr, FALSE); }
+        REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        int h = -1, th = -1;
+        if (gr.Contains(x, y)) for (int i = 0; i < (int)list.size(); ++i) if (cell(i).Contains(x, y)) h = i;
+        for (int k = 0; k < 6; ++k) if (emoTabRect(k).Contains(x, y)) th = k;
+        if (h != g_emoHot || th != g_emoTabHot) { g_emoHot = h; g_emoTabHot = th; InvalidateRect(w, nullptr, FALSE); }
+        TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
         return 0;
     }
+    case WM_MOUSELEAVE: g_emoHot = g_emoTabHot = -1; InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_MOUSEWHEEL:
+        g_emoScroll -= (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * ce * 2;
+        g_emoScroll = max(0.0f, min(g_emoScroll, maxScroll));
+        g_emoHot = -1; InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_LBUTTONDBLCLK:
     case WM_LBUTTONDOWN:
-        if (g_emoHot >= 0 && g_emoEd && IsWindow(g_emoEd)) {
-            SendMessageW(g_emoEd, EM_REPLACESEL, TRUE, (LPARAM)G_EMOJI[g_emoHot]);
+        if (g_emoTabHot >= 0) {
+            if (g_emoTabHot != g_emoTab) { g_emoTab = g_emoTabHot; g_emoScroll = 0; list = emoTabList(g_emoTab); InvalidateRect(w, nullptr, FALSE); }
+            return 0;
+        }
+        if (g_emoHot >= 0 && g_emoHot < (int)list.size() && g_emoEd && IsWindow(g_emoEd)) {
+            int e = list[g_emoHot];
+            SendMessageW(g_emoEd, EM_REPLACESEL, TRUE, (LPARAM)EMO[e].s);
+            emoUsed(e);
             if (g_emoOwner) InvalidateRect(g_emoOwner, nullptr, FALSE);
         }
         if (!(GetKeyState(VK_SHIFT) < 0)) DestroyWindow(w);  // с Shift - несколько подряд
@@ -1119,7 +1189,7 @@ static LRESULT CALLBACK emoProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) DestroyWindow(w); return 0;
     case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
     case WM_DESTROY:
-        g_gEmo = nullptr; g_emoHot = -1;
+        g_gEmo = nullptr; g_emoHot = g_emoTabHot = -1; list.clear();
         if (g_emoEd && IsWindow(g_emoEd)) SetFocus(g_emoEd);
         if (g_emoOwner && IsWindow(g_emoOwner)) InvalidateRect(g_emoOwner, nullptr, FALSE);
         return 0;
@@ -1133,14 +1203,16 @@ static void gEmojiPanel(const RectF& anchor, HWND owner = nullptr, HWND ed = nul
     static bool reg = false;
     if (!reg) {
         WNDCLASSEXW wc = {}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = emoProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
-        wc.style = CS_DROPSHADOW; wc.lpszClassName = L"LockstepEmoji_horr1zzon"; RegisterClassExW(&wc); reg = true;
+        wc.style = CS_DROPSHADOW | CS_DBLCLKS; wc.lpszClassName = L"LockstepEmoji_horr1zzon"; RegisterClassExW(&wc); reg = true;
     }
-    int n = (int)(sizeof(G_EMOJI) / sizeof(G_EMOJI[0]));
-    int cw = (int)(FS(16) + EMO_COLS * FS(36)), ch = (int)(FS(16) + ((n + EMO_COLS - 1) / EMO_COLS) * FS(36));
+    g_emoScroll = 0;
+    RectF gr = emoGrid();
+    int cw = (int)(gr.GetRight() + emoPad()), ch = (int)(gr.GetBottom() + emoPad());
     POINT p = {(LONG)anchor.GetRight(), (LONG)anchor.Y};
     ClientToScreen(owner, &p);
     g_gEmo = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"LockstepEmoji_horr1zzon", L"", WS_POPUP, p.x - cw, p.y - ch - (int)FS(6), cw, ch, owner, nullptr, g_inst, nullptr);
     if (!g_gEmo) return;
+    int corner = 2; DwmSetWindowAttribute(g_gEmo, 33, &corner, sizeof(corner));
     ShowWindow(g_gEmo, SW_SHOW);
     SetForegroundWindow(g_gEmo);
 }
@@ -1163,7 +1235,7 @@ static void gAct(const GHit& h) {
     case GA_UNREPLY: g_gReply = 0; break;
     case GA_REACT: {
         size_t p = h.arg.find(L'|');
-        if (p != std::wstring::npos) grpCall("{\"a\":\"react\",\"id\":" + u8(h.arg.substr(0, p)) + ",\"e\":\"" + gJs(h.arg.substr(p + 1)) + "\"}");
+        if (p != std::wstring::npos) { emoUsedStr(h.arg.substr(p + 1)); grpCall("{\"a\":\"react\",\"id\":" + u8(h.arg.substr(0, p)) + ",\"e\":\"" + gJs(h.arg.substr(p + 1)) + "\"}"); }
         break;
     }
     case GA_INVITE: gInvToggle(true); return;
