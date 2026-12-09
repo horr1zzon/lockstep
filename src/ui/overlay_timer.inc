@@ -549,7 +549,8 @@ static bool isGameOrOurWindow(HWND h) {
     wchar_t title[256];
     if (GetWindowTextW(h, title, 256)) {
         CharUpperW(title);
-        if (wcsstr(title, L"ARC RAIDERS")) return true;
+        wchar_t cls[64] = L""; GetClassNameW(h, cls, 64);
+        if (wcsstr(title, L"ARC RAIDERS") && !wcscmp(cls, L"UnrealWindow")) return true;  // браузер/папка/чат с таким заголовком - не игра
     }
     bool ok = false;
     HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);

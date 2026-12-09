@@ -1012,8 +1012,8 @@ static BOOL CALLBACK findGameProc(HWND h, LPARAM lp) {
     if (wcsstr(title, L"ARC RAIDERS") && !wcsstr(title, L"LOCKSTEP")) {
         wchar_t cls[64] = L"";
         GetClassNameW(h, cls, 64);
-        // браузер с вкладкой про игру - не игра
-        if (!wcscmp(cls, L"Chrome_WidgetWin_1") || !wcscmp(cls, L"MozillaWindowClass")) return TRUE;
+        // по заголовку - только окно движка игры: вкладка браузера, папка, чат, Steam с таким названием - не игра
+        if (wcscmp(cls, L"UnrealWindow")) return TRUE;
         *(HWND*)lp = h;
         return FALSE;
     }
@@ -1023,8 +1023,9 @@ static HWND findGameWindow() {
     HWND h = nullptr;
     EnumWindows(findGameProc, (LPARAM)&h);
     if (!h) {
-        HWND s = g_gameWndSeen;
-        if (s && IsWindow(s)) h = s;
+        HWND s = g_gameWndSeen;  // замеченное на переднем плане - только если это всё ещё окно игры
+        DWORD sp = 0; if (s) GetWindowThreadProcessId(s, &sp);
+        if (s && IsWindow(s) && IsWindowVisible(s) && sp != GetCurrentProcessId() && isGameOrOurWindow(s)) h = s;
     }
     // в лог - один раз при смене окна, чтобы было видно, что нашлось
     static HWND logged = (HWND)-1;
