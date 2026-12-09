@@ -773,7 +773,9 @@ static void frLayout(Graphics* g) {
     y += FS(56);
 
     // список: прокручиваемая область
-    REAL listTop = y, listBot = FS(FR_H) - FS(14) - FS(50);  // снизу - кнопка группы
+    bool grpIn; accLock(); grpIn = g_grp.in; accUnlock();
+    REAL footH = grpIn ? FS(46) : FS(46) + FS(28) + 1;  // снизу во всю ширину: «Войти в группу по коду» и «Создать группу» (или «Открыть группу»)
+    REAL listTop = y, listBot = FS(FR_H) - footH - FS(8);
     g_frViewH = listBot - listTop;
     if (g) {
         Region clip(RectF(0, listTop, W0, listBot - listTop));
@@ -1019,26 +1021,39 @@ static void frLayout(Graphics* g) {
     }
     g_frContentH = (int)(ly + g_frScroll - listTop);
     if (g) g->ResetClip();
-    {  // кнопка группы: создать / открыть (с числом непрочитанных); не в группе - рядом «По коду»
-        bool in; accLock(); in = g_grp.in; accUnlock();
-        RectF gb(pad, listBot + FS(8), in ? W : W - FS(122), FS(38));
-        frHit(gb, FA_GROUP);
-        if (!in) {
-            RectF jb(gb.GetRight() + FS(8), gb.Y, FS(114), gb.Height);
-            frHit(jb, FA_GJOIN);
-            if (g) {
-                premiumBtn(*g, P, jb, FS(10), 0, frIsHot(FA_GJOIN) ? 1.0f : 0.0f);
-                Font fg(g_ffSemi, FS(13), g_semiStyle, UnitPixel);
-                drawTextIn(*g, T(L"По коду"), &fg, CARBON_TEXT, jb, 1);
-            }
-        }
+    {   // низ окна: кнопки во всю ширину, вплотную к краям. Список растворяется в них, между ними - тонкая гаснущая линия
+        REAL H0 = FS(FR_H), y0 = H0 - footH;
         if (g) {
-            premiumBtn(*g, P, gb, FS(10), in ? 1 : 0, frIsHot(FA_GROUP) ? 1.0f : 0.0f);
-            Font fg(g_ffSemi, FS(13), g_semiStyle, UnitPixel);
-            std::wstring t = in ? T(L"Открыть группу") : T(L"Создать группу");
-            if (in && g_grpUnread) t += L"  ·  " + std::to_wstring(g_grpUnread);
-            drawTextIn(*g, t.c_str(), &fg, CARBON_TEXT, gb, 1);
+            RectF fade(0, y0 - FS(34), W0, FS(34));
+            LinearGradientBrush fb2(PointF(0, fade.Y - 1), PointF(0, fade.GetBottom() + 1), Color(0, P.bg.GetR(), P.bg.GetG(), P.bg.GetB()), Color(235, P.bg.GetR(), P.bg.GetG(), P.bg.GetB()));
+            g->FillRectangle(&fb2, fade);
         }
+        Font fk(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel), fg(g_ffSemi, FS(13.5f), g_semiStyle, UnitPixel);
+        auto bar = [&](const RectF& r, int act, int kind, const std::wstring& text, wchar_t icon) {
+            frHit(r, act);
+            if (!g) return;
+            Color tc = goldBtn(*g, r, 0, kind, frIsHot(act) ? 1.0f : 0.0f);
+            Font* f = kind == 8 ? &fk : &fg;
+            REAL tw = textW(*g, text.c_str(), f), iw = icon ? FS(kind == 8 ? 14 : 16) + FS(8) : 0, x = r.X + (r.Width - tw - iw) / 2;
+            if (icon && g_ffIcon) { Font fi(g_ffIcon, FS(kind == 8 ? 12 : 14), FontStyleRegular, UnitPixel); drawIcon(*g, icon, L"", &fi, f, tc, RectF(x, r.Y, FS(kind == 8 ? 14 : 16), r.Height)); }
+            else if (icon) { iw = 0; x = r.X + (r.Width - tw) / 2; }
+            drawTextIn(*g, text.c_str(), f, tc, RectF(x + iw, r.Y, tw + FS(4), r.Height), 0);
+        };
+        REAL y = y0;
+        if (!grpIn) {
+            bar(RectF(0, y, W0, FS(28)), FA_GJOIN, 8, T(L"Войти в группу по коду"), 0xE8D7);
+            y += FS(28);
+            if (g) {  // разделитель: тонкая линия, к краям гаснет
+                LinearGradientBrush sl(PointF(0, 0), PointF(W0, 0), Color(0, 160, 180, 210), Color(0, 160, 180, 210));
+                Color cs[3] = {Color(0, 160, 180, 210), Color(46, 160, 180, 210), Color(0, 160, 180, 210)}; REAL ps[3] = {0, 0.5f, 1};
+                sl.SetInterpolationColors(cs, ps, 3);
+                g->FillRectangle(&sl, RectF(0, y, W0, 1.0f));
+            }
+            y += 1;
+        }
+        std::wstring t = grpIn ? T(L"Открыть группу") : T(L"Создать группу");
+        if (grpIn && g_grpUnread) t += L"  ·  " + std::to_wstring(g_grpUnread);
+        bar(RectF(0, y, W0, FS(46)), FA_GROUP, 7, t, grpIn ? 0xE716 : 0xE8FA);
     }
     // полоса прокрутки
     REAL viewH = listBot - listTop;

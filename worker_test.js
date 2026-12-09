@@ -2817,7 +2817,7 @@ async function aGroup(req, acc, db) {
       if (prev && now - prev.at < G_INV_GAP) return J({ err: "Не чаще раза в 5 секунд" }, 429);
       if (accInRaid(to, now) && verN(to.ver) >= verN("2.7.6")) {  // в рейде окно не всплывает: приглашение приходит в чат с другом (программа с чатом - с 2.7.6)
         await ensureDm(db);
-        await dmPut(db, acc.id, to.id, now, "", 1, g.id, g.name);
+        await dmPut(db, acc.id, to.id, now, "r", 1, g.id, g.name);  // r - пришло во время рейда
         await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen, dm) VALUES (?1, ?2, ?3, ?4, ?5, ?4, 1)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT).run();
         return J({ ok: 1, raid: 1 });
       }
@@ -3114,7 +3114,7 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
     await ensureDm(db);
     for (const r of inv.filter(r => !r.seen)) {
       const ri = await db.prepare(`SELECT at FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(r.gid, acc.id).first();
-      await dmPut(db, r.fid, acc.id, ri ? ri.at : now, "", 1, r.gid, r.name);
+      await dmPut(db, r.fid, acc.id, ri ? ri.at : now, "r", 1, r.gid, r.name);
       await db.prepare(`UPDATE grp_inv SET dm = 1, seen = ?3 WHERE gid = ?1 AND to_acc = ?2`).bind(r.gid, acc.id, now).run();
     }
     inv.splice(0, inv.length, ...inv.filter(r => r.seen));
@@ -3211,7 +3211,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-09 dm-2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-09 inv-5min";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

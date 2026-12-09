@@ -4,7 +4,7 @@
 // Приглашение в группу, пришедшее во время рейда, показывается карточкой с кнопкой «Вступить».
 
 static const int DW_W = 460, DW_H = 640;
-enum { DA_NONE, DA_CLOSE, DA_MIN, DA_SEND, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP };
+enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP };
 static HWND g_dw, g_dwEd;
 static std::wstring g_dmNick;
 static bool g_dmLoading = false, g_dmMore = false, g_dmMoreBusy = false;
@@ -130,6 +130,14 @@ static void dmJoinCall(const std::string& body) {
         bool parsed = jParseUtf8(r, j);
         GRes* res = nullptr;
         if (code == 0) { res = new GRes; res->kind = 1; res->msg = T(L"Нет связи с сервером"); }
+        else if (parsed && j[L"gone"].num()) {  // устарело или отозвано - строкой ниже в чате
+            wchar_t t[240];
+            swprintf(t, 240, j[L"err"].str() == L"Приглашение отозвано" ? T(L"Приглашение в группу «%ls» отозвано") : T(L"Приглашение в группу «%ls» устарело и больше не действует"), j[L"gn"].str().c_str());
+            accLock();
+            if (peer == g_dmPeer) { DMsg m; m.id = --g_dmTmp; m.at = gNowMs(); m.k = 9; m.txt = t; m.me = false; g_dmMsgs.push_back(m); }
+            accUnlock();
+            if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, 0, 0);
+        }
         else if (parsed && !j[L"err"].str().empty()) { res = new GRes; res->kind = 1; res->msg = j[L"err"].str(); }
         else if (parsed && j[L"need"].str() == L"leave") { res = new GRes; res->kind = 2; res->cur = j[L"cur"].str(); res->to = j[L"to"].str(); res->body = body; }
         else if (code == 200) g_gOpenOnJoin = true;
@@ -137,7 +145,6 @@ static void dmJoinCall(const std::string& body) {
         accHeartbeat();
         accNotify();
     });
-    if (!peer.empty()) dmLoad(peer, 0);  // обновить карточку приглашения
 }
 
 static void dwPaint(HWND w, Graphics& g) {
@@ -195,6 +202,7 @@ static void dwPaint(HWND w, Graphics& g) {
         auto& m = msgs[i];
         int key; std::wstring d = dDay(m.at, &key);
         if (key != lastKey) { items.push_back({2, -1, d, FS(32), 0}); lastKey = key; lastMe = -1; }
+        if (m.k == 9) { items.push_back({6, (int)i, L"", dwHeight(m.txt, FS(12), view.Width - FS(60)) + FS(14), 0}); lastMe = -1; continue; }
         if (m.k == 1 && !m.me) { items.push_back({4, (int)i, L"", FS(132), 0}); lastMe = -1; continue; }
         if (m.k == 1) { items.push_back({5, (int)i, L"", dwHeight(m.txt.empty() ? L"x" : m.txt, FS(12), view.Width - FS(60)) + FS(18), 0}); lastMe = -1; continue; }
         REAL tw = dwWidth(m.txt, tPx);
@@ -264,19 +272,23 @@ static void dwPaint(HWND w, Graphics& g) {
             drawTextIn(g, T(L"Приглашение в группу"), &ft, withA(FR_GOLD, 230), RectF(c.X + FS(16), c.Y + FS(10), c.Width - FS(30), FS(16)), 0);
             drawTextFit(g, (L"«" + m.gn + L"»").c_str(), &fg, P.text, RectF(c.X + FS(16), c.Y + FS(27), c.Width - FS(30), FS(22)), 0);
             wchar_t sub[200];
-            swprintf(sub, 200, T(L"Пришло во время рейда, в %ls"), gTime(m.at).c_str());
+            swprintf(sub, 200, m.txt == L"r" ? T(L"Пришло во время рейда, в %ls") : T(L"Пришло в %ls"), gTime(m.at).c_str());
             drawTextIn(g, sub, &fs, P.muted, RectF(c.X + FS(16), c.Y + FS(50), c.Width - FS(30), FS(18)), 0);
             RectF br(c.X + FS(16), c.GetBottom() - FS(42), FS(130), FS(30));
-            if (m.g == 1) gBtn(g, P, g_dHits, g_dHotH, br, T(L"Вступить"), DA_JOIN, 3, &fb, std::to_wstring(m.id));
+            if (m.g == 1 || m.g == 4) gBtn(g, P, g_dHits, g_dHotH, br, T(L"Вступить"), DA_JOIN, 3, &fb, std::to_wstring(m.id));
             else if (m.g == 2) gBtn(g, P, g_dHits, g_dHotH, RectF(br.X, br.Y, FS(160), br.Height), T(L"Открыть группу"), DA_GROUP, 0, &fb);
             else {
-                const wchar_t* why = m.g == 3 ? T(L"Группа заполнена") : now - m.at > 2 * 3600000.0 ? T(L"Приглашение устарело") : T(L"Группа расформирована");
+                const wchar_t* why = m.g == 3 ? T(L"Группа заполнена") : m.g == 5 ? T(L"Приглашение отозвано") : T(L"Группа расформирована");
                 drawTextIn(g, why, &fs, withA(P.muted, 220), RectF(br.X, br.Y, c.Width - FS(30), br.Height), 0);
             }
+        } else if (it.kind == 6) {  // строка от программы: приглашение устарело / отозвано
+            auto& m = msgs[it.mi];
+            dwDraw(g, m.txt, RectF(view.X + FS(30), y + FS(4), view.Width - FS(60), h - FS(6)), FS(12), Color(255, 255, 138, 138), true, 1, false, &view);
         } else if (it.kind == 5) {  // моё приглашение, пока друг был в рейде
             auto& m = msgs[it.mi];
             wchar_t t[240];
-            swprintf(t, 240, T(L"Вы пригласили в группу «%ls». Друг был в рейде, приглашение ждёт его здесь. %ls"), m.gn.c_str(), gTime(m.at).c_str());
+            if (m.txt == L"r") swprintf(t, 240, T(L"Вы пригласили в группу «%ls». Друг был в рейде, приглашение ждёт его здесь. %ls"), m.gn.c_str(), gTime(m.at).c_str());
+            else swprintf(t, 240, T(L"Вы пригласили в группу «%ls». Друг не ответил за 5 минут. %ls"), m.gn.c_str(), gTime(m.at).c_str());
             dwDraw(g, t, RectF(view.X + FS(30), y + FS(6), view.Width - FS(60), h - FS(8)), FS(12), P.muted, true, 1, false, &view);
         }
         y += h;
@@ -302,9 +314,9 @@ static void dwPaint(HWND w, Graphics& g) {
     if (canWrite) {
         RectF eb(in.GetRight() - FS(40), in.Y + FS(7), FS(32), FS(30));
         bool he = g_dHotH.act == DA_EMOJI || (g_gEmo && g_emoOwner == g_dw);
-        if (he) fillRound(g, P.hover, eb, FS(8));
+        if (he) fillRound(g, Color(255, 37, 45, 59), eb, FS(8));
         gHit(g_dHits, eb, DA_EMOJI);
-        dwDraw(g, L"\U0001F642", eb, FS(16), P.text, false, 1, false, nullptr, 1);
+        gSmileIcon(g, eb, he);
         int len = g_dwEd ? GetWindowTextLengthW(g_dwEd) : 0;
         if (len > 250) {
             wchar_t c[16]; swprintf(c, 16, L"%d", 300 - len);

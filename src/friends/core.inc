@@ -420,6 +420,7 @@ struct GState {
     double cdAt = 0, viewAt = 0, rc = 0, skew = 0;  // skew = время сервера - мое (мс)
     int view = 0;
     std::vector<GMem> mem;
+    std::vector<std::wstring> pinv;  // кому из группы уже отправлено приглашение (ждёт ответа)
 };
 static GState g_grp;                       // под accLock
 static std::vector<GMsg> g_grpMsgs;        // чат (под accLock)
@@ -469,6 +470,7 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
     if (gid != g_grp.id) { g_grpMsgs.clear(); g_grpLastMsg = 0; g_grpUnread = 0; g_grp.mem.clear(); }
     g_grpVer = g[L"ver"].num();
     g_grp.in = true; g_grp.id = gid; g_grp.name = g[L"name"].str(); g_grp.lead = g[L"lead"].str(); g_grp.me = g[L"me"].str(); g_grp.code = g[L"code"].str();
+    if (g[L"pinv"].t == 4) { g_grp.pinv.clear(); for (auto& x : g[L"pinv"].a) g_grp.pinv.push_back(x.str()); }
     g_grp.inv = g[L"inv"].num(); g_grp.chat = g[L"chat"].num(); g_grp.ready = g[L"ready"].num(); g_grp.max = g[L"max"].num(); g_grp.cd = g[L"cd"].num();
     g_grp.cdAt = jnum(g[L"cdAt"]); g_grp.viewAt = jnum(g[L"viewAt"]); g_grp.view = g[L"view"].num(); g_grp.rc = jnum(g[L"rc"]);
     SYSTEMTIME st; GetSystemTime(&st); FILETIME ft; SystemTimeToFileTime(&st, &ft);

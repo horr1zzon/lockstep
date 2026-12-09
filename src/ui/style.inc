@@ -107,6 +107,56 @@ static REAL btnAnimate(const RectF& r, int kind, REAL target) {
     if (a.cur != target) g_btnAnimAt = now;
     return a.cur;
 }
+// Золотые кнопки окон группы, чата и друзей: мягкая золотая заливка, кромка и луч по верхнему краю при наведении.
+// kind: 0 - второстепенная, 1 - основная, 2 - опасная (красная), 4 - нажата/выбрана, 6 - значок (свернуть/закрыть, серая),
+// 7 - полоса во всю ширину (без скругления, кромка только сверху), 8 - тише полосы 7. Возвращает цвет текста.
+static Color goldBtn(Graphics& g, const RectF& r, REAL rad, int kind, REAL hot, bool off = false) {
+    if (r.Width < 2 || r.Height < 2) return Color(255, 233, 199, 112);
+    hot = off ? 0 : btnAnimate(r, 40 + kind, hot < 0 ? 0 : hot > 1 ? 1 : hot);
+    REAL e = 1 - (1 - hot) * (1 - hot) * (1 - hot);
+    SmoothingMode sm = g.GetSmoothingMode();
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    auto mix = [](int a, int b, REAL t) { return (BYTE)(a + (b - a) * t); };
+    if (kind == 6) {  // значок: тёмная плашка, при наведении светлее
+        fillRound(g, Color(255, mix(21, 31, e), mix(26, 38, e), mix(35, 50, e)), r, rad);
+        g.SetSmoothingMode(sm);
+        return Color(255, mix(141, 240, e), mix(151, 244, e), mix(168, 250, e));
+    }
+    bool red = kind == 2, bar = kind == 7 || kind == 8;
+    int cr = red ? 255 : 233, cg = red ? 93 : 185, cb = red ? 93 : 73;  // база: золото или красный
+    int a0 = kind == 4 ? 56 : kind == 0 || kind == 8 ? 13 : 20, a1 = kind == 4 ? 20 : kind == 0 || kind == 8 ? 3 : 5;  // заливка сверху/снизу
+    int h0 = kind == 4 ? 70 : 41, h1 = kind == 4 ? 26 : 13;
+    if (off) { a0 = 8; a1 = 2; }
+    REAL top0 = (REAL)mix(a0, h0, e), top1 = (REAL)mix(a1, h1, e);
+    LinearGradientBrush lg(PointF(r.X, r.Y - 1), PointF(r.X, r.GetBottom() + 1), Color((BYTE)top0, cr, cg, cb), Color((BYTE)top1, cr, cg, cb));
+    if (bar) g.FillRectangle(&lg, r);
+    else { GraphicsPath gp; roundPath(gp, r.X, r.Y, r.Width, r.Height, rad); g.FillPath(&lg, &gp); }
+    int ba = off ? 30 : kind == 4 ? 140 : kind == 0 || kind == 8 ? 46 : 71;  // кромка
+    if (bar) {  // полоса: тонкая линия сверху, к краям гаснет
+        LinearGradientBrush ln(PointF(r.X, 0), PointF(r.GetRight(), 0), Color(0, cr, cg, cb), Color(0, cr, cg, cb));
+        Color cs[3] = {Color(0, cr, cg, cb), Color((BYTE)ba, cr, cg, cb), Color(0, cr, cg, cb)}; REAL ps[3] = {0, 0.5f, 1};
+        ln.SetInterpolationColors(cs, ps, 3);
+        g.FillRectangle(&ln, RectF(r.X, r.Y, r.Width, 1.0f));
+    } else strokeRound(g, Color((BYTE)ba, cr, cg, cb), 1.0f, r, rad);
+    if (e > 0.01f) {  // луч: из центра к краям по верхней кромке
+        REAL w = r.Width * 0.8f * e, h = max(1.5f, r.Height * 0.055f);
+        int lr = red ? 255 : 255, lgc = red ? 122 : 211, lb = red ? 122 : 107;
+        RectF br(r.X + (r.Width - w) / 2, r.Y, w, h);
+        LinearGradientBrush bb(PointF(br.X - 1, 0), PointF(br.GetRight() + 1, 0), Color(0, lr, lgc, lb), Color(0, lr, lgc, lb));
+        Color cs[3] = {Color(0, lr, lgc, lb), Color(255, lr, lgc, lb), Color(0, lr, lgc, lb)}; REAL ps[3] = {0, 0.5f, 1};
+        bb.SetInterpolationColors(cs, ps, 3);
+        GraphicsPath cp;
+        if (!bar) { roundPath(cp, r.X, r.Y, r.Width, r.Height, rad); g.SetClip(&cp); }
+        g.FillRectangle(&bb, br);
+        if (!bar) g.ResetClip();
+    }
+    g.SetSmoothingMode(sm);
+    if (off) return Color(255, 74, 84, 104);
+    if (red) return Color(255, 255, mix(138, 192, e), mix(138, 192, e));
+    if (kind == 0 || kind == 8) return Color(255, mix(179, 255, e), mix(154, 226, e), mix(92, 160, e));
+    if (kind == 4) return Color(255, 255, 226, 160);
+    return Color(255, mix(233, 255, e), mix(199, 226, e), mix(112, 160, e));
+}
 // Единый стиль кнопок программы ("Прицел"), см. ниже.
 static void premiumBtn(Graphics& g, const Pal& P, const RectF& r, REAL rad, int kind, REAL hot = 0, Color custom = Color(0, 0, 0, 0)) {
     if (r.Width < 2 || r.Height < 2) return;

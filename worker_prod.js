@@ -2695,7 +2695,7 @@ async function aHeartbeat(req, acc, db, env) {
   // новая версия: только тем, у кого старее (сравнение по номеру)
   let upd = null;
   if (b.v) { const lv = await latestVer(); if (lv && verN(lv.v) > verN(b.v)) upd = lv; }
-  const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0 };
+  const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
   const dp = await dmHbPart(db, acc, now, b);
   return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}) });
@@ -2706,8 +2706,8 @@ async function aHeartbeat(req, acc, db, env) {
 // позже можно отдать то же состояние через WebSocket (Durable Objects).
 // Один человек - одна группа (grp_mem.acc - PRIMARY KEY). Группа живет, пока в ней >= 2 человек.
 // Вылет/сон/обрыв - не выход: из группы убирают только "Покинуть", исключение лидером и расформирование.
-const G_INV_WAIT = 180000;  // приглашение ждет доставки до 3 мин (программа спрашивает сервер не каждую секунду); 1 минута на ответ - с момента доставки
-const G_INV_TTL = 60000, G_INV_GAP = 5000, G_MSG_MAX = 300, G_MSG_KEEP = 200, G_HIST = 20, G_ANIM_MS = 3400;
+const G_INV_WAIT = 300000;  // приглашение живёт 5 минут с отправки; не ответил - остаётся в чате с другом (уже неактивным)
+const G_INV_TTL = 300000, G_INV_GAP = 5000, G_MSG_MAX = 300, G_MSG_KEEP = 200, G_HIST = 20, G_ANIM_MS = 3400;
 let grpReady = false;
 async function ensureGrp(db) {
   if (grpReady) return;
@@ -2725,6 +2725,7 @@ async function ensureGrp(db) {
   ]);
   for (const col of ["noinv INTEGER DEFAULT 0", "noinv_allow TEXT"]) { try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {} }
   try { await db.prepare(`ALTER TABLE grp_inv ADD COLUMN seen INTEGER`).run(); } catch {}
+  try { await db.prepare(`ALTER TABLE grp_inv ADD COLUMN dm INTEGER DEFAULT 0`).run(); } catch {}  // 1 - приглашение уже в чате с другом (пришло в рейде)
   try { await db.prepare(`ALTER TABLE grp_msg ADD COLUMN rt INTEGER DEFAULT 0`).run(); } catch {}  // когда менялись реакции
   grpReady = true;
 }
@@ -2817,11 +2818,24 @@ async function aGroup(req, acc, db) {
       if (prev && now - prev.at < G_INV_GAP) return J({ err: "Не чаще раза в 5 секунд" }, 429);
       if (accInRaid(to, now) && verN(to.ver) >= verN("2.7.6")) {  // в рейде окно не всплывает: приглашение приходит в чат с другом (программа с чатом - с 2.7.6)
         await ensureDm(db);
-        await dmPut(db, acc.id, to.id, now, "", 1, g.id, g.name);
-        await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen) VALUES (?1, ?2, ?3, ?4, ?4, ?4)`).bind(g.id, to.id, acc.id, now).run();  // для паузы 5 с
+        await dmPut(db, acc.id, to.id, now, "r", 1, g.id, g.name);  // r - пришло во время рейда
+        await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen, dm) VALUES (?1, ?2, ?3, ?4, ?5, ?4, 1)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT).run();
         return J({ ok: 1, raid: 1 });
       }
-      await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen) VALUES (?1, ?2, ?3, ?4, ?5, NULL)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT).run();
+      await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen, dm) VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT).run();
+      return J({ ok: 1 });
+    }
+    case "uninvite": {  // отменить своё (группы) приглашение: окно у друга закроется, карточка в чате станет неактивной
+      if (!g) return J({ ok: 1 });
+      const to = String(b.to || "");
+      await ensureDm(db);
+      const cards = (await db.prepare(`SELECT id FROM dm WHERE to_acc = ?1 AND gid = ?2 AND kind = 1 AND at > ?3`).bind(to, g.id, now - G_INV_WAIT).all()).results || [];
+      const st = [db.prepare(`DELETE FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(g.id, to)];
+      if (cards.length) {
+        st.push(db.prepare(`UPDATE dm SET kind = 3 WHERE to_acc = ?1 AND gid = ?2 AND kind = 1 AND at > ?3`).bind(to, g.id, now - G_INV_WAIT));
+        st.push(db.prepare(`UPDATE dm_unread SET inv = MAX(0, inv - ?3) WHERE acc = ?1 AND peer = ?2`).bind(to, acc.id, cards.length));
+      }
+      await db.batch(st);
       return J({ ok: 1 });
     }
     case "answer": {
@@ -2943,7 +2957,7 @@ async function aGroup(req, acc, db) {
 // Хранится 7 дней и не больше 300 последних сообщений на пару. Непрочитанное - отдельная маленькая таблица dm_unread,
 // поэтому сигнал читает только строки с непрочитанным. Приглашение в группу, пока друг в рейде, не всплывает окном,
 // а приходит сюда записью kind = 1 (название группы, время, кнопка «Вступить»).
-const DM_KEEP_MS = 7 * 86400000, DM_KEEP_N = 300, DM_MAX = 300, DM_PAGE = 50, DM_GAP = 400, DM_INV_MS = 2 * 3600000;
+const DM_KEEP_MS = 7 * 86400000, DM_KEEP_N = 300, DM_MAX = 300, DM_PAGE = 50, DM_GAP = 400, DM_INV_MS = 5 * 60000;
 let dmReady = false;
 async function ensureDm(db) {
   if (dmReady) return;
@@ -2973,13 +2987,15 @@ async function dmRows(db, rows, me, now) {
   const out = [];
   for (const r of rows) {
     const m = { id: r.id, at: r.at, me: r.frm === me ? 1 : 0, txt: r.txt };
+    if (r.kind === 3) { m.k = 1; m.gn = r.gname || ""; m.g = 5; m.ex = r.at + DM_INV_MS; out.push(m); continue; }  // отозвано
     if (r.kind === 1) {
-      m.k = 1; m.gn = r.gname || "";
-      if (r.frm !== me && now - r.at < DM_INV_MS) {
+      m.k = 1; m.gn = r.gname || ""; m.ex = r.at + DM_INV_MS;
+      if (now - r.at >= DM_INV_MS) m.g = 4;  // устарело
+      else if (r.frm !== me) {
         const g = await db.prepare(`SELECT g.id, g.max, (SELECT COUNT(*) FROM grp_mem x WHERE x.gid = g.id) n, (SELECT gid FROM grp_mem y WHERE y.acc = ?2) mine
           FROM grp g WHERE g.id = ?1`).bind(r.gid, me).first();
         m.g = !g ? 0 : g.mine === g.id ? 2 : (g.max > 0 && g.n >= g.max) ? 3 : 1;  // 0 - группы нет, 1 - можно вступить, 2 - уже в ней, 3 - заполнена
-      } else m.g = 0;
+      } else m.g = 1;
     }
     out.push(m);
   }
@@ -3014,8 +3030,10 @@ async function aDm(req, acc, db) {
       return J({ ok: 1 });
     }
     case "join": {  // вступить по пропущенному приглашению
-      const m = await db.prepare(`SELECT * FROM dm WHERE id = ?1 AND to_acc = ?2 AND kind = 1`).bind(b.id | 0, acc.id).first();
-      if (!m || now - m.at > DM_INV_MS) return J({ err: "Приглашение устарело" }, 410);
+      const m = await db.prepare(`SELECT * FROM dm WHERE id = ?1 AND to_acc = ?2 AND kind IN (1, 3)`).bind(b.id | 0, acc.id).first();
+      if (!m) return J({ err: "Приглашение не найдено" }, 404);
+      if (m.kind === 3) return J({ err: "Приглашение отозвано", gone: 1, gn: m.gname }, 410);
+      if (now - m.at >= DM_INV_MS) return J({ err: "Приглашение устарело", gone: 1, gn: m.gname }, 410);
       const tg = await db.prepare(`SELECT * FROM grp WHERE id = ?1`).bind(m.gid).first();
       if (!tg) return J({ err: "Группа уже расформирована" }, 410);
       const g = await gOf(db, acc.id);
@@ -3027,6 +3045,17 @@ async function aDm(req, acc, db) {
     }
   }
   return J({ err: "Неизвестное действие" }, 400);
+}
+// приглашения, на которые не ответили за 5 минут, - в чат с пригласившим (карточка уже неактивна)
+async function dmMoveExpired(db, now, toAcc) {
+  await ensureDm(db);
+  const q = toAcc ? db.prepare(`SELECT i.*, g.name FROM grp_inv i LEFT JOIN grp g ON g.id = i.gid WHERE i.to_acc = ?1 AND i.exp <= ?2 AND COALESCE(i.dm, 0) = 0`).bind(toAcc, now)
+                  : db.prepare(`SELECT i.*, g.name FROM grp_inv i LEFT JOIN grp g ON g.id = i.gid WHERE i.exp <= ?1 AND COALESCE(i.dm, 0) = 0 LIMIT 200`).bind(now);
+  const rows = (await q.all()).results || [];
+  for (const r of rows) {
+    if (r.name) await dmPut(db, r.from_acc, r.to_acc, r.at, "", 1, r.gid, r.name);
+    await db.prepare(`DELETE FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(r.gid, r.to_acc).run();
+  }
 }
 // часть сигнала: непрочитанное по друзьям (dmu) и новые сообщения открытого чата (dm)
 async function dmHbPart(db, acc, now, b) {
@@ -3069,7 +3098,8 @@ async function grpSweep(db, now) {
       await db.batch([db.prepare(`UPDATE grp SET leader = ?1, ver = ver + 1 WHERE id = ?2`).bind(nl.acc, gid), gSys(db, gid, `Лидер теперь ${nl.nick}`)]);
     } else await gBump(db, gid).run();
   }
-  await db.batch([db.prepare(`DELETE FROM dm WHERE at < ?1`).bind(now - DM_KEEP_MS), db.prepare(`DELETE FROM grp_inv WHERE exp < ?1`).bind(now - 3600000),
+  await dmMoveExpired(db, now, null);
+  await db.batch([db.prepare(`DELETE FROM dm WHERE at < ?1`).bind(now - DM_KEEP_MS), db.prepare(`DELETE FROM grp_inv WHERE exp < ?1 AND dm = 1`).bind(now),
     db.prepare(`DELETE FROM grp_note WHERE at < ?1`).bind(now - DM_KEEP_MS)]);
 }
 async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
@@ -3079,19 +3109,21 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
   if (!full && !lite.ig) return out;
   if (full) {
   const inv = (await db.prepare(`SELECT i.gid, i.exp, i.seen, g.name, a.nick fnick, a.id fid, (SELECT COUNT(*) FROM grp_mem m WHERE m.gid = i.gid) n
-      FROM grp_inv i JOIN grp g ON g.id = i.gid JOIN acc a ON a.id = i.from_acc WHERE i.to_acc = ?1 AND i.exp > ?2`).bind(acc.id, now).all()).results || [];
+      FROM grp_inv i JOIN grp g ON g.id = i.gid JOIN acc a ON a.id = i.from_acc WHERE i.to_acc = ?1 AND i.exp > ?2 AND COALESCE(i.dm, 0) = 0`).bind(acc.id, now).all()).results || [];
+  await dmMoveExpired(db, now, acc.id);
   if (inv.length && lite && lite.raid) {  // зашёл в рейд, пока приглашение ждало доставки
     await ensureDm(db);
     for (const r of inv.filter(r => !r.seen)) {
-      await dmPut(db, r.fid, acc.id, now, "", 1, r.gid, r.name);
-      await db.prepare(`DELETE FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(r.gid, acc.id).run();
+      const ri = await db.prepare(`SELECT at FROM grp_inv WHERE gid = ?1 AND to_acc = ?2`).bind(r.gid, acc.id).first();
+      await dmPut(db, r.fid, acc.id, ri ? ri.at : now, "r", 1, r.gid, r.name);
+      await db.prepare(`UPDATE grp_inv SET dm = 1, seen = ?3 WHERE gid = ?1 AND to_acc = ?2`).bind(r.gid, acc.id, now).run();
     }
     inv.splice(0, inv.length, ...inv.filter(r => r.seen));
   }
   if (inv.length) {
     out.ginv = [];
     for (const r of inv.slice(0, 5)) {  // с превью: последние сообщения чата группы
-      if (!r.seen) { r.exp = now + G_INV_TTL; await db.prepare(`UPDATE grp_inv SET seen = ?1, exp = ?2 WHERE gid = ?3 AND to_acc = ?4`).bind(now, r.exp, r.gid, acc.id).run(); }
+      if (!r.seen) await db.prepare(`UPDATE grp_inv SET seen = ?1 WHERE gid = ?2 AND to_acc = ?3`).bind(now, r.gid, acc.id).run();
       const pv = ((await db.prepare(`SELECT nick, txt, sys FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT 5`).bind(r.gid).all()).results || []).reverse();
       out.ginv.push({ gid: r.gid, name: r.name, from: r.fnick, fromId: r.fid, n: r.n, exp: r.exp, now, pv });
     }
@@ -3118,6 +3150,10 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
     code: isLead || g.inv ? g.code : "", cd: g.cd, cdAt: g.cd_at, view: g.view, viewAt: g.view_at, rc: g.rc_until > now ? g.rc_until : 0, now,
     ...(mem ? { mem: mem.map(r => ({ ...rowOf(r), rd: r.ready ? 1 : 0, ld: r.id === g.leader ? 1 : 0, me: r.id === acc.id ? 1 : 0 })) } : {}),
     msgs: msgs.map(m => ({ id: m.id, at: m.at, from: m.acc, nick: m.nick, txt: m.txt, sys: m.sys, reply: m.reply || 0, react: m.react ? JSON.parse(m.react) : undefined })) };
+  if (full || (lite && lite.dmv)) {  // кому из группы уже отправлено приглашение (для плюсиков в панели «Пригласить»)
+    const pi = (await db.prepare(`SELECT to_acc FROM grp_inv WHERE gid = ?1 AND exp > ?2`).bind(g.id, now).all()).results || [];
+    out.grp.pinv = pi.map(x => x.to_acc);
+  }
   return out;
 }
 
@@ -3176,7 +3212,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-09 dm-2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-09 inv-5min";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

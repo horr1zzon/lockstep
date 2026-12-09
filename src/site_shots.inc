@@ -195,6 +195,76 @@ static void shotDm() {
     shotOv(L"ov_dot_red", 21.6);
     InterlockedExchange(&g_notifN, 0);
 }
+
+static void shotPump(int ms) { MSG m; ULONGLONG t0 = GetTickCount64(); while (GetTickCount64() - t0 < (ULONGLONG)ms) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(15); } }
+static void shotWnd(HWND w, const wchar_t* name) {
+    if (!w) return;
+    SetWindowPos(w, HWND_TOP, 40, 40, 0, 0, SWP_NOSIZE);
+    InvalidateRect(w, nullptr, TRUE); UpdateWindow(w); shotPump(500);
+    InvalidateRect(w, nullptr, TRUE); UpdateWindow(w); Sleep(200);
+    RECT wr; GetWindowRect(w, &wr);
+    int ww = wr.right - wr.left, hh = wr.bottom - wr.top;
+    HDC sdc = GetDC(nullptr), mdc = CreateCompatibleDC(sdc);
+    HBITMAP hb = CreateCompatibleBitmap(sdc, ww, hh);
+    HGDIOBJ o = SelectObject(mdc, hb);
+    BitBlt(mdc, 0, 0, ww, hh, sdc, wr.left, wr.top, SRCCOPY);
+    SelectObject(mdc, o);
+    wchar_t b[64]; shotName(b, name); { Bitmap bb(hb, nullptr); shotSave(bb, b); }
+    DeleteObject(hb); DeleteDC(mdc); ReleaseDC(nullptr, sdc);
+}
+// окно друзей (низ), окно группы с панелью приглашения, чат с карточками приглашений
+static void shotUi() {
+    g_shotSfx = L"_ru"; g_lang = cfg.lang = 0;
+    strcpy(g_accTok, "x");
+    SetCursorPos(2500, 1550);
+    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"Andrew\",\"st\":2,\"loc\":1,\"bd\":\"beta\"},"
+                      L"{\"id\":\"" + shotId(4) + L"\",\"nick\":\"Vlad\",\"st\":2,\"loc\":1},"
+                      L"{\"id\":\"" + shotId(3) + L"\",\"nick\":\"kirill_k\",\"st\":2,\"loc\":2,\"rt\":9},"
+                      L"{\"id\":\"" + shotId(6) + L"\",\"nick\":\"m1sha\",\"st\":2,\"loc\":1},"
+                      L"{\"id\":\"" + shotId(7) + L"\",\"nick\":\"Lira\",\"st\":2,\"loc\":2,\"rt\":3},"
+                      L"{\"id\":\"" + shotId(8) + L"\",\"nick\":\"Morgan\",\"st\":1},"
+                      L"{\"id\":\"" + shotId(5) + L"\",\"nick\":\"Saltymoth\",\"st\":0,\"seen\":300}]";
+    accLock(); parseRows(shotJson(fr), g_fr); accUnlock();
+    showFriends(); shotPump(1200);
+    shotWnd(g_frWnd, L"ui_friends");
+    if (g_frWnd) DestroyWindow(g_frWnd);
+    g_accTok[0] = 0;  // дальше без сети: сигнал не нужен
+    shotPump(500);
+    double ms = sysNow() * 1000.0;
+    static wchar_t head[4000];
+    swprintf(head, 4000, L"{\"grp\":{\"id\":\"g9\",\"ver\":1,\"name\":\"Вечерний рейд\",\"lead\":\"%ls\",\"me\":\"%ls\",\"code\":\"K7M2QX\",\"inv\":1,\"chat\":1,\"ready\":0,\"max\":0,\"cd\":10,\"cdAt\":0,\"now\":%.0f,\"pinv\":[\"%ls\"],"
+             L"\"mem\":[{\"id\":\"%ls\",\"nick\":\"horr1zzon\",\"st\":2,\"loc\":1,\"rd\":1,\"ld\":1,\"me\":1},{\"id\":\"%ls\",\"nick\":\"Andrew\",\"st\":2,\"loc\":1,\"rd\":1},{\"id\":\"%ls\",\"nick\":\"Vlad\",\"st\":2,\"loc\":1}],"
+             L"\"msgs\":[{\"id\":1,\"at\":%.0f,\"from\":\"\",\"nick\":\"\",\"txt\":\"horr1zzon создал(а) группу «Вечерний рейд»\",\"sys\":1},{\"id\":2,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"horr1zzon\",\"txt\":\"Собираемся, через пару минут заходим\"},{\"id\":3,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"Andrew\",\"txt\":\"Я готов, жду в Сперанце\"}]}}",
+             shotId(1).c_str(), shotId(1).c_str(), ms, shotId(6).c_str(), shotId(1).c_str(), shotId(2).c_str(), shotId(4).c_str(), ms - 300000, ms - 200000, shotId(1).c_str(), ms - 100000, shotId(2).c_str());
+    std::vector<std::wstring> notes; int nm = 0;
+    accLock(); grpParse(shotJson(head), notes, nm); accUnlock();
+    InterlockedExchange(&g_grpIn, 1);
+    grpShow(); shotPump(1200);
+    shotWnd(g_gw, L"ui_group");
+    gInvToggle(true); shotPump(900);
+    shotWnd(g_gw, L"ui_group_inv");
+    g_gHotH = GHit{RectF(), GA_INVUN, shotId(6)};
+    shotWnd(g_gw, L"ui_group_inv_hover");
+    g_gHotH = GHit{RectF(), GA_INVROW, shotId(2)};
+    shotWnd(g_gw, L"ui_group_inv_tip");
+    g_gHotH = GHit{RectF(), -1, L""};
+    gInvToggle(false); g_gInvT = GetTickCount64() - 280;  // середина переворота
+    shotWnd(g_gw, L"ui_group_flip");
+    DestroyWindow(g_gw);
+    // чат: приглашения - живое (рейд), отозванное, устаревшее с попыткой вступить
+    dmOpen(shotId(2), L"Andrew"); shotPump(1200);
+    double now = sysNow() * 1000.0;
+    auto mk = [&](long long id, double ago, bool me, const wchar_t* t, int k = 0, const wchar_t* gn = L"", int gs = 0) { DMsg d; d.id = id; d.at = now - ago; d.me = me; d.txt = t; d.k = k; d.gn = gn; d.g = gs; return d; };
+    accLock();
+    g_dmMsgs = {mk(1, 40 * 60000.0, false, L"", 1, L"Вечерний рейд", 4), mk(2, 39 * 60000.0, false, L"Звал тебя, ты не ответил"),
+                mk(-5, 38 * 60000.0, false, L"Приглашение в группу «Вечерний рейд» устарело и больше не действует", 9),
+                mk(3, 9 * 60000.0, false, L"r", 1, L"Ночной забег", 5), mk(4, 2 * 60000.0, false, L"r", 1, L"Ночной забег", 1)};
+    g_dmLoading = false; g_dmMore = false;
+    accUnlock();
+    g_dToast.clear();
+    shotWnd(g_dw, L"ui_dm");
+    if (g_dw) DestroyWindow(g_dw);
+}
 static void siteShots() {
     GetModuleFileNameW(nullptr, g_shotDir, MAX_PATH);
     *wcsrchr(g_shotDir, L'\\') = 0;
@@ -232,6 +302,7 @@ static void siteShots() {
     }
     char c[32]; snprintf(c, 32, "\"cols\":%d}", cols); meta += c;
     { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\ov_meta.json", g_shotDir); FILE* f = _wfopen(p, L"wb"); fwrite(meta.data(), 1, meta.size(), f); fclose(f); }
+    if (wcsstr(GetCommandLineW(), L"--ui-only")) { shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--dm-only")) { for (int l = 0; l < 3; l++) { g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout(); shotDm(); } return; }
     for (int l = 0; l < 3; l++) shotLang(l);
 }
