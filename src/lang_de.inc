@@ -927,3 +927,5 @@
 {L"Игра", L"Spiel"},
 {L"Сердца и праздник", L"Herzen und Feier"},
 {L"Символы", L"Symbole"},
+{L"Пчёлка", L"Biene"},
+{L"Особый значок Lockstep", L"Besonderes Lockstep-Abzeichen"},

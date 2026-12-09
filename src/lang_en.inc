@@ -929,3 +929,5 @@
 {L"Игра", L"Game"},
 {L"Сердца и праздник", L"Hearts and party"},
 {L"Символы", L"Symbols"},
+{L"Пчёлка", L"Bee"},
+{L"Особый значок Lockstep", L"Special Lockstep badge"},

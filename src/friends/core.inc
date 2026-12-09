@@ -322,8 +322,8 @@ static std::vector<std::wstring> bdList(const std::wstring& s) {
     }
     return o;
 }
-static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : k == L"bee" ? T(L"BEE_TITLE") : L""; }
-static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"BEE_DESC") : L""; }
+static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : k == L"bee" ? T(L"Пчёлка") : L""; }
+static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"Особый значок Lockstep") : L""; }
 static Bitmap* bdBmp(int kind, int px) {  // наименьший размер не меньше нужного (уменьшаем качественно)
     static Bitmap* cacheAll[2][16] = {};
     Bitmap** cache = cacheAll[kind];

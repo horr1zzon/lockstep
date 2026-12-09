@@ -385,7 +385,7 @@ function uiModal(o){return new Promise(res=>{const w=document.createElement("div
  document.body.appendChild(w);requestAnimationFrame(()=>w.classList.add("on"));
  const first=box.querySelector("input:not([readonly]),select");(first||ok).focus();if(first&&first.select)first.select()})}
 const uiConfirm=(text,o)=>uiModal(Object.assign({text},o||{}));
-const BADGE_OPT=[["beta","Бета-тестер"]];
+const BADGE_OPT=[["beta","Бета-тестер"],["bee","Пчёлка"]];
 const BAN_DAYS=[["1","1 день"],["3","3 дня"],["7","7 дней"],["14","14 дней"],["30","30 дней"],["90","90 дней"],["0","навсегда"]];
 function toast(t){let e=document.getElementById("toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),1800)}
 async function fa(rid,a,extra){
@@ -1976,7 +1976,7 @@ async function latestVer() {
 }
 
 // значки: код -> название и описание (картинка - в программе, по коду)
-const BADGES = { beta: { t: "Бета-тестер", d: "Участник тестирования Lockstep" } };
+const BADGES = { beta: { t: "Бета-тестер", d: "Участник тестирования Lockstep" }, bee: { t: "Пчёлка", d: "Особый значок Lockstep" } };
 async function badgesOf(db, id) {
   const r = ((await db.prepare(`SELECT badge, at FROM acc_badges WHERE acc = ?1 ORDER BY at`).bind(id).all()).results) || [];
   return r.filter(x => BADGES[x.badge]).map(x => ({ k: x.badge, t: BADGES[x.badge].t, d: BADGES[x.badge].d, at: x.at || 0 }));
@@ -3230,7 +3230,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 dl-help-3";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 badge-bee";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
