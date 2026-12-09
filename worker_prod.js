@@ -3310,12 +3310,13 @@ const siteLangSw = (lang, path) => `<div class="lang" role="group" aria-label="L
 const siteFoot = (t, lang, studio = true) => `<footer><div class="wrap"><div>© 2026 ${studio ? `<a href="/?lang=${lang}">${t.by}</a>` : t.by}. ${t.foot}</div><nav>${SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" rel="noopener">Telegram</a>` : ""}${SITE_LINKS.discord ? `<a href="${SITE_LINKS.discord}" rel="noopener">Discord</a>` : ""}${SITE_LINKS.mail ? `<a href="mailto:${SITE_LINKS.mail}">${SITE_LINKS.mail}</a>` : ""}</nav></div></footer>`;
 const siteSize = b => b ? (b / 1048576).toFixed(1).replace(".", ",") + (b >= 1048576 ? " МБ" : " MB") : "";
 
+const siteRel = env => env.REL || env["lockstep-releases"];  // R2 с установщиками: привязка REL или lockstep-releases
 async function siteLockstep(req, env, url, lang) {
   const t = ST[lang];
   const lv = await latestVer();
   const ver = lv ? lv.v : "";
   let size = 0;
-  if (env.REL && ver) { try { const h = await env.REL.head(`Lockstep-Setup_v${ver}.exe`); if (h) size = h.size; } catch {} }
+  if (siteRel(env) && ver) { try { const h = await siteRel(env).head(`Lockstep-Setup_v${ver}.exe`); if (h) size = h.size; } catch {} }
   const sz = size ? (lang === "ru" ? (size / 1048576).toFixed(1).replace(".", ",") + " МБ" : (size / 1048576).toFixed(1) + " MB") : (lang === "ru" ? "1,1 МБ" : "1.1 MB");
   const vn = s => s.split(".").reduce((a, x, i) => a + (parseInt(x) || 0) * [1e6, 1e3, 1][i], 0);
   const log = CHANGELOG.filter(c => !ver || vn(c.v) <= vn(ver));
@@ -3390,8 +3391,8 @@ async function siteDownload(req, env, url, ctx) {
   const name = `Lockstep-Setup_v${ver}.exe`;
   const hdr = (size) => ({ "content-type": "application/vnd.microsoft.portable-executable", "content-disposition": `attachment; filename="${name}"`,
     "cache-control": "public, max-age=3600", ...(size ? { "content-length": String(size) } : {}) });
-  if (env.REL) {
-    try { const o = await env.REL.get(name); if (o) return new Response(o.body, { headers: hdr(o.size) }); } catch {}
+  if (siteRel(env)) {
+    try { const o = await siteRel(env).get(name); if (o) return new Response(o.body, { headers: hdr(o.size) }); } catch {}
   }
   const src = `https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/releases/${name}`;
   const r = await fetch(src);
@@ -3400,10 +3401,10 @@ async function siteDownload(req, env, url, ctx) {
     if (!arch || !arch.ok) return new Response("Такой версии нет", { status: 404 });
     return new Response(arch.body, { headers: hdr(0) });
   }
-  if (env.REL && ctx) {  // копия себе: дальше файл отдается из R2 со своего домена
+  if (siteRel(env) && ctx) {  // копия себе: дальше файл отдается из R2 со своего домена
     const [a, b] = r.body.tee();
     const len = +r.headers.get("content-length") || 0;
-    ctx.waitUntil(new Response(b).arrayBuffer().then(buf => (!len || buf.byteLength === len) ? env.REL.put(name, buf, { httpMetadata: { contentType: "application/vnd.microsoft.portable-executable" } }) : null).catch(() => {}));
+    ctx.waitUntil(new Response(b).arrayBuffer().then(buf => (!len || buf.byteLength === len) ? siteRel(env).put(name, buf, { httpMetadata: { contentType: "application/vnd.microsoft.portable-executable" } }) : null).catch(() => {}));
     return new Response(a, { headers: hdr(len) });
   }
   return new Response(r.body, { headers: hdr(+r.headers.get("content-length") || 0) });
