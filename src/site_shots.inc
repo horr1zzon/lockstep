@@ -253,6 +253,12 @@ static void shotUi() {
     shotWnd(g_gw, L"ui_group");
     gInvToggle(true); shotPump(900);
     shotWnd(g_gw, L"ui_group_inv");
+    if (wcsstr(GetCommandLineW(), L"--grp-fix")) {
+        gToast(T(L"Приглашение отправлено")); shotPump(400); shotWnd(g_gw, L"ui_group_toast");
+        gInvToggle(false); shotPump(900); g_gToast.clear();
+        gCdEdit(); shotPump(300); shotWnd(g_gw, L"ui_group_cdedit"); gCdEditEnd(false);
+        return;
+    }
     g_gHotH = GHit{RectF(), GA_INVUN, shotId(6)};
     shotWnd(g_gw, L"ui_group_inv_hover");
     g_gHotH = GHit{RectF(), GA_INVROW, shotId(2)};
@@ -313,6 +319,7 @@ static void siteShots() {
     char c[32]; snprintf(c, 32, "\"cols\":%d}", cols); meta += c;
     { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\ov_meta.json", g_shotDir); FILE* f = _wfopen(p, L"wb"); fwrite(meta.data(), 1, meta.size(), f); fclose(f); }
     if (wcsstr(GetCommandLineW(), L"--upd-only")) { shotUpd(); return; }
+    if (wcsstr(GetCommandLineW(), L"--grp-fix")) { shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--ui-only")) { shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--dm-only")) { for (int l = 0; l < 3; l++) { g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout(); shotDm(); } return; }
     for (int l = 0; l < 3; l++) shotLang(l);

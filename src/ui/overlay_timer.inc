@@ -3,6 +3,7 @@
 // Число пишет friends/core.inc после сигнала; g_notifT0 - когда пришло новое (пульсация 4 с)
 static volatile LONG g_notifN = 0;
 static volatile LONG g_dmTotal = 0, g_dmInv = 0;
+static volatile ULONGLONG g_cdPendAt = 0;  // лидер только что менял секунды отсчёта: значение сервера пока не брать
 static volatile LONG g_updAvail = 0, g_updOverlay = 0;  // есть новая версия; показать на оверлее (вне рейда)
 static wchar_t g_updAvailVer[32];  // чат с друзьями: всего непрочитанных и пропущенных приглашений в группу
 static ULONGLONG g_notifT0 = 0;

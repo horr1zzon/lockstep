@@ -126,7 +126,7 @@ static const wchar_t* G_EMOJI[] = {L"\U0001F44D", L"\u2764\uFE0F", L"\U0001F602"
     L"\U0001F60A", L"\U0001F605", L"\U0001F923", L"\U0001F610", L"\U0001F634", L"\U0001F92F", L"\U0001F440", L"\U0001F44B"};
 static const int G_QUICK = 4;  // первые 4 - быстрые реакции при наведении
 enum { GA_NONE, GA_CLOSE, GA_MIN, GA_SETTINGS, GA_CODE, GA_SEND, GA_REPLY, GA_REACT, GA_UNREPLY, GA_INVITE, GA_READY, GA_RCHECK, GA_LEAVE, GA_DISBAND,
-       GA_MEMBER, GA_EMOJI, GA_CDM, GA_CDP, GA_CDGO, GA_INVCLOSE, GA_INVADD, GA_INVUN, GA_INVROW,
+       GA_MEMBER, GA_EMOJI, GA_CDM, GA_CDP, GA_CDGO, GA_INVCLOSE, GA_INVADD, GA_INVUN, GA_INVROW, GA_CDEDIT,
        GS_OK, GS_CANCEL, GS_INV0, GS_INV1, GS_CHAT0, GS_CHAT1, GS_RD0, GS_RD1,
        GI_ACCEPT, GI_DECLINE };
 static HWND g_gw, g_gEd;                 // окно группы, поле чата
@@ -151,6 +151,22 @@ static GInv g_giCur;                     // показанное приглаш�
 static std::vector<std::wstring> g_giSeen;  // приглашения, которые уже показывали (gid)
 static const int GW_W = 840, GW_H = 580, GS_W = 440, GS_H = 470, GI_W = 420, GI_H = 380;
 
+static bool g_cdSendWait = false;
+static HWND g_gCdEd = nullptr;
+static void grpCall(const std::string& body, const std::wstring& okMsg);
+static void cdSetLocal(int v) {  // сразу у себя; на сервер - через 350 мс после последнего нажатия
+    v = max(1, min(600, v));
+    accLock(); g_grp.cd = v; accUnlock();
+    g_cdPendAt = GetTickCount64(); g_cdSendWait = true;
+    if (g_gw) { SetTimer(g_gw, 2, 350, nullptr); InvalidateRect(g_gw, nullptr, FALSE); }
+}
+static void cdFlush() {
+    if (!g_cdSendWait) return;
+    g_cdSendWait = false; if (g_gw) KillTimer(g_gw, 2);
+    int v; accLock(); v = g_grp.cd; accUnlock();
+    g_cdPendAt = GetTickCount64();
+    grpCall("{\"a\":\"cd\",\"sec\":" + std::to_string(v) + "}", L"");
+}
 static void gToast(const std::wstring& t) { g_gToast = t; g_gToastAt = GetTickCount64(); if (g_gw) InvalidateRect(g_gw, nullptr, FALSE); }
 static double gNowMs() {
     FILETIME ft; GetSystemTimeAsFileTime(&ft);
@@ -245,7 +261,8 @@ static void gNotifSync() {  // число на кнопке друзей у та
     InterlockedExchange(&g_notifN, n + g_grpUnread + g_dmTotal);
     if (g_hwnd) InvalidateRect(g_hwnd, nullptr, FALSE);
 }
-static void grpCall(const std::string& body, const std::wstring& okMsg = L"") {
+static void grpCall(const std::string& body, const std::wstring& okMsg = L"");
+static void grpCall(const std::string& body, const std::wstring& okMsg) {
     g_grpFastUntil = GetTickCount64() + 15000;  // свое действие - ответ и изменения у всех видны сразу
     g_grpForceFull = true;
     accPush([body, okMsg]() {
@@ -797,13 +814,6 @@ static void gwPaint(HWND w, Graphics& g) {
     gBtn(g, P, g_gHits, g_gHotH, RectF(bx, FS(16), FS(32), FS(32)), L"✕", GA_CLOSE, 0, &fb); bx -= FS(38);
     gBtn(g, P, g_gHits, g_gHotH, RectF(bx, FS(16), FS(32), FS(32)), L"—", GA_MIN, 0, &fb); bx -= FS(38);
     if (lead) gBtn(g, P, g_gHits, g_gHotH, RectF(bx - FS(80), FS(16), FS(112), FS(32)), T(L"Настройки"), GA_SETTINGS, 0, &fb);
-    // всплывающее сообщение
-    if (!g_gToast.empty() && GetTickCount64() - g_gToastAt < 4000) {
-        SolidBrush tb(withA(P.card, 240));
-        RectF tr(W0 / 2 - FS(220), FS(70), FS(440), FS(32));
-        fillRound(g, withA(P.accent, 60), tr, FS(9));
-        drawTextIn(g, g_gToast.c_str(), &fs, P.text, tr, 1);
-    }
     REAL top = FS(80), bot = H0 - pad, rw = FS(270), lx = pad, lw = W0 - pad * 3 - rw, rx = lx + lw + pad;
     // ---- чат
     RectF chat(lx, top, lw, bot - top);
@@ -999,7 +1009,13 @@ static void gwPaint(HWND w, Graphics& g) {
         if (lead) {
             REAL bx3 = cr.X + FS(62);
             gBtn(g, P, g_gHits, g_gHotH, RectF(bx3, cr.Y + FS(7), FS(28), FS(28)), L"\u2212", GA_CDM, 0, &fb, L"", run);
-            drawTextIn(g, cs, &fn, P.text, RectF(bx3 + FS(30), cr.Y, FS(46), cr.Height), 1);
+            RectF nr(bx3 + FS(31), cr.Y + FS(7), FS(44), FS(28));
+            if (!run) {  // клик по числу - ввести вручную
+                if (g_gHotH.act == GA_CDEDIT && !g_gCdEd) fillRound(g, P.hover, nr, FS(7));
+                g_gHits.push_back({nr, GA_CDEDIT, L""});
+            }
+            if (g_gCdEd) MoveWindow(g_gCdEd, (int)(nr.X + FS(4)), (int)(nr.Y + (nr.Height - FS(18)) / 2), (int)(nr.Width - FS(8)), (int)FS(18), FALSE);
+            else drawTextIn(g, cs, &fn, P.text, RectF(bx3 + FS(30), cr.Y, FS(46), cr.Height), 1);
             gBtn(g, P, g_gHits, g_gHotH, RectF(bx3 + FS(78), cr.Y + FS(7), FS(28), FS(28)), L"+", GA_CDP, 0, &fb, L"", run);
             gBtn(g, P, g_gHits, g_gHotH, RectF(cr.GetRight() - FS(70), cr.Y + FS(7), FS(62), FS(28)), run ? T(L"Стоп") : T(L"Старт"), GA_CDGO, run ? 2 : 3, &fb);
         } else drawTextIn(g, run ? T(L"идёт") : cs, &fn, run ? P.go : P.text, RectF(cr.X + FS(70), cr.Y, cr.Width - FS(80), cr.Height), 2);
@@ -1007,6 +1023,16 @@ static void gwPaint(HWND w, Graphics& g) {
     }  // !panelFace
     g.Restore(gsave);
     if (flipping) g_gHits.resize(hitMark);  // пока крутится - ничего не нажимается
+    if (!g_gToast.empty() && GetTickCount64() - g_gToastAt < 4000) {  // всплывающее сообщение - поверх всего окна
+        ULONGLONG age = GetTickCount64() - g_gToastAt;
+        REAL k = age < 180 ? age / 180.0f : age > 3600 ? (4000 - age) / 400.0f : 1.0f;
+        REAL tw = min(W0 - FS(40), textW(g, g_gToast.c_str(), &fs) + FS(48));
+        RectF tr(W0 / 2 - tw / 2, FS(60) - (1 - k) * FS(8), tw, FS(34));
+        fillRound(g, Color((BYTE)(250 * k), 30, 36, 47), tr, FS(10));
+        strokeRound(g, Color((BYTE)(70 * k), 255, 255, 255), 1.0f, tr, FS(10));
+        fillCircle(g, withA(P.accent, (BYTE)(255 * k)), tr.X + FS(18), tr.Y + tr.Height / 2, FS(3));
+        drawTextIn(g, g_gToast.c_str(), &fs, withA(P.text, (BYTE)(255 * k)), RectF(tr.X + FS(28), tr.Y, tr.Width - FS(40), tr.Height), 1);
+    }
 }
 static LRESULT CALLBACK gEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (m == WM_KEYDOWN && wp == VK_RETURN) { gSendChat(); return 0; }
@@ -1022,6 +1048,33 @@ static LRESULT CALLBACK gInvEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PT
     LRESULT r = DefSubclassProc(e, m, wp, lp);
     if (m == WM_CHAR || m == WM_KEYDOWN) { g_gInvScroll = 0; InvalidateRect(g_gw, nullptr, FALSE); }
     return r;
+}
+static void gCdEditEnd(bool apply) {
+    if (!g_gCdEd) return;
+    HWND e = g_gCdEd; g_gCdEd = nullptr;
+    if (apply) {
+        wchar_t b[8] = {}; GetWindowTextW(e, b, 8);
+        int v = _wtoi(b);
+        if (v > 0) { cdSetLocal(v); cdFlush(); }
+    }
+    DestroyWindow(e);
+    if (g_gw) InvalidateRect(g_gw, nullptr, FALSE);
+}
+static LRESULT CALLBACK gCdEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (m == WM_KEYDOWN && wp == VK_RETURN) { PostMessageW(g_gw, WM_APP + 71, 1, 0); return 0; }
+    if (m == WM_KEYDOWN && wp == VK_ESCAPE) { PostMessageW(g_gw, WM_APP + 71, 0, 0); return 0; }
+    if (m == WM_CHAR && (wp == L'\r' || wp == 27)) return 0;
+    if (m == WM_KILLFOCUS) PostMessageW(g_gw, WM_APP + 71, 1, 0);
+    return DefSubclassProc(e, m, wp, lp);
+}
+static void gCdEdit() {  // ввод секунд отсчёта с клавиатуры: 1-600, Enter - применить, Esc - отмена
+    if (g_gCdEd || !g_gw) return;
+    g_gCdEd = gMakeEdit(g_gw, 3, gCdEdProc, true);
+    SetWindowLongPtrW(g_gCdEd, GWL_STYLE, GetWindowLongPtrW(g_gCdEd, GWL_STYLE) | ES_CENTER);
+    int v; accLock(); v = g_grp.cd ? g_grp.cd : 10; accUnlock();
+    SetWindowTextW(g_gCdEd, std::to_wstring(v).c_str());
+    InvalidateRect(g_gw, nullptr, FALSE); UpdateWindow(g_gw);
+    SetFocus(g_gCdEd); SendMessageW(g_gCdEd, EM_SETSEL, 0, -1);
 }
 static int g_emoHot = -1;
 static HWND g_emoEd = nullptr, g_emoOwner = nullptr;  // куда вставлять смайлик: поле чата группы или чата с другом
@@ -1136,12 +1189,11 @@ static void gAct(const GHit& h) {
     case GA_CDM: case GA_CDP: {  // шаг: до 10 с - по 1, до 60 - по 5, дальше по 15
         int v; accLock(); v = g_grp.cd ? g_grp.cd : 10; accUnlock();
         int st = h.act == GA_CDP ? (v < 10 ? 1 : v < 60 ? 5 : 15) : (v <= 10 ? 1 : v <= 60 ? 5 : 15);
-        v = max(1, min(600, v + (h.act == GA_CDP ? st : -st)));
-        accLock(); g_grp.cd = v; accUnlock();  // сразу видно у себя, сервер подтвердит
-        grpCall("{\"a\":\"cd\",\"sec\":" + std::to_string(v) + "}");
-        break;
+        cdSetLocal(v + (h.act == GA_CDP ? st : -st));
+        return;
     }
-    case GA_CDGO: cdStartStop(); break;
+    case GA_CDEDIT: gCdEdit(); return;
+    case GA_CDGO: cdFlush(); cdStartStop(); break;
     }
     InvalidateRect(g_gw, nullptr, FALSE);
 }
@@ -1164,7 +1216,9 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         SetBkColor(dc, RGB(P.chip.GetR(), P.chip.GetG(), P.chip.GetB()));
         return (LRESULT)g_gBrush;
     }
-    case WM_TIMER: {  // группа распалась или меня исключили: показать уведомление и закрыть окно через 3 с
+    case WM_APP + 71: gCdEditEnd(wp != 0); return 0;
+    case WM_TIMER: if (wp == 2) { cdFlush(); return 0; }
+    {  // группа распалась или меня исключили: показать уведомление и закрыть окно через 3 с
         static ULONGLONG gone = 0;
         bool in; accLock(); in = g_grp.in; accUnlock();
         if (in) { g_gWasIn = true; gone = 0; }
@@ -1207,9 +1261,12 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
+    case WM_LBUTTONDBLCLK:  // быстрые нажатия (+/-) Windows присылает двойным кликом - считать обычным
     case WM_LBUTTONDOWN: {
+        if (g_gCdEd) { gCdEditEnd(true); }
         int h = gHitAt(g_gHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (h < 0 || g_gHits[h].act == GA_NONE || g_gHits[h].act == GA_MEMBER) {
+            if (msg == WM_LBUTTONDBLCLK) return 0;
             if ((short)HIWORD(lp) < (int)FS(76)) { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }
             return 0;
         }
