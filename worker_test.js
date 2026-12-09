@@ -1953,7 +1953,7 @@ async function latestVer() {
   const now = Date.now();
   if (now - updCache.at < 60000) return updCache.v;
   updCache.at = now;
-  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
+  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) ? { sha: String(j.sha256).toLowerCase() } : {}) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
   try {
     const r = now < updCache.apiOff ? null : await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
     if (r && r.status === 304) return updCache.v;
@@ -3220,7 +3220,7 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 vm-fold";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 dl-help";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3290,6 +3290,10 @@ const ST = {
     studioLead: "Создаем быстрые и современные программы, программы-оверлеи для Вас!",
     studioOpen: "Открыть", studioLs: "Общий таймер старта, друзья и группы прямо в игре.",
     dlNote: "Если загрузка не началась, нажмите ещё раз.",
+    dlhS: "Не скачивается или не устанавливается?", dlhLead: "Lockstep новый, поэтому браузер и Windows его пока не знают.", dlhVt: "Файл чистый — отчёт проверки 70 антивирусами:",
+    dlhList: ["Chrome или Edge пишут «Подозрительное скачивание»: откройте список загрузок, нажмите «›» → «Скачать подозрительный файл».",
+      "Синее окно «Система Windows защитила ваш компьютер»: «Подробнее» → «Выполнить в любом случае».",
+      "Windows предлагает выбрать, чем открыть файл: значит, загрузка не закончилась. Разрешите её в браузере и запустите файл Lockstep-Setup….exe."],
   },
   en: {
     langName: "English", nav: ["Features", "Changelog", "Support"], dl: "Download",
@@ -3321,6 +3325,10 @@ const ST = {
     studioLead: "We build fast, modern apps and in-game overlays for you.",
     studioOpen: "Open", studioLs: "Shared start timer, friends and groups right in the game.",
     dlNote: "If the download did not start, click again.",
+    dlhS: "Download blocked or won't install?", dlhLead: "Lockstep is new, so your browser and Windows don't know it yet.", dlhVt: "The file is clean — scan report from 70 antivirus engines:",
+    dlhList: ["Chrome or Edge says \"Suspicious download blocked\": open your downloads, click \"›\" → \"Download suspicious file\".",
+      "Blue window \"Windows protected your PC\": \"More info\" → \"Run anyway\".",
+      "Windows asks which app to open the file with: the download didn't finish. Allow it in the browser and run Lockstep-Setup….exe."],
   },
   de: {
     langName: "Deutsch", nav: ["Funktionen", "Änderungen", "Unterstützen"], dl: "Herunterladen",
@@ -3352,6 +3360,10 @@ const ST = {
     studioLead: "Wir entwickeln schnelle, moderne Programme und Overlays für dich.",
     studioOpen: "Öffnen", studioLs: "Gemeinsamer Start-Timer, Freunde und Gruppen direkt im Spiel.",
     dlNote: "Falls der Download nicht startet, klicke noch einmal.",
+    dlhS: "Download blockiert oder Installation klappt nicht?", dlhLead: "Lockstep ist neu, deshalb kennen Browser und Windows es noch nicht.", dlhVt: "Die Datei ist sauber — Prüfbericht von 70 Virenscannern:",
+    dlhList: ["Chrome oder Edge melden „Verdächtiger Download blockiert“: Downloads öffnen, auf „›“ klicken → „Verdächtige Datei herunterladen“.",
+      "Blaues Fenster „Der Computer wurde durch Windows geschützt“: „Weitere Informationen“ → „Trotzdem ausführen“.",
+      "Windows fragt, womit die Datei geöffnet werden soll: Der Download ist nicht fertig. Erlaube ihn im Browser und starte Lockstep-Setup….exe."],
   },
 };
 
@@ -3416,6 +3428,10 @@ main{position:relative;z-index:1}
 .cta{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
 .meta{color:var(--mute);font-size:13.5px;margin-top:14px}.tgb{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;transition:transform .15s,box-shadow .2s}.tgb:hover{transform:translateY(-1px);box-shadow:0 8px 24px -6px rgba(42,171,238,.7)}
 .tgl,.tgf{display:inline-flex;align-items:center;gap:8px}
+.dlh{margin-top:10px;max-width:560px;font-size:13.5px;color:var(--mute)}.dlh summary{cursor:pointer;color:var(--signal);font-weight:600;list-style:none;display:inline-flex;align-items:center;gap:6px}
+.dlh summary::-webkit-details-marker{display:none}.dlh summary::before{content:"";width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.dlh[open] summary::before{transform:rotate(45deg)}.dlh p{margin:10px 0 6px;line-height:1.5}.dlh a{color:var(--signal);font-weight:600}
+.dlh ul{margin:0;padding:12px 14px 12px 30px;border:1px solid rgba(255,255,255,.08);border-radius:12px;background:rgba(255,255,255,.03);line-height:1.5}.dlh li+li{margin-top:6px}
 .meta a{color:var(--signal);text-decoration:none;font-weight:600}.meta a:hover{text-decoration:underline}
 .instr{position:relative}
 .ov{position:relative;width:100%;max-width:470px;margin-left:auto;border-radius:22px;padding:22px 26px 20px;
@@ -3531,7 +3547,7 @@ async function siteLockstep(req, env, url, lang) {
   const ver = lv ? lv.v : "";
   let size = 0;
   if (siteRel(env) && ver) { try { const h = await siteRel(env).head(`Lockstep-Setup_v${ver}.exe`); if (h) size = h.size; } catch {} }
-  const sz = size ? (lang === "ru" ? (size / 1048576).toFixed(1).replace(".", ",") + " МБ" : (size / 1048576).toFixed(1) + " MB") : (lang === "ru" ? "1,1 МБ" : "1.1 MB");
+  const sz = size ? (lang === "ru" ? (size / 1048576).toFixed(1).replace(".", ",") + " МБ" : (size / 1048576).toFixed(1) + " MB") : (lang === "ru" ? "2,2 МБ" : "2.2 MB");
   const vn = s => s.split(".").reduce((a, x, i) => a + (parseInt(x) || 0) * [1e6, 1e3, 1][i], 0);
   const log = (await siteChangelog()).filter(c => !ver || vn(c.v) <= vn(ver));
   const fmtD = d => new Date(d + "T12:00:00Z").toLocaleDateString(lang === "ru" ? "ru-RU" : lang === "de" ? "de-DE" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
@@ -3545,7 +3561,9 @@ ${siteTgBtn()}${siteLangSw(lang, P)}<a class="btn prime small" href="/download">
 <div class="wrap hero">
  <div><h1>${t.h1}</h1><p class="lead">${t.lead}</p>
   <div class="cta"><a class="btn prime" href="/download"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>${t.dlBtn}</a></div>
-  <div class="meta">${ver ? t.dlMeta(ver, sz) : ""}</div>${SITE_LINKS.tg ? `<div class="meta"><a class="tgl" href="${SITE_LINKS.tg}" target="_blank" rel="noopener">${siteTgIcon(18)}${t.tgNote}</a></div>` : ""}</div>
+  <div class="meta">${ver ? t.dlMeta(ver, sz) : ""}</div>
+  <details class="dlh" id="dlh"><summary>${t.dlhS}</summary><p>${t.dlhLead} ${lv && lv.sha ? `${t.dlhVt} <a href="https://www.virustotal.com/gui/file/${lv.sha}" target="_blank" rel="noopener">VirusTotal</a>.` : ""}</p>
+   <ul>${t.dlhList.map(x => `<li>${siteEsc(x)}</li>`).join("")}</ul></details>${SITE_LINKS.tg ? `<div class="meta"><a class="tgl" href="${SITE_LINKS.tg}" target="_blank" rel="noopener">${siteTgIcon(18)}${t.tgNote}</a></div>` : ""}</div>
  <div class="instr"><canvas class="ovc" id="ovc" width="960" height="504" role="img" aria-label="Lockstep"></canvas>
   <p class="cap">${t.demoCap}</p></div>
 </div>
@@ -3565,7 +3583,8 @@ ${SITE_SUPPORT ? `<section id="support"><div class="wrap"><div class="sup"><h2>$
  <a class="btn prime" href="/download">${t.dlBtn}</a></div></div></div></section>` : ""}
 </main>${siteFoot(t, lang, !sub)}`;
   // живой таймер по времени сервера (поправка на часы устройства); секунда старта - ближайшая :00/:30 впереди
-  const script = `(function(){var skew=${Date.now()}-Date.now(),M=${SITE_OVMETA};
+  const script = `document.querySelectorAll('a[href="/download"]').forEach(function(a){a.addEventListener('click',function(){var d=document.getElementById('dlh');if(d)setTimeout(function(){d.open=true},400)})});
+(function(){var skew=${Date.now()}-Date.now(),M=${SITE_OVMETA};
 var cv=document.getElementById('ovc'),x=cv.getContext('2d'),red=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function img(n){var i=new Image();i.src='/img/'+n+'.webp';return i}
 var B={0:img('ov_base00_${lang}'),30:img('ov_base30_${lang}')},D=img('ov_digits');
