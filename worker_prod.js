@@ -1963,7 +1963,7 @@ async function latestVer() {
   const now = Date.now();
   if (now - updCache.at < 60000) return updCache.v;
   updCache.at = now;
-  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) && j.vtClean === true ? { sha: String(j.sha256).toLowerCase() } : {}) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
+  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) ? { sha256: String(j.sha256).toLowerCase() } : {}), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) && j.vtClean === true ? { sha: String(j.sha256).toLowerCase() } : {}) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
   try {
     const r = now < updCache.apiOff ? null : await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
     if (r && r.status === 304) return updCache.v;
@@ -3230,8 +3230,9 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
+const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-10 ginv-full";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 sha-stub";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3638,6 +3639,7 @@ async function siteDownload(req, env, url, ctx) {
   const name = `Lockstep-Setup_v${ver}.exe`;
   // пока у домена lockstep.cadentastudio.com мало репутации в Chrome и SmartScreen, актуальную версию отдаём с GitHub (github.com доверяют больше).
   // Вернуть раздачу с сайта (R2): SITE_DL_GH = false.
+  if (SITE_DL_STUB && !(m && m[1])) return Response.redirect("https://github.com/horr1zzon/lockstep_prod_releases/raw/main/Lockstep-Setup.exe", 302);
   if (SITE_DL_GH) {
     const lv = m && m[1] ? await latestVer() : { v: ver };
     if (lv && lv.v === ver) return Response.redirect(`https://github.com/horr1zzon/lockstep_prod_releases/raw/main/releases/${name}`, 302);
@@ -3681,7 +3683,7 @@ async function siteHandle(req, env, url, ctx) {
   if (p === "/lockstep/latest.json") {  // для программы: то же, что latest.json на GitHub, но установщик - со своего сайта
     const lv = await latestVer();
     if (!lv) return new Response("{}", { status: 503, headers: { "content-type": "application/json" } });
-    return new Response(JSON.stringify({ version: lv.v, url: `https://lockstep.cadentastudio.com/download/${lv.v}`, ...(updCache.stats ? { stats: updCache.stats } : {}), notes: updCache.notes || "" }),
+    return new Response(JSON.stringify({ version: lv.v, url: `https://lockstep.cadentastudio.com/download/${lv.v}`, ...(updCache.stats ? { stats: updCache.stats } : {}), notes: updCache.notes || "", ...(lv.sha256 ? { sha256: lv.sha256 } : {}) }),
       { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
   const lang = siteLang(req, url);

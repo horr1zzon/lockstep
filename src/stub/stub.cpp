@@ -5,6 +5,7 @@
 // Сборка: ./build_stub.sh -> out/Lockstep-Setup.exe
 #define UNICODE
 #define _UNICODE
+#include <cstdarg>
 #include <windows.h>
 #include <winhttp.h>
 #include <shellapi.h>
@@ -117,12 +118,23 @@ static void fail(const wchar_t* msg) {
     InterlockedExchange(&g_state, ST_ERR);
     PostMessageW(g_wnd, WM_STUB, 0, 0);
 }
+static void slog(const char* fmt, ...) {  // %TEMP%\Lockstep\stub.log - для разбора проблем у людей
+    wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
+    std::wstring dir = std::wstring(tmp) + L"Lockstep"; CreateDirectoryW(dir.c_str(), nullptr);
+    HANDLE f = CreateFileW((dir + L"\\stub.log").c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    char b[600]; SYSTEMTIME st; GetLocalTime(&st);
+    int n = wsprintfA(b, "%02d:%02d:%02d ", st.wHour, st.wMinute, st.wSecond);
+    va_list a; va_start(a, fmt); n += wvsprintfA(b + n, fmt, a); va_end(a);
+    b[n++] = '\r'; b[n++] = '\n'; DWORD w; WriteFile(f, b, n, &w, nullptr); CloseHandle(f);
+}
 static DWORD WINAPI work(LPVOID) {
     g_got = g_total = 0; g_err[0] = 0;
     std::string js;
-    if (!httpGet(API_SITE, &js, nullptr, false) || jsonStr(js, "version").empty()) { js.clear(); if (!httpGet(API_GH, &js, nullptr, false)) js.clear(); }
+    if (!httpGet(API_SITE, &js, nullptr, false) || jsonStr(js, "version").empty() || jsonStr(js, "sha256").size() != 64) { js.clear(); if (!httpGet(API_GH, &js, nullptr, false)) js.clear(); }
     if (g_cancel) return 0;
     std::string ver = jsonStr(js, "version"), url = jsonStr(js, "url"), sha = jsonStr(js, "sha256");
+    slog("stub %ls: latest %s, url %s, sha %d", STUB_VER, ver.substr(0, 15).c_str(), url.substr(0, 200).c_str(), (int)sha.size());
     for (auto& c : sha) c = (char)tolower(c);
     bool verOk = !ver.empty() && ver.size() < 16 && ver.find_first_not_of("0123456789.") == std::string::npos;
     if (!verOk || sha.size() != 64) { fail(tr(L"Не удалось узнать, какая версия последняя. Проверьте интернет и нажмите «Повторить».", L"Die aktuelle Version konnte nicht ermittelt werden. Prüfe die Internetverbindung und klicke auf „Wiederholen“.", L"Could not find out the latest version. Check your internet connection and click \"Retry\".")); return 0; }
@@ -137,7 +149,9 @@ static DWORD WINAPI work(LPVOID) {
     std::vector<std::wstring> urls;
     std::wstring wu = wide(url);
     if (wu.rfind(L"https://lockstep.cadentastudio.com/", 0) == 0 || wu.rfind(L"https://github.com/horr1zzon/", 0) == 0 || wu.rfind(L"https://raw.githubusercontent.com/horr1zzon/", 0) == 0) urls.push_back(wu);
-    wchar_t gh[512]; wsprintfW(gh, DL_GH, g_ver); urls.push_back(gh);
+    wchar_t gh[512]; wsprintfW(gh, DL_GH, g_ver); if (wu != gh) urls.push_back(gh);
+    // старая версия из закэшированного latest.json уже убрана с GitHub - сайт отдаст ее из своего хранилища
+    wchar_t st[512]; wsprintfW(st, L"https://lockstep.cadentastudio.com/download/%ls", g_ver); if (wu != st) urls.push_back(st);
     bool got = false;
     for (auto& u : urls) {
         if (g_cancel) return 0;
@@ -146,13 +160,16 @@ static DWORD WINAPI work(LPVOID) {
         if (f == INVALID_HANDLE_VALUE) break;
         bool ok = httpGet(u.c_str(), nullptr, f, true);
         CloseHandle(f);
+        slog("download %ls: %s, %d bytes", u.c_str(), ok ? "ok" : "fail", (int)g_got);
         if (ok && g_got > 100000) { got = true; break; }
     }
     if (g_cancel) { DeleteFileW(g_file.c_str()); return 0; }
     if (!got) { DeleteFileW(g_file.c_str()); fail(tr(L"Не удалось скачать Lockstep. Проверьте интернет и нажмите «Повторить».", L"Lockstep konnte nicht heruntergeladen werden. Prüfe die Internetverbindung und klicke auf „Wiederholen“.", L"Could not download Lockstep. Check your internet connection and click \"Retry\".")); return 0; }
     InterlockedExchange(&g_state, ST_CHECK);
     PostMessageW(g_wnd, WM_STUB, 0, 0);
-    if (sha256File(g_file) != sha) {  // файл не совпал с опубликованным - не запускаем
+    std::string fsha = sha256File(g_file);
+    slog("sha %s", fsha == sha ? "ok" : fsha.c_str());
+    if (fsha != sha) {  // файл не совпал с опубликованным - не запускаем
         DeleteFileW(g_file.c_str());
         fail(tr(L"Скачанный файл не прошёл проверку. Нажмите «Повторить».", L"Die heruntergeladene Datei hat die Prüfung nicht bestanden. Klicke auf „Wiederholen“.", L"The downloaded file failed the check. Click \"Retry\"."));
         return 0;
@@ -161,6 +178,7 @@ static DWORD WINAPI work(LPVOID) {
     PostMessageW(g_wnd, WM_STUB, 0, 0);
     // обычная установка, с окнами и запросом прав - как если бы человек сам запустил полный установщик
     HINSTANCE h = ShellExecuteW(nullptr, L"open", g_file.c_str(), nullptr, dir.c_str(), SW_SHOWNORMAL);
+    slog("run: %d", (int)(INT_PTR)h);
     if ((INT_PTR)h <= 32) { fail(tr(L"Не удалось запустить установку. Нажмите «Повторить».", L"Die Installation konnte nicht gestartet werden. Klicke auf „Wiederholen“.", L"Could not start the installation. Click \"Retry\".")); return 0; }
     Sleep(1200);
     PostMessageW(g_wnd, WM_CLOSE, 0, 0);
