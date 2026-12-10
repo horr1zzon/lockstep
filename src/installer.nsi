@@ -207,11 +207,16 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
-  nsExec::Exec 'taskkill /IM Lockstep.exe /F'
+  nsExec::Exec 'taskkill /IM Lockstep.exe /F /T'
+  Sleep 300
   ; статистика: событие "удалено" (см. соглашение, п. 5)
   ExecWait '"$INSTDIR\Lockstep.exe" --stats-uninstall'
   Sleep 400
   Delete "$INSTDIR\Lockstep.exe"
+  IfFileExists "$INSTDIR\Lockstep.exe" 0 +4  ; программа еще не закрылась - еще раз
+    nsExec::Exec 'taskkill /IM Lockstep.exe /F /T'
+    Sleep 1000
+    Delete /REBOOTOK "$INSTDIR\Lockstep.exe"
   Delete "$INSTDIR\lockstep.ico"
   Delete "$INSTDIR\license_ru.txt"
   Delete "$INSTDIR\Fonts-OFL.txt"

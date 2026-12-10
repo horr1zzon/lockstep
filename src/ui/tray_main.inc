@@ -674,6 +674,16 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         if (wp == TIMER_FRAME && g_updPending) updMaybeNotify();
+        if (wp == TIMER_FRAME) {  // программу удалили, пока она работала (файла больше нет) - закрыться
+            static ULONGLONG chkAt = 0; static int miss = 0;
+            if (GetTickCount64() - chkAt > 3000) {
+                chkAt = GetTickCount64();
+                static wchar_t me[MAX_PATH] = L"";
+                if (!me[0]) GetModuleFileNameW(nullptr, me, MAX_PATH);
+                miss = GetFileAttributesW(me) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND ? miss + 1 : 0;
+                if (miss >= 2) { logLine(L"файл программы удален - выход"); quitApp(); ExitProcess(0); }
+            }
+        }
         if (wp == TIMER_FRAME && GetTickCount64() - g_btnAnimAt < 80) {  // идет анимация кнопок - перерисовать окна программы
             EnumThreadWindows(GetCurrentThreadId(), [](HWND w, LPARAM) -> BOOL {
                 if (w != g_hwnd && IsWindowVisible(w)) {

@@ -992,3 +992,5 @@
 {L"лимит: без ограничений", L"limit: none"},
 {L"Не получилось", L"Something went wrong"},
 {L"Не удалось отправить сообщение", L"Couldn't send the message"},
+{L"ПОИСК ИГРОКОВ", L"FIND PLAYERS"},
+{L"Назад к друзьям", L"Back to friends"},

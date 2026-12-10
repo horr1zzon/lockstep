@@ -13,13 +13,13 @@ static int g_adHotAct = 0, g_adPressAct = 0;
 static std::wstring g_adHotArg, g_adPressArg;
 static int g_adScroll = 0, g_adContentH = 0;
 static REAL g_adViewH = 300;
-enum { AD_CLOSE = 1, AD_PROF, AD_ADD, AD_ACCEPT, AD_CANCEL };
 
 static std::wstring adText() {
-    if (!g_adEd) return L"";
-    int n = GetWindowTextLengthW(g_adEd);
+    HWND ed = g_frAddMode && g_frEdAdd ? g_frEdAdd : g_adEd;  // поиск в окне друзей (панель) или в отдельном окне
+    if (!ed) return L"";
+    int n = GetWindowTextLengthW(ed);
     std::wstring t(n + 1, 0);
-    GetWindowTextW(g_adEd, &t[0], n + 1);
+    GetWindowTextW(ed, &t[0], n + 1);
     t.resize(n);
     std::wstring o;
     for (wchar_t c : t) if (c != L' ') o += c;
@@ -35,6 +35,7 @@ static void adSearchNow() {
         g_adBusy = false;
         accUnlock();
         if (g_adWnd) InvalidateRect(g_adWnd, nullptr, FALSE);
+        if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
         return;
     }
     g_adBusy = true;
@@ -63,8 +64,10 @@ static void adSearchNow() {
         }
         accUnlock();
         if (g_adWnd) PostMessageW(g_adWnd, WM_ACC_UPDATE, 0, 0);
+        if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
     });
     if (g_adWnd) InvalidateRect(g_adWnd, nullptr, FALSE);
+    if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
 }
 static void adSetRel(const std::wstring& id, int rel) {
     accLock();
@@ -139,6 +142,101 @@ static void frSendCancel(const std::wstring& id) {
     adSetRel(id, 0);
     accPush([id]() { accSimple(L"/a/friends", "{\"act\":\"cancel\",\"id\":\"" + u8(id) + "\"}", false); });
 }
+// результаты поиска игроков: в отдельном окне и в панели окна друзей. Кнопки пишут в g_frHits (у окна - подмененные)
+static void adPaintList(Graphics* g, const Pal& P, REAL left, REAL W, REAL listTop, REAL listBot, REAL sbX, const std::wstring& q) {
+    Font fs(g_ffUI, FS(12), FontStyleRegular, UnitPixel), fn(g_ffSemi, FS(14), g_semiStyle, UnitPixel), fbtn(g_ffSemi, FS(12.5f), g_semiStyle, UnitPixel);
+    GraphicsState gsClip = g ? g->Save() : 0;
+    accLock();
+    std::vector<AdUser> res = g_adRes;
+    std::wstring rq = g_adQ;
+    bool busy = g_adBusy;
+    accUnlock();
+
+    g_adViewH = listBot - listTop;
+    auto centerMsg = [&](const wchar_t* t1, const wchar_t* t2) {
+        if (!g) return;
+        REAL cy = listTop + FS(60);
+        // значок: человечек и лупа, приглушенно
+        Pen pn(withA(P.muted, 120), FS(2));
+        pn.SetStartCap(LineCapRound);
+        pn.SetEndCap(LineCapRound);
+        REAL cx = left + W / 2;
+        g->DrawEllipse(&pn, cx - FS(9), cy - FS(22), FS(18), FS(18));
+        g->DrawArc(&pn, cx - FS(17), cy - FS(2), FS(34), FS(34), 200, 140);
+        drawTextIn(*g, t1, &fn, P.text, RectF(left, cy + FS(24), W, FS(22)), 1);
+        if (t2) {
+            StringFormat sf;
+            sf.SetAlignment(StringAlignmentCenter);
+            SolidBrush tb(P.muted);
+            g->DrawString(t2, -1, &fs, RectF(left + FS(20), cy + FS(50), W - FS(40), FS(44)), &sf, &tb);
+        }
+    };
+    if (q.size() < 2) {
+        centerMsg(T(L"Введите ник игрока"), T(L"Хватит пары букв - покажем всех, кто подходит. Друзья здесь не показываются."));
+        g_adContentH = 0;
+    } else if (res.empty()) {
+        if (busy || rq != q) centerMsg(T(L"Ищем..."), nullptr);
+        else centerMsg(T(L"Никого не нашли"), T(L"Проверьте ник. Те, кто уже у вас в друзьях, в поиске не показываются."));
+        g_adContentH = 0;
+    } else {
+        if (g) {
+            Region clip(RectF(left - FS(22), listTop, W + FS(44), listBot - listTop));
+            g->IntersectClip(&clip);
+        }
+        REAL ly = listTop - g_adScroll;
+        auto clipHit = [&](RectF r) {
+            if (r.Y < listTop) { r.Height -= listTop - r.Y; r.Y = listTop; }
+            if (r.GetBottom() > listBot) r.Height = listBot - r.Y;
+            return r;
+        };
+        for (auto& u : res) {
+            RectF rr(left, ly, W, FS(58));
+            if (rr.GetBottom() > listTop && rr.Y < listBot) {
+                RectF avr(rr.X + FS(10), rr.Y + FS(10), FS(38), FS(38));
+                REAL abw = u.rel == 1 ? FS(140) : u.rel == 0 ? FS(150) : FS(100);
+                RectF ab(rr.GetRight() - FS(10) - abw, rr.Y + FS(13), abw, FS(32));
+                RectF nameR(rr.X + FS(60), rr.Y + FS(9), ab.X - FS(10) - (rr.X + FS(60)), FS(21));
+                frHit(clipHit(rr), AD_ROW, u.id);
+                frHit(clipHit(avr), AD_PROF, u.id);
+                bool hot = frIsHot(AD_ROW, u.id) || frIsHot(AD_PROF, u.id) || frIsHot(AD_ADD, u.id) || frIsHot(AD_ACCEPT, u.id) || frIsHot(AD_CANCEL, u.id);
+                if (g) {
+                    if (hot) glassCard(*g, P, rr, FS(12), P.dark ? 150 : 220);
+                    if (frIsHot(AD_PROF, u.id)) fillRound(*g, withA(P.text, 30), RectF(avr.X - FS(3), avr.Y - FS(3), avr.Width + FS(6), avr.Height + FS(6)), FS(10));
+                    frAvatar(*g, P, u.av, u.nick, avr, nullptr, false);
+                    adDrawNick(*g, u.nick, rq, &fn, P, nameR);
+                    std::wstring sub;
+                    Color sc = P.muted;
+                    if (u.rel == 2) { sub = T(L"хочет добавить вас в друзья"); sc = P.go; }
+                    else {  // "12 рейдов · в Lockstep с дек. 2026"
+                        if (u.raids > 0) sub = frRaidsN(u.raids) + L" · ";
+                        if (u.created > 0) sub += std::wstring(T(L"в Lockstep с ")) + frMonthYear(u.created);
+                        if (u.raids > 0 && textW(*g, sub.c_str(), &fs) > nameR.Width) sub = frRaidsN(u.raids);  // узко - без даты
+                    }
+                    drawTextIn(*g, sub.c_str(), &fs, sc, RectF(nameR.X, rr.Y + FS(31), nameR.Width, FS(17)));
+                }
+                if (u.rel == 0) frBtn(g, P, ab, L"Отправить запрос", AD_ADD, u.id, 3, &fbtn, true, listTop, listBot);
+                else if (u.rel == 2) frBtn(g, P, ab, L"Принять", AD_ACCEPT, u.id, 1, &fbtn, true, listTop, listBot);
+                else {  // запрос отправлен; наведение - красная "Отменить запрос"
+                    frHit(clipHit(ab), AD_CANCEL, u.id);
+                    if (g) frCancelBtn(*g, P, ab, frIsHot(AD_CANCEL, u.id), &fbtn);
+                }
+            }
+            ly += FS(62);
+        }
+        g_adContentH = (int)(ly + g_adScroll - listTop);
+        if (g && g_adContentH > g_adViewH) {
+            REAL th = max(FS(30), g_adViewH * g_adViewH / g_adContentH);
+            REAL ty = listTop + (g_adViewH - th) * g_adScroll / (g_adContentH - g_adViewH);
+            fillRound(*g, withA(P.muted, 110), RectF(sbX, ty, FS(4), th), FS(2));
+        }
+    }
+    if (g) g->Restore(gsClip);
+}
+static void adPanelWheel(int d) {  // панель в окне друзей: d = 0 - в начало списка
+    if (!d) { g_adScroll = 0; return; }
+    int maxS = max(0, (int)(g_adContentH - g_adViewH));
+    g_adScroll = max(0, min(maxS, g_adScroll - d * (int)FS(40) / 120));
+}
 static void adLayout(Graphics* g) {
     const Pal& P = pal();
     // кнопки frBtn пишут в g_frHits и смотрят наведение в g_frHot* - на время рисования подменяем на свои
@@ -190,91 +288,7 @@ static void adLayout(Graphics* g) {
         SetWindowPos(g_adEd, nullptr, (int)(box.X + FS(38)), (int)(box.Y + (box.Height - FS(20)) / 2), (int)(box.Width - FS(50)), (int)FS(20),
                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
-    accLock();
-    std::vector<AdUser> res = g_adRes;
-    std::wstring rq = g_adQ;
-    bool busy = g_adBusy;
-    accUnlock();
-
-    REAL listTop = box.GetBottom() + FS(14), listBot = H0 - FS(14);
-    g_adViewH = listBot - listTop;
-    auto centerMsg = [&](const wchar_t* t1, const wchar_t* t2) {
-        if (!g) return;
-        REAL cy = listTop + FS(60);
-        // значок: человечек и лупа, приглушенно
-        Pen pn(withA(P.muted, 120), FS(2));
-        pn.SetStartCap(LineCapRound);
-        pn.SetEndCap(LineCapRound);
-        REAL cx = W0 / 2;
-        g->DrawEllipse(&pn, cx - FS(9), cy - FS(22), FS(18), FS(18));
-        g->DrawArc(&pn, cx - FS(17), cy - FS(2), FS(34), FS(34), 200, 140);
-        drawTextIn(*g, t1, &fn, P.text, RectF(pad, cy + FS(24), W, FS(22)), 1);
-        if (t2) {
-            StringFormat sf;
-            sf.SetAlignment(StringAlignmentCenter);
-            SolidBrush tb(P.muted);
-            g->DrawString(t2, -1, &fs, RectF(pad + FS(20), cy + FS(50), W - FS(40), FS(44)), &sf, &tb);
-        }
-    };
-    if (q.size() < 2) {
-        centerMsg(T(L"Введите ник игрока"), T(L"Хватит пары букв - покажем всех, кто подходит. Друзья здесь не показываются."));
-        g_adContentH = 0;
-    } else if (res.empty()) {
-        if (busy || rq != q) centerMsg(T(L"Ищем..."), nullptr);
-        else centerMsg(T(L"Никого не нашли"), T(L"Проверьте ник. Те, кто уже у вас в друзьях, в поиске не показываются."));
-        g_adContentH = 0;
-    } else {
-        if (g) {
-            Region clip(RectF(0, listTop, W0, listBot - listTop));
-            g->SetClip(&clip);
-        }
-        REAL ly = listTop - g_adScroll;
-        auto clipHit = [&](RectF r) {
-            if (r.Y < listTop) { r.Height -= listTop - r.Y; r.Y = listTop; }
-            if (r.GetBottom() > listBot) r.Height = listBot - r.Y;
-            return r;
-        };
-        for (auto& u : res) {
-            RectF rr(pad, ly, W, FS(58));
-            if (rr.GetBottom() > listTop && rr.Y < listBot) {
-                RectF avr(rr.X + FS(10), rr.Y + FS(10), FS(38), FS(38));
-                REAL abw = u.rel == 1 ? FS(140) : u.rel == 0 ? FS(150) : FS(100);
-                RectF ab(rr.GetRight() - FS(10) - abw, rr.Y + FS(13), abw, FS(32));
-                RectF nameR(rr.X + FS(60), rr.Y + FS(9), ab.X - FS(10) - (rr.X + FS(60)), FS(21));
-                frHit(clipHit(rr), FA_ROW, u.id);
-                frHit(clipHit(avr), AD_PROF, u.id);
-                bool hot = frIsHot(FA_ROW, u.id) || frIsHot(AD_PROF, u.id) || frIsHot(AD_ADD, u.id) || frIsHot(AD_ACCEPT, u.id) || frIsHot(AD_CANCEL, u.id);
-                if (g) {
-                    if (hot) glassCard(*g, P, rr, FS(12), P.dark ? 150 : 220);
-                    if (frIsHot(AD_PROF, u.id)) fillRound(*g, withA(P.text, 30), RectF(avr.X - FS(3), avr.Y - FS(3), avr.Width + FS(6), avr.Height + FS(6)), FS(10));
-                    frAvatar(*g, P, u.av, u.nick, avr, nullptr, false);
-                    adDrawNick(*g, u.nick, rq, &fn, P, nameR);
-                    std::wstring sub;
-                    Color sc = P.muted;
-                    if (u.rel == 2) { sub = T(L"хочет добавить вас в друзья"); sc = P.go; }
-                    else {  // "12 рейдов · в Lockstep с дек. 2026"
-                        if (u.raids > 0) sub = frRaidsN(u.raids) + L" · ";
-                        if (u.created > 0) sub += std::wstring(T(L"в Lockstep с ")) + frMonthYear(u.created);
-                    }
-                    drawTextIn(*g, sub.c_str(), &fs, sc, RectF(nameR.X, rr.Y + FS(31), nameR.Width, FS(17)));
-                }
-                if (u.rel == 0) frBtn(g, P, ab, L"Отправить запрос", AD_ADD, u.id, 3, &fbtn, true, listTop, listBot);
-                else if (u.rel == 2) frBtn(g, P, ab, L"Принять", AD_ACCEPT, u.id, 1, &fbtn, true, listTop, listBot);
-                else {  // запрос отправлен; наведение - красная "Отменить запрос"
-                    frHit(clipHit(ab), AD_CANCEL, u.id);
-                    if (g) frCancelBtn(*g, P, ab, frIsHot(AD_CANCEL, u.id), &fbtn);
-                }
-            }
-            ly += FS(62);
-        }
-        g_adContentH = (int)(ly + g_adScroll - listTop);
-        if (g) g->ResetClip();
-        if (g && g_adContentH > g_adViewH) {
-            REAL th = max(FS(30), g_adViewH * g_adViewH / g_adContentH);
-            REAL ty = listTop + (g_adViewH - th) * g_adScroll / (g_adContentH - g_adViewH);
-            fillRound(*g, withA(P.muted, 110), RectF(W0 - FS(9), ty, FS(4), th), FS(2));
-        }
-    }
+    adPaintList(g, P, pad, W, box.GetBottom() + FS(14), H0 - FS(14), W0 - FS(9), q);
     // сообщение (запрос отправлен / ошибка) - внизу, как в окне друзей
     if (g) {
         accLock();

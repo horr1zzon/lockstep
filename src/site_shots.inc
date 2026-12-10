@@ -222,6 +222,36 @@ static void shotUpd() {
         if (g_ut) { KillTimer(g_ut, 1); shotWnd(g_ut, L"upd_toast"); DestroyWindow(g_ut); shotPump(100); }
     }
 }
+// окно друзей: панель «Поиск игроков» (переворот и результаты)
+static void shotFrAdd() {
+    for (int l = 0; l < 3; l++) {
+        g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout();
+        strcpy(g_accTok, "x");
+        std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"Andrew\",\"st\":2,\"loc\":1},{\"id\":\"" + shotId(8) + L"\",\"nick\":\"Morgan\",\"st\":1}]";
+        accLock(); parseRows(shotJson(fr), g_fr); accUnlock();
+        showFriends(); shotPump(800);
+        frAddToggle(true);
+        SetWindowTextW(g_frEdAdd, L"ra"); KillTimer(g_frWnd, 7);
+        accLock();
+        g_adRes.clear();
+        const wchar_t* nn[4] = {L"Raider", L"Rasta_Kid", L"Grave_ra", L"raven7"};
+        for (int i = 0; i < 4; i++) { AdUser u; u.id = shotId(20 + i); u.nick = nn[i]; u.raids = 3 + i * 17; u.created = 1.7639e12; u.rel = i == 1 ? 1 : i == 2 ? 2 : 0; g_adRes.push_back(u); }
+        g_adQ = L"ra"; g_adBusy = false; g_adSeq++;
+        accUnlock();
+        g_frAddT = GetTickCount64() - 200;  // середина переворота
+        { InvalidateRect(g_frWnd, nullptr, TRUE); UpdateWindow(g_frWnd); }
+        RECT wr; GetWindowRect(g_frWnd, &wr);
+        { HDC sdc = GetDC(nullptr), mdc = CreateCompatibleDC(sdc); HBITMAP hb = CreateCompatibleBitmap(sdc, wr.right - wr.left, wr.bottom - wr.top); HGDIOBJ o = SelectObject(mdc, hb);
+          BitBlt(mdc, 0, 0, wr.right - wr.left, wr.bottom - wr.top, sdc, wr.left, wr.top, SRCCOPY); SelectObject(mdc, o); wchar_t b[64]; shotName(b, L"fradd_flip"); { Bitmap bb(hb, nullptr); shotSave(bb, b); } DeleteObject(hb); DeleteDC(mdc); ReleaseDC(nullptr, sdc); }
+        g_frAddT = 0;
+        shotWnd(g_frWnd, L"fradd");
+        SetWindowTextW(g_frEdAdd, L""); KillTimer(g_frWnd, 7);
+        accLock(); g_adRes.clear(); g_adQ.clear(); accUnlock();
+        shotWnd(g_frWnd, L"fradd_empty");
+        DestroyWindow(g_frWnd); g_frAddMode = false; shotPump(200);
+        g_accTok[0] = 0;
+    }
+}
 // окно друзей (низ), окно группы с панелью приглашения, чат с карточками приглашений
 static void shotUi() {
     g_shotSfx = L"_ru"; g_lang = cfg.lang = 0;
@@ -323,6 +353,7 @@ static void siteShots() {
     char c[32]; snprintf(c, 32, "\"cols\":%d}", cols); meta += c;
     { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\ov_meta.json", g_shotDir); FILE* f = _wfopen(p, L"wb"); fwrite(meta.data(), 1, meta.size(), f); fclose(f); }
     if (wcsstr(GetCommandLineW(), L"--upd-only")) { shotUpd(); return; }
+    if (wcsstr(GetCommandLineW(), L"--fradd-only")) { shotFrAdd(); return; }
     if (wcsstr(GetCommandLineW(), L"--grp-fix")) { shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--ui-only")) { shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--dm-only")) { for (int l = 0; l < 3; l++) { g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout(); shotDm(); } return; }

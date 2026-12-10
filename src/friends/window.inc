@@ -24,6 +24,7 @@ static void grpShowSettings(bool create);
 static void grpJoinByCode();
 enum { FA_NONE, FA_CLOSE, FA_TAB0, FA_TAB1, FA_LOGIN_STEAM, FA_LOGIN_DISCORD, FA_CANCEL, FA_ADD, FA_ACCEPT, FA_DECLINE, FA_REMOVE, FA_CANCELREQ,
        FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN, FA_CHAT };
+enum { AD_CLOSE = 300, AD_PROF, AD_ADD, AD_ACCEPT, AD_CANCEL, AD_ROW };  // поиск игроков (profile.inc): отдельное окно и панель в окне друзей
 struct FrHit { RectF r; int act; std::wstring arg; };
 static std::vector<FrHit> g_frHits;
 static const wchar_t* PROV[5] = {L"steam", L"discord", L"telegram", L"twitch", L"youtube"};
@@ -503,6 +504,30 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
 static void frFriendMenu(const std::wstring& id);
 static void frRemoveFriend(const std::wstring& id, const std::wstring& nick);
 
+// панель «Добавить друга»: список друзей переворачивается (как «Пригласить друзей» в окне группы) и становится поиском игроков
+struct Pal;
+static void adPaintList(Graphics* g, const Pal& P, REAL left, REAL W, REAL listTop, REAL listBot, REAL sbX, const std::wstring& q);
+static void adSearchNow();
+static void adPanelWheel(int d);
+static ULONGLONG g_frAddT = 0;  // когда начался переворот
+static const ULONGLONG FR_FLIP_MS = 560;
+static double frAddPhase() {  // 0 - друзья, 1 - поиск игроков
+    double t = g_frAddT ? (double)(GetTickCount64() - g_frAddT) / FR_FLIP_MS : 1.0;
+    if (t < 1.0) g_btnAnimAt = GetTickCount64();  // пока крутится - окно перерисовывается
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    double e = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2;
+    return g_frAddMode ? e : 1 - e;
+}
+static void frAddToggle(bool open) {
+    if (open == g_frAddMode) return;
+    double ph = frAddPhase();
+    g_frAddMode = open;
+    g_frAddT = GetTickCount64() - (ULONGLONG)((open ? ph : 1 - ph) * FR_FLIP_MS * 0.5);  // с того места, где остановились
+    if (g_frWnd) KillTimer(g_frWnd, 7);
+    if (g_frEdAdd) { SetWindowTextW(g_frEdAdd, L""); SetFocus(g_frEdAdd); }  // поле сверху: поиск друзей или ник игрока
+    adSearchNow();  // пустой запрос - очистить прошлые результаты
+    if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
+}
 static void frLayout(Graphics* g) {
     const Pal& P = pal();
     g_frHits.clear();
@@ -712,7 +737,7 @@ static void frLayout(Graphics* g) {
             g->DrawLine(&pp, cx, cy - FS(5), cx, cy + FS(5));
         }
         if (g_frEdAdd && GetWindowTextLengthW(g_frEdAdd) == 0) {
-            const wchar_t* ph = g_frAddMode ? T(L"Ник друга и Enter") : T(L"Поиск друзей");
+            const wchar_t* ph = g_frAddMode ? T(L"Ник игрока") : T(L"Поиск друзей");
             drawTextIn(*g, ph, &fb, withA(P.muted, focus ? 140 : 175), RectF(edX, box.Y, icoB.X - edX - FS(6), box.Height));
         }
     }
@@ -724,7 +749,7 @@ static void frLayout(Graphics* g) {
     if (g) {
         bool hot = frIsHot(FA_SEARCH);
         REAL cx = icoB.X + icoB.Width / 2, cy = icoB.Y + icoB.Height / 2;
-        if (g_frAddMode) {  // стрелка "отправить": горит акцентом, когда ник введен
+        if (false) {  // (была стрелка "отправить" для старого режима добавления по нику)
             Pen ap(hasText ? (hot ? P.text : P.accent) : withA(P.muted, 150), FS(1.8f));
             ap.SetStartCap(LineCapRound);
             ap.SetEndCap(LineCapRound);
@@ -781,9 +806,32 @@ static void frLayout(Graphics* g) {
         Region clip(RectF(0, listTop, W0, listBot - listTop));
         g->SetClip(&clip);
     }
-    REAL ly = listTop - g_frScroll;
     REAL W = W0 - 2 * pad;
     g_miniId.clear();
+    std::vector<FrRow> fr, in, out, sug;
+    double addPh = frAddPhase();
+    bool addFace = addPh >= 0.5, addFlip = addPh > 0.0 && addPh < 1.0;
+    GraphicsState gsFlip = g ? g->Save() : 0;
+    if (g && addFlip) {  // поворот вокруг вертикальной оси: ширина сжимается к середине и раскрывается обратно
+        REAL sx = (REAL)fabs(cos(addPh * 3.14159265)), cx = W0 / 2, cy = (listTop + listBot) / 2;
+        g->TranslateTransform(cx, cy);
+        g->ScaleTransform(max(0.002f, sx), 1.0f - 0.04f * (1.0f - sx));
+        g->TranslateTransform(-cx, -cy);
+    }
+    if (addFace) {
+        std::wstring q;
+        if (g_frEdAdd) { int n = GetWindowTextLengthW(g_frEdAdd); std::wstring t(n + 1, 0); GetWindowTextW(g_frEdAdd, &t[0], n + 1); t.resize(n); for (wchar_t c : t) if (c != L' ') q += c; }
+        RectF hr(pad, listTop + FS(2), W, FS(22));
+        if (g) drawTextIn(*g, T(L"ПОИСК ИГРОКОВ"), &flh, lHead, RectF(hr.X + FS(4), hr.Y, hr.Width, hr.Height));
+        RectF back(hr.GetRight() - FS(130), hr.Y, FS(130), hr.Height);
+        if (!addFlip) frHit(back, FA_ADD);
+        if (g) drawTextIn(*g, T(L"Назад к друзьям"), &fls, frIsHot(FA_ADD) ? P.text : P.muted, RectF(back.X, back.Y, back.Width - FS(4), back.Height), 2);
+        size_t mark = g_frHits.size();
+        adPaintList(g, P, pad, W, hr.GetBottom() + FS(6), listBot, W0 - FS(9), q);
+        if (addFlip) g_frHits.resize(mark);  // во время переворота не нажимается
+        g_frContentH = 0;
+    } else {
+    REAL ly = listTop - g_frScroll;
     auto vis = [&](const RectF& r) { return r.GetBottom() > listTop && r.Y < listBot; };
     auto clipHit = [&](RectF r) {
         if (r.Y < listTop) { r.Height -= listTop - r.Y; r.Y = listTop; }
@@ -820,7 +868,7 @@ static void frLayout(Graphics* g) {
     };
 
     accLock();
-    std::vector<FrRow> fr = g_fr, in = g_frIn, out = g_frOut, sug = g_frSug;
+    fr = g_fr; in = g_frIn; out = g_frOut; sug = g_frSug;
     accUnlock();
 
     // запросы в друзья - плашки сверху
@@ -1015,7 +1063,8 @@ static void frLayout(Graphics* g) {
         }
     }
     g_frContentH = (int)(ly + g_frScroll - listTop);
-    if (g) g->ResetClip();
+    }
+    if (g) { g->Restore(gsFlip); g->ResetClip(); }
     {   // низ окна: кнопки во всю ширину, вплотную к краям. Список растворяется в них, между ними - тонкая гаснущая линия
         REAL H0 = FS(FR_H), y0 = H0 - footH;
         if (g) {
@@ -1558,13 +1607,16 @@ static void frClick(int idx) {
     case FA_LOGIN_STEAM: accPush([]() { accBrowserFlow(L"steam", false); }); break;
     case FA_LOGIN_DISCORD: accPush([]() { accBrowserFlow(L"discord", false); }); break;
     case FA_CANCEL: InterlockedExchange(&g_accCancel, 1); break;
-    case FA_ADD: frShowAdd(); return;  // отдельное окно поиска игроков
+    case FA_ADD: frAddToggle(!g_frAddMode); return;  // список друзей переворачивается в поиск игроков и обратно
+    case AD_PROF: g_miniId.clear(); frOpenProfile(h.arg); break;
+    case AD_ADD: frSendAdd(h.arg); break;
+    case AD_ACCEPT: frSendAccept(h.arg); break;
+    case AD_CANCEL: frSendCancel(h.arg); break;
     case FA_PADD: frSendAdd(h.arg); break;
     case FA_PACCEPT: frSendAccept(h.arg); break;
     case FA_PCANCEL: frSendCancel(h.arg); break;
     case FA_SEARCH:
-        if (g_frAddMode) { if (GetWindowTextLengthW(g_frEdAdd) > 0) frDoAdd(); }
-        else if (GetWindowTextLengthW(g_frEdAdd) > 0) SetWindowTextW(g_frEdAdd, L"");  // очистить поиск
+        if (GetWindowTextLengthW(g_frEdAdd) > 0) SetWindowTextW(g_frEdAdd, L"");  // очистить поиск
         SetFocus(g_frEdAdd);
         break;
     case FA_ACCEPT: { auto id = h.arg; accPush([id]() { accSimple(L"/a/friends", "{\"act\":\"accept\",\"id\":\"" + u8(id) + "\"}", false); }); break; }
@@ -1638,13 +1690,13 @@ static void frClick(int idx) {
 
 static LRESULT CALLBACK frEditProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (msg == WM_KEYDOWN && wp == VK_RETURN) {
-        if (e == g_frEdAdd) { if (g_frAddMode) frDoAdd(); }  // в поиске Enter не нужен - список фильтруется сразу
+        if (e == g_frEdAdd) { if (g_frAddMode) { KillTimer(g_frWnd, 7); adSearchNow(); } }  // поиск друзей фильтруется сразу, игроков - Enter или пауза
         else frDoCode();
         frRepaint();
         return 0;
     }
     if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {  // Esc: из добавления - в поиск, затем очистить, затем закрыть
-        if (e == g_frEdAdd && g_frAddMode) { g_frAddMode = false; SetWindowTextW(e, L""); frRepaint(); return 0; }
+        if (e == g_frEdAdd && g_frAddMode) { frAddToggle(false); return 0; }
         if (e == g_frEdAdd && GetWindowTextLengthW(e) > 0) { SetWindowTextW(e, L""); frRepaint(); return 0; }
         DestroyWindow(g_frWnd);
         return 0;
@@ -1686,9 +1738,11 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return (LRESULT)g_frBrush;
     }
     case WM_COMMAND:
+        if (HIWORD(wp) == EN_CHANGE && (HWND)lp == g_frEdAdd && g_frAddMode) { adPanelWheel(0); SetTimer(w, 7, 280, nullptr); }  // ищем, когда перестали печатать
         if (HIWORD(wp) == EN_CHANGE || HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) frRepaint();
         return 0;
     case WM_TIMER:
+        if (wp == 7) { KillTimer(w, 7); adSearchNow(); return 0; }
         frRepaint();  // статусы, сообщения
         return 0;
     case WM_MOUSEMOVE: {
@@ -1810,6 +1864,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEWHEEL: {
         int d = GET_WHEEL_DELTA_WPARAM(wp);
+        if (g_frAddMode) { adPanelWheel(d); frRepaint(); return 0; }
         int maxS = max(0, (int)(g_frContentH - g_frViewH));
         g_frScroll = max(0, min(maxS, g_frScroll - d * (int)FS(40) / 120));
         frRepaint();
