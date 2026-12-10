@@ -990,3 +990,5 @@
 {L"лимит: без ограничений", L"Limit: keins"},
 {L"Не получилось", L"Hat nicht geklappt"},
 {L"Не удалось отправить сообщение", L"Nachricht konnte nicht gesendet werden"},
+{L"Переключает оверлей между таймером и обратным отсчётом.\nВ группе экран переключает лидер: у остальных он сменится сам через секунду после перехода у лидера.", L"Wechselt das Overlay zwischen Timer und Countdown.\nIn einer Gruppe wechselt der Anführer: Bei den anderen wechselt es eine Sekunde nach dem Übergang beim Anführer."},
+{L"Запускает обратный отсчёт, повторное нажатие - останавливает.\nВ группе отсчёт запускает лидер, и у всех участников он идёт одновременно. Длительность лидер задаёт в окне группы.", L"Startet den Countdown, erneut drücken stoppt ihn.\nIn einer Gruppe startet ihn der Anführer, und er läuft bei allen gleichzeitig. Die Dauer legt der Anführer im Gruppenfenster fest."},

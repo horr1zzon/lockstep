@@ -9,7 +9,7 @@ SetCompressor /SOLID lzma
 
 !define APPNAME "Lockstep"
 !define APPFULL "Lockstep | by horr1zzon"
-!define VERSION "2.8.0"
+!define VERSION "2.8.1"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lockstep"
 !define OLDUNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArcSync"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -54,7 +54,7 @@ FunctionEnd
 RequestExecutionLevel user          ; без прав администратора и без UAC
 BrandingText "Cadenta Studio · by horr1zzon"
 
-VIProductVersion "2.8.0.0"
+VIProductVersion "2.8.1.0"
 VIAddVersionKey "ProductName" "Lockstep"
 VIAddVersionKey "CompanyName" "Cadenta Studio"
 VIAddVersionKey "FileDescription" "Lockstep Setup"
