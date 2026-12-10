@@ -14,6 +14,7 @@
 // значок "Бета-тестер" (корона) в 16 размерах: 400.. = 16, 18, ... 128 px (src/badges, из beta.svg)
 // смайлики Noto (Google, Apache 2.0): атлас 72 px, tools/emoji_atlas.py
 420 RCDATA "emoji/atlas.png"
+#ifndef LS_NO_BEE
 // значок «Пчёлка» в 16 размерах: 430.. (src/badges/bee.svg, вариант 22 из docs/mockups/badge_bee.html)
 430 RCDATA "badges/bee_16.png"
 431 RCDATA "badges/bee_18.png"
@@ -31,6 +32,7 @@
 443 RCDATA "badges/bee_72.png"
 444 RCDATA "badges/bee_96.png"
 445 RCDATA "badges/bee_128.png"
+#endif
 400 RCDATA "badges/beta_16.png"
 401 RCDATA "badges/beta_18.png"
 402 RCDATA "badges/beta_20.png"

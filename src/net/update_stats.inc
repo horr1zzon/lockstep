@@ -501,6 +501,7 @@ static void hwCollect() {
     // все мониторы: «2560x1440@165/125*~Dell S2721DGF» - разрешение, Гц, масштаб Windows в %, * основной, ~ марка и модель (из EDID);
     // через «|», основной первым
     std::wstring mons;
+#ifndef LS_NO_MONS  // для проверки ложных срабатываний: сборка без перебора мониторов
     static std::map<std::wstring, std::wstring> monName;  // \\.\DISPLAY1 -> «Dell S2721DGF»
     monName.clear();
     {
@@ -569,6 +570,7 @@ static void hwCollect() {
         std::stable_sort(list.begin(), list.end(), [](const M& a, const M& b) { return a.prim && !b.prim; });
         for (auto& m : list) { if (!mons.empty()) mons += L"|"; mons += m.s; }
     }
+#endif
     g_hwJson = ",\"mons\":\"" + u8(mons.c_str()) + "\",\"cpu\":\"" + u8(cpu) + "\",\"gpu\":\"" + u8(gpu) + "\",\"ram\":" + std::to_string(ramGb) + ",\"os\":\"" + u8(os) +
                "\",\"res\":\"" + u8(res) + "\",\"hz\":" + std::to_string(hz) + ",\"mon\":" + std::to_string(GetSystemMetrics(SM_CMONITORS)) +
                ",\"sl\":\"" + u8(sl) + "\",\"tz\":\"" + u8(tz) + "\"";
