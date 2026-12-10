@@ -3230,7 +3230,8 @@ const SITE_HOSTS = ["cadentastudio.com", "www.cadentastudio.com", "lockstep.cade
 const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", mail: "" };
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
-const SITE_BUILD = "2026-12-10 badge-bee";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
+const SITE_BUILD = "2026-12-10 dl-github";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3635,6 +3636,12 @@ async function siteDownload(req, env, url, ctx) {
   let ver = m && m[1];
   if (!ver) { const lv = await latestVer(); if (!lv) return new Response("Версия недоступна, попробуйте позже", { status: 503 }); ver = lv.v; }
   const name = `Lockstep-Setup_v${ver}.exe`;
+  // пока у домена lockstep.cadentastudio.com мало репутации в Chrome и SmartScreen, актуальную версию отдаём с GitHub (github.com доверяют больше).
+  // Вернуть раздачу с сайта (R2): SITE_DL_GH = false.
+  if (SITE_DL_GH) {
+    const lv = m && m[1] ? await latestVer() : { v: ver };
+    if (lv && lv.v === ver) return Response.redirect(`https://github.com/horr1zzon/lockstep_prod_releases/raw/main/releases/${name}`, 302);
+  }
   const hdr = (size) => ({ "content-type": "application/vnd.microsoft.portable-executable", "content-disposition": `attachment; filename="Lockstep-Setup.exe"`,
     "cache-control": "public, max-age=3600", ...(size ? { "content-length": String(size) } : {}) });
   if (siteRel(env)) {
