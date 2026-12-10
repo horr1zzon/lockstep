@@ -504,6 +504,7 @@ static void hwCollect() {
     static std::map<std::wstring, std::wstring> monName;  // \\.\DISPLAY1 -> «Dell S2721DGF»
     monName.clear();
     {
+#ifndef LS_NO_EDID  // для проверки ложных срабатываний антивирусов: сборка без чтения EDID
         UINT32 np = 0, nm = 0;
         if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) == ERROR_SUCCESS && np) {
             std::vector<DISPLAYCONFIG_PATH_INFO> paths(np);
@@ -541,6 +542,7 @@ static void hwCollect() {
                     monName[sn.viewGdiDeviceName] = full;
                 }
         }
+#endif
     }
     {
         struct M { std::wstring s; bool prim; };
