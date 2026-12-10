@@ -638,6 +638,7 @@ static void utShow() {
     ShowWindow(g_ut, SW_SHOWNOACTIVATE);
 }
 // уведомление у часов о новой версии: только когда человек не в рейде (в меню игры, в Сперанце или игра не запущена)
+static wchar_t g_updNotifiedVer[32];
 static void updMaybeNotify() {
     if (!g_updPending || g_updNotified) return;
     bool inRaid = g_gameOn && !g_inMenu && g_raidHash[0];
@@ -647,6 +648,7 @@ static void updMaybeNotify() {
     last = GetTickCount64();
     g_updPending = false;
     g_updNotified = true;
+    wcsncpy(g_updNotifiedVer, g_updVer, 31);
     updAvailSync();
     utShow();  // своё окно справа внизу: уведомления Windows скрыты, пока игра на весь экран
     logLine(L"обновления: уведомление о версии %ls", g_updVer);
@@ -960,6 +962,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_updAsked = true;
             updDownload();
         }
+        if (wp == 2 && g_updState == UPD_AVAILABLE && g_updNotified && wcscmp(g_updNotifiedVer, g_updVer)) g_updNotified = false;  // вышла еще новее
         if (wp == 2 && g_updState == UPD_AVAILABLE && !g_updNotified) g_updPending = true;  // фоновая: уведомить, когда не в рейде
         updAvailSync();
         updMaybeNotify();
@@ -968,6 +971,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (!g_updNotified && g_updState != UPD_DOWNLOADING && g_updState != UPD_CHECKING && !g_updAsked) {
             wcsncpy(g_updVer, (const wchar_t*)wp, 31);
             wcsncpy(g_updUrl, (const wchar_t*)lp, 1023);
+            g_updSha[0] = 0;  // sha256 возьмет загрузка из latest.json
             InterlockedExchange(&g_updState, UPD_AVAILABLE);
             g_updPending = true;
             updAvailSync();

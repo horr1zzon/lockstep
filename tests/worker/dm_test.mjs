@@ -37,14 +37,14 @@ r = await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Beare
 r = await (await W.fetch(rq('/a/grp', { method: 'POST', headers: { authorization: 'Bearer ' + tok.aa, 'content-type': 'application/json' }, body: JSON.stringify({ a: 'create', name: 'Вечер' }) }), env)).json();
 r = await (await W.fetch(rq('/a/grp', { method: 'POST', headers: { authorization: 'Bearer ' + tok.aa, 'content-type': 'application/json' }, body: JSON.stringify({ a: 'invite', to: H('bb') }) }), env)).json();
 ok(r.ok && r.raid === 1, 'друг в рейде: приглашение ушло в чат');
-hb = await HBX('bb', { loc: 2 }); ok(!hb.ginv && hb.dmu && hb.dmu[0].i === 1, 'окна нет, в списке метка приглашения');
+hb = await HBX('bb', { loc: 2 }); ok(!(hb.ginv && hb.ginv.length) && hb.dmu && hb.dmu[0].i === 1, 'окна нет, в списке метка приглашения');
 r = await D('bb', { a: 'hist', peer: H('aa') }); const im = r[1].msgs.find(m => m.k === 1); ok(im && im.gn === 'Вечер' && im.g === 1, 'в чате приглашение «Вечер», можно вступить');
 r = await D('bb', { a: 'join', id: im.id }); ok(r[0] === 200, 'вступил по пропущенному приглашению');
 r = await D('bb', { a: 'hist', peer: H('aa') }); ok(r[1].msgs.find(m => m.k === 1).g === 2, 'теперь «уже в группе»');
 // недоставленное приглашение, а человек зашёл в рейд
 r = await (await W.fetch(rq('/a/grp', { method: 'POST', headers: { authorization: 'Bearer ' + tok.aa, 'content-type': 'application/json' }, body: JSON.stringify({ a: 'invite', to: H('cc') }) }), env)).json();
 ok(r.ok && !r.raid, 'horr не в рейде: обычное приглашение');
-hb = await HBX('cc', { loc: 2 }); ok(!hb.ginv && hb.dmu && hb.dmu.some(x => x.i === 1), 'зашёл в рейд до доставки: приглашение в чат');
+hb = await HBX('cc', { loc: 2 }); ok(!(hb.ginv && hb.ginv.length) && hb.dmu && hb.dmu.some(x => x.i === 1), 'зашёл в рейд до доставки: приглашение в чат');
 // офлайн больше 20 минут
 sq.prepare(`UPDATE acc SET seen = ? WHERE id = ?`).run(now - 21 * 60000, H('aa'));
 await W.scheduled({}, env, { waitUntil: p => p });
@@ -70,12 +70,12 @@ await GG('aa', { a: 'create', name: 'Пять' });
 r = await GG('aa', { a: 'invite', to: H('dd') }); ok(r.ok && !r.raid, 'приглашение Lira (обычное)');
 hb = await HBX('dd'); ok(hb.ginv && hb.ginv[0].exp - hb.ginv[0].now > 290000, 'окно живёт 5 минут: ' + Math.round((hb.ginv[0].exp - hb.ginv[0].now) / 1000) + ' с');
 hb = await HBX('aa'); ok(hb.grp.pinv && hb.grp.pinv.includes(H('dd')), 'лидер видит, что приглашение отправлено');
-r = await GG('aa', { a: 'uninvite', to: H('dd') }); hb = await HBX('dd'); ok(!hb.ginv, 'отменено: окна у друга больше нет');
+r = await GG('aa', { a: 'uninvite', to: H('dd') }); hb = await HBX('dd'); ok(!(hb.ginv && hb.ginv.length), 'отменено: окна у друга больше нет');
 hb = await HBX('aa'); ok(!(hb.grp.pinv || []).length, 'плюсик снова активен');
 sq.prepare(`UPDATE grp_inv SET at = at - 6000`).run();
 r = await GG('aa', { a: 'invite', to: H('dd') });
 sq.prepare(`UPDATE grp_inv SET exp = ?, at = ? WHERE to_acc = ?`).run(Date.now() - 1, Date.now() - 301000, H("dd"));
-hb = await HBX('dd'); ok(!hb.ginv && hb.dmu && hb.dmu.some(x => x.p === H('aa') && x.i === 1), 'не ответил за 5 минут - приглашение в чате');
+hb = await HBX('dd'); ok(!(hb.ginv && hb.ginv.length) && hb.dmu && hb.dmu.some(x => x.p === H('aa') && x.i === 1), 'не ответил за 5 минут - приглашение в чате');
 r = await D('dd', { a: 'hist', peer: H('aa') }); const om = r[1].msgs.find(m => m.k === 1); ok(om && om.g === 4, 'карточка устарела');
 r = await D('dd', { a: 'join', id: om.id }); ok(r[0] === 410 && r[1].err === 'Приглашение устарело', 'вступить нельзя: ' + r[1].err);
 // в рейде - в чат сразу, отмена делает карточку отозванной

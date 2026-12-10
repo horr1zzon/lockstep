@@ -48,7 +48,7 @@ static void dmLoad(const std::wstring& peer, long long before) {
         int code = apiCall(L"POST", L"/a/dm", body, &r);
         JV j;
         bool ok = code == 200 && jParseUtf8(r, j);
-        std::wstring err = code == 0 ? T(L"Нет связи с сервером") : ok ? L"" : (jParseUtf8(r, j) && !j[L"err"].str().empty() ? j[L"err"].str() : T(L"Не удалось загрузить переписку"));
+        std::wstring err = code == 0 ? T(L"Нет связи с сервером") : ok ? L"" : (jParseUtf8(r, j) && !j[L"err"].str().empty() ? srvT(j[L"err"].str()) : T(L"Не удалось загрузить переписку"));
         accLock();
         if (peer == g_dmPeer) {
             if (ok) {
@@ -75,6 +75,11 @@ static void dmLoad(const std::wstring& peer, long long before) {
         if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, 0, 0);
     });
 }
+static void dmRestoreText(const std::wstring& peer, const std::wstring& t) {  // неотправленное сообщение - обратно в поле
+    if (!g_dwEd || peer != g_dmPeer || GetWindowTextLengthW(g_dwEd) > 0) return;
+    SetWindowTextW(g_dwEd, t.c_str());
+    SendMessageW(g_dwEd, EM_SETSEL, t.size(), t.size());
+}
 static void dmSend() {
     if (!g_dwEd) return;
     wchar_t buf[700];
@@ -100,7 +105,7 @@ static void dmSend() {
         int code = apiCall(L"POST", L"/a/dm", "{\"a\":\"send\",\"peer\":\"" + u8(peer) + "\",\"txt\":\"" + gJs(t) + "\"}", &r);
         JV j;
         bool parsed = jParseUtf8(r, j);
-        std::wstring err = code == 0 ? T(L"Нет связи с сервером") : parsed && !j[L"err"].str().empty() ? j[L"err"].str() : L"";
+        std::wstring err = code == 0 ? T(L"Нет связи с сервером") : parsed && !j[L"err"].str().empty() ? srvT(j[L"err"].str()) : code != 200 ? T(L"Не удалось отправить сообщение") : L"";
         accLock();
         for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == tmp) {
             if (!err.empty() || code != 200) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }
@@ -112,7 +117,10 @@ static void dmSend() {
             break;
         }
         accUnlock();
-        if (!err.empty()) { GRes* res = new GRes; res->kind = 1; res->msg = err; res->dm = true; if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res; }
+        if (!err.empty()) {  // не ушло - текст вернуть в поле, чтобы не набирать заново
+            GRes* res = new GRes; res->kind = 1; res->msg = err; res->dm = true; res->code = t; res->gid = peer;
+            if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res;
+        }
         accHeartbeat();
         accNotify();
         if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, 0, 0);
@@ -138,7 +146,7 @@ static void dmJoinCall(const std::string& body) {
             accUnlock();
             if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, 0, 0);
         }
-        else if (parsed && !j[L"err"].str().empty()) { res = new GRes; res->kind = 1; res->msg = j[L"err"].str(); }
+        else if (parsed && !j[L"err"].str().empty()) { res = new GRes; res->kind = 1; res->msg = srvT(j[L"err"].str()); }
         else if (parsed && j[L"need"].str() == L"leave") { res = new GRes; res->kind = 2; res->cur = j[L"cur"].str(); res->to = j[L"to"].str(); res->body = body; }
         else if (code == 200) g_gOpenOnJoin = true;
         if (res) { res->dm = true; if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res; }

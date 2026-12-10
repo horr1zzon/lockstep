@@ -353,7 +353,7 @@ static ProfData frParseProfile(int code, const std::string& out) {
         d.togetherMin = j[L"togetherMin"].num();
         auto& w = j[L"week"].a;
         for (int i = 0; i < 7 && i < (int)w.size(); ++i) d.week[i] = w[i].num();
-    } else if (jParseUtf8(out, j) && j[L"err"].t == 3) d.err = j[L"err"].str();
+    } else if (jParseUtf8(out, j) && j[L"err"].t == 3) d.err = srvT(j[L"err"].str());
     else d.err = T(L"Не удалось загрузить профиль");
     return d;
 }

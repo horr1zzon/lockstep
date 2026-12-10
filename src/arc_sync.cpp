@@ -1436,7 +1436,7 @@ static LONG WINAPI crashFilter(EXCEPTION_POINTERS* ep) {
     if (mod) GetModuleFileNameW(mod, mname, MAX_PATH);
     const wchar_t* mn = wcsrchr(mname, L'\\');
     wchar_t t[1024];
-    swprintf(t, 1024, L"Lockstep %ls упал.\n\nКод: 0x%08lX\nМодуль: %ls + 0x%llX\nexe + 0x%llX\nШаг: %ls\n\nОтчет сохранен в %%TEMP%%\\Lockstep_crash.txt",
+    swprintf(t, 1024, T(L"Lockstep %ls упал.\n\nКод: 0x%08lX\nМодуль: %ls + 0x%llX\nexe + 0x%llX\nШаг: %ls\n\nОтчет сохранен в %%TEMP%%\\Lockstep_crash.txt"),
              APP_VERSION, (unsigned long)ep->ExceptionRecord->ExceptionCode, mn ? mn + 1 : mname,
              (unsigned long long)(addr - (ULONG_PTR)mod), (unsigned long long)(addr - (ULONG_PTR)base), g_step);
     // стек: адреса внутри exe (по ним по map-файлу видно, какие функции вызывались)

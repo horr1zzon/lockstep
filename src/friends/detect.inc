@@ -588,6 +588,7 @@ static void sha256Hex(const std::string& s, char* out) {
 static void setRaidCode(const std::wstring& code, bool manual) {
     std::wstring c = code;
     for (auto& ch : c) ch = (wchar_t)towlower(ch);
+    if (c.size() < 11) return;  // не код рейда (substr ниже упал бы)
     // g и q на мелком шрифте (1080p и ниже) различаются одной-двумя точками и путаются:
     // для сравнения с друзьями считаем их одной буквой (на экране код показываем как прочитали)
     std::wstring k = c.substr(c.size() - 11);

@@ -267,7 +267,8 @@ static void gRepaintAll() {
 struct GRes { int kind = 0; std::wstring msg, gid, cur, to, code; std::string body; bool dm = false; };  // dm - запрос из чата с другом (/a/dm)
 static void dmJoinCall(const std::string& body);
 static void dmOpen(const std::wstring& id, const std::wstring& nick);
-static bool dmToastIf(const std::wstring& t);  // kind: 1 ошибка, 2 нужно подтвердить выход, 3 успех с текстом
+static bool dmToastIf(const std::wstring& t);
+static void dmRestoreText(const std::wstring& peer, const std::wstring& t);  // kind: 1 ошибка, 2 нужно подтвердить выход, 3 успех с текстом
 static bool g_gOpenOnJoin = false;   // после «Создать»/«Принять» - открыть окно группы, когда сервер подтвердит
 static void gNotifSync() {  // число на кнопке друзей у таймера: заявки + непрочитанное в группе
     LONG n; accLock(); n = (LONG)g_frIn.size(); accUnlock();
@@ -285,7 +286,7 @@ static void grpCall(const std::string& body, const std::wstring& okMsg) {
         bool parsed = jParseUtf8(r, j);
         GRes* res = nullptr;
         if (code == 0) { res = new GRes; res->kind = 1; res->msg = T(L"Нет связи с сервером"); }
-        else if (parsed && !j[L"err"].str().empty()) { res = new GRes; res->kind = 1; res->msg = j[L"err"].str(); }
+        else if (parsed && !j[L"err"].str().empty()) { res = new GRes; res->kind = 1; res->msg = srvT(j[L"err"].str()); }
         else if (parsed && j[L"need"].str() == L"leave") {
             res = new GRes; res->kind = 2; res->cur = j[L"cur"].str(); res->to = j[L"to"].str(); res->body = body;
         } else if (code == 200 && parsed && j[L"raid"].num() == 1) { res = new GRes; res->kind = 3; res->msg = T(L"Друг в рейде: приглашение придёт ему в чат"); }
@@ -330,6 +331,7 @@ static void grpOnResult(LPARAM lp) {
             if (r->dm) dmJoinCall(b); else grpCall(b);
         }
     } else if (r->kind == 1 || r->kind == 3) {
+        if (r->dm && r->kind == 1 && !r->code.empty()) dmRestoreText(r->gid, r->code);
         if (r->dm && dmToastIf(r->msg)) {}
         else if (g_gw) gToast(r->msg);
         else accSetMsg(r->msg.c_str(), r->kind == 1);
@@ -1441,10 +1443,10 @@ static void grpFriendMenuDo(const FrRow& r, int code) {
                 JV j; bool p = jParseUtf8(out, j);
                 res = new GRes;
                 if (c2 == 200) { res->kind = 3; res->msg = T(L"Группа создана, приглашение отправлено"); }
-                else { res->kind = 1; res->msg = p && !j[L"err"].str().empty() ? j[L"err"].str() : T(L"Не удалось отправить приглашение"); }
+                else { res->kind = 1; res->msg = p && !j[L"err"].str().empty() ? srvT(j[L"err"].str()) : T(L"Не удалось отправить приглашение"); }
             } else {
                 JV j; bool p = jParseUtf8(out, j);
-                res = new GRes; res->kind = 1; res->msg = c1 == 0 ? T(L"Нет связи с сервером") : p && !j[L"err"].str().empty() ? j[L"err"].str() : T(L"Не удалось создать группу");
+                res = new GRes; res->kind = 1; res->msg = c1 == 0 ? T(L"Нет связи с сервером") : p && !j[L"err"].str().empty() ? srvT(j[L"err"].str()) : T(L"Не удалось создать группу");
             }
             if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res;
             accHeartbeat();
@@ -1482,6 +1484,7 @@ static void grpOnUpdate(int newMsgs) {
     }
     if (newMsgs > 0 && !(g_gw && GetForegroundWindow() == g_gw)) { g_grpUnread += newMsgs; g_notifT0 = GetTickCount64(); gNotifSync(); }
     if (in && g_gOpenOnJoin) { g_gOpenOnJoin = false; grpShow(); }
+    if (g_giw && GetTickCount64() - g_grpFullAt > 5000) g_grpForceFull = true;  // окно приглашения открыто: отмену увидеть быстро
     if (g_giw) {  // приглашение отменили или оно истекло - окно закрыть
         bool still = false;
         for (auto& v : inv) if (v.gid == g_giCur.gid) still = true;

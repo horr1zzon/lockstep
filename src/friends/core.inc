@@ -283,7 +283,7 @@ static void accNotify() {
 }
 static void accSetMsg(const wchar_t* m, bool bad) {
     accLock();
-    wcsncpy(g_accMsg, T(m), 259);
+    wcsncpy(g_accMsg, srvT(m).c_str(), 259);
     g_accMsg[259] = 0;
     g_accMsgBad = bad;
     g_accMsgAt = GetTickCount64();
@@ -437,7 +437,7 @@ static double jnum(const JV& v) { return v.t == 2 || v.t == 1 ? v.n : 0; }
 static GMsg grpMsgOf(const JV& x) {
     GMsg m;
     m.id = (long long)jnum(x[L"id"]); m.at = jnum(x[L"at"]); m.from = x[L"from"].str(); m.nick = x[L"nick"].str(); m.txt = x[L"txt"].str();
-    m.sys = x[L"sys"].num(); m.reply = (long long)jnum(x[L"reply"]);
+    m.sys = x[L"sys"].num(); if (m.sys) m.txt = srvT(m.txt); m.reply = (long long)jnum(x[L"reply"]);
     const JV& r = x[L"react"];
     if (r.t == 5) for (auto& p : r.o) { std::vector<std::wstring> who; for (auto& w : p.second.a) who.push_back(w.str()); if (!who.empty()) m.react.push_back({p.first, who}); }
     return m;
@@ -451,13 +451,18 @@ static volatile ULONGLONG g_grpFastUntil = 0;  // до этого момента
 static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newMsgs) {
     newMsgs = 0;
     const JV& n = j[L"gnote"];
-    for (auto& x : n.a) notesOut.push_back(x.str());
-    g_grpInv.clear();
+    for (auto& x : n.a) notesOut.push_back(srvT(x.str()));
+    // приглашения приходят только в полном ответе (раз в 30 с и после своих действий); в облегченном поля нет - оставляем прежние
+    if (j[L"ginv"].t == 4) g_grpInv.clear();
+    else if (!g_grpInv.empty()) {  // истекшие убираем сами
+        ULONGLONG t = GetTickCount64();
+        g_grpInv.erase(std::remove_if(g_grpInv.begin(), g_grpInv.end(), [t](const GInv& v) { return v.exp < (double)t; }), g_grpInv.end());
+    }
     for (auto& x : j[L"ginv"].a) {
         GInv v; v.gid = x[L"gid"].str(); v.name = x[L"name"].str(); v.from = x[L"from"].str(); v.fromId = x[L"fromId"].str(); v.n = x[L"n"].num();
         double now = jnum(x[L"now"]); v.sexp = jnum(x[L"exp"]); v.exp = jnum(x[L"exp"]) - now;  // сколько мс осталось
         v.exp = (double)GetTickCount64() + v.exp;
-        for (auto& m : x[L"pv"].a) { GMsg g; g.nick = m[L"nick"].str(); g.txt = m[L"txt"].str(); g.sys = m[L"sys"].num(); v.pv.push_back(g); }
+        for (auto& m : x[L"pv"].a) { GMsg g; g.nick = m[L"nick"].str(); g.txt = m[L"txt"].str(); g.sys = m[L"sys"].num(); if (g.sys) g.txt = srvT(g.txt); v.pv.push_back(g); }
         g_grpInv.push_back(v);
     }
     const JV& no = j[L"gno"];

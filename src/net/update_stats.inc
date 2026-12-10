@@ -20,7 +20,7 @@ static const wchar_t* PROD_STATS_URL = L"https://api.cadentastudio.com";
 static wchar_t g_updApi[512];  // можно подменить аргументом --update-url=... (для проверки)
 enum { UPD_IDLE, UPD_CHECKING, UPD_LATEST, UPD_AVAILABLE, UPD_ERROR, UPD_DOWNLOADING, UPD_FAILED };
 static volatile LONG g_updState = UPD_IDLE, g_updPct = 0;
-static wchar_t g_updVer[32], g_updUrl[1024], g_updNotes[700], g_updFile[MAX_PATH];
+static wchar_t g_updVer[32], g_updUrl[1024], g_updNotes[700], g_updFile[MAX_PATH], g_updSha[72];
 static bool g_updAsked = false;
 static bool g_updPending = false, g_updNotified = false;  // фоновая проверка нашла обновление: показать уведомление (не в рейде), один раз
 static int g_balloonKind = 0;                             // последнее уведомление у часов: 0 - друзья, 1 - обновление
@@ -163,6 +163,9 @@ static DWORD WINAPI updCheckThread(LPVOID manual) {
                 wcsncpy(g_updUrl, url.c_str(), 1023);
                 if (notes.size() > 600) notes = notes.substr(0, 600) + L"...";
                 wcsncpy(g_updNotes, notes.c_str(), 699);
+                std::wstring sh;
+                jsonStr(j, L"sha256", sh);
+                wcsncpy(g_updSha, sh.size() == 64 ? sh.c_str() : L"", 71);
                 st = UPD_AVAILABLE;
             } else {
                 st = UPD_LATEST;
@@ -213,15 +216,55 @@ static void updBackground() {
     CloseHandle(CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
         for (;;) {
             Sleep(20 * 60 * 1000);
-            if (!g_updApi[0] || g_updNotified) continue;
+            if (!g_updApi[0]) continue;  // и после уведомления: могла выйти еще более новая версия
             if (g_updState == UPD_CHECKING || g_updState == UPD_DOWNLOADING) continue;
             CloseHandle(CreateThread(nullptr, 0, updCheckThread, (LPVOID)(INT_PTR)2, 0, nullptr));
         }
     }, nullptr, 0, nullptr));
 }
 
+#include <bcrypt.h>
+// sha256 файла строчными hex; пусто - не удалось прочитать
+static std::wstring updFileSha(const wchar_t* path) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return L"";
+    BCRYPT_ALG_HANDLE a = nullptr; BCRYPT_HASH_HANDLE h = nullptr;
+    std::wstring out;
+    if (BCryptOpenAlgorithmProvider(&a, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 && BCryptCreateHash(a, &h, nullptr, 0, nullptr, 0, 0) == 0) {
+        std::vector<BYTE> buf(65536); DWORD got = 0;
+        while (ReadFile(f, buf.data(), (DWORD)buf.size(), &got, nullptr) && got) BCryptHashData(h, buf.data(), got, 0);
+        BYTE d[32];
+        if (BCryptFinishHash(h, d, 32, 0) == 0) { wchar_t hx[3]; for (BYTE b : d) { swprintf(hx, 3, L"%02x", b); out += hx; } }
+    }
+    if (h) BCryptDestroyHash(h);
+    if (a) BCryptCloseAlgorithmProvider(a, 0);
+    CloseHandle(f);
+    return out;
+}
 static DWORD WINAPI updDownloadThread(LPVOID) {
     InterlockedExchange(&g_updPct, 0);
+    {  // перед загрузкой сверить с latest.json: могла выйти версия новее (старые установщики убираются), и нужен sha256
+        wchar_t lu[600];
+        std::string body;
+        swprintf(lu, 600, L"%ls?t=%llu", g_updApi[0] ? g_updApi : UPD_API, (unsigned long long)time(nullptr));
+        int code = httpGet(lu, &body, nullptr, nullptr);
+        if (code != 200) {
+            body.clear();
+            swprintf(lu, 600, L"%ls?t=%llu", UPD_API_GH, (unsigned long long)time(nullptr));
+            code = httpGet(lu, &body, nullptr, nullptr);
+        }
+        if (code == 200) {
+            int n = MultiByteToWideChar(CP_UTF8, 0, body.data(), (int)body.size(), nullptr, 0);
+            std::wstring j(n, L'\0'), v, u, sh;
+            MultiByteToWideChar(CP_UTF8, 0, body.data(), (int)body.size(), &j[0], n);
+            if (jsonStr(j, L"version", v) && jsonStr(j, L"url", u) && verNum(v.c_str()) >= verNum(g_updVer) && verNum(v.c_str()) > verNum(APP_VERSION)) {
+                jsonStr(j, L"sha256", sh);
+                wcsncpy(g_updVer, v[0] == L'v' || v[0] == L'V' ? v.c_str() + 1 : v.c_str(), 31);
+                wcsncpy(g_updUrl, u.c_str(), 1023);
+                wcsncpy(g_updSha, sh.size() == 64 ? sh.c_str() : L"", 71);
+            }
+        }
+    }
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);
     swprintf(g_updFile, MAX_PATH, L"%lsLockstep-Setup_v%ls.exe", tmp, g_updVer);
@@ -251,6 +294,12 @@ static DWORD WINAPI updDownloadThread(LPVOID) {
                 CloseHandle(r);
             }
             ok = rd == 2 && mz[0] == 'M' && mz[1] == 'Z';
+        }
+        if (ok && g_updSha[0]) {  // файл должен совпасть с опубликованным: обрыв, подмена, чужая страница вместо exe
+            std::wstring got = updFileSha(g_updFile), want = g_updSha;
+            for (auto& ch : want) ch = towlower(ch);
+            ok = got == want;
+            if (!ok) logLine(L"обновление: sha256 не совпал (%ls)", got.c_str());
         }
         logLine(L"обновление: загрузка %ls, код %d, %lld байт", ok ? L"ок" : L"ошибка", code, (long long)sz.QuadPart);
         if (!ok) DeleteFileW(g_updFile);

@@ -3138,8 +3138,8 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
     }
     inv.splice(0, inv.length, ...inv.filter(r => r.seen));
   }
+  out.ginv = [];  // в полном ответе всегда: пустой список = приглашений нет (в облегчённом поля нет, программа оставит прежние)
   if (inv.length) {
-    out.ginv = [];
     for (const r of inv.slice(0, 5)) {  // с превью: последние сообщения чата группы
       if (!r.seen) await db.prepare(`UPDATE grp_inv SET seen = ?1 WHERE gid = ?2 AND to_acc = ?3`).bind(now, r.gid, acc.id).run();
       const pv = ((await db.prepare(`SELECT nick, txt, sys FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT 5`).bind(r.gid).all()).results || []).reverse();
@@ -3231,7 +3231,7 @@ const SITE_LINKS = { tg: "https://t.me/lockstep_app", discord: "", donate: "", m
 const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-10 dl-github";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-10 ginv-full";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
