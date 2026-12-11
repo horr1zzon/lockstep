@@ -695,6 +695,54 @@ static bool pngClsid(CLSID* c) {
         if (!wcscmp(ici[i].MimeType, L"image/png")) { *c = ici[i].Clsid; return true; }
     return false;
 }
+// снимок угла с кодом лобби на сервер (12.12): что видела программа, что прочитала, разрешение и масштаб.
+// Только этот угол кадра игры, не весь экран. why: new - принят новый код, fail - текст есть, код не прочитан, unsure - прочитался по-разному
+static ULONGLONG g_ocrSentAt = 0;
+static double g_hudS = 0;           // найденный масштаб HUD (0 - еще не найден)
+static std::string b64enc(const BYTE* d, size_t n) {
+    static const char* t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string o; o.reserve((n + 2) / 3 * 4);
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = d[i] << 16 | (i + 1 < n ? d[i + 1] << 8 : 0) | (i + 2 < n ? d[i + 2] : 0);
+        o += t[v >> 18 & 63]; o += t[v >> 12 & 63]; o += i + 1 < n ? t[v >> 6 & 63] : '='; o += i + 2 < n ? t[v & 63] : '=';
+    }
+    return o;
+}
+static bool pngClsid(CLSID* c);
+static void ocrShot(HWND gw, const BYTE* px, int w, int h, const std::wstring& txt, const char* why) {
+    ULONGLONG now = GetTickCount64();
+    bool isNew = !strcmp(why, "new");
+    if (!accLoggedIn() || (g_ocrSentAt && now - g_ocrSentAt < (isNew ? 20000ULL : 180000ULL))) return;
+    CLSID c;
+    if (!pngClsid(&c)) return;
+    IStream* st = nullptr;
+    if (CreateStreamOnHGlobal(nullptr, TRUE, &st) != S_OK) return;
+    std::string img;
+    {
+        Bitmap bmp(w, h, w * 4, PixelFormat32bppRGB, (BYTE*)px);
+        if (bmp.Save(st, &c, nullptr) == Ok) {
+            HGLOBAL hg = nullptr;
+            if (GetHGlobalFromStream(st, &hg) == S_OK) {
+                STATSTG ss = {}; st->Stat(&ss, STATFLAG_NONAME);
+                size_t n = (size_t)ss.cbSize.QuadPart;
+                BYTE* p = (BYTE*)GlobalLock(hg);
+                if (p && n && n < 256 * 1024) img = b64enc(p, n);
+                if (p) GlobalUnlock(hg);
+            }
+        }
+    }
+    st->Release();
+    if (img.empty()) return;
+    g_ocrSentAt = now;
+    RECT rc = {}; GetClientRect(gw, &rc);
+    UINT dpi = GetDpiForWindow(gw);
+    char raid[65]; accLock(); strcpy(raid, g_raidHash); accUnlock();
+    char hud[16]; snprintf(hud, 16, "%.2f", g_hudS > 0 ? g_hudS : 0.0);
+    std::string body = "{\"img\":\"" + img + "\",\"txt\":\"" + u8(txt) + "\",\"why\":\"" + why + "\",\"raid\":\"" + raid + "\",\"v\":\"" + u8(APP_VERSION + 1) + "." + std::to_string(APP_BUILD) +
+                       "\",\"w\":" + std::to_string(w) + ",\"h\":" + std::to_string(h) + ",\"gw\":" + std::to_string(rc.right) + ",\"gh\":" + std::to_string(rc.bottom) +
+                       ",\"dpi\":" + std::to_string(dpi ? dpi * 100 / 96 : 0) + ",\"hud\":" + hud + "}";
+    accPush([body]() { std::string r; apiCall(L"POST", L"/a/ocr", body, &r); });
+}
 static void saveSample(const BYTE* px, int w, int h, const wchar_t* tag) {
     static int saved = 0;
     if (saved >= 300) return;
@@ -928,7 +976,7 @@ static bool menuLogoVisible(HWND gw) {
 // рассчитана раскладка; x = u*He от левого края, y = H - (1 - v)*He от нижнего. Найденный s запоминаем для
 // этого размера окна; если строка отряда долго не находится - ищем заново.
 static const double HUD_A2 = 0.135259, HUD_A1 = -0.158911, HUD_A0 = 0.955098, HUD_U0 = 0.041696, HUD_U1 = 0.282835, HUD_DY = 0.018763;
-static double g_hudS = 0;           // найденный масштаб (0 - еще не найден)
+// g_hudS - выше, у ocrShot           // найденный масштаб (0 - еще не найден)
 static int g_hudSW = 0, g_hudSH = 0;  // для какого размера окна
 static int g_hudMiss = 0;           // сколько проверок подряд полос не видно
 static ULONGLONG g_hudSearchAt = 0;
@@ -1513,10 +1561,18 @@ static DWORD WINAPI raidThread(LPVOID) {
                         }
                         if (!code.empty()) {
                             if (code == cand) ++candN;
-                            else { cand = code; candN = 1; }
-                            if (candN >= 2 || (g_raidCode[0] && code == g_raidCode)) setRaidCode(code, false);
+                            else {
+                                if (!cand.empty() && candN < 2) ocrShot(gw, px.data(), w, h, cand + L" / " + code, "unsure");  // два прочтения подряд разные
+                                cand = code; candN = 1;
+                            }
+                            if (candN >= 2 || (g_raidCode[0] && code == g_raidCode)) {
+                                char was[65]; accLock(); strcpy(was, g_raidHash); accUnlock();
+                                setRaidCode(code, false);
+                                accLock(); bool changed = strcmp(was, g_raidHash) != 0; accUnlock();
+                                if (changed) ocrShot(gw, px.data(), w, h, code, "new");
+                            }
                             else wait = 300;  // перепроверить быстро
-                        }
+                        } else if (hasText) ocrShot(gw, px.data(), w, h, L"", "fail");  // текст в углу есть, код не прочитался
                     }
                     if (g_raidHash[0] && wcscmp(cand.c_str(), g_raidCode) == 0) g_raidSeenAt = now;
                     accLock();

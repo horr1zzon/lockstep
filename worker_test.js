@@ -526,7 +526,7 @@ function page(title, body, opt = {}) {
   const nfb = opt.unread || 0, nb = opt.bans || 0;
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
-    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
+    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["ocr", "/stats/ocr", "▤", "Снимки кода", "Коды", 0, "ocr"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
 ${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" ? ` <span class="badge" data-cnt="new" style="${n ? "" : "display:none"}">${n}</span>` : bd(n)}</a>`).join("")}
@@ -581,7 +581,7 @@ const ADM_PERMS = [
   ["dash", "Сводка"], ["users", "Пользователи и карточки"], ["pii", "Личные данные: IP, город, провайдер, ID ПК, Steam/Discord"],
   ["hw", "Железо и настройки программы"], ["raids", "Рейды и функции"], ["acc", "Аккаунты"], ["fb", "Обратная связь: читать"],
   ["fb_act", "Обратная связь: статусы, заметки, удаление"], ["bans", "Блокировки: смотреть"], ["ban", "Блокировать и снимать блокировки"],
-  ["csv", "Выгрузка CSV"], ["log", "Журнал панели"], ["admins", "Админы и роли"], ["badge", "Выдавать и забирать значки"], ["test", "Тестовая версия: тестеры и выпуск"]];
+  ["csv", "Выгрузка CSV"], ["log", "Журнал панели"], ["admins", "Админы и роли"], ["badge", "Выдавать и забирать значки"], ["test", "Тестовая версия: тестеры и выпуск"], ["ocr", "Снимки кода лобби"]];
 const ADM_ROLES0 = {
   owner: ["Владелец", ADM_PERMS.map(p => p[0])],
   moderator: ["Модератор", ["dash", "users", "hw", "raids", "acc", "fb", "fb_act", "bans", "ban"]],
@@ -649,7 +649,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -1969,7 +1969,7 @@ async function handleBan(req, env) {
 // ===== журнал панели: кто и что делал в админке =====
 const ALOG_DAYS = 180;
 const ALOG_PAGES = { "/stats": "Сводка", "/stats/users": "Пользователи", "/stats/raids": "Рейды и функции", "/stats/fb": "Обратная связь", "/stats/acc": "Аккаунты",
-  "/stats/bans": "Блокировки", "/stats/test": "Тестовая версия", "/stats/log": "Журнал", "/stats/u": "Карточка пользователя", "/stats/file": "Вложение", "/stats/me": "Профиль", "/stats/admins": "Админы и роли" };
+  "/stats/bans": "Блокировки", "/stats/test": "Тестовая версия", "/stats/ocr": "Снимки кода", "/stats/log": "Журнал", "/stats/u": "Карточка пользователя", "/stats/file": "Вложение", "/stats/me": "Профиль", "/stats/admins": "Админы и роли" };
 const ALOG_QS = { "f=online": "в сети", "f=old": "старые версии", "v=done": "Решено", "v=new": "Новые", "v=fav": "Избранное", "v=progress": "В работе", "v=trash": "Корзина", "v=inbox": "Входящие" };
 const ALOG_RU = { view: "открыл страницу", card: "открыл карточку", ban: "заблокировал", fbban: "заблокировал обратную связь", unban: "разблокировал",
   unbanfb: "снял блокировку обратной связи", badge: "выдал значок", unbadge: "забрал значок", csv: "выгрузил CSV", file: "открыл вложение", badkey: "неверный ключ",
@@ -3330,6 +3330,73 @@ async function dmHbPart(db, acc, now, b) {
 }
 // раз в 5 минут (cron): кто не в сети больше 20 минут - выходит из группы; старая переписка удаляется
 const G_OFF_MS = 20 * 60000;
+
+// снимки кода лобби (12.12): программа шлёт полоску кадра игры с кодом, что прочитала и масштаб экрана; хранится 7 дней
+const OCR_KEEP = 7 * DAY, OCR_MAX = 256 * 1024;
+let ocrReady = false;
+async function ensureOcr(db) {
+  if (ocrReady) return;
+  await db.prepare(`CREATE TABLE IF NOT EXISTS ocr_shots (id INTEGER PRIMARY KEY AUTOINCREMENT, acc TEXT, at INTEGER, txt TEXT, why TEXT, raid TEXT, ver TEXT,
+    w INTEGER, h INTEGER, gw INTEGER, gh INTEGER, dpi INTEGER, hud REAL, fid TEXT)`).run();
+  await db.prepare(`CREATE INDEX IF NOT EXISTS ocr_at ON ocr_shots (at)`).run();
+  ocrReady = true;
+}
+async function aOcr(req, acc, db, env) {
+  const b = await readJson(req), now = Date.now();
+  if (!env.FILES) return J({ err: "no storage" }, 503);
+  await ensureOcr(db);
+  const last = await db.prepare(`SELECT COUNT(*) n, MAX(at) m FROM ocr_shots WHERE acc = ?1 AND at > ?2`).bind(acc.id, now - DAY).first();
+  if (last && (last.n >= 120 || now - (last.m || 0) < 15000)) return J({ ok: 0, skip: 1 });
+  const img = String(b.img || "");
+  if (!img || img.length > OCR_MAX * 4 / 3 + 8 || !/^[A-Za-z0-9+/=]+$/.test(img)) return J({ err: "bad img" }, 400);
+  const buf = Uint8Array.from(atob(img), c => c.charCodeAt(0));
+  if (buf.length < 8 || buf[0] !== 0x89 || buf[1] !== 0x50) return J({ err: "bad img" }, 400);
+  const fid = crypto.randomUUID().replace(/-/g, "");
+  await env.FILES.put("ocr/" + fid, buf, { httpMetadata: { contentType: "image/png" } });
+  const n = (x, lo, hi) => Math.max(lo, Math.min(hi, +x || 0));
+  await db.prepare(`INSERT INTO ocr_shots (acc, at, txt, why, raid, ver, w, h, gw, gh, dpi, hud, fid) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`)
+    .bind(acc.id, now, clean(b.txt, 48), clean(b.why, 12), /^[0-9a-f]{64}$/.test(String(b.raid || "")) ? b.raid : "", clean(b.v, 16),
+      n(b.w, 0, 9999) | 0, n(b.h, 0, 9999) | 0, n(b.gw, 0, 16000) | 0, n(b.gh, 0, 16000) | 0, n(b.dpi, 0, 1000) | 0, Math.round(n(b.hud, 0, 10) * 100) / 100, fid).run();
+  return J({ ok: 1 });
+}
+async function ocrSweep(db, env, now) {
+  if (!env.FILES) return;
+  await ensureOcr(db);
+  const old = (await db.prepare(`SELECT id, fid FROM ocr_shots WHERE at < ?1 LIMIT 200`).bind(now - OCR_KEEP).all()).results || [];
+  for (const r of old) { try { await env.FILES.delete("ocr/" + r.fid); } catch (e) {} }
+  if (old.length) await db.prepare(`DELETE FROM ocr_shots WHERE id IN (${old.map(r => r.id | 0).join(",")})`).run();
+}
+async function handleOcrImg(req, env) {
+  if (!authed(req)) return new Response("Not found", { status: 404 });
+  const fid = new URL(req.url).searchParams.get("id") || "";
+  if (!/^[0-9a-f]{32}$/.test(fid) || !env.FILES) return new Response("Not found", { status: 404 });
+  const o = await env.FILES.get("ocr/" + fid);
+  if (!o) return new Response("Not found", { status: 404 });
+  return new Response(o.body, { headers: { "content-type": "image/png", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'", "cache-control": "private, max-age=86400" } });
+}
+async function handleOcrPage(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db;
+  await ensureOcr(db);
+  const q = (new URL(req.url).searchParams.get("q") || "").trim().toLowerCase();
+  const rows = ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc ORDER BY o.id DESC LIMIT 400`).all()).results || [])
+    .filter(r => !q || String(r.nick || "").toLowerCase().includes(q) || String(r.txt || "").toLowerCase().includes(q));
+  // одновременные снимки разных людей (в пределах 3 минут) - сравнить, одинаково ли прочитался код
+  const why = { new: ["Новый код", "chip vl"], fail: ["Не прочитан", "chip"], unsure: ["Сомнение", "chip vp"], raid: ["В рейде без кода", "chip"] };
+  const trs = rows.map((r, i) => {
+    const near = rows.some((o, j) => j !== i && o.acc !== r.acc && Math.abs(o.at - r.at) < 180000);
+    const w = why[r.why] || [esc(r.why || "-"), "chip"];
+    const scale = [r.gw && r.gh ? r.gw + "x" + r.gh : "", r.dpi ? r.dpi + "%" : "", r.hud ? "HUD " + r.hud : ""].filter(Boolean).join(" · ");
+    return `<tr${near ? ' class="ocrnear"' : ""}><td data-t="${r.at}" class="s"></td><td><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}<div class="s">${esc(r.ver || "")}</div></td>
+<td><span class="${w[1]}">${w[0]}</span>${near ? '<div class="s">рядом по времени</div>' : ""}</td><td><code style="font-size:14px">${esc(r.txt || "—")}</code><div class="s">${r.raid ? "рейд " + esc(r.raid.slice(0, 8)) : ""}</div></td>
+<td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:90px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
+  }).join("");
+  return page("Lockstep - снимки кода", `<div class="hd"><h1>Снимки кода лобби</h1><span class="s">что видела программа и что прочитала · хранятся 7 дней · ${rows.length} шт.</span></div>
+<div class="p"><form method="get" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="ник или код" style="flex:1"><button>Найти</button></form>
+<div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Почему</th><th>Прочитано</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="6" class="s">Пока пусто</td></tr>'}</tbody></table></div></div>
+<style>tr.ocrnear td{background:rgba(232,176,74,.06)}</style>
+<script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: "ocr" });
+}
 async function grpSweep(db, now) {
   await ensureGrp(db); await ensureDm(db);
   const off = (await db.prepare(`SELECT m.acc, m.gid, a.nick FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE COALESCE(a.seen, 0) < ?1`).bind(now - G_OFF_MS).all()).results || [];
@@ -3446,6 +3513,7 @@ async function handleAccounts(req, env, url) {
   if (req.method === "POST" && p === "/a/about") return aAbout(req, acc, db);
   if (req.method === "POST" && p === "/a/grp") return aGroup(req, acc, db);
   if (req.method === "POST" && p === "/a/dm") return aDm(req, acc, db);
+  if (req.method === "POST" && p === "/a/ocr") return aOcr(req, acc, db, env);
   return J({ err: "not found" }, 404);
 }
 
@@ -3465,7 +3533,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 menu-ends-raid";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 ocr-shots";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3857,7 +3925,7 @@ var mb=document.getElementById('more');if(mb)mb.addEventListener('click',functio
 }
 
 // страница /privacy (текст согласован 11.12.2026)
-const SITE_PRIV = {"ru": ["Конфиденциальность", "Обновлено 11 декабря 2026.", "Lockstep делает Cadenta Studio. Здесь написано, какие данные собирают сайт и программа и зачем.", [["Сайт", ["Сайт не собирает личные данные. На нём нет регистрации, форм, рекламы и счётчиков посещений. Cloudflare, через который работает сайт, ведёт обычные технические журналы запросов."]], ["Программа", ["Программа отправляет на наш сервер:", ["ник и ID аккаунта Steam или Discord, через который вы вошли;", "случайный номер ПК, который программа создаёт при установке;", "IP-адрес;", "характеристики ПК: процессор, видеокарта, память, версия Windows, мониторы (чтобы понимать нагрузку на системы пользователей при обновлениях);", "версию программы, язык, часовой пояс и настройки;", "список друзей, сообщения в группах и чатах (только для доставки пользователям), участие в рейдах вместе с друзьями;", "сообщения и файлы, которые вы отправили через обратную связь."]]], ["Зачем", ["Чтобы работали друзья, группы, чат и обновления, чтобы находить и исправлять ошибки и защищать сервис от злоупотреблений."]], ["Что мы не делаем", ["Не продаём и не передаём данные третьим лицам. Не показываем рекламу. Не читаем ваши сообщения: в нашей панели управления нет их просмотра. Не читаем память и файлы игры и не делаем снимков экрана вне окна игры. Распознавание в игре работает на вашем ПК, снимки никуда не отправляются."]], ["Хранение", ["Данные хранятся на серверах Cloudflare. Личные сообщения удаляются через 7 дней, в группе хранятся последние 200 сообщений. Остальное хранится, пока вы пользуетесь программой."]], ["Удаление", ["Чтобы удалить аккаунт и данные, напишите через обратную связь в программе (Настройки, «Обратная связь»)."]]]], "en": ["Privacy", "Updated December 11, 2026.", "Lockstep is made by Cadenta Studio. This page explains what data the website and the program collect and why.", [["Website", ["The website does not collect personal data. It has no registration, forms, ads or visitor counters. Cloudflare, which serves the website, keeps standard technical request logs."]], ["Program", ["The program sends the following to our server:", ["your nickname and the ID of the Steam or Discord account you signed in with;", "a random device ID created by the program during installation;", "your IP address;", "PC specs: CPU, GPU, memory, Windows version, monitors (to understand the load on users' systems when releasing updates);", "program version, language, time zone and settings;", "your friends list, group and chat messages (only to deliver them to users), and raids played together with friends;", "messages and files you sent through feedback."]]], ["Why", ["To make friends, groups, chat and updates work, to find and fix bugs, and to protect the service from abuse."]], ["What we do not do", ["We do not sell or share data with third parties. We do not show ads. We do not read your messages: our admin panel has no way to view them. We do not read the game's memory or files, and we do not take screenshots outside the game window. Game recognition runs on your PC, and images are not sent anywhere."]], ["Storage", ["Data is stored on Cloudflare servers. Private messages are deleted after 7 days, a group keeps its last 200 messages. Everything else is kept while you use the program."]], ["Deletion", ["To delete your account and data, write to us through feedback in the program (Settings, \"Feedback\")."]]]], "de": ["Datenschutz", "Aktualisiert am 11. Dezember 2026.", "Lockstep wird von Cadenta Studio entwickelt. Hier steht, welche Daten die Website und das Programm erfassen und wozu.", [["Website", ["Die Website erfasst keine personenbezogenen Daten. Es gibt keine Registrierung, keine Formulare, keine Werbung und keine Besucherzähler. Cloudflare, über das die Website läuft, führt übliche technische Anfrageprotokolle."]], ["Programm", ["Das Programm sendet an unseren Server:", ["deinen Nickname und die ID des Steam- oder Discord-Kontos, mit dem du dich angemeldet hast;", "eine zufällige Geräte-ID, die das Programm bei der Installation erstellt;", "deine IP-Adresse;", "PC-Daten: Prozessor, Grafikkarte, Arbeitsspeicher, Windows-Version, Monitore (um die Belastung der Systeme bei Updates einschätzen zu können);", "Programmversion, Sprache, Zeitzone und Einstellungen;", "deine Freundesliste, Nachrichten in Gruppen und Chats (nur zur Zustellung an Nutzer) sowie gemeinsame Raids mit Freunden;", "Nachrichten und Dateien, die du über das Feedback gesendet hast."]]], ["Wozu", ["Damit Freunde, Gruppen, Chat und Updates funktionieren, um Fehler zu finden und zu beheben und den Dienst vor Missbrauch zu schützen."]], ["Was wir nicht tun", ["Wir verkaufen keine Daten und geben sie nicht an Dritte weiter. Wir zeigen keine Werbung. Wir lesen deine Nachrichten nicht: unser Admin-Bereich kann sie nicht anzeigen. Wir lesen weder den Speicher noch die Dateien des Spiels und machen keine Bildschirmfotos außerhalb des Spielfensters. Die Erkennung im Spiel läuft auf deinem PC, Bilder werden nirgendwohin gesendet."]], ["Speicherung", ["Die Daten werden auf Servern von Cloudflare gespeichert. Private Nachrichten werden nach 7 Tagen gelöscht, eine Gruppe behält ihre letzten 200 Nachrichten. Alles andere bleibt gespeichert, solange du das Programm nutzt."]], ["Löschung", ["Um dein Konto und deine Daten zu löschen, schreib uns über das Feedback im Programm (Einstellungen, \"Feedback\")."]]]]};
+const SITE_PRIV = {"ru": ["Конфиденциальность", "Обновлено 12 декабря 2026.", "Lockstep делает Cadenta Studio. Здесь написано, какие данные собирают сайт и программа и зачем.", [["Сайт", ["Сайт не собирает личные данные. На нём нет регистрации, форм, рекламы и счётчиков посещений. Cloudflare, через который работает сайт, ведёт обычные технические журналы запросов."]], ["Программа", ["Программа отправляет на наш сервер:", ["ник и ID аккаунта Steam или Discord, через который вы вошли;", "случайный номер ПК, который программа создаёт при установке;", "IP-адрес;", "характеристики ПК: процессор, видеокарта, память, версия Windows, мониторы (чтобы понимать нагрузку на системы пользователей при обновлениях);", "версию программы, язык, часовой пояс и настройки;", "список друзей, сообщения в группах и чатах (только для доставки пользователям), участие в рейдах вместе с друзьями;", "сообщения и файлы, которые вы отправили через обратную связь;", "небольшой фрагмент кадра игры с кодом лобби (не весь экран), то, как программа его прочитала, разрешение и масштаб экрана: чтобы проверять распознавание."]]], ["Зачем", ["Чтобы работали друзья, группы, чат и обновления, чтобы находить и исправлять ошибки и защищать сервис от злоупотреблений."]], ["Что мы не делаем", ["Не продаём и не передаём данные третьим лицам. Не показываем рекламу. Не читаем ваши сообщения: в нашей панели управления нет их просмотра. Не читаем память и файлы игры и не делаем снимков экрана вне окна игры. Распознавание в игре работает на вашем ПК. На сервер уходит только фрагмент кадра игры с кодом лобби, весь экран мы не получаем."]], ["Хранение", ["Данные хранятся на серверах Cloudflare. Личные сообщения и фрагменты кадра с кодом лобби удаляются через 7 дней, в группе хранятся последние 200 сообщений. Остальное хранится, пока вы пользуетесь программой."]], ["Удаление", ["Чтобы удалить аккаунт и данные, напишите через обратную связь в программе (Настройки, «Обратная связь»)."]]]], "en": ["Privacy", "Updated December 12, 2026.", "Lockstep is made by Cadenta Studio. This page explains what data the website and the program collect and why.", [["Website", ["The website does not collect personal data. It has no registration, forms, ads or visitor counters. Cloudflare, which serves the website, keeps standard technical request logs."]], ["Program", ["The program sends the following to our server:", ["your nickname and the ID of the Steam or Discord account you signed in with;", "a random device ID created by the program during installation;", "your IP address;", "PC specs: CPU, GPU, memory, Windows version, monitors (to understand the load on users' systems when releasing updates);", "program version, language, time zone and settings;", "your friends list, group and chat messages (only to deliver them to users), and raids played together with friends;", "messages and files you sent through feedback;", "a small part of the game frame with the lobby code (not the whole screen), how the program read it, and your screen resolution and scale: to check recognition."]]], ["Why", ["To make friends, groups, chat and updates work, to find and fix bugs, and to protect the service from abuse."]], ["What we do not do", ["We do not sell or share data with third parties. We do not show ads. We do not read your messages: our admin panel has no way to view them. We do not read the game's memory or files, and we do not take screenshots outside the game window. Game recognition runs on your PC. Only the part of the game frame with the lobby code is sent to our server, never the whole screen."]], ["Storage", ["Data is stored on Cloudflare servers. Private messages and lobby code images are deleted after 7 days, a group keeps its last 200 messages. Everything else is kept while you use the program."]], ["Deletion", ["To delete your account and data, write to us through feedback in the program (Settings, \"Feedback\")."]]]], "de": ["Datenschutz", "Aktualisiert am 12. Dezember 2026.", "Lockstep wird von Cadenta Studio entwickelt. Hier steht, welche Daten die Website und das Programm erfassen und wozu.", [["Website", ["Die Website erfasst keine personenbezogenen Daten. Es gibt keine Registrierung, keine Formulare, keine Werbung und keine Besucherzähler. Cloudflare, über das die Website läuft, führt übliche technische Anfrageprotokolle."]], ["Programm", ["Das Programm sendet an unseren Server:", ["deinen Nickname und die ID des Steam- oder Discord-Kontos, mit dem du dich angemeldet hast;", "eine zufällige Geräte-ID, die das Programm bei der Installation erstellt;", "deine IP-Adresse;", "PC-Daten: Prozessor, Grafikkarte, Arbeitsspeicher, Windows-Version, Monitore (um die Belastung der Systeme bei Updates einschätzen zu können);", "Programmversion, Sprache, Zeitzone und Einstellungen;", "deine Freundesliste, Nachrichten in Gruppen und Chats (nur zur Zustellung an Nutzer) sowie gemeinsame Raids mit Freunden;", "Nachrichten und Dateien, die du über das Feedback gesendet hast;", "einen kleinen Ausschnitt des Spielbilds mit dem Lobby-Code (nicht den ganzen Bildschirm), wie das Programm ihn gelesen hat, sowie Auflösung und Skalierung des Bildschirms: um die Erkennung zu prüfen."]]], ["Wozu", ["Damit Freunde, Gruppen, Chat und Updates funktionieren, um Fehler zu finden und zu beheben und den Dienst vor Missbrauch zu schützen."]], ["Was wir nicht tun", ["Wir verkaufen keine Daten und geben sie nicht an Dritte weiter. Wir zeigen keine Werbung. Wir lesen deine Nachrichten nicht: unser Admin-Bereich kann sie nicht anzeigen. Wir lesen weder den Speicher noch die Dateien des Spiels und machen keine Bildschirmfotos außerhalb des Spielfensters. Die Erkennung im Spiel läuft auf deinem PC. An unseren Server geht nur der Ausschnitt des Spielbilds mit dem Lobby-Code, nie der ganze Bildschirm."]], ["Speicherung", ["Die Daten werden auf Servern von Cloudflare gespeichert. Private Nachrichten und Bilder des Lobby-Codes werden nach 7 Tagen gelöscht, eine Gruppe behält ihre letzten 200 Nachrichten. Alles andere bleibt gespeichert, solange du das Programm nutzt."]], ["Löschung", ["Um dein Konto und deine Daten zu löschen, schreib uns über das Feedback im Programm (Einstellungen, \"Feedback\")."]]]]};
 function sitePrivacy(req, env, url, lang) {
   const t = ST[lang], [h, upd, lead, secs] = SITE_PRIV[lang] || SITE_PRIV.en;
   const tg = SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" target="_blank" rel="noopener">${SITE_LINKS.tg.replace(/^https:\/\//, "")}</a>` : "Telegram";
@@ -3951,6 +4019,7 @@ async function siteHandle(req, env, url, ctx) {
 export default {
   async scheduled(ev, env, ctx) {  // cron раз в 5 минут (wrangler.toml)
     ctx.waitUntil(grpSweep(env.DB, Date.now()).catch(e => console.log("sweep", e && e.message)));
+    ctx.waitUntil(ocrSweep(env.DB, env, Date.now()).catch(e => console.log("ocr sweep", e && e.message)));
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -3995,6 +4064,8 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/admins") return await handleAdminsPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/admins") return await handleAdminsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/ocr") return await handleOcrPage(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/ocr/img") return await handleOcrImg(req, env);
       if (req.method === "GET" && url.pathname === "/stats/test") return await handleTestPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/test") return await handleTestPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/log") return await handleLogPage(req, env);
