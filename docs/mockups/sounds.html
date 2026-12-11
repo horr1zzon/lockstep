@@ -94,7 +94,7 @@ const PIK={ty:'fm',mr:3.5,ix:.7,a:.002,f:0,sp:.3,rv:.5};
 const ST=(f,n)=>f*Math.pow(2,n/12);
 const DUR=[.4,.4,.5,.2,.2,.2],GAP=.06;
 const seqOf=(v)=>{let o=0;return DUR.map(d=>{const L=d>=.3,r=[v.f,o,L?Math.max(.08,d-.16):d*.8,.8,null,L?1:0];o+=d+GAP;return r})};
-const DUR_M=[.2,.2,.2,.2,.5,.9];const GAPS_M=[.06,.3,.06,.06,.06];
+const DUR_M=[.3,.25,.3,.25,.9,1];const GAPS_M=[0,.3,0,.3,.2];
 const kn=(f)=>{let o=0;return DUR_M.map((d,k)=>{const L=d>=.3,r=[f,o,L?Math.max(.08,d-.16):d*.8,.7,null,L?1:0];o+=d+(GAPS_M[k]||0);return r})};
 const knH=(f)=>{let o=0;const r=[];DUR_M.forEach((d,k)=>{const L=d>=.3;r.push([70,o,.12,.9,HB,0]);r.push([f,o+.04,L?Math.max(.08,d-.2):d*.7,.6,null,L?1:0]);o+=d+(GAPS_M[k]||0)});return r};
 const HB={ty:'add',p:[[1,1]],a:.004,f:0};
@@ -110,7 +110,7 @@ const MON=[
  {t:"Монитор с эхом",d:"Короткие отражения",ty:"add",p:[[1,1]],a:.004,ec:[.12,.25,.2],g:()=>kn(1000)},
  {t:"Ночной режим",d:"Низкий и тихий",ty:"add",p:[[1,1]],a:.01,g:()=>kn(700).map(x=>(x[3]=.45,x))}
 ];
-try{const sv=JSON.parse(localStorage.getItem('ls_durm2')||'null');if(sv&&sv.d&&sv.d.length===6&&sv.g&&sv.g.length===5){sv.d.forEach((x,k)=>DUR_M[k]=x);sv.g.forEach((x,k)=>GAPS_M[k]=x)}}catch(e){}
+try{const sv=JSON.parse(localStorage.getItem('ls_durm3')||'null');if(sv&&sv.d&&sv.d.length===6&&sv.g&&sv.g.length===5){sv.d.forEach((x,k)=>DUR_M[k]=x);sv.g.forEach((x,k)=>GAPS_M[k]=x)}}catch(e){}
 MON.forEach(v=>v.q=v.g());
 const MS=[
  {t:"Капля",d:"Два тона вверх",tag:1,ty:"add",p:[[1,1]],a:.003,lp:0,rv:.25,q:[[880,0,.18,.8],[1175,.11,.25,.7]]},
@@ -219,7 +219,7 @@ showPicked();
  const fmt=x=>String(Math.round(x*100)/100).replace('.',',');
  const upd=()=>{const tot=DUR_M.reduce((x,y)=>x+y,0)+GAPS_M.reduce((x,y)=>x+y,0);
   sum.textContent='Ритм: '+DUR_M.map((x,k)=>fmt(x)+' с'+(k<5?' (пауза '+fmt(GAPS_M[k])+')':'')).join(', ')+'. Всего '+fmt(tot)+' с';
-  MON.forEach(v=>v.q=v.g());try{localStorage.setItem('ls_durm2',JSON.stringify({d:DUR_M,g:GAPS_M}))}catch(e){}};
+  MON.forEach(v=>v.q=v.g());try{localStorage.setItem('ls_durm3',JSON.stringify({d:DUR_M,g:GAPS_M}))}catch(e){}};
  if(ed){ed.addEventListener('input',e=>{const t=e.target;let x=parseFloat(String(t.value).replace(',','.'));if(!isFinite(x))return;
   if(t.dataset.g!==undefined){GAPS_M[Number(t.dataset.g)]=Math.min(1,Math.max(0,x))}else if(t.dataset.k!==undefined){DUR_M[Number(t.dataset.k)]=Math.min(2,Math.max(.05,x))}upd()});upd()}}
 function lit(id,ms){const el=document.getElementById(id);el.classList.add('play');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('play'),ms)}
