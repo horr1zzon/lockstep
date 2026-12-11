@@ -743,6 +743,29 @@ static std::string b64enc(const BYTE* d, size_t n) {
     return o;
 }
 static bool pngClsid(CLSID* c);
+// PNG в память (без base64); пусто - не вышло или больше max байт
+static std::string pngBytes(const BYTE* px, int w, int h, size_t max) {
+    std::string out;
+    CLSID c;
+    if (!pngClsid(&c)) return out;
+    IStream* st = nullptr;
+    if (CreateStreamOnHGlobal(nullptr, TRUE, &st) != S_OK) return out;
+    {
+        Bitmap bmp(w, h, w * 4, PixelFormat32bppRGB, (BYTE*)px);
+        if (bmp.Save(st, &c, nullptr) == Ok) {
+            HGLOBAL hg = nullptr;
+            if (GetHGlobalFromStream(st, &hg) == S_OK) {
+                STATSTG ss = {}; st->Stat(&ss, STATFLAG_NONAME);
+                size_t n = (size_t)ss.cbSize.QuadPart;
+                BYTE* p = (BYTE*)GlobalLock(hg);
+                if (p && n && n <= max) out.assign((const char*)p, n);
+                if (p) GlobalUnlock(hg);
+            }
+        }
+    }
+    st->Release();
+    return out;
+}
 static void ocrShot(HWND gw, const BYTE* px, int w, int h, const std::wstring& txt, const char* why) {
     ULONGLONG now = GetTickCount64();
     bool isNew = !strcmp(why, "new");
@@ -1096,6 +1119,40 @@ static bool grabHud(HWND gw, int W, int H, double s, double x0, double y0, doubl
     if (ox) *ox = (int)(W * (x0 * He / W));
     if (oy) *oy = (int)(H * (top / H));
     return grabPart(gw, x0 * He / W, top / H, min(1.0, ww * He / W), hh * He / H, minH, px, w, h, nullptr, true);
+}
+
+// Снимок полос ХП и брони на сервер (админка «Скрины ХП», 12.12): левый нижний угол кадра игры + что прочитано.
+// why: nohud - строки отряда долго не видно, fail - полосы не прочитались, ok - прочиталось (раз в 3 мин, для сверки).
+// PNG уходит как есть (не base64): сервер не тратит время на декодирование
+static void hpShot(HWND gw, const char* why, int hp, int arF, int arN, int hs) {
+    static ULONGLONG sentAt = 0;
+    ULONGLONG now = GetTickCount64();
+    bool ok = !strcmp(why, "ok");
+    if (!accLoggedIn() || (sentAt && now - sentAt < (ok ? 180000ULL : 60000ULL))) return;
+    RECT rc = {};
+    if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;
+    const double FX = 0.0, FY = 0.78, FW = 0.27, FH = 0.22;
+    std::vector<BYTE> px;
+    int w = 0, h = 0;
+    if (!grabPart(gw, FX, FY, FW, FH, 40, px, w, h)) return;
+    std::string png = pngBytes(px.data(), w, h, 900 * 1024);
+    if (png.empty()) return;
+    sentAt = now;
+    UINT dpi = GetDpiForWindow(gw);
+    char raid[65]; accLock(); strcpy(raid, g_raidHash); accUnlock();
+    char m[512];
+    snprintf(m, sizeof(m), "{\"k\":\"hp\",\"why\":\"%s\",\"hp\":%d,\"ar\":%d,\"an\":%d,\"hs\":%d,\"raid\":\"%s\",\"v\":\"%s.%d\",\"w\":%d,\"h\":%d,\"gw\":%ld,\"gh\":%ld,"
+             "\"cx\":%d,\"cy\":%d,\"dpi\":%u,\"hud\":%.3f}",
+             why, hp, arF, arN, hs, raid, u8(APP_VERSION + 1).c_str(), APP_BUILD, w, h, rc.right, rc.bottom, (int)(FX * rc.right), (int)(FY * rc.bottom), dpi ? dpi * 100 / 96 : 0, g_hudS > 0 ? g_hudS : 0.0);
+    std::string q;  // метаданные - в адресе (percent-encoding), тело - сам PNG
+    for (const char* c = m; *c; ++c) {
+        unsigned char ch = (unsigned char)*c;
+        if (isalnum(ch) || ch == '.' || ch == '-' || ch == '_') q += (char)ch;
+        else { char e[4]; snprintf(e, 4, "%%%02X", ch); q += e; }
+    }
+    std::wstring path = L"/a/shot?m=" + std::wstring(q.begin(), q.end());
+    accPush([path, png]() { std::string r; apiCall(L"POST", path.c_str(), png, &r); });
+    logLine(L"снимок ХП на сервер: %hs, ХП %d, броня %d/%d", why, hp, arF, arN);
 }
 
 // Нокнут: своя полоса здоровья внизу слева (самая нижняя строка отряда) без белого, мигает красным/пустым.
@@ -1545,9 +1602,15 @@ static DWORD WINAPI raidThread(LPVOID) {
                     }
                     // здоровье и броня - для полосок у друзей. Читаем, только когда строка отряда на экране: пока открыты
                     // карта или инвентарь, полос не видно - держим последние известные значения, а не "0"
+                    static int hpMiss = 0;  // проверок подряд без строки отряда (в рейде)
+                    if (!g_inMenu && g_raidHash[0] && hs < 0) { if (++hpMiss == 30) hpShot(gw, "nohud", -1, 0, 0, hs); }
+                    else hpMiss = 0;
                     if (!g_inMenu && g_raidHash[0] && !down && hs >= 0) {
-                        int hp, arF, arN;
-                        if (hudVitals(gw, hp, arF, arN)) {
+                        int hp = 0, arF = 0, arN = 0;
+                        bool vok = hudVitals(gw, hp, arF, arN);
+                        if (!vok) hpShot(gw, "fail", -1, 0, 0, hs);
+                        else hpShot(gw, "ok", hp, arF, arN, hs);
+                        if (vok) {
                             // точные значения. От дрожания распознавания: значение принимаем, только если два замера
                             // подряд (через 0,5 с) совпали с точностью до 1%; на сервер - не чаще раза в секунду
                             static int pHp = -9, pAr = -9, pAn = -9;
