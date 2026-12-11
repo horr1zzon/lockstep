@@ -2108,7 +2108,8 @@ async function handleLogPost(req, env) {
 const A_ONLINE_MS = 3 * 60000;          // "в сети", если сигнал был не позже 3 минут назад
 const A_SEEN_WRITE_MS = 2 * 60000;      // время "в сети" пишем в базу не чаще раза в 2 минуты
 const A_STEAM_TTL = 2 * 60000;          // статус Steam обновляем не чаще раза в 2 минуты
-const A_RAID_TTL = 3 * 3600000;         // код рейда старше 3 часов не сравниваем
+const A_RAID_TTL = 3 * 3600000;
+const A_MENU_END_MS = 3 * 60000;     // столько в Сперанце - прежний рейд закончен         // код рейда старше 3 часов не сравниваем
 const A_PENDING_MS = 10 * 60000;        // на вход в браузере - 10 минут
 const A_LOGIN = new Set(["steam", "discord"]);
 const A_PROVIDERS = ["steam", "discord", "telegram", "twitch", "youtube"];
@@ -2145,7 +2146,7 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
@@ -2809,7 +2810,7 @@ async function aProfile(req, acc, db, env) {
 }
 
 // рейд еще идет, хотя программа прислала "меню" (карта, инвентарь): код тот же или пустой, рейд свежий
-const keepRaidHp = (acc, raid, loc, now) => loc === 1 && acc.raid && (!raid || raid === acc.raid) && now - (acc.raid_at || 0) < A_RAID_TTL;
+const keepRaidHp = (acc, raid, loc, now) => loc === 1 && acc.raid && (!raid || raid === acc.raid) && now - (acc.raid_at || 0) < A_RAID_TTL && !(acc.loc === 1 && acc.menu_at && now - acc.menu_at > A_MENU_END_MS);
 const hbBanAt = new Map();  // аккаунт -> когда последний раз проверяли блокировку
 async function aHeartbeat(req, acc, db, env) {
   const b = await readJson(req);
@@ -2833,19 +2834,23 @@ async function aHeartbeat(req, acc, db, env) {
   // "Играет с тобой" и минуты все равно показываем только тем, кто сейчас в рейде (loc = 2).
   // код рейда виден не всегда (карта, инвентарь, программу перезапустили) - пустой код в игре рейд не заканчивает,
   // иначе при следующем чтении того же кода время в рейде начиналось бы с нуля (и рейд считался дважды)
-  const keepRaid = game && !raid && acc.raid && now - (acc.raid_at || 0) < A_RAID_TTL;
+  // но если человек простоял в Сперанце дольше 3 минут, прежний рейд закончен: новый рейд с нечитаемым кодом
+  // не должен продолжать старый (было: «в рейде 103 мин», а в игре раунд только начался, 12.12)
+  const menuAt = loc === 1 ? (acc.loc === 1 && acc.menu_at ? acc.menu_at : now) : 0;
+  const menuLong = acc.loc === 1 && acc.menu_at && now - acc.menu_at > A_MENU_END_MS;
+  const keepRaid = game && !raid && acc.raid && now - (acc.raid_at || 0) < A_RAID_TTL && !menuLong;
   const raidStore = raid || (keepRaid ? acc.raid : "");
   const raidChanged = raidStore !== (acc.raid || "");
   if (raidChanged || game !== (acc.game || 0) || idle !== (acc.idle || 0) || loc !== (acc.loc || 0) || down !== (acc.down || 0) ||
-      hp !== (acc.hp ?? null) || ar !== (acc.ar || 0) || an !== (acc.an || 0) || dnd !== (acc.dnd || 0) || now - (acc.seen || 0) > A_SEEN_WRITE_MS || ver !== (acc.ver || "")) {
+      hp !== (acc.hp ?? null) || ar !== (acc.ar || 0) || an !== (acc.an || 0) || dnd !== (acc.dnd || 0) || menuAt !== (acc.menu_at || 0) || now - (acc.seen || 0) > A_SEEN_WRITE_MS || ver !== (acc.ver || "")) {
     // статистика: время с прошлой записи засчитываем туда, где человек был (рейд / Сперанца), не больше 5 минут за раз
     const dt = acc.seen && now - acc.seen < A_ONLINE_MS + 120000 ? Math.min(now - acc.seen, 5 * 60000) / 60000 : 0;
     const inRaid = acc.game && acc.loc === 2 ? dt : 0, inSper = acc.game && acc.loc === 1 ? dt : 0;
     const wk = weekAdd(acc.wk, now, acc.game ? dt : 0);
     const st = [db.prepare(`UPDATE acc SET seen = ?1, game = ?2, raid = ?3, raid_at = ?4, ver = ?5, idle = ?6, loc = ?7,
-        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = COALESCE(raids, 0) + ?11, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17 WHERE id = ?12`)
+        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = COALESCE(raids, 0) + ?11, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17, menu_at = ?18 WHERE id = ?12`)
       .bind(now, game, raidStore || null, raidStore ? (raidChanged ? now : acc.raid_at) : null, ver || null, idle, loc,
-        inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an, dnd)];
+        inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an, dnd, menuAt)];
     acc.dnd = dnd;
     if (raidChanged) {
       st.push(db.prepare(`UPDATE acc_raids SET end = ?1 WHERE acc = ?2 AND end IS NULL`).bind(now, acc.id));
@@ -3460,7 +3465,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 dm-read";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 menu-ends-raid";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
