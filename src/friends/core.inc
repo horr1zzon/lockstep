@@ -522,6 +522,7 @@ static std::map<std::wstring, DUnread> g_dmU;  // непрочитанное п�
 static std::wstring g_dmPeer;                   // открытый чат
 static std::vector<DMsg> g_dmMsgs;
 static long long g_dmLast = 0;                  // последнее полученное сообщение открытого чата
+static long long g_dmReadId = 0;                // до какого моего сообщения друг прочитал (две галочки)
 static volatile ULONGLONG g_dmFastUntil = 0;     // чат открыт и в фокусе - сигнал раз в секунду
 static void dmParseMsgs(const JV& a, std::vector<DMsg>& out) {
     if (a.t != 4) return;
@@ -545,6 +546,10 @@ static int dmParseHb(const JV& j) {
             g_dmU[p] = u; n += u.n; inv += u.inv;
         }
         InterlockedExchange(&g_dmTotal, n); InterlockedExchange(&g_dmInv, inv);
+    }
+    if (j[L"drd"].t == 5 && j[L"drd"][L"p"].str() == g_dmPeer && !g_dmPeer.empty()) {
+        long long rd = (long long)j[L"drd"][L"rd"].num();
+        if (rd > g_dmReadId) g_dmReadId = rd;
     }
     if (j[L"dm"].t == 5 && j[L"dm"][L"p"].str() == g_dmPeer && !g_dmPeer.empty()) {
         std::vector<DMsg> nm;

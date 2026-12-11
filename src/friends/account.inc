@@ -338,7 +338,7 @@ static LRESULT CALLBACK gateProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_gateHot) { g_gateHot = 0; InvalidateRect(w, nullptr, FALSE); }
         return 0;
     case WM_SETCURSOR:
-        if (LOWORD(lp) == HTCLIENT) return TRUE;
+        if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE;
         break;
     case WM_LBUTTONDOWN: {
         int h = gateHitAt((short)LOWORD(lp), (short)HIWORD(lp));

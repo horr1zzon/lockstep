@@ -3207,6 +3207,8 @@ async function ensureDm(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS dm_at ON dm (at)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS dm_unread (acc TEXT, peer TEXT, n INTEGER DEFAULT 0, inv INTEGER DEFAULT 0, last INTEGER DEFAULT 0, PRIMARY KEY (acc, peer))`),
   ]);
+  // rd - до какого сообщения от peer прочитал acc (для двух галочек у отправителя, 11.12)
+  try { await db.prepare(`ALTER TABLE dm_unread ADD COLUMN rd INTEGER DEFAULT 0`).run(); } catch (e) {}
   dmReady = true;
 }
 const dmPk = (x, y) => x < y ? x + ":" + y : y + ":" + x;
@@ -3252,8 +3254,9 @@ async function aDm(req, acc, db) {
       const before = b.before | 0;
       const rows = ((await db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND at > ?2 ${before ? "AND id < ?3" : ""} ORDER BY id DESC LIMIT ${DM_PAGE}`)
         .bind(...[dmPk(acc.id, peer), now - DM_KEEP_MS, ...(before ? [before] : [])]).all()).results || []).reverse();
-      await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0 WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
-      return J({ ok: 1, msgs: await dmRows(db, rows, acc.id, now), more: rows.length === DM_PAGE ? 1 : 0, now });
+      await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
+      const rr = await db.prepare(`SELECT rd FROM dm_unread WHERE acc = ?1 AND peer = ?2`).bind(peer, acc.id).first();
+      return J({ ok: 1, msgs: await dmRows(db, rows, acc.id, now), more: rows.length === DM_PAGE ? 1 : 0, now, rd: rr ? rr.rd || 0 : 0 });
     }
     case "send": {
       if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
@@ -3266,7 +3269,7 @@ async function aDm(req, acc, db) {
       return J({ ok: 1, id, at: now });
     }
     case "read": {
-      await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0 WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
+      await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
       return J({ ok: 1 });
     }
     case "join": {  // вступить по пропущенному приглашению
@@ -3307,11 +3310,13 @@ async function dmHbPart(db, acc, now, b) {
   out.dmu = u.map(r => ({ p: r.peer, n: r.n, i: r.inv, ...(r.l ? { l: r.l, t: String(r.t || "").slice(0, 120) } : {}) }));
   const peer = String(b.dp || "");
   if (/^[0-9a-f]{32}$/.test(peer)) {
+    const rr = await db.prepare(`SELECT rd FROM dm_unread WHERE acc = ?1 AND peer = ?2`).bind(peer, acc.id).first();
+    out.drd = { p: peer, rd: rr ? rr.rd || 0 : 0 };  // до какого моего сообщения друг прочитал
     const rows = (await db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND id > ?2 ORDER BY id LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0).all()).results || [];
     if (rows.length) {
       out.dm = { p: peer, msgs: await dmRows(db, rows, acc.id, now) };
       if (rows.some(r => r.to_acc === acc.id)) {
-        await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0 WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
+        await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
         out.dmu = out.dmu.filter(x => x.p !== peer);
       }
     }
@@ -3455,7 +3460,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 together-10m";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 dm-read";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

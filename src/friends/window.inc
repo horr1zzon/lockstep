@@ -1440,9 +1440,40 @@ static LRESULT CALLBACK edxProc(HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PTR i
     if (before >= 0 && (before == 0) != (GetWindowTextLengthW(w) == 0)) edxPaint(w);  // крестик появился/пропал
     return r;
 }
+// поле ввода обычно нарисовано шире самого EDIT (скругление, отступы): над ним тоже курсор-палочка, клик ставит курсор в поле
+static HWND edNear(HWND parent, LPARAM lp) {
+    POINT pt = {(short)LOWORD(lp), (short)HIWORD(lp)};
+    UINT dpi = GetDpiForWindow(parent); if (!dpi) dpi = 96;
+    int dx = MulDiv(36, dpi, 96), dy = MulDiv(14, dpi, 96);
+    for (HWND c = GetWindow(parent, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
+        wchar_t cls[16] = {}; GetClassNameW(c, cls, 16);
+        if (_wcsicmp(cls, L"EDIT") || !IsWindowVisible(c) || !IsWindowEnabled(c) || (GetWindowLongW(c, GWL_STYLE) & ES_READONLY)) continue;
+        RECT r; GetWindowRect(c, &r); MapWindowPoints(nullptr, parent, (POINT*)&r, 2);
+        RECT in = r; InflateRect(&in, dx, dy);
+        if (PtInRect(&in, pt) && !PtInRect(&r, pt)) return c;
+    }
+    return nullptr;
+}
+static LRESULT CALLBACK edBoxProc(HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    static HCURSOR arrow = LoadCursorW(nullptr, IDC_ARROW), beam = LoadCursorW(nullptr, IDC_IBEAM);
+    if (m == WM_MOUSEMOVE) {
+        LRESULT r = DefSubclassProc(w, m, wp, lp);
+        if (GetCursor() == arrow && edNear(w, lp)) SetCursor(beam);  // кнопки рядом (смайлики, отправить) оставляют свою руку
+        return r;
+    }
+    if (m == WM_LBUTTONDOWN && GetCursor() == beam) {
+        if (HWND e = edNear(w, lp)) {
+            SetFocus(e);
+            int n = GetWindowTextLengthW(e); SendMessageW(e, EM_SETSEL, n, n);
+            return 0;
+        }
+    }
+    return DefSubclassProc(w, m, wp, lp);
+}
 static void edMenu(HWND ed) {
     if (!ed) return;
     SetWindowSubclass(ed, edMenuProc, 77, 0);
+    if (HWND p = GetParent(ed)) SetWindowSubclass(p, edBoxProc, 79, 0);
     if (edxOn(ed)) {
         SetWindowSubclass(ed, edxProc, 78, 0);
         SetWindowPos(ed, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);

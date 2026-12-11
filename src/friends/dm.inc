@@ -67,6 +67,7 @@ static void dmLoad(const std::wstring& peer, long long before) {
                 g_dmMsgs = h;
                 for (auto& m : h) if (m.id > g_dmLast) g_dmLast = m.id;
                 g_dmMore = j[L"more"].num() != 0;
+                g_dmReadId = max(g_dmReadId, (long long)j[L"rd"].num());
             }
             g_dmLoading = false; g_dmMoreBusy = false;
         }
@@ -164,10 +165,10 @@ static void dwPaint(HWND w, Graphics& g) {
     dlgChrome(g, P, DW_W, DW_H, false, false);
     Font fh(g_ffSemi, FS(17), g_semiStyle, UnitPixel), fs(g_ffUI, FS(12), FontStyleRegular, UnitPixel), fb(g_ffSemi, FS(12.5f), g_semiStyle, UnitPixel),
         ft(g_ffUI, FS(10.5f), FontStyleRegular, UnitPixel), fd(g_ffSemi, FS(11), g_semiStyle, UnitPixel), fg(g_ffSemi, FS(15), g_semiStyle, UnitPixel);
-    std::vector<DMsg> msgs; std::wstring peer; bool loading, more;
+    std::vector<DMsg> msgs; std::wstring peer; bool loading, more; long long readId = 0;
     FrRow fr; bool haveRow = false;
     accLock();
-    msgs = g_dmMsgs; peer = g_dmPeer; loading = g_dmLoading; more = g_dmMore;
+    msgs = g_dmMsgs; peer = g_dmPeer; loading = g_dmLoading; more = g_dmMore; readId = g_dmReadId;
     for (auto& r : g_fr) if (r.id == peer) { fr = r; haveRow = true; }
     accUnlock();
     REAL W0 = FS(DW_W), H0 = FS(DW_H), pad = FS(18);
@@ -214,7 +215,7 @@ static void dwPaint(HWND w, Graphics& g) {
         if (m.k == 1 && !m.me) { items.push_back({4, (int)i, L"", m.txt == L"r" ? FS(142) : FS(132), 0}); lastMe = -1; continue; }
         if (m.k == 1) { items.push_back({5, (int)i, L"", dwHeight(m.txt.empty() ? L"x" : m.txt, FS(12), view.Width - FS(60)) + FS(18), 0}); lastMe = -1; continue; }
         REAL tw = dwWidth(m.txt, tPx);
-        REAL inner = min(bubMax - tPad * 2, max(tw, FS(40)));
+        REAL inner = min(bubMax - tPad * 2, max(tw, m.me ? FS(60) : FS(40)));  // у своих справа время и галочки
         REAL th = dwHeight(m.txt, tPx, inner);
         bool joined = lastMe == (int)m.me && m.at - lastAt < 5 * 60000.0;  // подряд от одного - плотнее
         items.push_back({3, (int)i, joined ? L"j" : L"", th + FS(24) + (joined ? FS(3) : FS(8)), inner + tPad * 2});
@@ -267,7 +268,17 @@ static void dwPaint(HWND w, Graphics& g) {
             Color tc = m.me ? P.onAccent : P.text;
             dwDraw(g, m.txt, RectF(b.X + tPad, b.Y + FS(7), b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view);
             std::wstring tm = m.id < 0 ? std::wstring(L"…") : gTime(m.at);
-            drawTextIn(g, tm.c_str(), &ft, m.me ? withA(P.onAccent, 170) : P.muted, RectF(b.X + tPad, b.GetBottom() - FS(17), b.Width - tPad * 2, FS(14)), 2);
+            REAL ckW = m.me ? FS(17) : 0;
+            drawTextIn(g, tm.c_str(), &ft, m.me ? withA(P.onAccent, 170) : P.muted, RectF(b.X + tPad, b.GetBottom() - FS(17), b.Width - tPad * 2 - ckW, FS(14)), 2);
+            if (m.me && m.id > 0) {  // одна галочка - дошло до сервера, две - друг прочитал
+                bool rd = m.id <= readId;
+                Pen ck(rd ? Color(255, 120, 220, 255) : withA(P.onAccent, 190), FS(1.3f));
+                ck.SetStartCap(LineCapRound); ck.SetEndCap(LineCapRound); ck.SetLineJoin(LineJoinRound);
+                REAL cx = b.GetRight() - tPad - FS(13), cy = b.GetBottom() - FS(10);
+                auto tick = [&](REAL x) { PointF p[3] = {PointF(x, cy), PointF(x + FS(2.6f), cy + FS(2.6f)), PointF(x + FS(7), cy - FS(3))}; g.DrawLines(&ck, p, 3); };
+                tick(cx);
+                if (rd) tick(cx + FS(4.5f));
+            }
         } else if (it.kind == 4) {  // пропущенное приглашение в группу - карточка с золотой кромкой
             auto& m = msgs[it.mi];
             RectF c(view.X + FS(2), y + FS(6), min(view.Width - FS(4), FS(320)), h - FS(12));
@@ -437,7 +448,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
         return 0;
     }
-    case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT) return TRUE; break;
+    case WM_SETCURSOR: if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE; break;  // над полем ввода - его курсор
     case WM_MOUSELEAVE: g_dHotH.act = -1; InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_MOUSEWHEEL: {
         g_dScroll += (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(60);
@@ -460,7 +471,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DESTROY:
         if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
         g_dw = g_dwEd = nullptr;
-        accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; accUnlock();
+        accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmReadId = 0; accUnlock();
         g_dmFastUntil = 0;
         return 0;
     }
@@ -471,7 +482,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmMore = false; }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmReadId = 0; g_dmMore = false; }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
