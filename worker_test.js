@@ -1738,7 +1738,7 @@ async function handleTestPage(req, env) {
 const TD=${data};const L=TD.L,G=TD.G;const open={};
 const E=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ago=t=>{if(!t)return"";const m=Math.round((Date.now()-t)/60000);return m<60?m+" мин":m<1440?Math.round(m/60)+" ч":Math.round(m/1440)+" дн"};
-async function post(b){const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error("ответ "+r.status+" "+r.url+": "+t.slice(0,120))}if(!r.ok||j.err)throw new Error("ответ "+r.status+" "+r.url+": "+t.slice(0,160));return j}
+async function tpost(b){const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error("ответ "+r.status+" "+r.url+": "+t.slice(0,120))}if(!r.ok||j.err)throw new Error("ответ "+r.status+" "+r.url+": "+t.slice(0,160));return j}
 function row(x){return '<div class="tvr" draggable="true" data-u="'+x.u+'"><span class="nm"><a href="/stats/u?u='+x.u+'">'+E(x.n||"без ника")+'</a>'+(x.a?' <span class="s">#'+x.a+'</span>':'')+'<br><span class="s">'+E([x.v,x.c,x.on?"в сети":ago(x.l)].filter(Boolean).join(" · "))+'</span></span><button type="button" title="'+(x.t?"Убрать из теста":"Добавить в тест")+'" data-mv="'+x.u+'">'+(x.t?"−":"+")+'</button></div>'}
 const gs=()=>[{id:0,n:"Без списка",a:-1}].concat(G);
 function draw(){const q=document.getElementById("tq").value.trim().toLowerCase();
@@ -1751,15 +1751,15 @@ function draw(){const q=document.getElementById("tq").value.trim().toLowerCase()
  const all=document.getElementById("ta").checked,tg=document.getElementById("tgl");tg.className="tgl"+(all?" off":"");
  tg.innerHTML=G.length?'<span class="s" style="align-self:center">Доступ спискам:</span>'+G.map(g=>'<label><input type="checkbox" data-gact="'+g.id+'"'+(g.a?" checked":"")+'> '+E(g.n)+'</label>').join(""):'<span class="s">Списков пока нет: создайте «+ Новый список» справа</span>'}
 async function mv(u,g){const x=L.find(y=>y.u===u);if(!x)return;const was={t:x.t,g:x.g};if(g<0){x.t=0;x.g=0}else{x.t=1;x.g=g}draw();
- try{await post(g<0?{a:"del",u}:(was.t?{a:"move",u,g}:{a:"add",u,g}))}catch(e){x.t=was.t;x.g=was.g;draw();alert("Не сохранилось: "+e.message)}}
-async function gAdd(){const n=prompt("Название списка тестеров");if(!n||!n.trim())return;try{const j=await post({a:"gadd",name:n.trim()});G.push({id:j.id,n:n.trim(),a:0});draw()}catch(e){alert("Не сохранилось: "+e.message)}}
+ try{await tpost(g<0?{a:"del",u}:(was.t?{a:"move",u,g}:{a:"add",u,g}))}catch(e){x.t=was.t;x.g=was.g;draw();alert("Не сохранилось: "+e.message)}}
+async function gAdd(){const n=prompt("Название списка тестеров");if(!n||!n.trim())return;try{const j=await tpost({a:"gadd",name:n.trim()});G.push({id:j.id,n:n.trim(),a:0});draw()}catch(e){alert("Не сохранилось: "+e.message)}}
 document.getElementById("tq").addEventListener("input",draw);
-document.getElementById("to").addEventListener("change",async e=>{const m=document.getElementById("tvm");try{const j=await post({a:"cfg",on:e.target.checked?1:0});m.textContent=j.msg||"Сохранено."}catch(er){e.target.checked=!e.target.checked;m.textContent="Не сохранилось: "+er.message}});
-document.getElementById("ta").addEventListener("change",async e=>{try{await post({a:"all",v:e.target.checked?1:0});draw()}catch(er){e.target.checked=!e.target.checked;alert("Не сохранилось: "+er.message)}});
-document.addEventListener("change",async e=>{const c=e.target.closest("[data-gact]");if(!c)return;const g=G.find(y=>y.id==c.dataset.gact);try{await post({a:"gact",id:+c.dataset.gact,v:c.checked?1:0});if(g)g.a=c.checked?1:0}catch(er){c.checked=!c.checked;alert("Не сохранилось: "+er.message)}});
+document.getElementById("to").addEventListener("change",async e=>{const m=document.getElementById("tvm");try{const j=await tpost({a:"cfg",on:e.target.checked?1:0});m.textContent=j.msg||"Сохранено."}catch(er){e.target.checked=!e.target.checked;m.textContent="Не сохранилось: "+er.message}});
+document.getElementById("ta").addEventListener("change",async e=>{try{await tpost({a:"all",v:e.target.checked?1:0});draw()}catch(er){e.target.checked=!e.target.checked;alert("Не сохранилось: "+er.message)}});
+document.addEventListener("change",async e=>{const c=e.target.closest("[data-gact]");if(!c)return;const g=G.find(y=>y.id==c.dataset.gact);try{await tpost({a:"gact",id:+c.dataset.gact,v:c.checked?1:0});if(g)g.a=c.checked?1:0}catch(er){c.checked=!c.checked;alert("Не сохранилось: "+er.message)}});
 document.addEventListener("click",async e=>{let b=e.target.closest("[data-mv]");if(b){const x=L.find(y=>y.u===b.dataset.mv);if(x)mv(x.u,x.t?-1:+document.getElementById("tdst").value);return}
- b=e.target.closest("[data-ren]");if(b){e.stopPropagation();const g=G.find(y=>y.id==b.dataset.ren);const n=prompt("Новое название",g?g.n:"");if(!n||!n.trim()||!g)return;try{await post({a:"gren",id:g.id,name:n.trim()});g.n=n.trim();draw()}catch(er){alert("Не сохранилось: "+er.message)}return}
- b=e.target.closest("[data-gdel]");if(b){e.stopPropagation();const g=G.find(y=>y.id==b.dataset.gdel);if(!g||!confirm("Удалить список «"+g.n+"»? Тестеры из него останутся без списка."))return;try{await post({a:"gdel",id:g.id});G.splice(G.indexOf(g),1);L.forEach(x=>{if(x.g===g.id)x.g=0});draw()}catch(er){alert("Не сохранилось: "+er.message)}return}
+ b=e.target.closest("[data-ren]");if(b){e.stopPropagation();const g=G.find(y=>y.id==b.dataset.ren);const n=prompt("Новое название",g?g.n:"");if(!n||!n.trim()||!g)return;try{await tpost({a:"gren",id:g.id,name:n.trim()});g.n=n.trim();draw()}catch(er){alert("Не сохранилось: "+er.message)}return}
+ b=e.target.closest("[data-gdel]");if(b){e.stopPropagation();const g=G.find(y=>y.id==b.dataset.gdel);if(!g||!confirm("Удалить список «"+g.n+"»? Тестеры из него останутся без списка."))return;try{await tpost({a:"gdel",id:g.id});G.splice(G.indexOf(g),1);L.forEach(x=>{if(x.g===g.id)x.g=0});draw()}catch(er){alert("Не сохранилось: "+er.message)}return}
  b=e.target.closest("[data-tog]");if(b){const id=+b.dataset.tog;open[id]=open[id]===false;draw()}});
 document.addEventListener("dragstart",e=>{const r=e.target.closest(".tvr");if(r){e.dataTransfer.setData("text/plain",r.dataset.u);r.classList.add("dg")}});
 document.addEventListener("dragend",e=>{const r=e.target.closest(".tvr");if(r)r.classList.remove("dg");document.querySelectorAll(".drop").forEach(p=>p.classList.remove("drop"))});
@@ -3453,7 +3453,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 test-groups3";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 test-groups4";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
