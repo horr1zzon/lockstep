@@ -88,7 +88,29 @@ static void drawTextWrap(Graphics& g, const wchar_t* s, Font* f, const Color& c,
 
 static const wchar_t* g_helpTip = nullptr;  // подсказка "?" под курсором - рисуется поверх всего в конце кадра
 static RectF g_helpTipR;
+static RECT g_helpTipBox = {};  // где нарисована подсказка (пусто - нет)
+// подсказка рисуется на самом окне, а поля ввода - отдельные окна поверх него: вырезаем из них место подсказки
+static BOOL CALLBACK tipClipChild(HWND c, LPARAM lp) {
+    if (GetParent(c) != (HWND)lp || !IsWindowVisible(c)) return TRUE;
+    RECT cr; GetWindowRect(c, &cr); MapWindowPoints(nullptr, (HWND)lp, (POINT*)&cr, 2);
+    RECT o;
+    bool had = GetPropW(c, L"tipClip") != nullptr;
+    if (!IsRectEmpty(&g_helpTipBox) && IntersectRect(&o, &cr, &g_helpTipBox)) {
+        HRGN full = CreateRectRgn(0, 0, cr.right - cr.left, cr.bottom - cr.top);
+        HRGN cut = CreateRectRgn(o.left - cr.left, o.top - cr.top, o.right - cr.left, o.bottom - cr.top);
+        CombineRgn(full, full, cut, RGN_DIFF);
+        DeleteObject(cut);
+        SetWindowRgn(c, full, TRUE);
+        SetPropW(c, L"tipClip", (HANDLE)1);
+    } else if (had) {
+        SetWindowRgn(c, nullptr, TRUE);
+        RemovePropW(c, L"tipClip");
+    }
+    return TRUE;
+}
+static void tipClipChildren(HWND parent) { if (parent) EnumChildWindows(parent, tipClipChild, (LPARAM)parent); }
 static void drawHelpTip(Graphics& g, const Pal& P, REAL cw, REAL ch) {
+    SetRectEmpty(&g_helpTipBox);
     if (!g_helpTip) return;
     Font* f = sSmall;
     REAL w = SF(300);
@@ -101,6 +123,7 @@ static void drawHelpTip(Graphics& g, const Pal& P, REAL cw, REAL ch) {
     x = max(SF(8), min(cw - w - SF(8), x));
     if (y + h > ch - SF(8)) y = g_helpTipR.Y - h - SF(8);
     RectF r(x, y, w, h);
+    SetRect(&g_helpTipBox, (int)r.X - 1, (int)r.Y - 1, (int)(r.GetRight() + 1), (int)(r.GetBottom() + SF(4)));
     fillRound(g, Color(90, 0, 0, 0), RectF(r.X, r.Y + SF(3), r.Width, r.Height), SF(10));
     fillRound(g, P.card, r, SF(10));
     glassCard(g, P, r, SF(10), 250);
@@ -299,7 +322,7 @@ static void uiChip(UI& u, int i, const RectF& area) {
         return;
     }
     (void)hot;
-    hoverFill(g, id, area, SF(7), P.hover);
+    REAL hv = hovAmt(id);  // наведение подсвечивает только саму капсулу, без подложки на всю ширину
     UINT vk = g_pend.vk[i], mods = g_pend.mods[i];
     if (!vk) {
         drawTextIn(g, L"не назначено", sBody, P.muted, RectF(area.X, area.Y, area.Width - SF(8), area.Height), 2);
@@ -312,8 +335,8 @@ static void uiChip(UI& u, int i, const RectF& area) {
     for (int k = 0; k < n; ++k) { if (k) txt += L"  +  "; txt += parts[k]; }
     REAL kh = SF(26), total = textW(g, txt.c_str(), sKey) + SF(26);  // одна капсула: «Ctrl + Alt + L»
     RectF kr(area.GetRight() - SF(2) - total, area.Y + (area.Height - kh) / 2, total, kh);
-    fillRound(g, conflict ? withA(P.bad, 40) : (P.dark ? Color(22, 255, 255, 255) : P.chip), kr, kh / 2);
-    strokeRound(g, conflict ? withA(P.bad, 170) : (P.dark ? Color(46, 255, 255, 255) : P.chipEdge), 1.0f, kr, kh / 2);
+    fillRound(g, conflict ? withA(P.bad, 40) : (P.dark ? Color((BYTE)(22 + 18 * hv), 255, 255, 255) : P.chip), kr, kh / 2);
+    strokeRound(g, conflict ? withA(P.bad, 170) : (P.dark ? Color((BYTE)(46 + 50 * hv), 255, 255, 255) : P.chipEdge), 1.0f, kr, kh / 2);
     drawTextIn(g, txt.c_str(), sKey, conflict ? P.bad : P.text, RectF(kr.X, kr.Y, kr.Width, kr.Height - SF(1)), 1);
     if (conflict) {
         REAL cw = textW(g, L"занято", sSmall);

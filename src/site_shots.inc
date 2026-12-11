@@ -362,6 +362,13 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
     openSettings(); shotPump(600); setPage(PG_KEYS); shotPump(800);
     SetWindowTextW(g_edKeys, L"скрыть"); shotPump(400); shotWnd(g_set, L"look_keys_x");
     SetWindowTextW(g_edKeys, L""); shotPump(300);
+    {   // подсказка «?» у логотипа поверх поля поиска
+        RECT wr; GetWindowRect(g_set, &wr); POINT p = {wr.left + 163, wr.top + 53};
+        SetCursorPos(p.x, p.y); ScreenToClient(g_set, &p);
+        SendMessageW(g_set, WM_MOUSEMOVE, 0, MAKELPARAM(p.x, p.y)); shotPump(600);
+        InvalidateRect(g_set, nullptr, FALSE); shotPump(400); shotWnd(g_set, L"look_tip");
+        SetCursorPos(2500, 1550); SendMessageW(g_set, WM_MOUSEMOVE, 0, MAKELPARAM(5, 700)); shotPump(400);
+    }
     g_kOpen = 0; kToggle(1);
     const int at[4] = {60, 140, 230, 420};
     for (int i = 0; i < 4; i++) { g_kNowFix = g_kT[1] + at[i]; g_kT[0] = g_kT[1]; InvalidateRect(g_set, nullptr, FALSE); UpdateWindow(g_set);

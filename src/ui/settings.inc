@@ -334,7 +334,7 @@ static void settingsUI(UI& u, int cw, int ch) {
             g.DrawLine(&px2, cx - d, cy + d, cx + d, cy - d);
         }
     }
-    if (u.mode == UI_PAINT) drawHelpTip(g, P, (REAL)cw, (REAL)ch);
+    if (u.mode == UI_PAINT) { RECT was = g_helpTipBox; drawHelpTip(g, P, (REAL)cw, (REAL)ch); if (!EqualRect(&was, &g_helpTipBox)) { tipClipChildren(g_set); RECT u2; UnionRect(&u2, &was, &g_helpTipBox); InvalidateRect(g_set, &u2, FALSE); } }
 }
 
 static int settingsHit(HWND w, POINT pt) {
