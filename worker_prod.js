@@ -3411,7 +3411,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 test-build";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 privacy";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3694,6 +3694,7 @@ h2{font:700 clamp(26px,3vw,38px)/1.15 var(--disp);margin:0 0 14px;letter-spacing
 .sup .cta{gap:12px}
 footer{border-top:1px solid var(--line);padding:36px 0 48px;color:var(--mute);font-size:13px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:18px;justify-content:space-between;align-items:center}
+.priv{max-width:760px;padding:40px 0 64px}.priv h1{margin:0 0 12px}.priv h2{font-size:20px;margin:32px 0 10px}.priv p,.priv li{line-height:1.65;color:var(--ink)}.priv ul{padding-left:22px;margin:8px 0}.priv .upd{color:var(--mute);margin-top:36px;font-size:14px}
 footer nav{display:flex;gap:20px}footer a{text-decoration:none}footer a:hover{color:var(--ink)}
 /* студия */
 .studio{padding:120px 0 80px}.studio h1{font:700 clamp(40px,6vw,76px)/1.02 var(--disp);margin:0 0 22px;letter-spacing:-.02em}
@@ -3719,7 +3720,7 @@ function sitePage(lang, url, title, desc, body, script) {
 const siteTgIcon = (s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#2aabee"/><path fill="#fff" d="M5.4 11.7c3.5-1.5 5.8-2.5 7-3 3.3-1.4 4-1.6 4.5-1.6.1 0 .3 0 .5.2.1.1.2.3.2.4v.6c-.2 1.9-1 6.6-1.4 8.7-.2.9-.5 1.2-.8 1.3-.7.1-1.2-.5-1.9-.9l-2.6-1.8c-1.1-.8-.4-1.2.3-1.9.2-.2 3-2.7 3-3 0 0 0-.1-.1-.2h-.2c-.1 0-1.9 1.2-5.3 3.5-.5.3-1 .5-1.4.5-.5 0-1.3-.3-2-.5-.8-.3-1.4-.4-1.4-.9 0-.2.3-.5.9-.7z"/></svg>`;
 const siteTgBtn = () => SITE_LINKS.tg ? `<a class="tgb" href="${SITE_LINKS.tg}" target="_blank" rel="noopener" aria-label="Telegram" title="Telegram">${siteTgIcon(36)}</a>` : "";
 const siteLangSw = (lang, path) => `<div class="lang" role="group" aria-label="Language">${SITE_LANGS.map(l => `<a href="${path}?lang=${l}" data-l="${l}" hreflang="${l}"${l === lang ? ' aria-current="true"' : ""}>${l}</a>`).join("")}</div>`;
-const siteFoot = (t, lang, studio = true) => `<footer><div class="wrap"><div>© 2026 ${studio ? `<a href="/?lang=${lang}">${t.by}</a>` : t.by}. ${t.foot}</div><nav>${SITE_LINKS.tg ? `<a class="tgf" href="${SITE_LINKS.tg}" target="_blank" rel="noopener">${siteTgIcon(18)}Telegram</a>` : ""}${SITE_LINKS.discord ? `<a href="${SITE_LINKS.discord}" rel="noopener">Discord</a>` : ""}${SITE_LINKS.mail ? `<a href="mailto:${SITE_LINKS.mail}">${SITE_LINKS.mail}</a>` : ""}</nav></div></footer>`;
+const siteFoot = (t, lang, studio = true) => `<footer><div class="wrap"><div>© 2026 ${studio ? `<a href="/?lang=${lang}">${t.by}</a>` : t.by}. ${t.foot}</div><nav><a href="/privacy?lang=${lang}">${(SITE_PRIV[lang] || SITE_PRIV.en)[0]}</a>${SITE_LINKS.tg ? `<a class="tgf" href="${SITE_LINKS.tg}" target="_blank" rel="noopener">${siteTgIcon(18)}Telegram</a>` : ""}${SITE_LINKS.discord ? `<a href="${SITE_LINKS.discord}" rel="noopener">Discord</a>` : ""}${SITE_LINKS.mail ? `<a href="mailto:${SITE_LINKS.mail}">${SITE_LINKS.mail}</a>` : ""}</nav></div></footer>`;
 const siteSize = b => b ? (b / 1048576).toFixed(1).replace(".", ",") + (b >= 1048576 ? " МБ" : " MB") : "";
 
 // список изменений: changelog.json в репозитории релизов (кэш 10 мин), если недоступен - встроенный CHANGELOG
@@ -3801,6 +3802,20 @@ var mb=document.getElementById('more');if(mb)mb.addEventListener('click',functio
   return sitePage(lang, url, t.title, t.desc, body, script);
 }
 
+// страница /privacy (текст согласован 11.12.2026)
+const SITE_PRIV = {"ru": ["Конфиденциальность", "Обновлено 11 декабря 2026.", "Lockstep делает Cadenta Studio. Здесь написано, какие данные собирают сайт и программа и зачем.", [["Сайт", ["Сайт не собирает личные данные. На нём нет регистрации, форм, рекламы и счётчиков посещений. Cloudflare, через который работает сайт, ведёт обычные технические журналы запросов."]], ["Программа", ["Программа отправляет на наш сервер:", ["ник и ID аккаунта Steam или Discord, через который вы вошли;", "случайный номер ПК, который программа создаёт при установке;", "IP-адрес, а по нему страну, город и провайдера;", "характеристики ПК: процессор, видеокарта, память, версия Windows, мониторы;", "версию программы, язык, часовой пояс и настройки;", "список друзей, сообщения в группах и чатах, участие в рейдах вместе с друзьями;", "сообщения и файлы, которые вы отправили через обратную связь."]]], ["Зачем", ["Чтобы работали друзья, группы, чат и обновления, чтобы находить и исправлять ошибки и защищать сервис от злоупотреблений."]], ["Что мы не делаем", ["Не продаём и не передаём данные третьим лицам. Не показываем рекламу. Не читаем память и файлы игры и не делаем снимков экрана вне окна игры. Распознавание в игре работает на вашем ПК, снимки никуда не отправляются."]], ["Хранение", ["Данные хранятся на серверах Cloudflare. Личные сообщения удаляются через 7 дней. Остальное хранится, пока вы пользуетесь программой."]], ["Удаление", ["Чтобы удалить аккаунт и данные, напишите через обратную связь в программе (Настройки, «Обратная связь») или в Telegram: TG."]]]], "en": ["Privacy", "Updated December 11, 2026.", "Lockstep is made by Cadenta Studio. This page explains what data the website and the program collect and why.", [["Website", ["The website does not collect personal data. It has no registration, forms, ads or visitor counters. Cloudflare, which serves the website, keeps standard technical request logs."]], ["Program", ["The program sends the following to our server:", ["your nickname and the ID of the Steam or Discord account you signed in with;", "a random device ID created by the program during installation;", "your IP address, and the country, city and provider based on it;", "PC specs: CPU, GPU, memory, Windows version, monitors;", "program version, language, time zone and settings;", "your friends list, group and chat messages, and raids played together with friends;", "messages and files you sent through feedback."]]], ["Why", ["To make friends, groups, chat and updates work, to find and fix bugs, and to protect the service from abuse."]], ["What we do not do", ["We do not sell or share data with third parties. We do not show ads. We do not read the game's memory or files, and we do not take screenshots outside the game window. Game recognition runs on your PC, and images are not sent anywhere."]], ["Storage", ["Data is stored on Cloudflare servers. Private messages are deleted after 7 days. Everything else is kept while you use the program."]], ["Deletion", ["To delete your account and data, write to us through feedback in the program (Settings, \"Feedback\") or on Telegram: TG."]]]], "de": ["Datenschutz", "Aktualisiert am 11. Dezember 2026.", "Lockstep wird von Cadenta Studio entwickelt. Hier steht, welche Daten die Website und das Programm erfassen und wozu.", [["Website", ["Die Website erfasst keine personenbezogenen Daten. Es gibt keine Registrierung, keine Formulare, keine Werbung und keine Besucherzähler. Cloudflare, über das die Website läuft, führt übliche technische Anfrageprotokolle."]], ["Programm", ["Das Programm sendet an unseren Server:", ["deinen Nickname und die ID des Steam- oder Discord-Kontos, mit dem du dich angemeldet hast;", "eine zufällige Geräte-ID, die das Programm bei der Installation erstellt;", "deine IP-Adresse und daraus Land, Stadt und Anbieter;", "PC-Daten: Prozessor, Grafikkarte, Arbeitsspeicher, Windows-Version, Monitore;", "Programmversion, Sprache, Zeitzone und Einstellungen;", "deine Freundesliste, Nachrichten in Gruppen und Chats sowie gemeinsame Raids mit Freunden;", "Nachrichten und Dateien, die du über das Feedback gesendet hast."]]], ["Wozu", ["Damit Freunde, Gruppen, Chat und Updates funktionieren, um Fehler zu finden und zu beheben und den Dienst vor Missbrauch zu schützen."]], ["Was wir nicht tun", ["Wir verkaufen keine Daten und geben sie nicht an Dritte weiter. Wir zeigen keine Werbung. Wir lesen weder den Speicher noch die Dateien des Spiels und machen keine Bildschirmfotos außerhalb des Spielfensters. Die Erkennung im Spiel läuft auf deinem PC, Bilder werden nirgendwohin gesendet."]], ["Speicherung", ["Die Daten werden auf Servern von Cloudflare gespeichert. Private Nachrichten werden nach 7 Tagen gelöscht. Alles andere bleibt gespeichert, solange du das Programm nutzt."]], ["Löschung", ["Um dein Konto und deine Daten zu löschen, schreib uns über das Feedback im Programm (Einstellungen, \"Feedback\") oder auf Telegram: TG."]]]]};
+function sitePrivacy(req, env, url, lang) {
+  const t = ST[lang], [h, upd, lead, secs] = SITE_PRIV[lang] || SITE_PRIV.en;
+  const tg = SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" target="_blank" rel="noopener">${SITE_LINKS.tg.replace(/^https:\/\//, "")}</a>` : "Telegram";
+  const para = x => Array.isArray(x) ? `<ul>${x.map(i => `<li>${siteEsc(i)}</li>`).join("")}</ul>` : `<p>${siteEsc(x).replace("TG", tg)}</p>`;
+  const body = `<div class="sky"><i></i><i></i><i></i></div>
+<header class="top"><div class="wrap bar"><a class="brand" href="/?lang=${lang}">LOCKSTEP</a><div style="margin-left:auto"></div>${siteLangSw(lang, "/privacy")}</div></header>
+<main><div class="wrap priv"><h1>${siteEsc(h)}</h1><p class="lead">${siteEsc(lead)}</p>
+${secs.map(([st, ps]) => `<h2>${siteEsc(st)}</h2>${ps.map(para).join("")}`).join("\n")}
+<p class="upd">${siteEsc(upd)}</p></div></main>${siteFoot(t, lang)}`;
+  return sitePage(lang, url, `${h} | Lockstep`, lead, body, "");
+}
+
 function siteStudio(req, env, url, lang) {
   const t = ST[lang];
   const body = `<div class="sky"><i></i><i></i><i></i></div>
@@ -3871,6 +3886,7 @@ async function siteHandle(req, env, url, ctx) {
   }
   const lang = siteLang(req, url);
   const sub = host.startsWith("lockstep.");
+  if (p === "/privacy") return sitePrivacy(req, env, url, lang);
   if (sub && p === "/lockstep") return Response.redirect(`${url.origin}/${url.search}`, 301);
   if (p === "/lockstep" || (isSite && p === "/" && sub)) return siteLockstep(req, env, url, lang);
   // пока программа одна, основной адрес ведет на lockstep.cadentastudio.com; общая страница студии - SITE_STUDIO = true
