@@ -488,7 +488,7 @@ static bool isDash(const BYTE* px, int w, int y0, int y1, const Seg& s) {
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim);
 static std::wstring ocrCode(const BYTE* px, int w, int h) {
     // сначала как раньше; не вышло - светлый фон (песок 205), затем снег и голубой фон: строже по цвету, ниже по яркости
-    struct P { int sat, thr; } pass[] = {{45, 190}, {45, 205}, {45, 140}, {20, 180}, {20, 165}, {20, 150}};
+    struct P { int sat, thr; } pass[] = {{45, 190}, {45, 205}, {20, 180}, {20, 165}, {20, 150}, {45, 140}};
     for (bool trim : {false, true})
         for (auto& p : pass) {
             t_inkMin = p.thr;
@@ -536,7 +536,9 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
         }
         if (fixedDash && si == 0) { s += L'p'; continue; }  // код всегда начинается с p (версия игры)
         // символов ровно 17 (формат совпал) - мелкий шрифт на снегу читаем с допуском побольше; иначе строго
-        if (best > GL_W * GL_H * (fixedDash ? 12 : 8) / 100) return L"";  // не уверены - этот кадр пропускаем, прочитаем следующий
+        // рейд различают только последние 5 символов (решение 11.12): строго проверяем их, остальные берём как прочитались
+        bool key = !fixedDash || si >= 12;
+        if (key && best > GL_W * GL_H * (fixedDash ? 12 : 8) / 100) return L"";  // не уверены - этот кадр пропускаем, прочитаем следующий
         // d/q и b/p отличаются только тем, вверх или вниз уходит палочка: проверяем это прямо по точкам символа
         if (bc == L'd' || bc == L'q' || bc == L'b' || bc == L'p') {
             bool asc = top <= y0 + bh * 15 / 100, desc = bot >= y0 + bh * 88 / 100;
@@ -555,7 +557,7 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     for (int i = 0; i < 17; ++i)
         if (i != 5 && i != 11 && !((s[i] >= L'a' && s[i] <= L'z') || (s[i] >= L'0' && s[i] <= L'9'))) return L"";
     // в кодах игры нет гласных и y (проверено по ~85 рейдам) - такой код считаем ошибкой чтения
-    if (s.find_first_of(L"aeiouy") != std::wstring::npos) return L"";
+    if (s.substr(12).find_first_of(L"aeiouy") != std::wstring::npos) return L"";
     return s;
 }
 // обучение: снимок + код, который пользователь видит сам
