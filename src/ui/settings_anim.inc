@@ -127,7 +127,7 @@ static void uiHelp(UI& u, int id, REAL x, REAL cy, const wchar_t* text) {
 static void uiCard(UI& u, const RectF& r, const wchar_t* title, int helpId, const wchar_t* help) {
     const Pal& P = spal();
     if (u.mode == UI_PAINT) {
-        glassCard(*u.g, P, r, SF(14));
+        if (P.dark) glassPane(*u.g, r, SF(14)); else glassCard(*u.g, P, r, SF(14));
         if (title) drawTextIn(*u.g, title, sCap, P.muted, RectF(r.X + SF(16), r.Y + SF(14), r.Width - SF(32), SF(16)));
     }
     if (helpId && title) uiHelp(u, helpId, r.X + SF(16) + textW(*u.g, title, sCap) + SF(7), r.Y + SF(22), help);
@@ -174,9 +174,32 @@ static void uiSegmented(UI& u, int idBase, const RectF& r, const wchar_t* const*
 }
 
 // Кнопка своего цвета (нижняя панель настроек); при наведении чуть светлее
+// кнопка «стекло» (тёмная тема настроек): kind 0 - обычная, 1 - главная (залита акцентом), 4 - включена
+static Color glassBtn(Graphics& g, const Pal& P, const RectF& r, int kind, REAL h) {
+    REAL rad = SF(9);
+    if (kind == 1) {
+        fillRound(g, Color((BYTE)(225 + 30 * h), P.accent.GetR(), P.accent.GetG(), P.accent.GetB()), r, rad);
+        if (h > 0) fillRound(g, Color((BYTE)(40 * h), 255, 255, 255), r, rad);
+        return Color(255, 7, 18, 34);
+    }
+    if (kind == 4) {
+        fillRound(g, withA(P.accent, (BYTE)(60 + 30 * h)), r, rad);
+        strokeRound(g, withA(P.accent, 200), 1.0f, r, rad);
+        return P.text;
+    }
+    fillRound(g, Color((BYTE)(16 + 16 * h), 255, 255, 255), r, rad);
+    strokeRound(g, Color((BYTE)(40 + 40 * h), 255, 255, 255), 1.0f, r, rad);
+    return P.text;
+}
 static void uiColorButton(UI& u, int id, const RectF& r, const wchar_t* label, Color bg, Color fg) {
     bool hot = uiRegion(u, id, r);
     if (u.mode != UI_PAINT) return;
+    if (spal().dark) {  // «Сохранить» - главная, остальные - стекло
+        RectF pr = pressed(id, r);
+        Color tc = glassBtn(*u.g, spal(), pr, id == W_SAVE ? 1 : 0, hovAmt(id));
+        drawTextIn(*u.g, label, sSemi, tc, pr, 1);
+        return;
+    }
     auto lift = [&](BYTE c) { return (BYTE)(c + (255 - c) * 12 / 100); };
     (void)hot;
     (void)lift;
@@ -196,7 +219,9 @@ static void uiButton(UI& u, int id, const RectF& rIn, const wchar_t* label, int 
     REAL h = hovAmt(id);
     Font* tf = f ? f : sSemi;
     Color tc = P.text;
-    if (kind == 1) {
+    if (P.dark && kind != 2) {  // тёмная тема: стекло
+        tc = glassBtn(*u.g, P, r, kind == 1 ? 1 : (kind == 3 && on) ? 4 : 0, h);
+    } else if (kind == 1) {
         premiumBtn(*u.g, P, r, SF(10), 1, h);  // главная - акцентная
         tc = CARBON_TEXT;
     } else if (kind == 0 || kind == 3) {
@@ -306,21 +331,13 @@ static void uiChip(UI& u, int i, const RectF& area) {
     bool conflict = g_hkFailed[i] && vk == g_act[i].vk && mods == g_act[i].mods;
     wchar_t parts[5][32];
     int n = hotkeyParts(mods, vk, parts);
-    REAL kh = SF(24), pad = SF(8), gap = SF(4);
-    REAL widths[5], total = 0;
-    for (int k = 0; k < n; ++k) {
-        widths[k] = max(textW(g, parts[k], sKey) + pad * 2, kh);
-        total += widths[k] + (k ? gap : 0);
-    }
-    REAL x = area.GetRight() - SF(4) - total;
-    REAL y = area.Y + (area.Height - kh) / 2;
-    for (int k = 0; k < n; ++k) {
-        RectF kr(x, y, widths[k], kh);
-        fillRound(g, conflict ? P.bad : P.chipEdge, kr, SF(6));
-        fillRound(g, P.chip, RectF(kr.X + 1, kr.Y + 1, kr.Width - 2, kr.Height - SF(3)), SF(5));
-        drawTextIn(g, parts[k], sKey, P.text, RectF(kr.X, kr.Y, kr.Width, kr.Height - SF(2)), 1);
-        x += widths[k] + gap;
-    }
+    std::wstring txt;
+    for (int k = 0; k < n; ++k) { if (k) txt += L"  +  "; txt += parts[k]; }
+    REAL kh = SF(26), total = textW(g, txt.c_str(), sKey) + SF(26);  // одна капсула: «Ctrl + Alt + L»
+    RectF kr(area.GetRight() - SF(2) - total, area.Y + (area.Height - kh) / 2, total, kh);
+    fillRound(g, conflict ? withA(P.bad, 40) : (P.dark ? Color(22, 255, 255, 255) : P.chip), kr, kh / 2);
+    strokeRound(g, conflict ? withA(P.bad, 170) : (P.dark ? Color(46, 255, 255, 255) : P.chipEdge), 1.0f, kr, kh / 2);
+    drawTextIn(g, txt.c_str(), sKey, conflict ? P.bad : P.text, RectF(kr.X, kr.Y, kr.Width, kr.Height - SF(1)), 1);
     if (conflict) {
         REAL cw = textW(g, L"занято", sSmall);
         drawTextIn(g, L"занято", sSmall, P.bad, RectF(area.GetRight() - SF(10) - total - cw - SF(6), area.Y, cw + SF(2), area.Height));
@@ -343,39 +360,85 @@ static RectF rcHexBox() { return RectF(edX0() + SF(122), SF(226), SF(104), SF(30
 
 // вкладки
 
+// Вкладка «Управление»: поиск сверху, группы раскрываются по одной (как аккордеон).
+// Пока в поиске есть текст - все подходящие действия одной карточкой.
+static int g_kOpen = 0;  // открытая группа (-1 - все свёрнуты)
+static const wchar_t* KBLK[] = {L"Оверлей", L"Размер и прозрачность", L"Таймер и обратный отсчёт", L"Друзья и группа", L"Программа"};
+static const wchar_t KBLK_IC[] = {0xE7C2, 0xE8A3, 0xE916, 0xE716, 0xE713};
+static const int KGRP[5][5] = {{A_LOCK, A_HIDE, A_HIDETIMER, -1}, {A_BIGGER, A_SMALLER, A_FAINTER, A_STRONGER, -1},
+                               {A_CDVIEW, A_CDSTART, A_SOUND, A_RESYNC, -1}, {A_FRIENDS, A_DND, -1}, {A_SETTINGS, A_QUIT, -1}};
+static wchar_t actIcon(int a) {
+    switch (a) {
+    case A_LOCK: return 0xE7C2; case A_HIDE: return 0xED1A; case A_HIDETIMER: return 0xE916;
+    case A_BIGGER: return 0xE8A3; case A_SMALLER: return 0xE71F; case A_FAINTER: case A_STRONGER: return 0xE706;
+    case A_CDVIEW: return 0xE8AB; case A_CDSTART: return 0xE768; case A_SOUND: return 0xE767; case A_RESYNC: return 0xE895;
+    case A_FRIENDS: return 0xE716; case A_DND: return 0xE708; case A_SETTINGS: return 0xE713; case A_QUIT: return 0xE7E8;
+    }
+    return 0xE765;
+}
+static std::wstring lowerW(const std::wstring& s) { std::wstring r = s; CharLowerBuffW(&r[0], (DWORD)r.size()); return r; }
+static void keyRow(UI& u, int i, REAL x, REAL y, REAL w) {
+    const Pal& P = spal();
+    Graphics& g = *u.g;
+    RectF row(x, y, w, SF(34));
+    if (u.mode == UI_PAINT) drawIcon(g, actIcon(i), L"•", sIcon, sSemi, withA(P.muted, 230), RectF(x + SF(12), y, SF(20), row.Height));
+    RectF lab(x + SF(42), y + SF(1), SF(330), SF(32));
+    uiLabel(u, g_act[i].label, lab);
+    uiHelp(u, W_HELP0 + i, lab.X + textW(g, g_act[i].label, sBody) + SF(8), y + SF(17), HELP_ACT[i]);
+    uiChip(u, i, RectF(x + w - SF(10) - SF(230), y + SF(3), SF(230), SF(28)));
+}
 static void pageKeys(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
-    RectF kc(SF(CX), SF(64), SF(CWID), SF(590));
-    uiCard(u, kc, L"ДЕЙСТВИЯ И СОЧЕТАНИЯ", W_HELPKEYS, HELP_HOTKEYS);
-    // бинды по блокам: -1 - заголовок блока (подпись из BLK), дальше действия этого блока
-    static const wchar_t* BLK[] = {L"ОВЕРЛЕЙ", L"РАЗМЕР И ПРОЗРАЧНОСТЬ", L"ТАЙМЕР И ОБРАТНЫЙ ОТСЧЁТ", L"ДРУЗЬЯ И ГРУППА", L"ПРОГРАММА"};
-    static const int ORDER[] = {-1, A_LOCK, A_HIDE, A_HIDETIMER, -1, A_BIGGER, A_SMALLER, A_FAINTER, A_STRONGER,
-                                -1, A_CDVIEW, A_CDSTART, A_SOUND, A_RESYNC, -1, A_FRIENDS, A_DND, -1, A_SETTINGS, A_QUIT};
-    REAL y = kc.Y + SF(34);
-    int b = 0;
-    for (int k = 0; k < (int)(sizeof(ORDER) / sizeof(ORDER[0])); ++k) {
-        int i = ORDER[k];
-        if (i < 0) {
-            if (u.mode == UI_PAINT) {
-                if (b) {
-                    Pen sp(withA(P.chipEdge, 160), 1.0f);
-                    g.DrawLine(&sp, kc.X + SF(20), y + SF(3), kc.GetRight() - SF(20), y + SF(3));
-                }
-                drawTextIn(g, T(BLK[b]), sSmall, withA(P.accent, 220), RectF(kc.X + SF(20), y + SF(6), SF(400), SF(16)));
+    // поиск
+    RectF sb(SF(CX), SF(64), SF(CWID), SF(38));
+    if (u.mode == UI_PAINT) {
+        uiFieldBox(u, sb, g_edKeys);
+        drawIcon(g, 0xE721, L"", sIcon, sSemi, P.muted, RectF(sb.X + SF(12), sb.Y, SF(20), sb.Height));
+    }
+    std::wstring q;
+    if (g_edKeys) { wchar_t b[64] = L""; GetWindowTextW(g_edKeys, b, 64); q = lowerW(b); }
+    while (!q.empty() && q.back() == L' ') q.pop_back();
+    REAL y = sb.GetBottom() + SF(12);
+    const REAL X = SF(CX), W = SF(CWID);
+    if (!q.empty()) {  // найденные действия - одной карточкой
+        std::vector<int> hit;
+        for (int b = 0; b < 5; ++b)
+            for (int k = 0; KGRP[b][k] >= 0; ++k) {
+                int i = KGRP[b][k];
+                std::wstring l = lowerW(T(g_act[i].label)), gr = lowerW(T(KBLK[b]));
+                if (l.find(q) != std::wstring::npos || gr.find(q) != std::wstring::npos) hit.push_back(i);
             }
-            ++b;
-            y += SF(22);
-            continue;
+        REAL step = hit.size() > 13 ? SF(30) : SF(36);  // всё не влезает - строки плотнее
+        REAL h = SF(16) + max(1, (int)hit.size()) * step + SF(10);
+        RectF c(X, y, W, h);
+        if (u.mode == UI_PAINT) { if (P.dark) glassPane(g, c, SF(14)); else glassCard(g, P, c, SF(14)); }
+        if (hit.empty() && u.mode == UI_PAINT) drawTextIn(g, L"Ничего не найдено", sBody, P.muted, RectF(X + SF(20), y + SF(10), W - SF(40), SF(36)));
+        for (size_t n = 0; n < hit.size(); ++n) keyRow(u, hit[n], X + SF(8), y + SF(10) + n * step, W - SF(16));
+    } else {  // группы: заголовок, по нажатию раскрывается (одна за раз)
+        for (int b = 0; b < 5; ++b) {
+            int n = 0; while (KGRP[b][n] >= 0) ++n;
+            bool open = g_kOpen == b;
+            REAL h = SF(46) + (open ? n * SF(36) + SF(8) : 0);
+            RectF c(X, y, W, h), hr(X, y, W, SF(46));
+            bool hot = uiRegion(u, W_KGRP0 + b, hr);
+            if (u.mode == UI_PAINT) {
+                if (P.dark) glassPane(g, c, SF(12), open ? 16 : 11, hot && !open);
+                else glassCard(g, P, c, SF(12));
+                if (open) strokeRound(g, withA(P.accent, 120), 1.0f, c, SF(12));
+                drawIcon(g, KBLK_IC[b], L"•", sIconL, sSemi, P.accent, RectF(X + SF(16), y, SF(22), SF(46)));
+                drawTextIn(g, KBLK[b], sSemi, P.text, RectF(X + SF(48), y, W - SF(160), SF(46)));
+                wchar_t cnt[16]; swprintf(cnt, 16, L"%d", n);
+                drawTextIn(g, cnt, sSmall, P.muted, RectF(X + W - SF(84), y, SF(40), SF(46)), 2);
+                drawIcon(g, open ? 0xE70E : 0xE70D, open ? L"^" : L"v", sIcon, sSemi, hot ? P.text : P.muted, RectF(X + W - SF(38), y, SF(20), SF(46)));
+            }
+            if (open)
+                for (int k = 0; k < n; ++k) keyRow(u, KGRP[b][k], X + SF(8), y + SF(44) + k * SF(36), W - SF(16));
+            y += h + SF(8);
         }
-        RectF lab(kc.X + SF(20), y, SF(330), SF(28));
-        uiLabel(u, g_act[i].label, lab);
-        uiHelp(u, W_HELP0 + i, lab.X + textW(g, g_act[i].label, sBody) + SF(8), y + SF(14), HELP_ACT[i]);
-        uiChip(u, i, RectF(kc.GetRight() - SF(16) - SF(220), y + SF(1), SF(220), SF(25)));
-        y += SF(27.6f);
     }
     if (u.mode == UI_PAINT) {
-        RectF hr(kc.X + SF(20), kc.GetBottom() - SF(26), kc.Width - SF(40), SF(20));
+        RectF hr(X + SF(4), SF(64 + 590 - 22), W - SF(8), SF(20));
         if (g_capErr[0]) drawTextIn(g, g_capErr, sSmall, P.bad, hr);
         else drawTextIn(g, L"Клик по сочетанию - изменить | Esc - отмена | Backspace - очистить", sSmall, P.muted, hr);
     }

@@ -222,7 +222,7 @@ static void tutDraw(UI& u) {
 static void settingsUI(UI& u, int cw, int ch) {
     const Pal& P = spal();
     Graphics& g = *u.g;
-    if (u.mode == UI_PAINT) { drawAppBg(g, cw, ch, P); g_helpTip = nullptr; }
+    if (u.mode == UI_PAINT) { if (P.dark) drawAuroraBg(g, cw, ch); else drawAppBg(g, cw, ch, P); g_helpTip = nullptr; }
 
     // боковое меню - стеклянная панель; отступы слева и справа одинаковые
     RectF side(0, 0, SF(200), (REAL)ch);
@@ -230,7 +230,8 @@ static void settingsUI(UI& u, int cw, int ch) {
     wchar_t sub[64];
     wcscpy(sub, L"by horr1zzon");  // версия - внизу бокового меню
     if (u.mode == UI_PAINT) {
-        glassCard(g, P, RectF(sx, SF(10), sw, (REAL)ch - SF(20)), SF(14), P.dark ? 140 : 200);
+        if (P.dark) glassPane(g, RectF(sx, SF(10), sw, (REAL)ch - SF(20)), SF(14), 10);
+        else glassCard(g, P, RectF(sx, SF(10), sw, (REAL)ch - SF(20)), SF(14), 200);
         drawMark(g, ix + SF(2), SF(22), SF(40));
         drawTextFit(g, L"LOCKSTEP", sBrand, P.text, RectF(ix + SF(50), SF(21), iw - SF(52), SF(22)), 0);
         drawTextFit(g, sub, sByline, P.muted, RectF(ix + SF(50), SF(43), iw - SF(74), SF(20)), 0);
@@ -301,7 +302,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     RectF ba(bc.X - SF(10) - SF(114), by, SF(114), bh);
     RectF bs(ba.X - SF(10) - SF(124), by, SF(124), bh);
     uiColorButton(u, W_SAVE, bs, L"Сохранить", Color(0xF6, 0x51, 0xE1, 0x5D), Color(255, 10, 32, 14));
-    uiButton(u, W_APPLY, ba, L"Применить", 1);
+    uiButton(u, W_APPLY, ba, L"Применить", spal().dark ? 0 : 1);
     uiColorButton(u, W_CANCEL, bc, L"Отмена", Color(0xF6, 0x9E, 0x16, 0x1C), Color(255, 255, 255, 255));
     if (u.mode == UI_PAINT && g_setMsg[0] && GetTickCount64() < g_setMsgUntil) {
         // уведомление - карточкой в боковом меню
@@ -478,6 +479,9 @@ static void layoutControls() {
                  SWP_NOZORDER | SWP_NOACTIVATE | (look ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     SetWindowPos(g_cbFont, nullptr, (int)fb.X, (int)fb.Y, (int)fb.Width, (int)fb.Height,
                  SWP_NOZORDER | SWP_NOACTIVATE | (textEl ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    bool keys = g_page == PG_KEYS && g_tut < 0;  // поиск действий
+    SetWindowPos(g_edKeys, nullptr, (int)SF(CX + 40), (int)(SF(64) + (SF(38) - eh) / 2), (int)SF(CWID - 56), (int)eh,
+                 SWP_NOZORDER | SWP_NOACTIVATE | (keys ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 }
 
 static void refreshControls() {
@@ -779,6 +783,7 @@ static void langChanged() {
 static void settingsClick(HWND w, int id, POINT pt) {
     if (g_cap >= 0 && id != W_CHIP0 + g_cap) endCapture();
     if (id >= W_TAB0 && id < W_TAB0 + PG_COUNT) { setPage(id - W_TAB0); return; }
+    if (id >= W_KGRP0 && id < W_KGRP0 + 5) { g_kOpen = g_kOpen == id - W_KGRP0 ? -1 : id - W_KGRP0; InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
     if (id >= W_NVOL0 && id < W_NVOL0 + 4) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
     if (id >= W_NPLAY0 && id < W_NPLAY0 + 4) { snPlay(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать» (и в «Не беспокоить»)
     if (id >= W_ACC0 && id < W_ACC0 + 60) { accountClick(id - W_ACC0); return; }
@@ -1181,6 +1186,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             lookChanged(false);
             return 0;
         }
+        if (src == g_edKeys && code == EN_CHANGE) { if (g_cap >= 0) endCapture(); InvalidateRect(w, nullptr, FALSE); return 0; }  // поиск действий
         if (src == g_edHex && code == EN_CHANGE) {
             wchar_t t[32];
             GetWindowTextW(g_edHex, t, 32);
@@ -1191,7 +1197,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
-        if ((src == g_edText || src == g_edHex) && (code == EN_SETFOCUS || code == EN_KILLFOCUS)) {
+        if ((src == g_edText || src == g_edHex || src == g_edKeys) && (code == EN_SETFOCUS || code == EN_KILLFOCUS)) {
             InvalidateRect(w, nullptr, FALSE);  // подсветка рамки поля
             return 0;
         }
@@ -1349,7 +1355,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(w, 3);
         KillTimer(w, 4);
         g_set = nullptr;
-        g_edText = g_edHex = g_cbFont = nullptr;
+        g_edText = g_edHex = g_cbFont = g_edKeys = nullptr;
         g_fontDrop.field = g_fontDrop.list = nullptr;
         g_cap = -1;
         g_drag = W_NONE;

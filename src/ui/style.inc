@@ -68,6 +68,49 @@ static void glassCard(Graphics& g, const Pal& P, const RectF& r, REAL rad, BYTE 
     g.DrawPath(&pen, &p);
 }
 
+
+// Окно настроек (тёмная тема): «стекло на фоне сияния» - глубокий фон, синее сияние справа сверху и фиолетовое слева снизу.
+static Bitmap* g_auroraBmp = nullptr;
+static int g_auroraW = 0, g_auroraH = 0;
+static void drawAuroraBg(Graphics& g, int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    if (!g_auroraBmp || g_auroraW != w || g_auroraH != h) {
+        delete g_auroraBmp;
+        g_auroraBmp = new Bitmap(w, h, PixelFormat32bppARGB);
+        g_auroraW = w; g_auroraH = h;
+        BitmapData bd; Rect lr(0, 0, w, h);
+        if (g_auroraBmp->LockBits(&lr, ImageLockModeWrite, PixelFormat32bppARGB, &bd) == Ok) {
+            unsigned rnd = 777;
+            float k = w / 880.0f;
+            for (int y = 0; y < h; ++y) {
+                DWORD* row = (DWORD*)((BYTE*)bd.Scan0 + (size_t)y * bd.Stride);
+                for (int x = 0; x < w; ++x) {
+                    auto blob = [&](float cx, float cy, float rx, float ry) { float dx = (x - cx) / rx, dy = (y - cy) / ry; float d = dx * dx + dy * dy; return d >= 1 ? 0.0f : (1 - d) * (1 - d); };
+                    float b1 = blob(w * 0.72f, h * 0.08f, 600 * k, 420 * k);   // синее
+                    float b2 = blob(w * 0.08f, h * 0.95f, 520 * k, 440 * k);   // фиолетовое
+                    rnd = rnd * 1664525u + 1013904223u;
+                    float gr = ((rnd >> 24) / 255.0f - 0.5f) * 3.0f;
+                    float r = 7 + (29 - 7) * b1 + (58 - 7) * b2 + gr;
+                    float gg = 11 + (63 - 11) * b1 + (31 - 11) * b2 + gr;
+                    float bb = 20 + (122 - 20) * b1 + (107 - 20) * b2 + gr;
+                    auto cl = [](float v) { return (DWORD)(v < 0 ? 0 : v > 255 ? 255 : v); };
+                    row[x] = 0xFF000000u | (cl(r) << 16) | (cl(gg) << 8) | cl(bb);
+                }
+            }
+            g_auroraBmp->UnlockBits(&bd);
+        }
+    }
+    g.DrawImage(g_auroraBmp, 0, 0, w, h);
+}
+// прозрачная стеклянная панель: белая дымка 5% и светлая рамка, ярче сверху
+static void glassPane(Graphics& g, const RectF& r, REAL rad, BYTE fillA = 13, bool hot = false) {
+    fillRound(g, Color(hot ? (BYTE)(fillA + 10) : fillA, 255, 255, 255), r, rad);
+    GraphicsPath p;
+    roundPath(p, r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1, rad);
+    LinearGradientBrush lb(PointF(0, r.Y - 1), PointF(0, r.GetBottom() + 1), Color(hot ? 70 : 44, 255, 255, 255), Color(16, 255, 255, 255));
+    Pen pen(&lb, 1.0f);
+    g.DrawPath(&pen, &p);
+}
 // --- кнопка "Карбон": общий стиль всех кнопок программы ---
 // Темная карбоновая текстура, тонкая световая грань сверху, черная кромка и тень. Слева - цветная полоса-индикатор
 // со свечением (цвет = смысл кнопки); при наведении (hot 0..1) полоса растекается на всю кнопку полупрозрачной заливкой.

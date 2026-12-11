@@ -335,12 +335,16 @@ static void shotUi() {
 }
 // окно настроек: вкладки «Звуки» и «Управление»
 static void shotSet() {
-    for (int l = 0; l < 3; l++) {
-        g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout();
+    for (int l = 0; l < 2; l++) {
+        g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : L"_en"; makeOverlayFonts(); layout();
         g_nvol[1] = 140; g_nvol[3] = 0;
         openSettings(); shotPump(600);
-        setPage(PG_SOUND); shotPump(900); shotWnd(g_set, L"set_sound");
-        setPage(PG_KEYS); shotPump(900); shotWnd(g_set, L"set_keys");
+        const int pg[6] = {PG_ACCOUNT, PG_LOOK, PG_KEYS, PG_TIMER, PG_SOUND, PG_GENERAL};
+        const wchar_t* nm[6] = {L"set_account", L"set_look", L"set_keys", L"set_timer", L"set_sound", L"set_general"};
+        for (int i = 0; i < (l ? 3 : 6); i++) { setPage(pg[l ? 2 + (i == 2 ? 2 : i == 1 ? 0 : -2) : i]); shotPump(900); shotWnd(g_set, nm[l ? 2 + (i == 2 ? 2 : i == 1 ? 0 : -2) : i]); }
+        setPage(PG_KEYS); g_kOpen = 2; InvalidateRect(g_set, nullptr, FALSE); shotPump(500); shotWnd(g_set, L"set_keys_open");
+        SetWindowTextW(g_edKeys, l ? L"hide" : L"скрыть"); shotPump(500); shotWnd(g_set, L"set_keys_search");
+        SetWindowTextW(g_edKeys, L""); g_kOpen = 0;
         DestroyWindow(g_set); shotPump(200);
     }
 }

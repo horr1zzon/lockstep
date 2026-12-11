@@ -1310,6 +1310,12 @@ static void openSettings() {
                                (HMENU)(INT_PTR)IDC_EDTEXT, g_inst, nullptr);
     g_edHex = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, g_set,
                               (HMENU)(INT_PTR)IDC_EDHEX, g_inst, nullptr);
+    g_edKeys = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, g_set,
+                               (HMENU)(INT_PTR)IDC_EDKEYS, g_inst, nullptr);
+    edMenu(g_edKeys);
+    SendMessageW(g_edKeys, WM_SETFONT, (WPARAM)g_ctlFont, TRUE);
+    SendMessageW(g_edKeys, EM_LIMITTEXT, 40, 0);
+    SendMessageW(g_edKeys, EM_SETCUEBANNER, TRUE, (LPARAM)T(L"Найти действие"));
     edMenu(g_edText);
     edMenu(g_edHex);
     SendMessageW(g_edText, WM_SETFONT, (WPARAM)g_ctlFont, TRUE);

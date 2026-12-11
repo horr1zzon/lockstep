@@ -1670,12 +1670,19 @@ async function testSchema(db) {
   testReady = true;
 }
 const testCache = { at: 0, v: null };
+const TEST_JSON = "https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/test/test.json";
 async function testRel(db) {
   const now = Date.now();
   if (now - testCache.at < 30000) return testCache.v;
   await testSchema(db);
   let j = null;
   try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); j = r ? JSON.parse(r.j) : null; } catch {}
+  // версия, сборка, ссылка и sha256 - из test/test.json в прод-репо (его кладу вместе с тестовым установщиком);
+  // в админке остаются «Включена» и список тестеров
+  try {
+    const r = await fetch(TEST_JSON + "?t=" + Math.floor(now / 60000), { cf: { cacheTtl: 60 } });
+    if (r.ok) { const f = await r.json(); if (f && f.v && f.url) j = { ...(j || {}), v: String(f.v), build: f.build | 0, url: String(f.url), sha256: String(f.sha256 || ""), notes: f.notes || (j && j.notes) || "", file: 1 }; }
+  } catch {}
   testCache.at = now; testCache.v = j;
   return j;
 }
@@ -3415,7 +3422,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 dnd";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 test-json";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
