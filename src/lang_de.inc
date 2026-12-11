@@ -1022,3 +1022,6 @@
 {L"ЗА НЕДЕЛЮ", L"DIESE WOCHE"},
 {L"в игре за 7 дней", L"im Spiel, letzte 7 Tage"},
 {L" в Сперанце всего", L" in Speranza insgesamt"},
+{L"Игрок скрыл часы", L"Stunden verborgen"},
+{L"Нет данных", L"Keine Daten"},
+{L" рейдов всего", L" Raids insgesamt"},

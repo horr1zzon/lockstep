@@ -660,14 +660,23 @@ static void pfLayout(Graphics* g) {
                 for (int k = 0; k < 3; ++k) fillCircle(*g, P.text, mb.X + mb.Width / 2 - FS(6) + k * FS(6), mb.Y + mb.Height / 2, FS(1.8f));
             }
         }
-        // плитка 3: рейды (Steam не показываем - решение 11.12)
+        // плитка 3: часы в ARC Raiders (данные из Steam, саму площадку не называем - решение 11.12)
         RectF t3(colX(2), y, cw, r1h);
         tile(t3);
-        label(t3.X + FS(20), t3.Y + FS(18), t3.Width - FS(40), L"РЕЙДОВ");
+        label(t3.X + FS(20), t3.Y + FS(18), t3.Width - FS(40), L"ARC RAIDERS");
         if (g) {
-            drawTextIn(*g, std::to_wstring(d.raids).c_str(), &fBig, P.text, RectF(t3.X + FS(20), t3.Y + FS(48), t3.Width - FS(40), FS(48)));
-            drawTextIn(*g, T(L"всего с Lockstep"), &fs, P.muted, RectF(t3.X + FS(20), t3.Y + FS(100), t3.Width - FS(40), FS(18)));
-            drawTextFit(*g, (frHours(d.raidMin) + std::wstring(T(L" в рейдах"))).c_str(), &fs, P.text, RectF(t3.X + FS(20), t3.GetBottom() - FS(40), t3.Width - FS(40), FS(18)), 0);
+            if (d.stLinked && d.arcOk == 1) {
+                wchar_t b[32]; swprintf(b, 32, L"%d", d.arcMin / 60);
+                drawTextIn(*g, b, &fBig, P.text, RectF(t3.X + FS(20), t3.Y + FS(48), t3.Width - FS(40), FS(48)));
+                REAL bw = textW(*g, b, &fBig);
+                drawTextIn(*g, T(L"ч"), &fn, P.muted, RectF(t3.X + FS(24) + bw, t3.Y + FS(68), FS(30), FS(22)));
+                drawTextIn(*g, T(L"в игре всего"), &fs, P.muted, RectF(t3.X + FS(20), t3.Y + FS(100), t3.Width - FS(40), FS(18)));
+                std::wstring w2 = std::wstring(T(L"за 2 недели: ")) + (d.arc2w > 0 ? frHours(d.arc2w) : std::wstring(T(L"не играл")));
+                drawTextFit(*g, w2.c_str(), &fs, P.text, RectF(t3.X + FS(20), t3.GetBottom() - FS(40), t3.Width - FS(40), FS(18)), 0);
+            } else {
+                const wchar_t* t = d.stLinked && d.arcOk == 0 ? T(L"Загружаем...") : d.arcOk == -1 ? T(L"Игрок скрыл часы") : T(L"Нет данных");
+                drawTextWrap(*g, t, &fn, P.muted, RectF(t3.X + FS(20), t3.Y + FS(56), t3.Width - FS(40), FS(60)));
+            }
         }
         // плитка 4: вы играли вместе (друг) или рейдов всего (свой профиль, не друг)
         RectF t4(colX(3), y, cw, r1h);
@@ -682,7 +691,7 @@ static void pfLayout(Graphics* g) {
             drawTextIn(*g, big.c_str(), &fBig, vc, RectF(t4.X + FS(20), t4.Y + FS(48), t4.Width - FS(40), FS(48)));
             drawTextIn(*g, tog ? T(L"рейдов вместе") : T(L"в игре за 7 дней"), &fs, P.muted, RectF(t4.X + FS(20), t4.Y + FS(100), t4.Width - FS(40), FS(18)));
             std::wstring ln = tog ? frHours(d.togetherMin) + L"  ·  " + (d.lastTogether > 0 ? frAgo(d.lastTogether / 1000.0) : std::wstring(L"-"))
-                                  : frHours(d.sperMin) + std::wstring(T(L" в Сперанце всего"));
+                                  : std::to_wstring(d.raids) + std::wstring(T(L" рейдов всего"));
             drawTextFit(*g, ln.c_str(), &fs, vc, RectF(t4.X + FS(20), t4.GetBottom() - FS(40), t4.Width - FS(40), FS(18)), 0);
         }
         y += r1h + gap;
@@ -783,8 +792,7 @@ static void pfLayout(Graphics* g) {
         tile(sc2);
         label(sc2.X + FS(20), sc2.Y + FS(18), sc2.Width - FS(40), L"СТАТИСТИКА LOCKSTEP");
         if (g) {
-            std::wstring avgR = d.raids > 0 ? std::to_wstring(d.raidMin / d.raids) + T(L" мин") : std::wstring(L"-");
-            struct C { std::wstring v; const wchar_t* l; } cs[3] = {{frHours(d.raidMin), T(L"в рейдах")}, {frHours(d.sperMin), T(L"в Сперанце")}, {avgR, T(L"средний рейд")}};
+            struct C { std::wstring v; const wchar_t* l; } cs[3] = {{std::to_wstring(d.raids), T(L"рейдов")}, {frHours(d.raidMin), T(L"в рейдах")}, {frHours(d.sperMin), T(L"в Сперанце")}};
             REAL w3 = (sc2.Width - FS(40)) / 3;
             for (int i = 0; i < 3; ++i) {
                 drawTextFit(*g, cs[i].v.c_str(), &fv, P.text, RectF(sc2.X + FS(20) + i * w3, sc2.Y + FS(44), w3 - FS(8), FS(30)), 0);

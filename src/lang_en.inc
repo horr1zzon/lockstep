@@ -1022,3 +1022,6 @@
 {L"ЗА НЕДЕЛЮ", L"THIS WEEK"},
 {L"в игре за 7 дней", L"in game, last 7 days"},
 {L" в Сперанце всего", L" in Speranza total"},
+{L"Игрок скрыл часы", L"Hours are hidden"},
+{L"Нет данных", L"No data"},
+{L" рейдов всего", L" raids total"},
