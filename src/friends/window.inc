@@ -1357,8 +1357,96 @@ static LRESULT CALLBACK edMenuProc(HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PT
     if (m == WM_NCDESTROY) RemoveWindowSubclass(w, edMenuProc, id);
     return DefSubclassProc(w, m, wp, lp);
 }
+// крестик очистки справа в однострочных полях: виден, когда есть текст; клик стирает всё
+static const int EDX_W = 22;
+static int edxDpi(HWND w) { UINT d = GetDpiForWindow(w); return d ? (int)d : 96; }
+static bool edxOn(HWND w) {
+    LONG_PTR st = GetWindowLongPtrW(w, GWL_STYLE);
+    return !(st & (ES_MULTILINE | ES_READONLY | ES_NUMBER));
+}
+static RECT edxRect(HWND w) {  // в координатах окна (включая рамку)
+    RECT wr; GetWindowRect(w, &wr);
+    int W = wr.right - wr.left, H = wr.bottom - wr.top, cw = MulDiv(EDX_W, edxDpi(w), 96);
+    RECT r = {W - cw, 0, W, H};
+    return r;
+}
+static void edxPaint(HWND w) {
+    HDC dc = GetWindowDC(w);
+    if (!dc) return;
+    RECT r = edxRect(w);
+    HBRUSH br = (HBRUSH)SendMessageW(GetParent(w), WM_CTLCOLOREDIT, (WPARAM)dc, (LPARAM)w);
+    LOGBRUSH lb = {}; bool dark = true;
+    if (br && GetObjectW(br, sizeof lb, &lb)) dark = GetRValue(lb.lbColor) + GetGValue(lb.lbColor) + GetBValue(lb.lbColor) < 384;
+    FillRect(dc, &r, br ? br : (HBRUSH)GetStockObject(BLACK_BRUSH));
+    if (GetWindowTextLengthW(w) > 0) {
+        bool hot = GetPropW(w, L"edxHot") != nullptr;
+        Graphics g(dc);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        REAL cx = (r.left + r.right) / 2.0f, cy = (r.top + r.bottom) / 2.0f, d = MulDiv(8, edxDpi(w), 96) / 2.0f;
+        if (hot) { SolidBrush hb(dark ? Color(40, 255, 255, 255) : Color(24, 0, 0, 0)); g.FillEllipse(&hb, cx - d * 2.1f, cy - d * 2.1f, d * 4.2f, d * 4.2f); }
+        Color c = hot ? Color(255, 0xF6, 0x6A, 0x5E) : (dark ? Color(200, 150, 156, 170) : Color(200, 110, 115, 125));
+        Pen p(c, MulDiv(16, edxDpi(w), 96) / 10.0f);
+        p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
+        g.DrawLine(&p, cx - d, cy - d, cx + d, cy + d);
+        g.DrawLine(&p, cx + d, cy - d, cx - d, cy + d);
+    }
+    ReleaseDC(w, dc);
+}
+static LRESULT CALLBACK edxProc(HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+    switch (m) {
+    case WM_NCCALCSIZE: {
+        LRESULT r = DefSubclassProc(w, m, wp, lp);
+        RECT* rc = wp ? &((NCCALCSIZE_PARAMS*)lp)->rgrc[0] : (RECT*)lp;
+        rc->right -= MulDiv(EDX_W, edxDpi(w), 96);
+        return r;
+    }
+    case WM_NCPAINT: { LRESULT r = DefSubclassProc(w, m, wp, lp); edxPaint(w); return r; }
+    case WM_NCHITTEST: {
+        POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        RECT wr; GetWindowRect(w, &wr);
+        RECT r = edxRect(w); OffsetRect(&r, wr.left, wr.top);
+        if (PtInRect(&r, p)) return HTBORDER;
+        break;
+    }
+    case WM_NCMOUSEMOVE: {
+        if (!GetPropW(w, L"edxHot")) {
+            SetPropW(w, L"edxHot", (HANDLE)1); edxPaint(w);
+            TRACKMOUSEEVENT t = {sizeof t, TME_LEAVE | TME_NONCLIENT, w, 0}; TrackMouseEvent(&t);
+        }
+        SetCursor(LoadCursorW(nullptr, GetWindowTextLengthW(w) > 0 ? IDC_HAND : IDC_ARROW));
+        return 0;
+    }
+    case WM_NCMOUSELEAVE: RemovePropW(w, L"edxHot"); edxPaint(w); break;
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTBORDER) { SetCursor(LoadCursorW(nullptr, GetWindowTextLengthW(w) > 0 ? IDC_HAND : IDC_ARROW)); return TRUE; }
+        break;
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONDBLCLK:
+        if (wp == HTBORDER) {
+            if (GetWindowTextLengthW(w) > 0) {
+                SendMessageW(w, EM_SETSEL, 0, -1);
+                SendMessageW(w, EM_REPLACESEL, TRUE, (LPARAM)L"");  // через замену - чтобы работала отмена и пришёл EN_CHANGE
+            }
+            SetFocus(w);
+            edxPaint(w);
+            return 0;
+        }
+        break;
+    case WM_NCDESTROY: RemovePropW(w, L"edxHot"); RemoveWindowSubclass(w, edxProc, id); break;
+    }
+    int before = (m == WM_CHAR || m == WM_KEYDOWN || m == WM_PASTE || m == WM_CUT || m == WM_CLEAR || m == WM_UNDO || m == WM_SETTEXT ||
+                  m == EM_REPLACESEL || m == EM_UNDO) ? GetWindowTextLengthW(w) : -1;
+    LRESULT r = DefSubclassProc(w, m, wp, lp);
+    if (before >= 0 && (before == 0) != (GetWindowTextLengthW(w) == 0)) edxPaint(w);  // крестик появился/пропал
+    return r;
+}
 static void edMenu(HWND ed) {
-    if (ed) SetWindowSubclass(ed, edMenuProc, 77, 0);
+    if (!ed) return;
+    SetWindowSubclass(ed, edMenuProc, 77, 0);
+    if (edxOn(ed)) {
+        SetWindowSubclass(ed, edxProc, 78, 0);
+        SetWindowPos(ed, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
 }
 
 // подтверждение в стиле программы по центру окна-владельца

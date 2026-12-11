@@ -13,8 +13,8 @@ static ULONGLONG g_fbLastSent = 0;
 static const int FB_W = 520, FB_H = 716;
 enum { WM_FB_SENT = WM_APP + 20, WM_FB_PROG = WM_APP + 21 };
 static RectF fbBtn(int b) {
-    return b == 2 ? RectF(PS(FB_W - 24 - 150), PS(FB_H - 24 - 38), PS(150), PS(38))
-                  : RectF(PS(FB_W - 24 - 150 - 12 - 120), PS(FB_H - 24 - 38), PS(120), PS(38));
+    return b == 2 ? RectF(PS(FB_W - 24 - 120 - 12 - 150), PS(FB_H - 24 - 38), PS(150), PS(38))  // «Отправить» слева, «Отмена» справа
+                  : RectF(PS(FB_W - 24 - 120), PS(FB_H - 24 - 38), PS(120), PS(38));
 }
 static const REAL FB_Y[4] = {100, 176, 252, 328};  // верх подписей полей
 static const REAL FB_TEXT_H = 150;
@@ -992,7 +992,7 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 drawTextWrap(g, g_fbStatus, &fe, g_fbStatusBad ? P.bad : P.go, RectF(PS(24), PS(FB_H - 24 - 38), PS(FB_W - 24 - 150 - 12 - 120 - 36), PS(40)));
             bool ok = fbValid() && !g_fbSending;
             RectF bs = fbBtn(1), bv = fbBtn(2);
-            premiumBtn(g, P, bs, PS(9), 0, g_fbHover == 1 ? 1.0f : 0.0f);
+            premiumBtn(g, P, bs, PS(9), 1, g_fbHover == 1 ? 1.0f : 0.0f, Color(0xF6, 0x9E, 0x16, 0x1C));  // красная, как «Отмена» в настройках
             drawTextIn(g, T(L"Отмена"), &fbtn, CARBON_TEXT, bs, 1);
             premiumBtn(g, P, bv, PS(9), ok ? 1 : 5, ok && g_fbHover == 2 ? 1.0f : 0.0f);
             drawTextIn(g, T(L"Отправить"), &fbtn, carbonText(ok ? 1 : 5), bv, 1);
@@ -1186,9 +1186,14 @@ static void showFeedbackDialog(HWND owner) {
         RectF bx = fbBox(i);
         REAL y = bx.Y;
         bool multi = i == 3;
+        int eh = (int)PS(20);
+        {   // высота поля - не меньше высоты шрифта, иначе мигающий курсор в пустом поле обрезается
+            HDC dc = GetDC(g_fb); HGDIOBJ of = SelectObject(dc, g_profFont); TEXTMETRICW tm; GetTextMetricsW(dc, &tm); SelectObject(dc, of); ReleaseDC(g_fb, dc);
+            eh = max(eh, (int)tm.tmHeight + 2);
+        }
         HWND ed = CreateWindowExW(0, L"EDIT", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | extra, (int)(bx.X + PS(12)),
-                                  (int)(multi ? y + PS(8) : y + (PS(34) - PS(20)) / 2), (int)(bx.Width - (i == 0 ? PS(40) : PS(24))),
-                                  (int)(multi ? PS(FB_TEXT_H) - PS(16) : PS(20)), g_fb, nullptr, g_inst, nullptr);
+                                  (int)(multi ? y + PS(8) : y + (PS(34) - eh) / 2), (int)(bx.Width - (i == 0 ? PS(40) : PS(24))),
+                                  (int)(multi ? PS(FB_TEXT_H) - PS(16) : eh), g_fb, nullptr, g_inst, nullptr);
         SendMessageW(ed, WM_SETFONT, (WPARAM)g_profFont, TRUE);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
         SetWindowSubclass(ed, fbEditProc, 2, 0);

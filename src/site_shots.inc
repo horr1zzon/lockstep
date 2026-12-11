@@ -349,6 +349,26 @@ static void shotSet() {
         DestroyWindow(g_set); shotPump(200);
     }
 }
+static void shotLook() {  // 2.8.4: стекло во всех окнах, крестик в полях, анимация групп «Управления»
+    g_shotSfx = L"_ru"; g_lang = cfg.lang = 0; makeOverlayFonts(); layout();
+    strcpy(g_accTok, "x");
+    SetTimer(nullptr, 0, 1500, [](HWND, UINT, UINT_PTR id, DWORD) {  // окно модальное: снимок из его цикла сообщений
+        KillTimer(nullptr, id);
+        SetWindowTextW(g_fbContact, L"@horr1zzon"); UpdateWindow(g_fb);
+        shotWnd(g_fb, L"look_fb");
+        g_fbDone = true; DestroyWindow(g_fb);
+    });
+    showFeedbackDialog(nullptr); shotPump(300);
+    openSettings(); shotPump(600); setPage(PG_KEYS); shotPump(800);
+    SetWindowTextW(g_edKeys, L"скрыть"); shotPump(400); shotWnd(g_set, L"look_keys_x");
+    SetWindowTextW(g_edKeys, L""); shotPump(300);
+    g_kOpen = 0; kToggle(1);
+    const int at[4] = {60, 140, 230, 420};
+    for (int i = 0; i < 4; i++) { g_kNowFix = g_kT[1] + at[i]; g_kT[0] = g_kT[1]; InvalidateRect(g_set, nullptr, FALSE); UpdateWindow(g_set);
+        wchar_t n[32]; swprintf(n, 32, L"look_acc_%d", at[i]); shotWnd(g_set, n); }
+    g_kNowFix = 0; DestroyWindow(g_set); shotPump(300);
+    pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile"); if (g_pfWnd) DestroyWindow(g_pfWnd);
+}
 static void siteShots() {
     GetModuleFileNameW(nullptr, g_shotDir, MAX_PATH);
     *wcsrchr(g_shotDir, L'\\') = 0;
@@ -392,6 +412,7 @@ static void siteShots() {
     if (wcsstr(GetCommandLineW(), L"--fradd-only")) { shotFrAdd(); return; }
     if (wcsstr(GetCommandLineW(), L"--grp-fix")) { shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--ui-only")) { shotUi(); return; }
+    if (wcsstr(GetCommandLineW(), L"--look-only")) { shotLook(); shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--dm-only")) { for (int l = 0; l < 3; l++) { g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout(); shotDm(); } return; }
     for (int l = 0; l < 3; l++) shotLang(l);
 }

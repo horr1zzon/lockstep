@@ -838,7 +838,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     if (id >= W_TAB0 && id < W_TAB0 + PG_COUNT) { setPage(id - W_TAB0); return; }
     if (id >= W_NUM0 && id < W_NUM0 + 8) { numStart(id - W_NUM0); return; }  // своё число у ползунка
     if (g_numSlot >= 0) numEnd(true);
-    if (id >= W_KGRP0 && id < W_KGRP0 + 5) { g_kOpen = g_kOpen == id - W_KGRP0 ? -1 : id - W_KGRP0; InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
+    if (id >= W_KGRP0 && id < W_KGRP0 + 5) { kToggle(id - W_KGRP0); InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
     if (id >= W_NVOL0 && id < W_NVOL0 + 4) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
     if (id >= W_NPLAY0 && id < W_NPLAY0 + 4) { snPreview(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать»: один звук за раз, с начала (и в «Не беспокоить»)
     if (id >= W_ACC0 && id < W_ACC0 + 60) { accountClick(id - W_ACC0); return; }

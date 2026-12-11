@@ -1,8 +1,59 @@
 // ---------- стиль "Стекло": фон окон (сдержанная аврора + зерно + виньетка) и стеклянные карточки ----------
+// Окно настроек (тёмная тема): «стекло на фоне сияния» - глубокий фон, синее сияние справа сверху и фиолетовое слева снизу.
+// Цвета и места сияний - в AUR (подобраны в превью «Цвета окна настроек»). Кэш на 4 размера окна.
+struct AuroraCfg { BYTE base[3], c1[3], c2[3]; float x1, y1, rx1, ry1, x2, y2, rx2, ry2; };
+static const AuroraCfg AUR = {{26, 28, 35}, {54, 58, 73}, {56, 60, 77}, 0.72f, 0.08f, 600, 420, 0.08f, 0.95f, 520, 440};  // подобрано 11.12 (графит)
+static const BYTE GLASS_FILL = 10, GLASS_EDGE_TOP = 34, GLASS_EDGE_BOT = 16;  // стекло: белая дымка и рамка (0..255)
+struct AurCache { Bitmap* bmp; int w, h; ULONGLONG used; };
+static AurCache g_aur[4] = {};
+static void drawAuroraBg(Graphics& g, int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    AurCache* e = nullptr;
+    for (auto& c : g_aur) if (c.bmp && c.w == w && c.h == h) e = &c;
+    if (!e) {
+        e = &g_aur[0];
+        for (auto& c : g_aur) if (!c.bmp || c.used < e->used) e = &c;
+        delete e->bmp;
+        e->bmp = new Bitmap(w, h, PixelFormat32bppARGB); e->w = w; e->h = h;
+        BitmapData bd; Rect lr(0, 0, w, h);
+        if (e->bmp->LockBits(&lr, ImageLockModeWrite, PixelFormat32bppARGB, &bd) == Ok) {
+            unsigned rnd = 777;
+            float k = w / 880.0f;
+            const AuroraCfg& A = AUR;
+            for (int y = 0; y < h; ++y) {
+                DWORD* row = (DWORD*)((BYTE*)bd.Scan0 + (size_t)y * bd.Stride);
+                for (int x = 0; x < w; ++x) {
+                    auto blob = [&](float cx, float cy, float rx, float ry) { float dx = (x - cx) / rx, dy = (y - cy) / ry; float d = dx * dx + dy * dy; return d >= 1 ? 0.0f : (1 - d) * (1 - d); };
+                    float b1 = blob(w * A.x1, h * A.y1, A.rx1 * k, A.ry1 * k), b2 = blob(w * A.x2, h * A.y2, A.rx2 * k, A.ry2 * k);
+                    rnd = rnd * 1664525u + 1013904223u;
+                    float gr = ((rnd >> 24) / 255.0f - 0.5f) * 3.0f;
+                    float ch[3];
+                    for (int i = 0; i < 3; ++i) ch[i] = A.base[i] + (A.c1[i] - A.base[i]) * b1 + (A.c2[i] - A.base[i]) * b2 + gr;
+                    auto cl = [](float v) { return (DWORD)(v < 0 ? 0 : v > 255 ? 255 : v); };
+                    row[x] = 0xFF000000u | (cl(ch[0]) << 16) | (cl(ch[1]) << 8) | cl(ch[2]);
+                }
+            }
+            e->bmp->UnlockBits(&bd);
+        }
+    }
+    e->used = GetTickCount64();
+    g.DrawImage(e->bmp, 0, 0, w, h);
+}
+// прозрачная стеклянная панель: белая дымка 5% и светлая рамка, ярче сверху
+static void glassPane(Graphics& g, const RectF& r, REAL rad, BYTE fillA = GLASS_FILL, bool hot = false) {
+    fillRound(g, Color(hot ? (BYTE)(fillA + 10) : fillA, 255, 255, 255), r, rad);
+    GraphicsPath p;
+    roundPath(p, r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1, rad);
+    LinearGradientBrush lb(PointF(0, r.Y - 1), PointF(0, r.GetBottom() + 1), Color(hot ? (BYTE)min(255, GLASS_EDGE_TOP + 26) : GLASS_EDGE_TOP, 255, 255, 255), Color(GLASS_EDGE_BOT, 255, 255, 255));
+    Pen pen(&lb, 1.0f);
+    g.DrawPath(&pen, &p);
+}
+
 struct BgCache { Bitmap* bmp; int w, h; bool dark; COLORREF acc, bgc; ULONGLONG used; };
 static BgCache g_bgc[4] = {};
 static void drawAppBg(Graphics& g, int w, int h, const Pal& P) {
     if (w <= 0 || h <= 0) return;
+    if (P.dark) { drawAuroraBg(g, w, h); return; }  // тёмная тема: стекло на фоне сияния во всех окнах (оверлеи рисуются отдельно)
     COLORREF acc = RGB(P.accent.GetR(), P.accent.GetG(), P.accent.GetB()), bgc = RGB(P.bg.GetR(), P.bg.GetG(), P.bg.GetB());
     BgCache* e = nullptr;
     for (auto& c : g_bgc)
@@ -58,6 +109,14 @@ static void drawAppBg(Graphics& g, int w, int h, const Pal& P) {
 
 // стеклянная карточка: полупрозрачная заливка + тонкая рамка, ярче сверху и гаснет книзу
 static void glassCard(Graphics& g, const Pal& P, const RectF& r, REAL rad, BYTE alpha = 0) {
+    if (P.dark) {  // тёмная тема: прозрачное стекло; почти непрозрачные (меню, всплывающие) - плотная графитовая подложка
+        BYTE A = alpha ? alpha : 175;
+        if (A >= 230) {
+            fillRound(g, Color(250, (BYTE)min(255, AUR.base[0] + 16), (BYTE)min(255, AUR.base[1] + 16), (BYTE)min(255, AUR.base[2] + 18)), r, rad);
+            glassPane(g, r, rad, 8);
+        } else glassPane(g, r, rad, (BYTE)min(60, GLASS_FILL + max(0, (int)A - 150) / 6));
+        return;
+    }
     Color c = P.card;
     fillRound(g, Color(alpha ? alpha : (BYTE)(P.dark ? 175 : 215), c.GetR(), c.GetG(), c.GetB()), r, rad);
     GraphicsPath p;
@@ -69,55 +128,6 @@ static void glassCard(Graphics& g, const Pal& P, const RectF& r, REAL rad, BYTE 
 }
 
 
-// Окно настроек (тёмная тема): «стекло на фоне сияния» - глубокий фон, синее сияние справа сверху и фиолетовое слева снизу.
-// Цвета и места сияний - в AUR (подобраны в превью «Цвета окна настроек»). Кэш на 4 размера окна.
-struct AuroraCfg { BYTE base[3], c1[3], c2[3]; float x1, y1, rx1, ry1, x2, y2, rx2, ry2; };
-static const AuroraCfg AUR = {{26, 28, 35}, {54, 58, 73}, {56, 60, 77}, 0.72f, 0.08f, 600, 420, 0.08f, 0.95f, 520, 440};  // подобрано 11.12 (графит)
-static const BYTE GLASS_FILL = 10, GLASS_EDGE_TOP = 34, GLASS_EDGE_BOT = 16;  // стекло: белая дымка и рамка (0..255)
-struct AurCache { Bitmap* bmp; int w, h; ULONGLONG used; };
-static AurCache g_aur[4] = {};
-static void drawAuroraBg(Graphics& g, int w, int h) {
-    if (w <= 0 || h <= 0) return;
-    AurCache* e = nullptr;
-    for (auto& c : g_aur) if (c.bmp && c.w == w && c.h == h) e = &c;
-    if (!e) {
-        e = &g_aur[0];
-        for (auto& c : g_aur) if (!c.bmp || c.used < e->used) e = &c;
-        delete e->bmp;
-        e->bmp = new Bitmap(w, h, PixelFormat32bppARGB); e->w = w; e->h = h;
-        BitmapData bd; Rect lr(0, 0, w, h);
-        if (e->bmp->LockBits(&lr, ImageLockModeWrite, PixelFormat32bppARGB, &bd) == Ok) {
-            unsigned rnd = 777;
-            float k = w / 880.0f;
-            const AuroraCfg& A = AUR;
-            for (int y = 0; y < h; ++y) {
-                DWORD* row = (DWORD*)((BYTE*)bd.Scan0 + (size_t)y * bd.Stride);
-                for (int x = 0; x < w; ++x) {
-                    auto blob = [&](float cx, float cy, float rx, float ry) { float dx = (x - cx) / rx, dy = (y - cy) / ry; float d = dx * dx + dy * dy; return d >= 1 ? 0.0f : (1 - d) * (1 - d); };
-                    float b1 = blob(w * A.x1, h * A.y1, A.rx1 * k, A.ry1 * k), b2 = blob(w * A.x2, h * A.y2, A.rx2 * k, A.ry2 * k);
-                    rnd = rnd * 1664525u + 1013904223u;
-                    float gr = ((rnd >> 24) / 255.0f - 0.5f) * 3.0f;
-                    float ch[3];
-                    for (int i = 0; i < 3; ++i) ch[i] = A.base[i] + (A.c1[i] - A.base[i]) * b1 + (A.c2[i] - A.base[i]) * b2 + gr;
-                    auto cl = [](float v) { return (DWORD)(v < 0 ? 0 : v > 255 ? 255 : v); };
-                    row[x] = 0xFF000000u | (cl(ch[0]) << 16) | (cl(ch[1]) << 8) | cl(ch[2]);
-                }
-            }
-            e->bmp->UnlockBits(&bd);
-        }
-    }
-    e->used = GetTickCount64();
-    g.DrawImage(e->bmp, 0, 0, w, h);
-}
-// прозрачная стеклянная панель: белая дымка 5% и светлая рамка, ярче сверху
-static void glassPane(Graphics& g, const RectF& r, REAL rad, BYTE fillA = GLASS_FILL, bool hot = false) {
-    fillRound(g, Color(hot ? (BYTE)(fillA + 10) : fillA, 255, 255, 255), r, rad);
-    GraphicsPath p;
-    roundPath(p, r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1, rad);
-    LinearGradientBrush lb(PointF(0, r.Y - 1), PointF(0, r.GetBottom() + 1), Color(hot ? (BYTE)min(255, GLASS_EDGE_TOP + 26) : GLASS_EDGE_TOP, 255, 255, 255), Color(GLASS_EDGE_BOT, 255, 255, 255));
-    Pen pen(&lb, 1.0f);
-    g.DrawPath(&pen, &p);
-}
 // --- кнопка "Карбон": общий стиль всех кнопок программы ---
 // Темная карбоновая текстура, тонкая световая грань сверху, черная кромка и тень. Слева - цветная полоса-индикатор
 // со свечением (цвет = смысл кнопки); при наведении (hot 0..1) полоса растекается на всю кнопку полупрозрачной заливкой.

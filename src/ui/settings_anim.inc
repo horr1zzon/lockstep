@@ -26,13 +26,14 @@ static REAL easeOut(REAL t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 - (1 - t
 static REAL pageAnim() { return easeOut((REAL)(GetTickCount64() - g_pageT) / PAGE_ANIM_MS); }
 
 // один шаг; true - что-то еще движется
+static ULONGLONG g_kAnimAt = 0;  // группы «Управления» раскрываются/сворачиваются (кадры 0,4 с)
 static bool animStep(int page) {
     ULONGLONG now = GetTickCount64();
     float dt = g_animLast ? (float)(now - g_animLast) / 1000.0f : 0.016f;
     if (dt > 0.1f) dt = 0.1f;
     g_animLast = now;
     float kH = 1 - expf(-dt / 0.055f), kT = 1 - expf(-dt / 0.045f), kP = 1 - expf(-dt / (g_pressDown ? 0.03f : 0.07f));
-    bool act = false;
+    bool act = now - g_kAnimAt < 450;
     for (int i = 1; i < ANIM_IDS; ++i) {
         float t = g_hover == i ? 1.0f : 0.0f;
         float d = t - g_hovA[i];
@@ -354,6 +355,21 @@ static void uiNumBox(UI& u, int slot, const RectF& r, const wchar_t* text, const
 // Вкладка «Управление»: поиск сверху, группы раскрываются по одной (как аккордеон).
 // Пока в поиске есть текст - все подходящие действия одной карточкой.
 static int g_kOpen = 0;  // открытая группа (-1 - все свёрнуты)
+// раскрытие (вариант 08): высота за 0,38 с с торможением, строки выезжают справа по очереди с проявлением
+static ULONGLONG g_kT[5] = {};  // начало анимации группы
+static const float K_DUR = 380.0f;
+static ULONGLONG g_kNowFix = 0;  // только для снимков: остановленное время
+static float kRaw(int b) { return g_kT[b] ? min(1.0f, (float)((g_kNowFix ? g_kNowFix : GetTickCount64()) - g_kT[b]) / K_DUR) : 1.0f; }
+static float kEase(float t) { return 1 - powf(1 - t, 3); }
+static float kOpenP(int b) { float r = kRaw(b); return g_kOpen == b ? kEase(r) : 1 - kEase(r); }  // 0 - свёрнута, 1 - раскрыта
+static void kToggle(int b) {
+    ULONGLONG now = GetTickCount64();
+    if (g_kOpen >= 0) g_kT[g_kOpen] = now;  // прежняя сворачивается
+    g_kOpen = g_kOpen == b ? -1 : b;
+    if (g_kOpen >= 0) g_kT[g_kOpen] = now;
+    g_kAnimAt = now;
+    animKick();
+}
 static const wchar_t* KBLK[] = {L"Оверлей", L"Размер и прозрачность", L"Таймер и обратный отсчёт", L"Друзья и группа", L"Программа"};
 static const wchar_t KBLK_IC[] = {0xE7C2, 0xE8A3, 0xE916, 0xE716, 0xE713};
 static const int KGRP[5][5] = {{A_LOCK, A_HIDE, A_HIDETIMER, -1}, {A_BIGGER, A_SMALLER, A_FAINTER, A_STRONGER, -1},
@@ -409,22 +425,52 @@ static void pageKeys(UI& u) {
     } else {  // группы: заголовок, по нажатию раскрывается (одна за раз)
         for (int b = 0; b < 5; ++b) {
             int n = 0; while (KGRP[b][n] >= 0) ++n;
-            bool open = g_kOpen == b;
-            REAL h = SF(46) + (open ? n * SF(36) + SF(8) : 0);
+            float op = kOpenP(b), raw = kRaw(b);
+            bool open = g_kOpen == b, shown = op > 0.001f;
+            REAL full = n * SF(36) + SF(8);
+            REAL h = SF(46) + full * op;
             RectF c(X, y, W, h), hr(X, y, W, SF(46));
             bool hot = uiRegion(u, W_KGRP0 + b, hr);
             if (u.mode == UI_PAINT) {
-                if (P.dark) glassPane(g, c, SF(12), (BYTE)(open ? GLASS_FILL + 3 : max(0, GLASS_FILL - 2)), hot && !open);
+                if (P.dark) glassPane(g, c, SF(12), (BYTE)(shown ? GLASS_FILL + 3 : max(0, GLASS_FILL - 2)), hot && !open);
                 else glassCard(g, P, c, SF(12));
-                if (open) strokeRound(g, withA(P.accent, 120), 1.0f, c, SF(12));
+                if (shown) strokeRound(g, withA(P.accent, (BYTE)(120 * op)), 1.0f, c, SF(12));
                 drawIcon(g, KBLK_IC[b], L"•", sIconL, sSemi, P.accent, RectF(X + SF(16), y, SF(22), SF(46)));
                 drawTextIn(g, KBLK[b], sSemi, P.text, RectF(X + SF(48), y, W - SF(160), SF(46)));
                 wchar_t cnt[16]; swprintf(cnt, 16, L"%d", n);
                 drawTextIn(g, cnt, sSmall, P.muted, RectF(X + W - SF(84), y, SF(40), SF(46)), 2);
-                drawIcon(g, open ? 0xE70E : 0xE70D, open ? L"^" : L"v", sIcon, sSemi, hot ? P.text : P.muted, RectF(X + W - SF(38), y, SF(20), SF(46)));
+                {   // стрелка поворачивается вместе с раскрытием
+                    GraphicsState st = g.Save();
+                    g.TranslateTransform(X + W - SF(28), y + SF(23));
+                    g.RotateTransform(180.0f * op);
+                    Pen cp(hot ? P.text : P.muted, SF(1.6f)); cp.SetStartCap(LineCapRound); cp.SetEndCap(LineCapRound);
+                    g.DrawLine(&cp, -SF(4.5f), -SF(2), 0.0f, SF(2.5f)); g.DrawLine(&cp, 0.0f, SF(2.5f), SF(4.5f), -SF(2));
+                    g.Restore(st);
+                }
             }
-            if (open)
-                for (int k = 0; k < n; ++k) keyRow(u, KGRP[b][k], X + SF(8), y + SF(44) + k * SF(36), W - SF(16));
+            if (shown) {
+                GraphicsState st = u.mode == UI_PAINT ? g.Save() : 0;
+                if (u.mode == UI_PAINT) g.SetClip(RectF(X, y + SF(44), W, h - SF(44)));
+                bool anim = raw < 1.0f;
+                for (int k = 0; k < n; ++k) {
+                    // строка k: своя задержка 10%, выезд справа на 26 px и проявление (при сворачивании - обратно)
+                    float q = min(1.0f, max(0.0f, (op - k * 0.1f) / 0.55f));
+                    float e = kEase(q);
+                    REAL dx = SF(26) * (1 - e);
+                    if (u.mode == UI_PAINT && anim) {
+                        Bitmap lay((INT)W, (INT)SF(36), PixelFormat32bppPARGB);  // строка в отдельный слой - чтобы проявлять целиком
+                        Graphics lg(&lay);
+                        lg.SetSmoothingMode(SmoothingModeAntiAlias); lg.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+                        lg.TranslateTransform(-(X + SF(8)), -(y + SF(44) + k * SF(36)));
+                        UI lu = u; lu.g = &lg;
+                        keyRow(lu, KGRP[g_kOpen == b || !open ? b : b][k], X + SF(8), y + SF(44) + k * SF(36), W - SF(16));
+                        ColorMatrix cm = {{{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,q,0},{0,0,0,0,1}}};
+                        ImageAttributes ia; ia.SetColorMatrix(&cm);
+                        g.DrawImage(&lay, RectF(X + SF(8) + dx, y + SF(44) + k * SF(36), W, SF(36)), 0, 0, W, SF(36), UnitPixel, &ia);
+                    } else if (open && !anim) keyRow(u, KGRP[b][k], X + SF(8), y + SF(44) + k * SF(36), W - SF(16));
+                }
+                if (u.mode == UI_PAINT) g.Restore(st);
+            }
             y += h + SF(8);
         }
     }
