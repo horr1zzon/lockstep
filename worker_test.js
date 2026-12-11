@@ -526,7 +526,7 @@ function page(title, body, opt = {}) {
   const nfb = opt.unread || 0, nb = opt.bans || 0;
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
-    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["ocr", "/stats/ocr", "▤", "Снимки кода", "Коды", 0, "ocr"], ["ocra", "/stats/ocr/arch", "▥", "Снимки кода (архив)", "Архив кодов", 0, "ocr"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
+    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["ocr", "/stats/ocr", "▤", "Снимки кода", "Коды", 0, "ocr"], ["ocra", "/stats/ocr/arch", "▥", "Снимки кода (архив)", "Архив кодов", 0, "ocr"], ["hp", "/stats/hp", "♥", "Скрины ХП", "ХП", 0, "ocr"], ["hpa", "/stats/hp/arch", "♡", "Скрины ХП (архив)", "Архив ХП", 0, "ocr"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
 ${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" ? ` <span class="badge" data-cnt="new" style="${n ? "" : "display:none"}">${n}</span>` : bd(n)}</a>`).join("")}
@@ -649,7 +649,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -3344,13 +3344,15 @@ async function ensureOcr(db) {
     w INTEGER, h INTEGER, gw INTEGER, gh INTEGER, dpi INTEGER, hud REAL, fid TEXT)`).run();
   await db.prepare(`CREATE INDEX IF NOT EXISTS ocr_at ON ocr_shots (at)`).run();
   try { await db.prepare(`ALTER TABLE ocr_shots ADD COLUMN arch INTEGER DEFAULT 0`).run(); } catch (e) {}  // 1 - уже скачан архивом (12.12)
+  try { await db.prepare(`ALTER TABLE ocr_shots ADD COLUMN kind TEXT DEFAULT ''`).run(); } catch (e) {}  // '' - код лобби, hp - полосы ХП и брони
+  try { await db.prepare(`ALTER TABLE ocr_shots ADD COLUMN ex TEXT`).run(); } catch (e) {}  // доп. данные снимка (json)
   ocrReady = true;
 }
 async function aOcr(req, acc, db, env) {
   const b = await readJson(req), now = Date.now();
   if (!env.FILES) return J({ err: "no storage" }, 503);
   await ensureOcr(db);
-  const last = await db.prepare(`SELECT COUNT(*) n, MAX(at) m FROM ocr_shots WHERE acc = ?1 AND at > ?2`).bind(acc.id, now - DAY).first();
+  const last = await db.prepare(`SELECT COUNT(*) n, MAX(at) m FROM ocr_shots WHERE acc = ?1 AND at > ?2 AND COALESCE(kind, '') = ''`).bind(acc.id, now - DAY).first();
   if (last && (last.n >= 120 || now - (last.m || 0) < 15000)) return J({ ok: 0, skip: 1 });
   const img = String(b.img || "");
   if (!img || img.length > OCR_MAX * 4 / 3 + 8 || !/^[A-Za-z0-9+/=]+$/.test(img)) return J({ err: "bad img" }, 400);
@@ -3362,6 +3364,29 @@ async function aOcr(req, acc, db, env) {
   await db.prepare(`INSERT INTO ocr_shots (acc, at, txt, why, raid, ver, w, h, gw, gh, dpi, hud, fid) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`)
     .bind(acc.id, now, clean(b.txt, 48), clean(b.why, 12), /^[0-9a-f]{64}$/.test(String(b.raid || "")) ? b.raid : "", clean(b.v, 16),
       n(b.w, 0, 9999) | 0, n(b.h, 0, 9999) | 0, n(b.gw, 0, 16000) | 0, n(b.gh, 0, 16000) | 0, n(b.dpi, 0, 1000) | 0, Math.round(n(b.hud, 0, 10) * 100) / 100, fid).run();
+  return J({ ok: 1 });
+}
+// снимок полос ХП и брони: тело - PNG как есть, данные - в ?m= (json). Не чаще 30 с и 120 в сутки на аккаунт
+async function aShot(req, acc, db, env) {
+  const now = Date.now();
+  if (!env.FILES) return J({ err: "no storage" }, 503);
+  let m = {};
+  try { m = JSON.parse(new URL(req.url).searchParams.get("m") || "{}") || {}; } catch (e) { return J({ err: "bad meta" }, 400); }
+  if (m.k !== "hp") return J({ err: "bad kind" }, 400);
+  await ensureOcr(db);
+  const last = await db.prepare(`SELECT COUNT(*) n, MAX(at) m FROM ocr_shots WHERE acc = ?1 AND at > ?2 AND kind = 'hp'`).bind(acc.id, now - DAY).first();
+  if (last && (last.n >= 120 || now - (last.m || 0) < 30000)) return J({ ok: 0, skip: 1 });
+  const buf = new Uint8Array(await req.arrayBuffer());
+  if (buf.length < 8 || buf.length > 1024 * 1024 || buf[0] !== 0x89 || buf[1] !== 0x50) return J({ err: "bad img" }, 400);
+  const fid = crypto.randomUUID().replace(/-/g, "");
+  await env.FILES.put("ocr/" + fid, buf, { httpMetadata: { contentType: "image/png" } });
+  const n = (x, lo, hi) => Math.max(lo, Math.min(hi, +x || 0));
+  const hp = Math.round(n(m.hp, -1, 100)), ar = Math.round(n(m.ar, 0, 100)), an = Math.round(n(m.an, 0, 20)), hs = Math.round(n(m.hs, -1, 9));
+  const txt = hp < 0 ? "-" : `ХП ${hp} · броня ${an ? ar + "% из " + an : "нет"}`;
+  const ex = JSON.stringify({ hp, ar, an, hs, cx: Math.round(n(m.cx, 0, 16000)), cy: Math.round(n(m.cy, 0, 16000)) });
+  await db.prepare(`INSERT INTO ocr_shots (acc, at, txt, why, raid, ver, w, h, gw, gh, dpi, hud, fid, kind, ex) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'hp', ?14)`)
+    .bind(acc.id, now, txt, clean(m.why, 12), /^[0-9a-f]{64}$/.test(String(m.raid || "")) ? m.raid : "", clean(m.v, 16),
+      n(m.w, 0, 9999) | 0, n(m.h, 0, 9999) | 0, n(m.gw, 0, 16000) | 0, n(m.gh, 0, 16000) | 0, n(m.dpi, 0, 1000) | 0, Math.round(n(m.hud, 0, 10) * 1000) / 1000, fid, ex).run();
   return J({ ok: 1 });
 }
 async function ocrSweep(db, env, now) {
@@ -3380,8 +3405,8 @@ async function handleOcrImg(req, env) {
   return new Response(o.body, { headers: { "content-type": "image/png", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'", "cache-control": "private, max-age=86400" } });
 }
 // новые (arch = 0) или уже скачанные (arch = 1), свежие сверху
-async function ocrRows(db, q, arch) {
-  return ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = ?1 ORDER BY o.id DESC LIMIT 400`).bind(arch ? 1 : 0).all()).results || [])
+async function ocrRows(db, q, arch, kind = "") {
+  return ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = ?1 AND COALESCE(o.kind, '') = ?2 ORDER BY o.id DESC LIMIT 400`).bind(arch ? 1 : 0, kind).all()).results || [])
     .filter(r => !q || String(r.nick || "").toLowerCase().includes(q) || String(r.txt || "").toLowerCase().includes(q));
 }
 // архив .tar: shots.json (все данные) + снимки как есть. tar, а не zip: zip требует CRC по всем байтам, на это не хватит лимита CPU
@@ -3389,9 +3414,9 @@ async function handleOcrTar(req, env) {
   const c = await adminCtxLite(req, env);
   const db = c.db;
   await ensureOcr(db);
-  const sp = new URL(req.url).searchParams, arch = sp.get("a") === "1";
+  const u = new URL(req.url), sp = u.searchParams, arch = sp.get("a") === "1", kind = u.pathname.startsWith("/stats/hp") ? "hp" : "";
   const q = (sp.get("q") || "").trim().toLowerCase();
-  const rows = await ocrRows(db, q, arch);
+  const rows = await ocrRows(db, q, arch, kind);
   // скачанные новые уходят в архив: в следующий архив они не попадут
   if (!arch) for (let k = 0; k < rows.length; k += 90) {
     const ids = rows.slice(k, k + 90).map(r => r.id);
@@ -3401,7 +3426,7 @@ async function handleOcrTar(req, env) {
   const list = rows.map((r, i) => {
     const file = `shots/${String(i + 1).padStart(3, "0")}_${san(r.nick, 20) || "acc" + r.acc}_${san((r.txt || "").split(" / ")[0], 20) || "none"}_${san(r.why, 8)}.png`;
     return { file, fid: r.fid, at: new Date(r.at).toISOString(), nick: r.nick || "", num: r.num || 0, acc: r.acc, ver: r.ver || "", why: r.why || "", read: r.txt || "",
-      raid: r.raid || "", shot: r.w && r.h ? r.w + "x" + r.h : "", game: r.gw && r.gh ? r.gw + "x" + r.gh : "", dpi: r.dpi || 0, hud: r.hud || 0 };
+      raid: r.raid || "", shot: r.w && r.h ? r.w + "x" + r.h : "", game: r.gw && r.gh ? r.gw + "x" + r.gh : "", dpi: r.dpi || 0, hud: r.hud || 0, ...(r.ex ? { ex: (() => { try { return JSON.parse(r.ex); } catch (e) { return r.ex; } })() } : {}) };
   });
   const enc = new TextEncoder();
   const hdr = (name, size, mtime) => {
@@ -3415,7 +3440,7 @@ async function handleOcrTar(req, env) {
     return h;
   };
   const pad = n => new Uint8Array((512 - n % 512) % 512);
-  const json = enc.encode(JSON.stringify({ made: new Date().toISOString(), count: list.length, note: "read - что прочитала программа; shot - размер снимка; game - окно игры; dpi - масштаб Windows, %; hud - масштаб HUD", shots: list }, null, 1));
+  const json = enc.encode(JSON.stringify({ made: new Date().toISOString(), count: list.length, kind: kind || "code", note: kind ? "read - что прочитала программа; ex: hp, ar (% брони), an (блоков щита, 0 - не найден), hs (полоса: -1 не видно, 0 есть, 1 пусто, 2 красная), cx/cy - где снимок в окне игры; game - окно игры; dpi - масштаб Windows, %; hud - масштаб HUD" : "read - что прочитала программа; shot - размер снимка; game - окно игры; dpi - масштаб Windows, %; hud - масштаб HUD", shots: list }, null, 1));
   const now = Date.now();
   let i = -1;
   const stream = new ReadableStream({
@@ -3433,29 +3458,31 @@ async function handleOcrTar(req, env) {
     }
   });
   const d = new Date(now + 5 * 3600000).toISOString().slice(0, 16).replace(/[-T:]/g, "");
-  return new Response(stream, { headers: { "content-type": "application/x-tar", "content-disposition": `attachment; filename="lockstep_ocr_${d}.tar"`, "cache-control": "no-store" } });
+  return new Response(stream, { headers: { "content-type": "application/x-tar", "content-disposition": `attachment; filename="lockstep_${kind || "ocr"}_${d}.tar"`, "cache-control": "no-store" } });
 }
-async function handleOcrPage(req, env, arch) {
+async function handleOcrPage(req, env, arch, kind = "") {
   const c = await adminCtxLite(req, env);
   const db = c.db;
   await ensureOcr(db);
   const q = (new URL(req.url).searchParams.get("q") || "").trim().toLowerCase();
-  const rows = await ocrRows(db, q, arch);
+  const rows = await ocrRows(db, q, arch, kind);
+  const B = kind ? "/stats/hp" : "/stats/ocr";
   // одновременные снимки разных людей (в пределах 3 минут) - сравнить, одинаково ли прочитался код
-  const why = { new: ["Новый код", "chip vl"], fail: ["Не прочитан", "chip"], unsure: ["Сомнение", "chip vp"], raid: ["В рейде без кода", "chip"] };
+  const why = kind ? { ok: ["Прочитано", "chip vl"], fail: ["Не прочитано", "chip"], nohud: ["Полос не видно", "chip vp"] }
+    : { new: ["Новый код", "chip vl"], fail: ["Не прочитан", "chip"], unsure: ["Сомнение", "chip vp"], raid: ["В рейде без кода", "chip"] };
   const trs = rows.map((r, i) => {
     const near = rows.some((o, j) => j !== i && o.acc !== r.acc && Math.abs(o.at - r.at) < 180000);
     const w = why[r.why] || [esc(r.why || "-"), "chip"];
-    const scale = [r.gw && r.gh ? r.gw + "x" + r.gh : "", r.dpi ? r.dpi + "%" : "", r.hud ? "HUD " + r.hud : ""].filter(Boolean).join(" · ");
+    const scale = [r.gw && r.gh ? r.gw + "x" + r.gh : "", r.dpi ? r.dpi + "%" : "", r.hud ? "HUD " + r.hud : "", kind ? "снимок " + (r.w || 0) + "x" + (r.h || 0) : ""].filter(Boolean).join(" · ");
     return `<tr${near ? ' class="ocrnear"' : ""}><td data-t="${r.at}" class="s"></td><td><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}<div class="s">${esc(r.ver || "")}</div></td>
 <td><span class="${w[1]}">${w[0]}</span>${near ? '<div class="s">рядом по времени</div>' : ""}</td><td><code style="font-size:14px">${esc(r.txt || "—")}</code><div class="s">${r.raid ? "рейд " + esc(r.raid.slice(0, 8)) : ""}</div></td>
-<td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:90px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
+<td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:${kind ? 180 : 90}px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
   }).join("");
-  return page("Lockstep - снимки кода", `<div class="hd"><h1>${arch ? "Снимки кода: архив" : "Снимки кода лобби"}</h1><span class="s">${arch ? "уже скачанные" : "новые, ещё не скачанные · после «Скачать архив» уходят в архив"} · хранятся 7 дней · ${rows.length}${rows.length >= 400 ? " (показаны последние 400)" : ""} шт.</span></div>
-<div class="p"><form method="get" action="${arch ? "/stats/ocr/arch" : "/stats/ocr"}" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="ник или код" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="/stats/ocr/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}" title="${arch ? "снимки и данные одним файлом" : "снимки и данные одним файлом; скачанные уйдут в архив"}"${arch ? "" : ` onclick="setTimeout(()=>location.reload(),4000)"`}>Скачать архив</a>` : ""}</form>
+  return page(kind ? "Lockstep - скрины ХП" : "Lockstep - снимки кода", `<div class="hd"><h1>${kind ? (arch ? "Скрины ХП: архив" : "Скрины ХП и брони") : arch ? "Снимки кода: архив" : "Снимки кода лобби"}</h1><span class="s">${arch ? "уже скачанные" : "новые, ещё не скачанные · после «Скачать архив» уходят в архив"} · хранятся 7 дней · ${rows.length}${rows.length >= 400 ? " (показаны последние 400)" : ""} шт.</span></div>
+<div class="p"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="${kind ? "ник" : "ник или код"}" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}" title="${arch ? "снимки и данные одним файлом" : "снимки и данные одним файлом; скачанные уйдут в архив"}"${arch ? "" : ` onclick="setTimeout(()=>location.reload(),4000)"`}>Скачать архив</a>` : ""}</form>
 <div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Почему</th><th>Прочитано</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="6" class="s">Пока пусто</td></tr>'}</tbody></table></div></div>
 <style>tr.ocrnear td{background:rgba(232,176,74,.06)}</style>
-<script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: arch ? "ocra" : "ocr" });
+<script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr" });
 }
 async function grpSweep(db, now) {
   await ensureGrp(db); await ensureDm(db);
@@ -3574,6 +3601,7 @@ async function handleAccounts(req, env, url) {
   if (req.method === "POST" && p === "/a/grp") return aGroup(req, acc, db);
   if (req.method === "POST" && p === "/a/dm") return aDm(req, acc, db);
   if (req.method === "POST" && p === "/a/ocr") return aOcr(req, acc, db, env);
+  if (req.method === "POST" && p === "/a/shot") return aShot(req, acc, db, env);
   return J({ err: "not found" }, 404);
 }
 
@@ -3593,7 +3621,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 ocr-arch";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 hp-shots";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3985,7 +4013,7 @@ var mb=document.getElementById('more');if(mb)mb.addEventListener('click',functio
 }
 
 // страница /privacy (текст согласован 11.12.2026)
-const SITE_PRIV = {"ru": ["Конфиденциальность", "Обновлено 12 декабря 2026.", "Lockstep делает Cadenta Studio. Здесь написано, какие данные собирают сайт и программа и зачем.", [["Сайт", ["Сайт не собирает личные данные. На нём нет регистрации, форм, рекламы и счётчиков посещений. Cloudflare, через который работает сайт, ведёт обычные технические журналы запросов."]], ["Программа", ["Программа отправляет на наш сервер:", ["ник и ID аккаунта Steam или Discord, через который вы вошли;", "случайный номер ПК, который программа создаёт при установке;", "IP-адрес;", "характеристики ПК: процессор, видеокарта, память, версия Windows, мониторы (чтобы понимать нагрузку на системы пользователей при обновлениях);", "версию программы, язык, часовой пояс и настройки;", "список друзей, сообщения в группах и чатах (только для доставки пользователям), участие в рейдах вместе с друзьями;", "сообщения и файлы, которые вы отправили через обратную связь;", "небольшой фрагмент кадра игры с кодом лобби (не весь экран), то, как программа его прочитала, разрешение и масштаб экрана: чтобы проверять распознавание."]]], ["Зачем", ["Чтобы работали друзья, группы, чат и обновления, чтобы находить и исправлять ошибки и защищать сервис от злоупотреблений."]], ["Что мы не делаем", ["Не продаём и не передаём данные третьим лицам. Не показываем рекламу. Не читаем ваши сообщения: в нашей панели управления нет их просмотра. Не читаем память и файлы игры и не делаем снимков экрана вне окна игры. Распознавание в игре работает на вашем ПК. На сервер уходит только фрагмент кадра игры с кодом лобби, весь экран мы не получаем."]], ["Хранение", ["Данные хранятся на серверах Cloudflare. Личные сообщения и фрагменты кадра с кодом лобби удаляются через 7 дней, в группе хранятся последние 200 сообщений. Остальное хранится, пока вы пользуетесь программой."]], ["Удаление", ["Чтобы удалить аккаунт и данные, напишите через обратную связь в программе (Настройки, «Обратная связь»)."]]]], "en": ["Privacy", "Updated December 12, 2026.", "Lockstep is made by Cadenta Studio. This page explains what data the website and the program collect and why.", [["Website", ["The website does not collect personal data. It has no registration, forms, ads or visitor counters. Cloudflare, which serves the website, keeps standard technical request logs."]], ["Program", ["The program sends the following to our server:", ["your nickname and the ID of the Steam or Discord account you signed in with;", "a random device ID created by the program during installation;", "your IP address;", "PC specs: CPU, GPU, memory, Windows version, monitors (to understand the load on users' systems when releasing updates);", "program version, language, time zone and settings;", "your friends list, group and chat messages (only to deliver them to users), and raids played together with friends;", "messages and files you sent through feedback;", "a small part of the game frame with the lobby code (not the whole screen), how the program read it, and your screen resolution and scale: to check recognition."]]], ["Why", ["To make friends, groups, chat and updates work, to find and fix bugs, and to protect the service from abuse."]], ["What we do not do", ["We do not sell or share data with third parties. We do not show ads. We do not read your messages: our admin panel has no way to view them. We do not read the game's memory or files, and we do not take screenshots outside the game window. Game recognition runs on your PC. Only the part of the game frame with the lobby code is sent to our server, never the whole screen."]], ["Storage", ["Data is stored on Cloudflare servers. Private messages and lobby code images are deleted after 7 days, a group keeps its last 200 messages. Everything else is kept while you use the program."]], ["Deletion", ["To delete your account and data, write to us through feedback in the program (Settings, \"Feedback\")."]]]], "de": ["Datenschutz", "Aktualisiert am 12. Dezember 2026.", "Lockstep wird von Cadenta Studio entwickelt. Hier steht, welche Daten die Website und das Programm erfassen und wozu.", [["Website", ["Die Website erfasst keine personenbezogenen Daten. Es gibt keine Registrierung, keine Formulare, keine Werbung und keine Besucherzähler. Cloudflare, über das die Website läuft, führt übliche technische Anfrageprotokolle."]], ["Programm", ["Das Programm sendet an unseren Server:", ["deinen Nickname und die ID des Steam- oder Discord-Kontos, mit dem du dich angemeldet hast;", "eine zufällige Geräte-ID, die das Programm bei der Installation erstellt;", "deine IP-Adresse;", "PC-Daten: Prozessor, Grafikkarte, Arbeitsspeicher, Windows-Version, Monitore (um die Belastung der Systeme bei Updates einschätzen zu können);", "Programmversion, Sprache, Zeitzone und Einstellungen;", "deine Freundesliste, Nachrichten in Gruppen und Chats (nur zur Zustellung an Nutzer) sowie gemeinsame Raids mit Freunden;", "Nachrichten und Dateien, die du über das Feedback gesendet hast;", "einen kleinen Ausschnitt des Spielbilds mit dem Lobby-Code (nicht den ganzen Bildschirm), wie das Programm ihn gelesen hat, sowie Auflösung und Skalierung des Bildschirms: um die Erkennung zu prüfen."]]], ["Wozu", ["Damit Freunde, Gruppen, Chat und Updates funktionieren, um Fehler zu finden und zu beheben und den Dienst vor Missbrauch zu schützen."]], ["Was wir nicht tun", ["Wir verkaufen keine Daten und geben sie nicht an Dritte weiter. Wir zeigen keine Werbung. Wir lesen deine Nachrichten nicht: unser Admin-Bereich kann sie nicht anzeigen. Wir lesen weder den Speicher noch die Dateien des Spiels und machen keine Bildschirmfotos außerhalb des Spielfensters. Die Erkennung im Spiel läuft auf deinem PC. An unseren Server geht nur der Ausschnitt des Spielbilds mit dem Lobby-Code, nie der ganze Bildschirm."]], ["Speicherung", ["Die Daten werden auf Servern von Cloudflare gespeichert. Private Nachrichten und Bilder des Lobby-Codes werden nach 7 Tagen gelöscht, eine Gruppe behält ihre letzten 200 Nachrichten. Alles andere bleibt gespeichert, solange du das Programm nutzt."]], ["Löschung", ["Um dein Konto und deine Daten zu löschen, schreib uns über das Feedback im Programm (Einstellungen, \"Feedback\")."]]]]};
+const SITE_PRIV = {"ru": ["Конфиденциальность", "Обновлено 12 декабря 2026.", "Lockstep делает Cadenta Studio. Здесь написано, какие данные собирают сайт и программа и зачем.", [["Сайт", ["Сайт не собирает личные данные. На нём нет регистрации, форм, рекламы и счётчиков посещений. Cloudflare, через который работает сайт, ведёт обычные технические журналы запросов."]], ["Программа", ["Программа отправляет на наш сервер:", ["ник и ID аккаунта Steam или Discord, через который вы вошли;", "случайный номер ПК, который программа создаёт при установке;", "IP-адрес;", "характеристики ПК: процессор, видеокарта, память, версия Windows, мониторы (чтобы понимать нагрузку на системы пользователей при обновлениях);", "версию программы, язык, часовой пояс и настройки;", "список друзей, сообщения в группах и чатах (только для доставки пользователям), участие в рейдах вместе с друзьями;", "сообщения и файлы, которые вы отправили через обратную связь;", "небольшие фрагменты кадра игры: угол с кодом лобби и левый нижний угол с полосами здоровья и брони (не весь экран), то, как программа их прочитала, разрешение и масштаб экрана: чтобы проверять распознавание."]]], ["Зачем", ["Чтобы работали друзья, группы, чат и обновления, чтобы находить и исправлять ошибки и защищать сервис от злоупотреблений."]], ["Что мы не делаем", ["Не продаём и не передаём данные третьим лицам. Не показываем рекламу. Не читаем ваши сообщения: в нашей панели управления нет их просмотра. Не читаем память и файлы игры и не делаем снимков экрана вне окна игры. Распознавание в игре работает на вашем ПК. На сервер уходят только эти фрагменты кадра игры, весь экран мы не получаем."]], ["Хранение", ["Данные хранятся на серверах Cloudflare. Личные сообщения и фрагменты кадра игры удаляются через 7 дней, в группе хранятся последние 200 сообщений. Остальное хранится, пока вы пользуетесь программой."]], ["Удаление", ["Чтобы удалить аккаунт и данные, напишите через обратную связь в программе (Настройки, «Обратная связь»)."]]]], "en": ["Privacy", "Updated December 12, 2026.", "Lockstep is made by Cadenta Studio. This page explains what data the website and the program collect and why.", [["Website", ["The website does not collect personal data. It has no registration, forms, ads or visitor counters. Cloudflare, which serves the website, keeps standard technical request logs."]], ["Program", ["The program sends the following to our server:", ["your nickname and the ID of the Steam or Discord account you signed in with;", "a random device ID created by the program during installation;", "your IP address;", "PC specs: CPU, GPU, memory, Windows version, monitors (to understand the load on users' systems when releasing updates);", "program version, language, time zone and settings;", "your friends list, group and chat messages (only to deliver them to users), and raids played together with friends;", "messages and files you sent through feedback;", "small parts of the game frame: the corner with the lobby code and the lower left corner with the health and shield bars (not the whole screen), how the program read them, and your screen resolution and scale: to check recognition."]]], ["Why", ["To make friends, groups, chat and updates work, to find and fix bugs, and to protect the service from abuse."]], ["What we do not do", ["We do not sell or share data with third parties. We do not show ads. We do not read your messages: our admin panel has no way to view them. We do not read the game's memory or files, and we do not take screenshots outside the game window. Game recognition runs on your PC. Only these parts of the game frame are sent to our server, never the whole screen."]], ["Storage", ["Data is stored on Cloudflare servers. Private messages and game frame images are deleted after 7 days, a group keeps its last 200 messages. Everything else is kept while you use the program."]], ["Deletion", ["To delete your account and data, write to us through feedback in the program (Settings, \"Feedback\")."]]]], "de": ["Datenschutz", "Aktualisiert am 12. Dezember 2026.", "Lockstep wird von Cadenta Studio entwickelt. Hier steht, welche Daten die Website und das Programm erfassen und wozu.", [["Website", ["Die Website erfasst keine personenbezogenen Daten. Es gibt keine Registrierung, keine Formulare, keine Werbung und keine Besucherzähler. Cloudflare, über das die Website läuft, führt übliche technische Anfrageprotokolle."]], ["Programm", ["Das Programm sendet an unseren Server:", ["deinen Nickname und die ID des Steam- oder Discord-Kontos, mit dem du dich angemeldet hast;", "eine zufällige Geräte-ID, die das Programm bei der Installation erstellt;", "deine IP-Adresse;", "PC-Daten: Prozessor, Grafikkarte, Arbeitsspeicher, Windows-Version, Monitore (um die Belastung der Systeme bei Updates einschätzen zu können);", "Programmversion, Sprache, Zeitzone und Einstellungen;", "deine Freundesliste, Nachrichten in Gruppen und Chats (nur zur Zustellung an Nutzer) sowie gemeinsame Raids mit Freunden;", "Nachrichten und Dateien, die du über das Feedback gesendet hast;", "kleine Ausschnitte des Spielbilds: die Ecke mit dem Lobby-Code und die Ecke unten links mit den Leisten für Gesundheit und Schild (nicht den ganzen Bildschirm), wie das Programm sie gelesen hat, sowie Auflösung und Skalierung des Bildschirms: um die Erkennung zu prüfen."]]], ["Wozu", ["Damit Freunde, Gruppen, Chat und Updates funktionieren, um Fehler zu finden und zu beheben und den Dienst vor Missbrauch zu schützen."]], ["Was wir nicht tun", ["Wir verkaufen keine Daten und geben sie nicht an Dritte weiter. Wir zeigen keine Werbung. Wir lesen deine Nachrichten nicht: unser Admin-Bereich kann sie nicht anzeigen. Wir lesen weder den Speicher noch die Dateien des Spiels und machen keine Bildschirmfotos außerhalb des Spielfensters. Die Erkennung im Spiel läuft auf deinem PC. An unseren Server gehen nur diese Ausschnitte des Spielbilds, nie der ganze Bildschirm."]], ["Speicherung", ["Die Daten werden auf Servern von Cloudflare gespeichert. Private Nachrichten und Ausschnitte des Spielbilds werden nach 7 Tagen gelöscht, eine Gruppe behält ihre letzten 200 Nachrichten. Alles andere bleibt gespeichert, solange du das Programm nutzt."]], ["Löschung", ["Um dein Konto und deine Daten zu löschen, schreib uns über das Feedback im Programm (Einstellungen, \"Feedback\")."]]]]};
 function sitePrivacy(req, env, url, lang) {
   const t = ST[lang], [h, upd, lead, secs] = SITE_PRIV[lang] || SITE_PRIV.en;
   const tg = SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" target="_blank" rel="noopener">${SITE_LINKS.tg.replace(/^https:\/\//, "")}</a>` : "Telegram";
@@ -4126,6 +4154,9 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr") return await handleOcrPage(req, env, 0);
       if (req.method === "GET" && url.pathname === "/stats/ocr/arch") return await handleOcrPage(req, env, 1);
+      if (req.method === "GET" && url.pathname === "/stats/hp") return await handleOcrPage(req, env, 0, "hp");
+      if (req.method === "GET" && url.pathname === "/stats/hp/arch") return await handleOcrPage(req, env, 1, "hp");
+      if (req.method === "GET" && url.pathname === "/stats/hp/tar") return await handleOcrTar(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr/img") return await handleOcrImg(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr/tar") return await handleOcrTar(req, env);
       if (req.method === "GET" && url.pathname === "/stats/test") return await handleTestPage(req, env);
