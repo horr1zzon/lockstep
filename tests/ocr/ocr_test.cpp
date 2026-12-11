@@ -340,10 +340,11 @@ static void glyphsLoad() {
 // порог яркости "чернил": сначала строгий (яркий фон не путается с текстом),
 // если код не нашелся - мягкий (мелкий текст при низком разрешении тусклее)
 static thread_local int t_inkMin = 190;
+static thread_local int t_satMax = 45;  // 20 - для снега и светлого голубого фона (11.12)
 static inline bool inkPx(const BYTE* p) {
     int b = p[0], g = p[1], r = p[2];
     int mx = max(r, max(g, b)), mn = min(r, min(g, b));
-    return mn >= t_inkMin && mx - mn <= 45;  // белый текст; яркий песок/небо сюда почти не попадают
+    return mn >= t_inkMin && mx - mn <= t_satMax;  // белый текст; яркий песок/небо сюда почти не попадают
 }
 
 struct Seg { int x0, x1, id = -1; };
@@ -486,13 +487,17 @@ static bool isDash(const BYTE* px, int w, int y0, int y1, const Seg& s) {
 }
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim);
 static std::wstring ocrCode(const BYTE* px, int w, int h) {
-    for (bool trim : {false, true})  // сначала как раньше; не вышло - со срезом значка над кодом
-        for (int thr : {190, 205, 140}) {  // 205 - светлый фон (песок, камни) за кодом, 11.12
-            t_inkMin = thr;
+    // сначала как раньше; не вышло - светлый фон (песок 205), затем снег и голубой фон: строже по цвету, ниже по яркости
+    struct P { int sat, thr; } pass[] = {{45, 190}, {45, 205}, {45, 140}, {20, 180}, {20, 165}, {20, 150}};
+    for (bool trim : {false, true})
+        for (auto& p : pass) {
+            t_inkMin = p.thr;
+            t_satMax = p.sat;
             std::wstring c = ocrCode1(px, w, h, trim);
-            if (!c.empty()) { t_inkMin = 190; return c; }
+            if (!c.empty()) { t_inkMin = 190; t_satMax = 45; return c; }
         }
     t_inkMin = 190;
+    t_satMax = 45;
     return L"";
 }
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
@@ -513,18 +518,27 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
         glyphBits(px, w, y0, y1, sg, b);
         int best = INT_MAX;
         wchar_t bc = 0;
+        bool digitOnly = fixedDash && si >= 1 && si <= 4;  // 2-5 символы - номер версии игры, только цифры
+        // хвост вниз (g j p q y): если у символа его нет, такие буквы не рассматриваем (c на снегу читалась как q)
+        int top = y1, bot = y0;
+        for (int y = y0; y <= y1; ++y)
+            for (int x = sg.x0; x <= sg.x1; ++x)
+                if (inkPx(px + (y * w + x) * 4) && (sg.id < 0 || t_lab[(size_t)y * w + x] == sg.id)) { top = min(top, y); bot = max(bot, y); }
+        bool noDesc = bot < y0 + bh * 88 / 100;
+        bool noAsc = top > y0 + bh * 15 / 100;  // нет палочки вверх: не цифра и не b d f h k l t
         for (auto& g : g_glyphs) {
+            if (digitOnly && !(g.c >= L'0' && g.c <= L'9')) continue;
+            if (noDesc && wcschr(L"gjpqy", g.c)) continue;
+            if (noAsc && (wcschr(L"bdfhklt", g.c) || (g.c >= L'0' && g.c <= L'9'))) continue;
             int d = 0;
             for (int i = 0; i < GL_W * GL_H; ++i) d += g.bits[i] != b[i];
             if (d < best) { best = d; bc = g.c; }
         }
-        if (best > GL_W * GL_H * 8 / 100) return L"";  // не уверены - этот кадр пропускаем, прочитаем следующий
+        if (fixedDash && si == 0) { s += L'p'; continue; }  // код всегда начинается с p (версия игры)
+        // символов ровно 17 (формат совпал) - мелкий шрифт на снегу читаем с допуском побольше; иначе строго
+        if (best > GL_W * GL_H * (fixedDash ? 12 : 8) / 100) return L"";  // не уверены - этот кадр пропускаем, прочитаем следующий
         // d/q и b/p отличаются только тем, вверх или вниз уходит палочка: проверяем это прямо по точкам символа
         if (bc == L'd' || bc == L'q' || bc == L'b' || bc == L'p') {
-            int top = y1, bot = y0;
-            for (int y = y0; y <= y1; ++y)
-                for (int x = sg.x0; x <= sg.x1; ++x)
-                    if (inkPx(px + (y * w + x) * 4) && (sg.id < 0 || t_lab[(size_t)y * w + x] == sg.id)) { top = min(top, y); bot = max(bot, y); }
             bool asc = top <= y0 + bh * 15 / 100, desc = bot >= y0 + bh * 88 / 100;
             if (asc != desc) {
                 bool round = bc == L'd' || bc == L'q';
@@ -603,4 +617,4 @@ static bool compassVisible(HWND gw) {
 }
 
 int main(int c, char**v){ FILE*f=fopen(v[1],"rb"); fread(&IW,4,1,f); fread(&IH,4,1,f); IMG.resize((size_t)IW*IH*4); fread(IMG.data(),1,IMG.size(),f); fclose(f);
- glyphsLoad(); std::vector<BYTE> px; int w,h; grabCorner(nullptr,px,w,h); std::wstring s=ocrCode(px.data(),w,h); printf("code: [%ls]\n", s.c_str()); printf("compass: %d\n", compassVisible(nullptr)); return 0; }
+ glyphsLoad(); std::vector<BYTE> px; int w,h; grabCorner(nullptr,px,w,h); std::wstring s=ocrCode(px.data(),w,h); printf("code: [%ls] compass %d\n", s.c_str(), compassVisible(nullptr)); return 0; }
