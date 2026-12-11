@@ -15,7 +15,7 @@ SetCompressor /SOLID lzma
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
 Name "${APPFULL}"
-Caption "${APPFULL} - установка"
+Caption "$(capt)"
 OutFile "Lockstep-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Lockstep"
 InstallDirRegKey HKCU "Software\Lockstep" "InstallDir"
@@ -66,27 +66,67 @@ VIAddVersionKey "LegalCopyright" "horr1zzon, Cadenta Studio"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEFINISHPAGE_BITMAP "welcome.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "welcome.bmp"
-!define MUI_WELCOMEPAGE_TITLE "Установка Lockstep"
-!define MUI_WELCOMEPAGE_TEXT "LOCKSTEP (раньше - Arc Sync) - оверлей-таймер для одновременного старта рейдов в Arc Raiders, со списком друзей.$\r$\n$\r$\nСекунды у всех, кто запустил оверлей, идут синхронно: время сверяется с точными NTP-серверами.$\r$\n$\r$\nДля работы нужен вход через Steam или Discord - пароль программа не видит.$\r$\n$\r$\nЕсли оверлей не виден поверх игры, включите в игре режим $\"Оконный без рамки$\" (Borderless).$\r$\n$\r$\nПриятной игры и успешных рейдов!"
+!define MUI_WELCOMEPAGE_TITLE "$(wTitle)"
+!define MUI_WELCOMEPAGE_TEXT "$(wText)"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Lockstep.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Запустить Lockstep"
-!define MUI_FINISHPAGE_TEXT "Lockstep установлен.$\r$\n$\r$\nCtrl+Alt+O - настройки (клавиши, секунда старта, размер, прозрачность, тема)$\r$\nCtrl+Alt+L - закрепить/открепить оверлей$\r$\nCtrl+Alt+H - скрыть/показать$\r$\nCtrl+Alt+Q - выход$\r$\n$\r$\nМеню - правой кнопкой по значку в трее."
+!define MUI_FINISHPAGE_RUN_TEXT "$(fRun)"
+!define MUI_FINISHPAGE_TEXT "$(fText)"
 
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_LICENSEPAGE_CHECKBOX
-!define MUI_LICENSEPAGE_CHECKBOX_TEXT "I accept the agreement / Я принимаю условия соглашения"
-!define MUI_PAGE_HEADER_TEXT "User Agreement / Пользовательское соглашение"
-!define MUI_PAGE_HEADER_SUBTEXT "Read the terms before installing. Прочитайте условия перед установкой."
-!define MUI_LICENSEPAGE_TEXT_TOP "English first, Russian below. Сначала английский текст, ниже русский."
-!define MUI_LICENSEPAGE_TEXT_BOTTOM "Чтобы продолжить, отметьте согласие с условиями."
-!insertmacro MUI_PAGE_LICENSE "license_ru.txt"
+!define MUI_LICENSEPAGE_CHECKBOX_TEXT "$(lCheck)"
+!define MUI_PAGE_HEADER_TEXT "$(lHead)"
+!define MUI_PAGE_HEADER_SUBTEXT "$(lSub)"
+!define MUI_LICENSEPAGE_TEXT_TOP "$(lTop)"
+!define MUI_LICENSEPAGE_TEXT_BOTTOM "$(lBottom)"
+!insertmacro MUI_PAGE_LICENSE "$(licFile)"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+; язык установщика - по языку Windows (GetUserDefaultUILanguage): русский на русской системе, иначе английский (первый в списке)
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Russian"
+
+LicenseLangString licFile ${LANG_ENGLISH} "license_en.txt"
+LicenseLangString licFile ${LANG_RUSSIAN} "license_ru.txt"
+LangString capt ${LANG_ENGLISH} "${APPFULL} Setup"
+LangString capt ${LANG_RUSSIAN} "${APPFULL} - установка"
+LangString wTitle ${LANG_ENGLISH} "Lockstep Setup"
+LangString wTitle ${LANG_RUSSIAN} "Установка Lockstep"
+LangString wText ${LANG_ENGLISH} "LOCKSTEP (formerly Arc Sync) is an overlay timer for starting raids at the same time in Arc Raiders, with a friends list.$\r$\n$\r$\nEveryone running the overlay sees the same seconds: time is synced with precise NTP servers.$\r$\n$\r$\nSign-in with Steam or Discord is required. The program never sees your password.$\r$\n$\r$\nIf the overlay is not visible over the game, switch the game to $\"Borderless window$\" mode.$\r$\n$\r$\nHave good raids."
+LangString wText ${LANG_RUSSIAN} "LOCKSTEP (раньше - Arc Sync) - оверлей-таймер для одновременного старта рейдов в Arc Raiders, со списком друзей.$\r$\n$\r$\nСекунды у всех, кто запустил оверлей, идут синхронно: время сверяется с точными NTP-серверами.$\r$\n$\r$\nДля работы нужен вход через Steam или Discord - пароль программа не видит.$\r$\n$\r$\nЕсли оверлей не виден поверх игры, включите в игре режим $\"Оконный без рамки$\" (Borderless).$\r$\n$\r$\nПриятной игры и успешных рейдов!"
+LangString fRun ${LANG_ENGLISH} "Run Lockstep"
+LangString fRun ${LANG_RUSSIAN} "Запустить Lockstep"
+LangString fText ${LANG_ENGLISH} "Lockstep is installed.$\r$\n$\r$\nCtrl+Alt+O - settings (keys, start second, size, opacity, theme)$\r$\nCtrl+Alt+L - lock/unlock the overlay$\r$\nCtrl+Alt+H - hide/show$\r$\nCtrl+Alt+Q - exit$\r$\n$\r$\nMenu: right-click the tray icon."
+LangString fText ${LANG_RUSSIAN} "Lockstep установлен.$\r$\n$\r$\nCtrl+Alt+O - настройки (клавиши, секунда старта, размер, прозрачность, тема)$\r$\nCtrl+Alt+L - закрепить/открепить оверлей$\r$\nCtrl+Alt+H - скрыть/показать$\r$\nCtrl+Alt+Q - выход$\r$\n$\r$\nМеню - правой кнопкой по значку в трее."
+LangString lCheck ${LANG_ENGLISH} "I accept the terms of the user agreement"
+LangString lCheck ${LANG_RUSSIAN} "Я принимаю условия пользовательского соглашения"
+LangString lHead ${LANG_ENGLISH} "User Agreement"
+LangString lHead ${LANG_RUSSIAN} "Пользовательское соглашение"
+LangString lSub ${LANG_ENGLISH} "Please read the terms before installing Lockstep."
+LangString lSub ${LANG_RUSSIAN} "Прочитайте условия перед установкой Lockstep."
+LangString lTop ${LANG_ENGLISH} "Scroll down to read the whole agreement."
+LangString lTop ${LANG_RUSSIAN} "Прокрутите текст, чтобы прочитать соглашение полностью."
+LangString lBottom ${LANG_ENGLISH} "To continue, accept the terms of the agreement."
+LangString lBottom ${LANG_RUSSIAN} "Чтобы продолжить, отметьте согласие с условиями."
+LangString sDesk ${LANG_ENGLISH} "Desktop shortcut"
+LangString sDesk ${LANG_RUSSIAN} "Ярлык на рабочем столе"
+LangString sRun ${LANG_ENGLISH} "Start with Windows"
+LangString sRun ${LANG_RUSSIAN} "Запускать вместе с Windows"
+LangString dMain ${LANG_ENGLISH} "The program itself (required)."
+LangString dMain ${LANG_RUSSIAN} "Сама программа (обязательно)."
+LangString dDesk ${LANG_ENGLISH} "Lockstep icon on the desktop."
+LangString dDesk ${LANG_RUSSIAN} "Значок Lockstep на рабочем столе."
+LangString dRun ${LANG_ENGLISH} "The overlay will start when you sign in to Windows."
+LangString dRun ${LANG_RUSSIAN} "Оверлей будет запускаться при входе в Windows."
+LangString lnkSet ${LANG_ENGLISH} "Lockstep Settings"
+LangString lnkSet ${LANG_RUSSIAN} "Настройки Lockstep"
+LangString lnkUn ${LANG_ENGLISH} "Uninstall Lockstep"
+LangString lnkUn ${LANG_RUSSIAN} "Удалить Lockstep"
+
 
 Section "Lockstep" SecMain
   SectionIn RO
@@ -146,6 +186,7 @@ Section "Lockstep" SecMain
   File "Lockstep.exe"
   File /oname=lockstep.ico "arcsync.ico"
   File "Fonts-OFL.txt"
+  File "license_en.txt"
   File "license_ru.txt"
   ; лог Arc Sync, если настройки лежали тут же
   ${If} ${FileExists} "$INSTDIR\arcsync.log"
@@ -157,11 +198,14 @@ Section "Lockstep" SecMain
   ; старые ярлыки удаляем, иначе Windows покажет значок из кэша
   Delete "$SMPROGRAMS\Lockstep\Lockstep.lnk"
   Delete "$SMPROGRAMS\Lockstep\Настройки Lockstep.lnk"
+  Delete "$SMPROGRAMS\Lockstep\Lockstep Settings.lnk"
+  Delete "$SMPROGRAMS\Lockstep\Удалить Lockstep.lnk"
+  Delete "$SMPROGRAMS\Lockstep\Uninstall Lockstep.lnk"
   Delete "$DESKTOP\Lockstep.lnk"
   ; значок берем из lockstep.ico, а не из exe: другой источник - Windows не подставит старую картинку
   CreateShortcut "$SMPROGRAMS\Lockstep\Lockstep.lnk" "$INSTDIR\Lockstep.exe" "" "$INSTDIR\lockstep.ico" 0
-  CreateShortcut "$SMPROGRAMS\Lockstep\Настройки Lockstep.lnk" "$INSTDIR\Lockstep.exe" "--settings" "$INSTDIR\lockstep.ico" 0
-  CreateShortcut "$SMPROGRAMS\Lockstep\Удалить Lockstep.lnk" "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\Lockstep\$(lnkSet).lnk" "$INSTDIR\Lockstep.exe" "--settings" "$INSTDIR\lockstep.ico" 0
+  CreateShortcut "$SMPROGRAMS\Lockstep\$(lnkUn).lnk" "$INSTDIR\Uninstall.exe"
   ; автозапуск был (у Arc Sync или Lockstep) - сохраняем, уже на новый exe
   ${If} $HadRun == 1
     WriteRegStr HKCU "${RUNKEY}" "Lockstep" '"$INSTDIR\Lockstep.exe" --autostart'
@@ -181,7 +225,7 @@ Section "Lockstep" SecMain
   WriteRegDWORD HKCU "${UNINSTKEY}" "EstimatedSize" 2600
 SectionEnd
 
-Section "Ярлык на рабочем столе" SecDesktop
+Section "$(sDesk)" SecDesktop
   ; тихое обновление не возвращает ярлык, если его не было (ни у Lockstep, ни у Arc Sync)
   ${If} ${Silent}
   ${AndIf} $HadDesk == 0
@@ -196,14 +240,14 @@ Section "-RefreshIcons"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
 
-Section /o "Запускать вместе с Windows" SecAutostart
+Section /o "$(sRun)" SecAutostart
   WriteRegStr HKCU "${RUNKEY}" "Lockstep" '"$INSTDIR\Lockstep.exe" --autostart'
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "Сама программа (обязательно)."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Значок Lockstep на рабочем столе."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostart} "Оверлей будет запускаться при входе в Windows."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "$(dMain)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "$(dDesk)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostart} "$(dRun)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
@@ -219,6 +263,7 @@ Section "Uninstall"
     Delete /REBOOTOK "$INSTDIR\Lockstep.exe"
   Delete "$INSTDIR\lockstep.ico"
   Delete "$INSTDIR\license_ru.txt"
+  Delete "$INSTDIR\license_en.txt"
   Delete "$INSTDIR\Fonts-OFL.txt"
   Delete "$INSTDIR\Uninstall.exe"
   Delete "$INSTDIR\config.ini"
@@ -226,7 +271,9 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Lockstep\Lockstep.lnk"
   Delete "$SMPROGRAMS\Lockstep\Удалить Lockstep.lnk"
+  Delete "$SMPROGRAMS\Lockstep\Uninstall Lockstep.lnk"
   Delete "$SMPROGRAMS\Lockstep\Настройки Lockstep.lnk"
+  Delete "$SMPROGRAMS\Lockstep\Lockstep Settings.lnk"
   RMDir "$SMPROGRAMS\Lockstep"
   Delete "$DESKTOP\Lockstep.lnk"
   DeleteRegValue HKCU "${RUNKEY}" "Lockstep"

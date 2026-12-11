@@ -601,10 +601,7 @@ static void cfgLoad() {
         g_firstRun = GetPrivateProfileSectionW(L"overlay", sec, 64, g_cfgPath) == 0;
     }
     {
-        LANGID ui = GetUserDefaultUILanguage();
-        int prim = PRIMARYLANGID(ui);
-        int defLang = (prim == LANG_RUSSIAN || prim == LANG_UKRAINIAN || prim == LANG_BELARUSIAN || prim == LANG_KAZAK) ? 0
-                    : prim == LANG_GERMAN ? 2 : 1;
+        int defLang = 1;  // первый запуск (окно входа): английский; дальше - язык, выбранный пользователем (решение 11.12)
         int l = readInt(L"overlay", L"lang", defLang);
         cfg.lang = l >= 0 && l <= 2 ? l : 1;
     }
