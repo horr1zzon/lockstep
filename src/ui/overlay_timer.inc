@@ -105,6 +105,18 @@ static void paintOverlay(Graphics& g) {
         g.DrawPath(&pen, &card);
     }
 
+    if (cfg.compact && g_cdShow) {  // компактный вид, экран обратного отсчёта
+        cdPaintBody(g, 0, nowT, true);
+        wchar_t st[64];
+        Color sc;
+        syncStatus(st, 64, sc, true);
+        if (g_look[E_STATUS].hasColor) sc = lookColor(E_STATUS);
+        fillCircle(g, sc, W - X(11), X(11), X(3.5f));
+        g_gearRect = {0, 0, 0, 0};
+        g_frBtnRect = {0, 0, 0, 0};
+        drawGoFlash(g, card, nowT);
+        return;
+    }
     if (cfg.compact) {
         // компактный режим: только секунды, полоса и точка статуса
         double m = fmod(clockNow(), 60.0);
