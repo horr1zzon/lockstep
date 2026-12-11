@@ -78,11 +78,11 @@ static void shotLang(int lang) {
         ++g_lookGen; makeOverlayFonts(); layout();
     }
     // друзья
-    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"Andrew\",\"st\":2,\"loc\":2,\"same\":1,\"rt\":14,\"hp\":78,\"ar\":64,\"an\":7,\"bd\":\"beta\"},"
-                      L"{\"id\":\"" + shotId(3) + L"\",\"nick\":\"kirill_k\",\"st\":2,\"loc\":2,\"rt\":6},"
-                      L"{\"id\":\"" + shotId(4) + L"\",\"nick\":\"Vlad\",\"st\":2,\"loc\":1},"
-                      L"{\"id\":\"" + shotId(6) + L"\",\"nick\":\"m1sha\",\"st\":1},"
-                      L"{\"id\":\"" + shotId(5) + L"\",\"nick\":\"Saltymoth\",\"st\":0,\"seen\":300}]";
+    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"user_1\",\"st\":2,\"loc\":2,\"same\":1,\"rt\":14,\"hp\":78,\"ar\":64,\"an\":7,\"bd\":\"beta\"},"
+                      L"{\"id\":\"" + shotId(3) + L"\",\"nick\":\"user_2\",\"st\":2,\"loc\":2,\"rt\":6},"
+                      L"{\"id\":\"" + shotId(4) + L"\",\"nick\":\"user_3\",\"st\":2,\"loc\":1},"
+                      L"{\"id\":\"" + shotId(6) + L"\",\"nick\":\"user_5\",\"st\":1},"
+                      L"{\"id\":\"" + shotId(5) + L"\",\"nick\":\"user_4\",\"st\":0,\"seen\":300}]";
     std::vector<FrRow> rows;
     parseRows(shotJson(fr), rows);
     {
@@ -109,9 +109,9 @@ static void shotLang(int lang) {
     swprintf(head, 500, L"{\"grp\":{\"id\":\"g%d\",\"ver\":1,\"name\":\"%ls\",\"lead\":\"%ls\",\"me\":\"%ls\",\"code\":\"K7M2QX\",\"inv\":1,\"chat\":1,\"ready\":1,\"max\":4,\"cd\":10,\"cdAt\":0,\"viewAt\":0,\"view\":0,\"rc\":0,\"now\":%.0f,",
              lang + 1, TX[lang][0], shotId(1).c_str(), shotId(1).c_str(), ms);
     std::wstring js = head;
-    js += L"\"mem\":[" + mem(1, L"horr1zzon", 1, 1, 1, 2, 1) + L"," + mem(2, L"Andrew", 1, 0, 0, 2, 1) + L"," + mem(3, L"kirill_k", 1, 0, 0, 2, 1) + L"," + mem(4, L"Vlad", 0, 0, 0, 1, 0) + L"],";
-    js += L"\"msgs\":[" + msg(1, 1, L"horr1zzon", TX[lang][1], 240000, L"") + L"," + msg(2, 2, L"Andrew", TX[lang][2], 180000, L"") + L"," +
-          msg(3, 3, L"kirill_k", TX[lang][3], 150000, r2) + L"," + msg(4, 1, L"horr1zzon", TX[lang][4], 60000, L"") + L"," + msg(5, 4, L"Vlad", TX[lang][5], 20000, L"") + L"]}}";
+    js += L"\"mem\":[" + mem(1, L"horr1zzon", 1, 1, 1, 2, 1) + L"," + mem(2, L"user_1", 1, 0, 0, 2, 1) + L"," + mem(3, L"user_2", 1, 0, 0, 2, 1) + L"," + mem(4, L"user_3", 0, 0, 0, 1, 0) + L"],";
+    js += L"\"msgs\":[" + msg(1, 1, L"horr1zzon", TX[lang][1], 240000, L"") + L"," + msg(2, 2, L"user_1", TX[lang][2], 180000, L"") + L"," +
+          msg(3, 3, L"user_2", TX[lang][3], 150000, r2) + L"," + msg(4, 1, L"horr1zzon", TX[lang][4], 60000, L"") + L"," + msg(5, 4, L"user_3", TX[lang][5], 20000, L"") + L"]}}";
     std::vector<std::wstring> notes; int nm = 0;
     accLock(); grpParse(shotJson(js), notes, nm); accUnlock();
     InterlockedExchange(&g_grpIn, 1);
@@ -150,9 +150,9 @@ static void shotLang(int lang) {
 
 // окно чата с другом и точка на закреплённом оверлее
 static void shotDm() {
-    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"Andrew\",\"st\":2,\"loc\":1,\"bd\":\"beta\"}]";
+    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"user_1\",\"st\":2,\"loc\":1,\"bd\":\"beta\"}]";
     accLock(); parseRows(shotJson(fr), g_fr); accUnlock();
-    dmOpen(shotId(2), L"Andrew");
+    dmOpen(shotId(2), L"user_1");
     MSG m; ULONGLONG t0 = GetTickCount64();
     while (GetTickCount64() - t0 < 1500) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(15); }
     double now = sysNow() * 1000.0;
@@ -226,11 +226,11 @@ static void shotUpd() {
 static void shotNt() {
     for (int l = 0; l < 3; l++) {
         g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout();
-        GInv v; v.gid = L"g1"; v.name = L"Трио #1"; v.from = L"Morgan"; v.fromId = shotId(8); v.exp = (double)GetTickCount64() + 190000;
+        GInv v; v.gid = L"g1"; v.name = L"Трио #1"; v.from = L"user_7"; v.fromId = shotId(8); v.exp = (double)GetTickCount64() + 190000;
         accLock(); g_grpInv.clear(); g_grpInv.push_back(v); accUnlock();
         auto keep = []() { for (auto* t : g_nt) t->life = 600000; for (auto* t : g_ntQ) t->life = 600000; };  // снимок: не закрывать по времени
         ntInvite(v); keep();
-        NToast d; d.kind = NT_DM; d.key = L"dm|x"; d.peer = shotId(2); d.nick = L"Andrew"; d.title = L"Andrew"; d.text = L"идём на Плотину? жду у лифта"; d.n = 2; d.life = 600000; ntPush(d); keep();
+        NToast d; d.kind = NT_DM; d.key = L"dm|x"; d.peer = shotId(2); d.nick = L"user_1"; d.title = L"user_1"; d.text = L"идём на Плотину? жду у лифта"; d.n = 2; d.life = 600000; ntPush(d); keep();
         ntFriendReq(L"Rasta_Kid"); keep();
         ntNote(T(L"Группа")); keep();
         shotPump(900);
@@ -245,7 +245,7 @@ static void shotFrAdd() {
     for (int l = 0; l < 3; l++) {
         g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout();
         strcpy(g_accTok, "x");
-        std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"Andrew\",\"st\":2,\"loc\":1},{\"id\":\"" + shotId(8) + L"\",\"nick\":\"Morgan\",\"st\":1}]";
+        std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"user_1\",\"st\":2,\"loc\":1},{\"id\":\"" + shotId(8) + L"\",\"nick\":\"user_7\",\"st\":1}]";
         accLock(); parseRows(shotJson(fr), g_fr); accUnlock();
         showFriends(); shotPump(800);
         frAddToggle(true);
@@ -275,13 +275,13 @@ static void shotUi() {
     g_shotSfx = L"_ru"; g_lang = cfg.lang = 0;
     strcpy(g_accTok, "x");
     SetCursorPos(2500, 1550);
-    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"Andrew\",\"st\":2,\"loc\":1,\"bd\":\"beta\"},"
-                      L"{\"id\":\"" + shotId(4) + L"\",\"nick\":\"Vlad\",\"st\":2,\"loc\":1},"
-                      L"{\"id\":\"" + shotId(3) + L"\",\"nick\":\"kirill_k\",\"st\":2,\"loc\":2,\"rt\":9},"
-                      L"{\"id\":\"" + shotId(6) + L"\",\"nick\":\"m1sha\",\"st\":2,\"loc\":1},"
-                      L"{\"id\":\"" + shotId(7) + L"\",\"nick\":\"Lira\",\"st\":2,\"loc\":2,\"rt\":3},"
-                      L"{\"id\":\"" + shotId(8) + L"\",\"nick\":\"Morgan\",\"st\":1},"
-                      L"{\"id\":\"" + shotId(5) + L"\",\"nick\":\"Saltymoth\",\"st\":0,\"seen\":300}]";
+    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"user_1\",\"st\":2,\"loc\":1,\"bd\":\"beta\"},"
+                      L"{\"id\":\"" + shotId(4) + L"\",\"nick\":\"user_3\",\"st\":2,\"loc\":1},"
+                      L"{\"id\":\"" + shotId(3) + L"\",\"nick\":\"user_2\",\"st\":2,\"loc\":2,\"rt\":9},"
+                      L"{\"id\":\"" + shotId(6) + L"\",\"nick\":\"user_5\",\"st\":2,\"loc\":1},"
+                      L"{\"id\":\"" + shotId(7) + L"\",\"nick\":\"user_6\",\"st\":2,\"loc\":2,\"rt\":3},"
+                      L"{\"id\":\"" + shotId(8) + L"\",\"nick\":\"user_7\",\"st\":1},"
+                      L"{\"id\":\"" + shotId(5) + L"\",\"nick\":\"user_4\",\"st\":0,\"seen\":300}]";
     accLock(); parseRows(shotJson(fr), g_fr); { DUnread u; u.n = 2; g_dmU[shotId(4)] = u; } accUnlock();
     showFriends(); shotPump(1200);
     shotWnd(g_frWnd, L"ui_friends");
@@ -291,8 +291,8 @@ static void shotUi() {
     double ms = sysNow() * 1000.0;
     static wchar_t head[4000];
     swprintf(head, 4000, L"{\"grp\":{\"id\":\"g9\",\"ver\":1,\"name\":\"Вечерний рейд\",\"lead\":\"%ls\",\"me\":\"%ls\",\"code\":\"K7M2QX\",\"inv\":1,\"chat\":1,\"ready\":0,\"max\":0,\"cd\":10,\"cdAt\":0,\"now\":%.0f,\"pinv\":[\"%ls\"],"
-             L"\"mem\":[{\"id\":\"%ls\",\"nick\":\"horr1zzon\",\"st\":2,\"loc\":1,\"rd\":1,\"ld\":1,\"me\":1},{\"id\":\"%ls\",\"nick\":\"Andrew\",\"st\":2,\"loc\":1,\"rd\":1},{\"id\":\"%ls\",\"nick\":\"Vlad\",\"st\":2,\"loc\":1}],"
-             L"\"msgs\":[{\"id\":1,\"at\":%.0f,\"from\":\"\",\"nick\":\"\",\"txt\":\"horr1zzon создал(а) группу «Вечерний рейд»\",\"sys\":1},{\"id\":2,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"horr1zzon\",\"txt\":\"Собираемся, через пару минут заходим 🔥👍\"},{\"id\":3,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"Andrew\",\"txt\":\"Я готов, жду в Сперанце 😎\"}]}}",
+             L"\"mem\":[{\"id\":\"%ls\",\"nick\":\"horr1zzon\",\"st\":2,\"loc\":1,\"rd\":1,\"ld\":1,\"me\":1},{\"id\":\"%ls\",\"nick\":\"user_1\",\"st\":2,\"loc\":1,\"rd\":1},{\"id\":\"%ls\",\"nick\":\"user_3\",\"st\":2,\"loc\":1}],"
+             L"\"msgs\":[{\"id\":1,\"at\":%.0f,\"from\":\"\",\"nick\":\"\",\"txt\":\"horr1zzon создал(а) группу «Вечерний рейд»\",\"sys\":1},{\"id\":2,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"horr1zzon\",\"txt\":\"Собираемся, через пару минут заходим 🔥👍\"},{\"id\":3,\"at\":%.0f,\"from\":\"%ls\",\"nick\":\"user_1\",\"txt\":\"Я готов, жду в Сперанце 😎\"}]}}",
              shotId(1).c_str(), shotId(1).c_str(), ms, shotId(6).c_str(), shotId(1).c_str(), shotId(2).c_str(), shotId(4).c_str(), ms - 300000, ms - 200000, shotId(1).c_str(), ms - 100000, shotId(2).c_str());
     std::vector<std::wstring> notes; int nm = 0;
     accLock(); grpParse(shotJson(head), notes, nm); accUnlock();
@@ -320,7 +320,7 @@ static void shotUi() {
     shotWnd(g_gw, L"ui_group_flip");
     DestroyWindow(g_gw);
     // чат: приглашения - живое (рейд), отозванное, устаревшее с попыткой вступить
-    dmOpen(shotId(2), L"Andrew"); shotPump(1200);
+    dmOpen(shotId(2), L"user_1"); shotPump(1200);
     double now = sysNow() * 1000.0;
     auto mk = [&](long long id, double ago, bool me, const wchar_t* t, int k = 0, const wchar_t* gn = L"", int gs = 0) { DMsg d; d.id = id; d.at = now - ago; d.me = me; d.txt = t; d.k = k; d.gn = gn; d.g = gs; return d; };
     accLock();
@@ -372,6 +372,15 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
 static void siteShots() {
     GetModuleFileNameW(nullptr, g_shotDir, MAX_PATH);
     *wcsrchr(g_shotDir, L'\\') = 0;
+    {   // заготовленные аватарки (docs/shot_avatars, кладутся в папку av рядом с exe): user_1..user_12 и me
+        auto ld = [&](const wchar_t* nm) {
+            wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\av\\%ls.png", g_shotDir, nm);
+            Bitmap* b = Bitmap::FromFile(p);
+            if (b && b->GetLastStatus() == Ok) { accLock(); g_av[std::wstring(L"shot:") + nm] = b; accUnlock(); } else delete b;
+        };
+        for (int i = 1; i <= 12; i++) { wchar_t n[16]; swprintf(n, 16, L"user_%d", i); ld(n); }
+        ld(L"me");
+    }
     wcscat(g_shotDir, L"\\shots");
     CreateDirectoryW(g_shotDir, nullptr);
     cfg.locked = 1; g_hintIntro = false; cfg.theme = 0; cfg.opacity = 100; cfg.compact = 0;

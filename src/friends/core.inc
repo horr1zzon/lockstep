@@ -791,6 +791,12 @@ static Bitmap* avGet(const std::wstring& u) {
 }
 // аватарка в квадрате со скругленными углами; нет картинки - первая буква ника на цветном фоне
 static void drawAvatar(Graphics& g, const std::wstring& url, const std::wstring& nick, const RectF& r, REAL rad) {
+#ifdef SITE_SHOTS
+    if (url.empty() || url.compare(0, 5, L"shot:")) {  // снимки: у user_N и у меня всегда свои заготовленные аватарки
+        if (!nick.compare(0, 5, L"user_")) { drawAvatar(g, L"shot:" + nick, L"", r, rad); return; }
+        if (nick == L"horr1zzon") { drawAvatar(g, L"shot:me", L"", r, rad); return; }
+    }
+#endif
     GraphicsPath gp;
     REAL d = rad * 2;
     gp.AddArc(r.X, r.Y, d, d, 180, 90);
