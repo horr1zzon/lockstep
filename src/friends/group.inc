@@ -1536,6 +1536,7 @@ static void cdToggleView() {
     bool in, lead;
     accLock(); in = g_grp.in; lead = in && g_grp.lead == g_grp.me; accUnlock();
     cdSetView(target);
+    logLine(L"группа: экран у себя - %ls (%ls)", target ? L"отсчёт" : L"таймер", !in ? L"без группы" : lead ? L"лидер, отправляю всем" : L"не лидер, только у себя");
     if (in && lead) grpCall(std::string("{\"a\":\"view\",\"v\":") + (target ? "1" : "0") + "}");  // у участников - через 1 с после анимации
 }
 static void cdStartStop() {
@@ -1564,7 +1565,9 @@ static bool cdFollowLeader() {
     if (lead) { g_cdViewSeen = va; return false; }
     if (clockNow() * 1000.0 < va) return false;
     g_cdViewSeen = va;
-    return cdSetView(v != 0, false);
+    bool ch = cdSetView(v != 0, false);
+    logLine(L"группа: лидер переключил экран - %ls (%ls, опоздание %.0f мс)", v ? L"отсчёт" : L"таймер", ch ? L"меняю" : L"уже так", clockNow() * 1000.0 - va);
+    return ch;
 }
 static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
     const Pal& P = pal();
