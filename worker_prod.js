@@ -1760,7 +1760,8 @@ async function handleTestPost(req, env) {
   await ensureSchema(db); await testSchema(db);
   if (b.a === "cfg") {
     const v = String(b.v || "").trim(), url = String(b.url || "").trim(), sha = String(b.sha256 || "").trim().toLowerCase(), on = b.on ? 1 : 0;
-    if (on && (!/^\d+\.\d+\.\d+$/.test(v) || !/^https:\/\/(github\.com|raw\.githubusercontent\.com)\/horr1zzon\/lockstep_prod_releases\//.test(url) || !/^[0-9a-f]{64}$/.test(sha)))
+    testCache.at = 0; const tf = await testRel(db);  // версия и ссылка есть в test/test.json - поля можно не заполнять
+    if (on && !(tf && tf.file) && (!/^\d+\.\d+\.\d+$/.test(v) || !/^https:\/\/(github\.com|raw\.githubusercontent\.com)\/horr1zzon\/lockstep_prod_releases\//.test(url) || !/^[0-9a-f]{64}$/.test(sha)))
       return J2({ err: "Нужны версия вида 2.8.3, ссылка на файл в lockstep_prod_releases и sha256" }, 400);
     const lv = await latestVer();
     const build = Math.max(0, Math.min(999, parseInt(b.build) || 0));
@@ -3422,7 +3423,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 test-json";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 test-json2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
