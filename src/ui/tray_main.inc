@@ -681,6 +681,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g_utRemindAt = 0; g_updNotified = false; g_updPending = true;
             }
         }
+        if (wp == TIMER_FRAME && cdFollowLeader()) renderOverlay();  // лидер группы переключил экран: сменить здесь в назначенный момент (не из отрисовки)
         if (wp == TIMER_FRAME && g_updPending) updMaybeNotify();
         if (wp == TIMER_FRAME) ntTick();  // уведомления справа снизу: очередь (после рейда), закрытие
         if (wp == TIMER_FRAME) {  // программу удалили, пока она работала (файла больше нет) - закрыться

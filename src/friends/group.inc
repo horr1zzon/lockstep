@@ -1522,12 +1522,14 @@ static double g_cdSoloAt = 0;      // свой старт (мс), 0 - не за�
 static int g_cdLastSec = -1;       // для сигналов на последних секундах
 static double g_cdViewSeen = 0;    // уже примененное переключение экрана от лидера (viewAt)
 static int cdSoloSec() { int v = GetPrivateProfileIntW(L"overlay", L"cd", 10, g_cfgPath); return v < 1 ? 1 : v > 600 ? 600 : v; }
-static void cdSetView(bool v) {
+// render = false: только запустить переход, отрисует вызывающий (нельзя рисовать изнутри отрисовки оверлея)
+static bool cdSetView(bool v, bool render = true) {
     bool cur = g_cdFadeT0 ? g_cdFadeTo : g_cdShow;
-    if (cur == v) return;
+    if (cur == v) return false;
     g_cdFadeTo = v;
     g_cdFadeT0 = GetTickCount64();
-    renderOverlay();
+    if (render) renderOverlay();
+    return true;
 }
 static void cdToggleView() {
     bool target = !(g_cdFadeT0 ? g_cdFadeTo : g_cdShow);
@@ -1552,14 +1554,17 @@ static void cdStartStop() {
     g_cdLastSec = -1;
     renderOverlay();
 }
-// лидер переключил экран - у меня тоже, когда наступит назначенный момент (вызывается из отрисовки)
-static void cdFollowLeader() {
-    bool in; double va; int v;
-    accLock(); in = g_grp.in; va = g_grp.viewAt; v = g_grp.view; accUnlock();
-    if (!in || va <= 0 || va == g_cdViewSeen) return;
-    if (clockNow() * 1000.0 < va) return;
+// лидер переключил экран - у меня тоже, когда наступит назначенный момент (таймер кадров, 10 мс).
+// true - переход начат, нужно перерисовать оверлей. Лидер свой экран уже сменил сам: его эхо с сервера не применяем,
+// иначе при двух быстрых нажатиях промежуточное состояние с сервера возвращало экран назад (12.12)
+static bool cdFollowLeader() {
+    bool in, lead; double va; int v;
+    accLock(); in = g_grp.in; lead = in && g_grp.lead == g_grp.me; va = g_grp.viewAt; v = g_grp.view; accUnlock();
+    if (!in || va <= 0 || va == g_cdViewSeen) return false;
+    if (lead) { g_cdViewSeen = va; return false; }
+    if (clockNow() * 1000.0 < va) return false;
     g_cdViewSeen = va;
-    cdSetView(v != 0);
+    return cdSetView(v != 0, false);
 }
 static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
     const Pal& P = pal();

@@ -53,7 +53,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.8.4";
-static const int APP_BUILD = 11;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 13;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -322,7 +322,7 @@ static REAL g_cdFadeK = 1;              // множитель прозрачно
 static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT);
 static void cdToggleView();
 static void cdStartStop();
-static void cdFollowLeader();  // шестеренка и кнопка списка друзей на оверлее
+static bool cdFollowLeader();  // шестеренка и кнопка списка друзей на оверлее
 static bool g_gearDown = false, g_frBtnDown = false;
 static bool g_hidden = false;      // скрыт вручную (оба оверлея)
 static bool g_timerHidden = false; // скрыт только оверлей таймера
