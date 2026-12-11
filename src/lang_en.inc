@@ -1000,3 +1000,5 @@
 {L"Программа", L"Program"},
 {L"Найти действие", L"Find an action"},
 {L"Ничего не найдено", L"Nothing found"},
+{L"Доступна тестовая версия %ls, сборка %d", L"Test version available: %ls, build %d"},
+{L"Тестовая версия %ls, сборка %d", L"Test version %ls, build %d"},

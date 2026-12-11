@@ -778,7 +778,10 @@ static void updStatusText(wchar_t* out, size_t n) {
         if (g_updManualShown) swprintf(out, n, T(L"У вас последняя версия (%ls) · проверено в %02d:%02d"), APP_VERSION, g_updCheckedAt.wHour, g_updCheckedAt.wMinute);
         else swprintf(out, n, T(L"У вас последняя версия (%ls)"), APP_VERSION);
         break;
-    case UPD_AVAILABLE: swprintf(out, n, T(L"Доступна новая версия %ls"), g_updVer); break;
+    case UPD_AVAILABLE:
+        if (g_updTest) swprintf(out, n, T(L"Доступна тестовая версия %ls, сборка %d"), g_updVer, g_updBuild);
+        else swprintf(out, n, T(L"Доступна новая версия %ls"), g_updVer);
+        break;
     case UPD_ERROR: wcsncpy(out, T(L"Не удалось проверить - нет связи с GitHub"), n); break;
     case UPD_DOWNLOADING: swprintf(out, n, T(L"Загрузка обновления: %ld%%"), (long)g_updPct); break;
     case UPD_FAILED: wcsncpy(out, T(L"Не удалось скачать обновление"), n); break;

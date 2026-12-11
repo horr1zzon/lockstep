@@ -565,7 +565,9 @@ static void utPaint(HWND w, Graphics& g) {
     { SolidBrush gb(Color(255, 255, 196, 46)); g.FillRectangle(&gb, 0.0f, 0.0f, 3.5f * k, H); }
     if (g_logo) g.DrawImage(g_logo, RectF(18 * k, 18 * k, 40 * k, 40 * k), 0, 0, (REAL)LOGO_SRC, (REAL)LOGO_SRC, UnitPixel);
     Font ft(g_ffSemi, 14.5f * k, g_semiStyle, UnitPixel), fs(g_ffUI, 12 * k, FontStyleRegular, UnitPixel), fb(g_ffSemi, 12.5f * k, g_semiStyle, UnitPixel);
-    wchar_t t[96]; swprintf(t, 96, T(L"Вышла версия Lockstep %ls"), g_updAvailVer);
+    wchar_t t[96];
+    if (g_updTest) swprintf(t, 96, T(L"Тестовая версия %ls, сборка %d"), g_updAvailVer, g_updBuild);  // для тестеров
+    else swprintf(t, 96, T(L"Вышла версия Lockstep %ls"), g_updAvailVer);
     drawTextIn(g, t, &ft, Color(255, 236, 240, 247), RectF(70 * k, 16 * k, W - 86 * k, 22 * k), 0);
     {   // описание в две строки
         StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisWord);
