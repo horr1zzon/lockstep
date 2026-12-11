@@ -1666,10 +1666,13 @@ async function testSchema(db) {
   if (testReady) return;
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS testers (uid TEXT PRIMARY KEY, acc TEXT, devs TEXT, added INTEGER, by TEXT)`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS test_cfg (id INTEGER PRIMARY KEY, j TEXT)`)]);
-  try { await db.prepare(`ALTER TABLE testers ADD COLUMN act INTEGER DEFAULT 0`).run(); } catch {}  // получает ли тест сейчас (у каждого свой переключатель)
+    db.prepare(`CREATE TABLE IF NOT EXISTS test_cfg (id INTEGER PRIMARY KEY, j TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS test_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, act INTEGER DEFAULT 0, at INTEGER)`)]);  // списки тестеров
+  for (const col of ["act INTEGER DEFAULT 0", "grp INTEGER DEFAULT 0"]) { try { await db.prepare(`ALTER TABLE testers ADD COLUMN ${col}`).run(); } catch {} }
   testReady = true;
 }
+// Тестовая версия: версия, сборка, ссылка и sha256 - из test/test.json в прод-репо; в админке:
+// «Доступ тестерам» (on), «Всем» (all: вкл - все тестеры, выкл - только владелец #1 и отмеченные списки).
 const testCache = { at: 0, v: null };
 const TEST_JSON = "https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/test/test.json";
 async function testRel(db) {
@@ -1678,22 +1681,23 @@ async function testRel(db) {
   await testSchema(db);
   let j = null;
   try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); j = r ? JSON.parse(r.j) : null; } catch {}
-  // версия, сборка, ссылка и sha256 - из test/test.json в прод-репо (его кладу вместе с тестовым установщиком);
-  // в админке остаются «Включена» и список тестеров
   try {
     const r = await fetch(TEST_JSON + "?t=" + Math.floor(now / 60000), { cf: { cacheTtl: 60 } });
-    if (r.ok) { const f = await r.json(); if (f && f.v && f.url) j = { ...(j || {}), v: String(f.v), build: f.build | 0, url: String(f.url), sha256: String(f.sha256 || ""), notes: f.notes || (j && j.notes) || "", file: 1 }; }
+    if (r.ok) { const f = await r.json(); if (f && f.v && f.url) j = { ...(j || {}), v: String(f.v), build: f.build | 0, url: String(f.url), sha256: String(f.sha256 || ""), notes: f.notes || "", file: 1 }; }
   } catch {}
   testCache.at = now; testCache.v = j;
   return j;
 }
-// тестовая версия для этого человека: включена, новее обычной и он в списке (по аккаунту или ПК)
+// тестовая версия для этого человека: доступ включён и (это владелец #1, или «Всем» и он тестер, или он в отмеченном списке)
 async function testFor(db, accId, dev) {
   const t = await testRel(db);
   if (!t || !t.on || !t.v || !t.url) return null;
-  if (!accId && !(dev && HEX.test(dev))) return null;
-  const r = await db.prepare(`SELECT 1 FROM testers WHERE COALESCE(act, 0) = 1 AND ((?1 IS NOT NULL AND acc = ?1) OR (?2 IS NOT NULL AND instr(devs, '"' || ?2 || '"') > 0)) LIMIT 1`)
-    .bind(accId || null, dev && HEX.test(dev) ? dev : null).first();
+  const d = dev && HEX.test(dev) ? dev : null;
+  if (!accId && !d) return null;
+  const owner = await db.prepare(`SELECT 1 FROM acc a WHERE a.num = 1 AND (a.id = ?1 OR (?2 IS NOT NULL AND (a.device = ?2 OR a.id IN (SELECT acc FROM acc_sessions WHERE device = ?2)))) LIMIT 1`).bind(accId || "", d).first();
+  if (owner) return t;
+  const r = await db.prepare(`SELECT 1 FROM testers t WHERE ((?1 IS NOT NULL AND t.acc = ?1) OR (?2 IS NOT NULL AND instr(t.devs, '"' || ?2 || '"') > 0))
+      AND (?3 = 1 OR t.grp IN (SELECT id FROM test_groups WHERE act = 1)) LIMIT 1`).bind(accId || null, d, t.all ? 1 : 0).first();
   return r ? t : null;
 }
 async function handleTestPage(req, env) {
@@ -1701,51 +1705,67 @@ async function handleTestPage(req, env) {
   if (!c) return new Response("Not found", { status: 404 });
   const { users, db } = c;
   await testSchema(db);
+  testCache.at = 0;
   const t = (await testRel(db)) || {};
   const lv = await latestVer();
-  const ts = new Map(((await db.prepare(`SELECT uid, added, by, COALESCE(act, 0) act FROM testers`).all()).results || []).map(r => [r.uid, r]));
+  const ts = new Map(((await db.prepare(`SELECT uid, COALESCE(grp, 0) grp FROM testers`).all()).results || []).map(r => [r.uid, r]));
+  const groups = ((await db.prepare(`SELECT id, name, act FROM test_groups ORDER BY id`).all()).results || []).map(g => ({ id: g.id, n: g.name, a: g.act ? 1 : 0 }));
   const list = users.filter(u => !u.sandbox || ts.has(u.uid)).map(u => ({ u: u.uid, n: u.nick || (u.acc && u.acc.nick) || "", a: u.acc && u.acc.num ? u.acc.num : 0,
-    v: u.version || "", c: u.country || "", l: u.last || 0, on: u.online ? 1 : 0, t: ts.has(u.uid) ? 1 : 0, g: ts.has(u.uid) && ts.get(u.uid).act ? 1 : 0 }));
-  const data = JSON.stringify(list).replace(/</g, "\\u003c");
+    v: u.version || "", c: u.country || "", l: u.last || 0, on: u.online ? 1 : 0, t: ts.has(u.uid) ? 1 : 0, g: ts.has(u.uid) ? ts.get(u.uid).grp : 0 }));
+  const data = JSON.stringify({ L: list, G: groups }).replace(/</g, "\\u003c");
   const pub = lv ? lv.v : "?";
+  const sw = (id, on, label, hint) => `<label class="tsw"><input type="checkbox" id="${id}" ${on ? "checked" : ""}><i></i><span><b>${label}</b><br><span class="s">${hint}</span></span></label>`;
   return page("Lockstep - тестовая версия", `<div class="hd"><h1>Тестовая версия</h1><span class="s">обычная версия сейчас: ${esc(pub)}</span></div>
 <div class="p"><h3>Версия для тестеров</h3>
-<div class="tvf" style="align-items:center"><div style="flex:1;min-width:240px">${t.v && t.url ? `<b>${esc(t.v)}</b>${t.build ? " · сборка " + t.build : ""} <span class="s">· <a href="${esc(t.url)}">файл</a>${t.sha256 ? " · sha256 " + esc(t.sha256.slice(0, 8)) + "…" : ""}</span>${t.notes ? `<br><span class="s">${esc(t.notes)}</span>` : ""}` : `<span class="s">Тестовой сборки нет: в прод-репо нет test/test.json</span>`}</div>
-<label class="tvon"><input type="checkbox" id="to" ${t.on ? "checked" : ""} onchange="tvOn(this.checked)"> Тест включён</label></div>
-<div class="s" id="tvm">${t.on ? "Получают тестеры с включённым переключателем." : "Выключен: все тестеры получают обычную версию."} Тестовая версия должна быть новее обычной (${esc(pub)}).</div></div>
-<div class="tvc"><div class="p tvl" data-side="0"><h3>Все пользователи <span class="s" id="n0"></span></h3><input class="q" id="tq" placeholder="ник, #номер аккаунта, страна, версия" style="width:100%;margin-bottom:8px">
+<div style="margin-bottom:12px">${t.v && t.url ? `<b>${esc(t.v)}</b>${t.build ? " · сборка " + t.build : ""} <span class="s">· <a href="${esc(t.url)}">файл</a>${t.sha256 ? " · sha256 " + esc(t.sha256.slice(0, 8)) + "…" : ""}</span>${t.notes ? `<br><span class="s">${esc(t.notes)}</span>` : ""}` : `<span class="s">Тестовой сборки нет: в прод-репо нет test/test.json</span>`}</div>
+<div class="tsws">${sw("to", t.on, "Доступ тестерам", "Выкл - тестовую версию не получает никто, даже #1")}${sw("ta", t.all, "Всем", "Вкл - все тестеры. Выкл - только аккаунт #1 и отмеченные списки")}</div>
+<div id="tgl" class="tgl"></div>
+<div class="s" id="tvm" style="margin-top:8px">Тестовая версия должна быть новее обычной (${esc(pub)}), иначе её никто не получит.</div></div>
+<div class="tvc"><div class="p tvl" data-g="-1"><h3>Все пользователи <span class="s" id="n0"></span></h3>
+<div style="display:flex;gap:8px;margin-bottom:8px"><input class="q" id="tq" placeholder="ник, #номер аккаунта, страна, версия" style="flex:1;min-width:0"><select class="q" id="tdst" title="Куда добавлять по «+»"></select></div>
 <div class="tvlist" id="l0"></div></div>
-<div class="p tvl" data-side="1"><h3>Тестеры <span class="s" id="n1"></span><span style="margin-left:auto;display:inline-flex;gap:6px"><button type="button" class="btn" onclick="actAll(1)">Всем</button><button type="button" class="btn" onclick="actAll(0)">Никому</button></span></h3><div class="s" style="margin-bottom:8px">Перетащите сюда пользователя или нажмите «+». Переключатель - получает ли он тест сейчас.</div><div class="tvlist" id="l1"></div></div></div>
-<style>.tvf{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px}.tvf label{display:grid;gap:4px;font-size:12px;color:var(--muted);flex:1;min-width:160px}.tvf .q{min-width:0}
-.tvon{display:flex!important;align-items:center;gap:6px;flex:none!important;min-width:0!important;color:var(--text)!important}
+<div class="p"><h3>Тестеры <span class="s" id="n1"></span><button type="button" class="btn" style="margin-left:auto" onclick="gAdd()">+ Новый список</button></h3>
+<div class="s" style="margin-bottom:8px">Перетащите пользователя в список или нажмите «+». Заголовок списка сворачивает и разворачивает его.</div><div id="l1" style="display:grid;gap:8px"></div></div></div>
+<style>.tsws{display:flex;flex-wrap:wrap;gap:12px}.tsw{display:flex;gap:10px;align-items:flex-start;cursor:pointer;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--tr);min-width:260px;flex:1}
+.tsw input{display:none}.tsw i{flex:none;width:38px;height:22px;border-radius:11px;background:#3a2226;position:relative;margin-top:2px;transition:.2s}.tsw i:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:8px;background:#fff;transition:.2s}
+.tsw input:checked+i{background:var(--go)}.tsw input:checked+i:after{left:19px}
+.tgl{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.tgl label{display:inline-flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;cursor:pointer}.tgl.off label{opacity:.45;pointer-events:none}
 .tvc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}@media(max-width:900px){.tvc{grid-template-columns:minmax(0,1fr)}}
-.tvlist{max-height:62vh;overflow:auto;display:grid;gap:4px;min-height:120px;border-radius:8px}.tvl.drop .tvlist{outline:2px dashed var(--acc);outline-offset:2px}
-.tvr{display:grid;grid-template-columns:minmax(0,1fr) auto 36px;gap:8px;align-items:center;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--tr);cursor:grab;font-size:12.5px}
-.tvr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tvr button{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:16px;cursor:pointer}
-.tvr.dg{opacity:.4}.tvl h3{display:flex;align-items:center;gap:8px}.tvg{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap}</style>
+.tvc h3{display:flex;align-items:center;gap:8px}.tvlist{max-height:62vh;overflow:auto;display:grid;gap:4px;min-height:40px;border-radius:8px}.drop{outline:2px dashed var(--acc);outline-offset:2px}
+.tvr{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:8px;align-items:center;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--tr);cursor:grab;font-size:12.5px}
+.tvr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tvr button,.tgh button{height:30px;min-width:30px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer}
+.tvr.dg{opacity:.4}.tg{border:1px solid var(--line);border-radius:10px;padding:8px}.tgh{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600}.tgh .s{font-weight:400}.tg .tvlist{margin-top:8px}.tg.cl .tvlist{display:none}</style>
 <script>
-const TD=${data};
+const TD=${data};const L=TD.L,G=TD.G;const open={};
 const E=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ago=t=>{if(!t)return"";const m=Math.round((Date.now()-t)/60000);return m<60?m+" мин":m<1440?Math.round(m/60)+" ч":Math.round(m/1440)+" дн"};
-function row(x){return '<div class="tvr" draggable="true" data-u="'+x.u+'"><span class="nm"><a href="/stats/u?u='+x.u+'">'+E(x.n||"без ника")+'</a>'+(x.a?' <span class="s">#'+x.a+'</span>':'')+'<br><span class="s">'+E([x.v,x.c,x.on?"в сети":ago(x.l)].filter(Boolean).join(" · "))+'</span></span>'+(x.t?'<label class="tvg"><input type="checkbox" data-act="'+x.u+'"'+(x.g?' checked':'')+'> получает</label>':'<span></span>')+'<button type="button" title="'+(x.t?"Убрать из теста":"Добавить в тест")+'" data-mv="'+x.u+'">'+(x.t?"−":"+")+'</button></div>'}
-function draw(){const q=document.getElementById("tq").value.trim().toLowerCase();
- const L=TD.filter(x=>!x.t&&(!q||(x.n+" #"+x.a+" "+x.c+" "+x.v).toLowerCase().includes(q))),R=TD.filter(x=>x.t);
- document.getElementById("l0").innerHTML=L.slice(0,300).map(row).join("")||'<div class="s">никого не найдено</div>';
- document.getElementById("l1").innerHTML=R.map(row).join("")||'<div class="s">пока никого</div>';
- document.getElementById("n0").textContent=L.length;document.getElementById("n1").textContent=R.length}
-async function mv(u,t){const x=TD.find(y=>y.u===u);if(!x||x.t===t)return;x.t=t;draw();
- try{const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({a:t?"add":"del",u})});const j=await r.json();if(!r.ok||j.err)throw new Error(j.err||"ошибка")}
- catch(e){x.t=t?0:1;draw();alert("Не сохранилось: "+e.message)}}
-document.getElementById("tq").addEventListener("input",draw);
-document.addEventListener("click",e=>{const b=e.target.closest("[data-mv]");if(b){const x=TD.find(y=>y.u===b.dataset.mv);if(x)mv(x.u,x.t?0:1)}});
-document.addEventListener("dragstart",e=>{const r=e.target.closest(".tvr");if(r){e.dataTransfer.setData("text/plain",r.dataset.u);r.classList.add("dg")}});
-document.addEventListener("dragend",e=>{const r=e.target.closest(".tvr");if(r)r.classList.remove("dg");document.querySelectorAll(".tvl").forEach(p=>p.classList.remove("drop"))});
-document.querySelectorAll(".tvl").forEach(p=>{p.addEventListener("dragover",e=>{e.preventDefault();p.classList.add("drop")});p.addEventListener("dragleave",()=>p.classList.remove("drop"));
- p.addEventListener("drop",e=>{e.preventDefault();p.classList.remove("drop");const u=e.dataTransfer.getData("text/plain");if(u)mv(u,Number(p.dataset.side))})});
 async function post(b){const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});const j=await r.json();if(!r.ok||j.err)throw new Error(j.err||"ошибка");return j}
-async function tvOn(v){const m=document.getElementById("tvm");try{const j=await post({a:"cfg",on:v?1:0});m.textContent=j.msg||"Сохранено."}catch(e){document.getElementById("to").checked=!v;m.textContent="Не сохранилось: "+e.message}}
-document.addEventListener("change",async e=>{const c=e.target.closest("[data-act]");if(!c)return;const x=TD.find(y=>y.u===c.dataset.act);try{await post({a:"act",u:c.dataset.act,v:c.checked?1:0});if(x)x.g=c.checked?1:0}catch(er){c.checked=!c.checked;alert("Не сохранилось: "+er.message)}});
-async function actAll(v){try{await post({a:"actall",v});TD.forEach(x=>{if(x.t)x.g=v});draw()}catch(e){alert("Не сохранилось: "+e.message)}}
+function row(x){return '<div class="tvr" draggable="true" data-u="'+x.u+'"><span class="nm"><a href="/stats/u?u='+x.u+'">'+E(x.n||"без ника")+'</a>'+(x.a?' <span class="s">#'+x.a+'</span>':'')+'<br><span class="s">'+E([x.v,x.c,x.on?"в сети":ago(x.l)].filter(Boolean).join(" · "))+'</span></span><button type="button" title="'+(x.t?"Убрать из теста":"Добавить в тест")+'" data-mv="'+x.u+'">'+(x.t?"−":"+")+'</button></div>'}
+const gs=()=>[{id:0,n:"Без списка",a:-1}].concat(G);
+function draw(){const q=document.getElementById("tq").value.trim().toLowerCase();
+ const A=L.filter(x=>!x.t&&(!q||(x.n+" #"+x.a+" "+x.c+" "+x.v).toLowerCase().includes(q)));
+ document.getElementById("l0").innerHTML=A.slice(0,300).map(row).join("")||'<div class="s">никого не найдено</div>';
+ document.getElementById("n0").textContent=A.length;document.getElementById("n1").textContent=L.filter(x=>x.t).length;
+ const dst=document.getElementById("tdst"),cur=dst.value;dst.innerHTML=gs().map(g=>'<option value="'+g.id+'">в «'+E(g.n)+'»</option>').join("");dst.value=cur||String(G.length?G[0].id:0);if(!dst.value)dst.value="0";
+ document.getElementById("l1").innerHTML=gs().map(g=>{const M=L.filter(x=>x.t&&(x.g||0)===g.id);if(g.id===0&&!M.length)return"";
+  return '<div class="tg'+(open[g.id]===false?' cl':'')+'" data-g="'+g.id+'"><div class="tgh" data-tog="'+g.id+'">'+(open[g.id]===false?'▸':'▾')+' '+E(g.n)+' <span class="s">'+M.length+'</span>'+(g.id?'<span style="margin-left:auto;display:inline-flex;gap:6px"><button type="button" data-ren="'+g.id+'" title="Переименовать">✎</button><button type="button" data-gdel="'+g.id+'" title="Удалить список">×</button></span>':'')+'</div><div class="tvlist">'+(M.map(row).join("")||'<div class="s">пусто, перетащите сюда</div>')+'</div></div>'}).join("")||'<div class="s">пока никого</div>';
+ const all=document.getElementById("ta").checked,tg=document.getElementById("tgl");tg.className="tgl"+(all?" off":"");
+ tg.innerHTML=G.length?'<span class="s" style="align-self:center">Доступ спискам:</span>'+G.map(g=>'<label><input type="checkbox" data-gact="'+g.id+'"'+(g.a?" checked":"")+'> '+E(g.n)+'</label>').join(""):'<span class="s">Списков пока нет: создайте «+ Новый список» справа</span>'}
+async function mv(u,g){const x=L.find(y=>y.u===u);if(!x)return;const was={t:x.t,g:x.g};if(g<0){x.t=0;x.g=0}else{x.t=1;x.g=g}draw();
+ try{await post(g<0?{a:"del",u}:(was.t?{a:"move",u,g}:{a:"add",u,g}))}catch(e){x.t=was.t;x.g=was.g;draw();alert("Не сохранилось: "+e.message)}}
+async function gAdd(){const n=prompt("Название списка тестеров");if(!n||!n.trim())return;try{const j=await post({a:"gadd",name:n.trim()});G.push({id:j.id,n:n.trim(),a:0});draw()}catch(e){alert("Не сохранилось: "+e.message)}}
+document.getElementById("tq").addEventListener("input",draw);
+document.getElementById("to").addEventListener("change",async e=>{const m=document.getElementById("tvm");try{const j=await post({a:"cfg",on:e.target.checked?1:0});m.textContent=j.msg||"Сохранено."}catch(er){e.target.checked=!e.target.checked;m.textContent="Не сохранилось: "+er.message}});
+document.getElementById("ta").addEventListener("change",async e=>{try{await post({a:"all",v:e.target.checked?1:0});draw()}catch(er){e.target.checked=!e.target.checked;alert("Не сохранилось: "+er.message)}});
+document.addEventListener("change",async e=>{const c=e.target.closest("[data-gact]");if(!c)return;const g=G.find(y=>y.id==c.dataset.gact);try{await post({a:"gact",id:+c.dataset.gact,v:c.checked?1:0});if(g)g.a=c.checked?1:0}catch(er){c.checked=!c.checked;alert("Не сохранилось: "+er.message)}});
+document.addEventListener("click",async e=>{let b=e.target.closest("[data-mv]");if(b){const x=L.find(y=>y.u===b.dataset.mv);if(x)mv(x.u,x.t?-1:+document.getElementById("tdst").value);return}
+ b=e.target.closest("[data-ren]");if(b){e.stopPropagation();const g=G.find(y=>y.id==b.dataset.ren);const n=prompt("Новое название",g?g.n:"");if(!n||!n.trim()||!g)return;try{await post({a:"gren",id:g.id,name:n.trim()});g.n=n.trim();draw()}catch(er){alert("Не сохранилось: "+er.message)}return}
+ b=e.target.closest("[data-gdel]");if(b){e.stopPropagation();const g=G.find(y=>y.id==b.dataset.gdel);if(!g||!confirm("Удалить список «"+g.n+"»? Тестеры из него останутся без списка."))return;try{await post({a:"gdel",id:g.id});G.splice(G.indexOf(g),1);L.forEach(x=>{if(x.g===g.id)x.g=0});draw()}catch(er){alert("Не сохранилось: "+er.message)}return}
+ b=e.target.closest("[data-tog]");if(b){const id=+b.dataset.tog;open[id]=open[id]===false;draw()}});
+document.addEventListener("dragstart",e=>{const r=e.target.closest(".tvr");if(r){e.dataTransfer.setData("text/plain",r.dataset.u);r.classList.add("dg")}});
+document.addEventListener("dragend",e=>{const r=e.target.closest(".tvr");if(r)r.classList.remove("dg");document.querySelectorAll(".drop").forEach(p=>p.classList.remove("drop"))});
+document.addEventListener("dragover",e=>{const p=e.target.closest("[data-g]");if(p){e.preventDefault();document.querySelectorAll(".drop").forEach(q=>q!==p&&q.classList.remove("drop"));p.classList.add("drop")}});
+document.addEventListener("drop",e=>{const p=e.target.closest("[data-g]");if(!p)return;e.preventDefault();p.classList.remove("drop");const u=e.dataTransfer.getData("text/plain");if(u)mv(u,+p.dataset.g)});
 draw();
 </script>`, { ...c.nav, tab: "test" });
 }
@@ -1754,35 +1774,42 @@ async function handleTestPost(req, env) {
   const J2 = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
   const db = env.DB, b = await readJson(req), now = Date.now(), who = req.adm ? req.adm.login : "";
   await ensureSchema(db); await testSchema(db);
-  if (b.a === "cfg") {  // общий выключатель; версия, ссылка и sha256 - из test/test.json
+  const cfgSet = async (patch) => {
+    let prev = {}; try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); prev = r ? JSON.parse(r.j) : {}; } catch {}
+    await db.prepare(`INSERT INTO test_cfg (id, j) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET j = ?1`).bind(JSON.stringify({ ...prev, ...patch, at: now, by: who })).run();
+    testCache.at = 0;
+  };
+  if (b.a === "cfg") {  // «Доступ тестерам»
     const on = b.on ? 1 : 0;
     testCache.at = 0; const tf = await testRel(db);
     if (on && !(tf && tf.file)) return J2({ err: "В прод-репо нет test/test.json: включать нечего" }, 400);
-    let prev = {}; try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); prev = r ? JSON.parse(r.j) : {}; } catch {}
-    await db.prepare(`INSERT INTO test_cfg (id, j) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET j = ?1`).bind(JSON.stringify({ ...prev, on, at: now, by: who })).run();
-    testCache.at = 0;
-    await alog(db, req, "test_cfg", tf && tf.v ? tf.v : "", on ? "включена" : "выключена");
+    await cfgSet({ on });
+    await alog(db, req, "test_cfg", tf && tf.v ? tf.v : "", on ? "доступ включён" : "доступ выключен");
     const lv = await latestVer();
     const older = on && lv && tf && verK(tf.v, tf.build) <= verK(lv.v, lv.build);
-    return J2({ ok: 1, msg: on ? (older ? `Включено, но ${tf.v} не новее обычной ${lv.v}: тестеры её не получат.` : "Включено: получают тестеры с включённым переключателем.") : "Выключено: все тестеры получают обычную версию." });
+    return J2({ ok: 1, msg: on ? (older ? `Включено, но ${tf.v} не новее обычной ${lv.v}: тестеры её не получат.` : "Доступ включён.") : "Доступ выключен: все получают обычную версию." });
   }
-  if (b.a === "actall") {
-    await db.prepare(`UPDATE testers SET act = ?1`).bind(b.v ? 1 : 0).run();
-    await alog(db, req, "test_act", "все", b.v ? "получают" : "не получают");
-    return J2({ ok: 1 });
+  if (b.a === "all") { await cfgSet({ all: b.v ? 1 : 0 }); await alog(db, req, "test_all", "", b.v ? "всем тестерам" : "только #1 и отмеченные списки"); return J2({ ok: 1 }); }
+  if (b.a === "gadd") {
+    const name = String(b.name || "").trim().slice(0, 40);
+    if (!name) return J2({ err: "Пустое название" }, 400);
+    const r = await db.prepare(`INSERT INTO test_groups (name, act, at) VALUES (?1, 0, ?2) RETURNING id`).bind(name, now).first();
+    await alog(db, req, "test_gadd", name);
+    return J2({ ok: 1, id: r.id });
   }
+  const gid = parseInt(b.id) || 0;
+  if (b.a === "gren") { const name = String(b.name || "").trim().slice(0, 40); if (!name) return J2({ err: "Пустое название" }, 400); await db.prepare(`UPDATE test_groups SET name = ?1 WHERE id = ?2`).bind(name, gid).run(); testCache.at = 0; return J2({ ok: 1 }); }
+  if (b.a === "gdel") { await db.batch([db.prepare(`UPDATE testers SET grp = 0 WHERE grp = ?1`).bind(gid), db.prepare(`DELETE FROM test_groups WHERE id = ?1`).bind(gid)]); await alog(db, req, "test_gdel", String(gid)); return J2({ ok: 1 }); }
+  if (b.a === "gact") { await db.prepare(`UPDATE test_groups SET act = ?1 WHERE id = ?2`).bind(b.v ? 1 : 0, gid).run(); await alog(db, req, "test_gact", String(gid), b.v ? "доступ" : "без доступа"); return J2({ ok: 1 }); }
   const uid = String(b.u || "");
   if (!HEX.test(uid)) return J2({ err: "bad uid" }, 400);
-  if (b.a === "act") {
-    await db.prepare(`UPDATE testers SET act = ?1 WHERE uid = ?2`).bind(b.v ? 1 : 0, uid).run();
-    await alog(db, req, "test_act", uid, b.v ? "получает" : "не получает");
-    return J2({ ok: 1 });
-  }
+  const g = Math.max(0, parseInt(b.g) || 0);
   if (b.a === "del") {
     await db.prepare(`DELETE FROM testers WHERE uid = ?1`).bind(uid).run();
     await alog(db, req, "test_del", uid);
     return J2({ ok: 1 });
   }
+  if (b.a === "move") { await db.prepare(`UPDATE testers SET grp = ?1 WHERE uid = ?2`).bind(g, uid).run(); return J2({ ok: 1 }); }
   if (b.a !== "add") return J2({ err: "bad action" }, 400);
   const { users } = await loadUsers(db, now);
   const u = users.find(x => x.uid === uid);
@@ -1792,8 +1819,8 @@ async function handleTestPost(req, env) {
   const { idx } = await loadAcc(db, now);
   const a = accFor(u, idx);
   if (a) for (const r of (await db.prepare(`SELECT DISTINCT device FROM acc_sessions WHERE acc = ?1`).bind(a.id).all()).results || []) if (r.device && HEX.test(r.device)) devs.add(r.device);
-  await db.prepare(`INSERT INTO testers (uid, acc, devs, added, by) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(uid) DO UPDATE SET acc = ?2, devs = ?3`)
-    .bind(uid, a ? a.id : null, JSON.stringify([...devs]), now, who).run();
+  await db.prepare(`INSERT INTO testers (uid, acc, devs, added, by, grp) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(uid) DO UPDATE SET acc = ?2, devs = ?3, grp = ?6`)
+    .bind(uid, a ? a.id : null, JSON.stringify([...devs]), now, who, g).run();
   await alog(db, req, "test_add", uid, a && a.num ? "#" + a.num : "");
   return J2({ ok: 1 });
 }
@@ -3427,7 +3454,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 test-act";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 test-groups";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
