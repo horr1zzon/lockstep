@@ -653,6 +653,59 @@ static void sha256Hex(const std::string& s, char* out) {
     BCryptCloseAlgorithmProvider(alg, 0);
 }
 // код -> хеш рейда (только последние две группы: первая - версия игры, у всех одинакова)
+// Рейд переживает перезапуск программы (обновление посреди рейда, 12.12): текущий рейд пишем в config.ini [raid],
+// после запуска продолжаем его, если игра та же (время запуска процесса игры совпало) и запись свежая (до 10 мин).
+// Время - GetTickCount64: общее для всех программ до перезагрузки Windows.
+static char g_raidLastHash[65] = "";   // последний рейд (код мог пропасть с экрана: карта, инвентарь)
+static ULONGLONG g_raidLastStart = 0;
+static ULONGLONG g_gamePct = 0;        // когда запущен процесс игры (FILETIME), 0 - не знаем
+static ULONGLONG gameProcTime(HWND gw) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(gw, &pid);
+    HANDLE hp = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
+    if (!hp) return 0;
+    FILETIME c, e, k, u;
+    ULONGLONG t = GetProcessTimes(hp, &c, &e, &k, &u) ? (((ULONGLONG)c.dwHighDateTime << 32) | c.dwLowDateTime) : 0;
+    CloseHandle(hp);
+    return t;
+}
+static void raidIniW(const wchar_t* k, ULONGLONG v) { wchar_t b[32]; swprintf(b, 32, L"%llu", v); WritePrivateProfileStringW(L"raid", k, b, g_cfgPath); }
+static ULONGLONG raidIniR(const wchar_t* k) { wchar_t b[32]; GetPrivateProfileStringW(L"raid", k, L"0", b, 32, g_cfgPath); return wcstoull(b, nullptr, 10); }
+static void raidSave(bool full) {
+    if (!g_gamePct || !g_raidLastHash[0]) return;
+    if (full) {
+        wchar_t hw[65]; for (int i = 0; i < 65; ++i) hw[i] = (wchar_t)(unsigned char)g_raidLastHash[i];
+        WritePrivateProfileStringW(L"raid", L"h", hw, g_cfgPath);
+        wchar_t c[32]; accLock(); wcscpy(c, g_raidCode); accUnlock();
+        WritePrivateProfileStringW(L"raid", L"c", c, g_cfgPath);
+        raidIniW(L"st", g_raidLastStart);
+        raidIniW(L"pct", g_gamePct);
+    }
+    raidIniW(L"seen", GetTickCount64());
+}
+static void raidForget() { WritePrivateProfileStringW(L"raid", nullptr, nullptr, g_cfgPath); g_raidLastHash[0] = 0; g_raidLastStart = 0; }
+static void raidRestore(HWND gw) {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    g_gamePct = gameProcTime(gw);
+    wchar_t hw[80] = L"", c[32] = L"";
+    GetPrivateProfileStringW(L"raid", L"h", L"", hw, 80, g_cfgPath);
+    GetPrivateProfileStringW(L"raid", L"c", L"", c, 32, g_cfgPath);
+    ULONGLONG st = raidIniR(L"st"), seen = raidIniR(L"seen"), pct = raidIniR(L"pct"), now = GetTickCount64();
+    bool ok = wcslen(hw) == 64 && pct && pct == g_gamePct && st && st <= now && seen <= now && now - seen < 10 * 60000ULL && now - st < 3 * 3600000ULL;
+    if (!ok) { if (hw[0]) raidForget(); return; }
+    for (int i = 0; i < 65; ++i) g_raidLastHash[i] = (char)hw[i];
+    g_raidLastStart = st;
+    accLock();
+    strcpy(g_raidHash, g_raidLastHash);
+    wcsncpy(g_raidCode, c, 31); g_raidCode[31] = 0;
+    accUnlock();
+    g_raidStartAt = st;
+    g_raidSeenAt = now;  // две минуты на то, чтобы снова прочитать код с экрана
+    logLine(L"рейд: продолжаю после перезапуска программы (%ls, %llu мин)", c, (now - st) / 60000);
+    if (g_accEvt) SetEvent(g_accEvt);
+}
 static void setRaidCode(const std::wstring& code, bool manual) {
     std::wstring c = code;
     for (auto& ch : c) ch = (wchar_t)towlower(ch);
@@ -672,12 +725,14 @@ static void setRaidCode(const std::wstring& code, bool manual) {
     strcpy(g_raidHash, h);
     accUnlock();
     g_raidSeenAt = GetTickCount64();
+    static ULONGLONG savedAt = 0;  // раз в 30 с отметить, что рейд ещё идёт (для продолжения после перезапуска)
+    if (!changed && !manual && g_raidSeenAt - savedAt > 30000) { savedAt = g_raidSeenAt; raidSave(false); }
     InterlockedExchange(&g_raidManual, manual ? 1 : 0);
     // тот же код, что был до того, как он пропал с экрана (карта, инвентарь): рейд тот же - время в нём не сбрасываем
-    static char lastHash[65] = ""; static ULONGLONG lastStart = 0;
-    bool resumed = changed && !manual && lastHash[0] && !strcmp(lastHash, h) && GetTickCount64() - lastStart < 3 * 3600000ULL;
-    if (changed && !resumed) { strcpy(lastHash, h); lastStart = GetTickCount64(); }
-    if (resumed) { g_raidStartAt = lastStart; logLine(L"рейд: код снова виден, тот же рейд"); if (g_accEvt) SetEvent(g_accEvt); }
+    bool resumed = changed && !manual && g_raidLastHash[0] && !strcmp(g_raidLastHash, h) && GetTickCount64() - g_raidLastStart < 3 * 3600000ULL;
+    if (changed && !resumed) { strcpy(g_raidLastHash, h); g_raidLastStart = GetTickCount64(); }
+    if (resumed) { g_raidStartAt = g_raidLastStart; logLine(L"рейд: код снова виден, тот же рейд"); if (g_accEvt) SetEvent(g_accEvt); }
+    if (changed && !manual) raidSave(true);
     if (changed && !resumed) {
         g_raidStartAt = GetTickCount64();
         g_compassMiss = 0;  // новый код - новый рейд
@@ -1502,8 +1557,10 @@ static DWORD WINAPI raidThread(LPVOID) {
         HWND gw = findGameWindow();
         InterlockedExchange(&g_gameOn, gw ? 1 : 0);
         ULONGLONG now = GetTickCount64();
+        if (gw) { raidRestore(gw); if (!g_gamePct) g_gamePct = gameProcTime(gw); }  // один раз после запуска: продолжить рейд, если программу перезапустили посреди него
+        else g_gamePct = 0;
         if (!gw) {
-            if (g_raidHash[0] && now - g_raidSeenAt > 60000) clearRaid();  // игра закрыта
+            if (g_raidHash[0] && now - g_raidSeenAt > 60000) { clearRaid(); raidForget(); }  // игра закрыта
             g_compassEver = false;
             g_compassMiss = 0;
             lastCompass = 0;
