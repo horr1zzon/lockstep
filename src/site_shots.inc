@@ -122,6 +122,9 @@ static void shotLang(int lang) {
         shotOv(n, 13.5);
     };
     cdShot(L"ov_countdown", 7.6); cdShot(L"ov_countdown_warn", 3.4); cdShot(L"ov_countdown_idle", -1);
+    cfg.compact = true; layout();  // компактный вид с отсчётом (12.12)
+    cdShot(L"ov_countdown_compact", 7.6); cdShot(L"ov_countdown_compact_warn", 3.4); cdShot(L"ov_countdown_compact_idle", -1);
+    cfg.compact = false; layout();
     g_cdShow = false;
     if (g_gw) { DestroyWindow(g_gw); g_gw = nullptr; }
     SetCursorPos(2500, 1550);

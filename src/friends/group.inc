@@ -272,6 +272,7 @@ static void dmJoinCall(const std::string& body);
 static void dmOpen(const std::wstring& id, const std::wstring& nick);
 static bool dmToastIf(const std::wstring& t);
 static void dmRestoreText(const std::wstring& peer, const std::wstring& t);  // kind: 1 ошибка, 2 нужно подтвердить выход, 3 успех с текстом
+static ULONGLONG g_gShownAt = 0;  // когда открыто окно группы (защита от клика «Принять», дошедшего до «Готов»)
 static bool g_gOpenOnJoin = false;   // после «Создать»/«Принять» - открыть окно группы, когда сервер подтвердит
 static void gNotifSync() {  // число на кнопке друзей у таймера: заявки + непрочитанное в группе
     LONG n; accLock(); n = (LONG)g_frIn.size(); accUnlock();
@@ -1253,6 +1254,7 @@ static void gAct(const GHit& h) {
         break;
     case GA_INVROW: return;
     case GA_READY: {
+        if (GetTickCount64() - g_gShownAt < 1000) return;  // окно только что открылось под курсором - это не нажатие «Готов» (12.12)
         bool myRd = false;
         accLock(); for (auto& m : g_grp.mem) if (m.me) myRd = m.rd != 0; accUnlock();
         grpCall(std::string("{\"a\":\"ready\",\"v\":") + (myRd && !g_grp.ready ? "0" : "1") + "}");
@@ -1360,6 +1362,7 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(w, msg, wp, lp);
 }
 void grpShow() {
+    g_gShownAt = GetTickCount64();
     if (g_gw) {
         ShowWindow(g_gw, SW_SHOWNORMAL);
         SetForegroundWindow(g_gw);
@@ -1569,7 +1572,7 @@ static bool cdFollowLeader() {
     logLine(L"группа: лидер переключил экран - %ls (%ls, опоздание %.0f мс)", v ? L"отсчёт" : L"таймер", ch ? L"меняю" : L"уже так", clockNow() * 1000.0 - va);
     return ch;
 }
-static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
+static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT, bool compact) {
     const Pal& P = pal();
     // оформление: раздел «Обратный отсчёт» во «Внешнем виде»; не настроенное - как у таймера
     auto fontOf = [](int e) { int t = elTwin(e); return lookIsDefault(e) && t >= 0 && t < E_TEXT_COUNT ? oFont[t] : oFont[e]; };
@@ -1612,6 +1615,30 @@ static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
     REAL dw = 0;
     for (wchar_t* p = ds; *p; ++p) dw += *p == L':' ? textW(g, L":", fDig) : cell;
     REAL tenW = textW(g, ts, fTen), gap = X(3);
+    REAL fr = running ? (REAL)(left / (sec * 1000.0)) : done ? 0 : 1;
+    if (compact) {  // компактный вид (12.12, раньше в нём отсчёта не было - у участников «с таймера на таймер»): цифры слева, справа кольцо
+        REAL xc = max(X(12), (W - X(54) - (dw + gap + tenW)) / 2), bl = X(42);
+        for (wchar_t* p = ds; *p; ++p) {
+            wchar_t ch[2] = {*p, 0};
+            REAL cl2 = *p == L':' ? textW(g, L":", fDig) : cell;
+            drawTextBaseline(g, ch, fDig, dc, xc + (cl2 - textW(g, ch, fDig)) / 2, bl);
+            xc += cl2;
+        }
+        Color cTen = lookColor(E_CD_TENTHS);
+        drawTextBaseline(g, ts, fTen, withA(cTen, (BYTE)(cTen.GetA() * (running ? 1.0f : 0.47f))), xc + X(2), bl);
+        REAL rr = X(15), cx = W - X(27), cy = H / 2.0f, pw = X(3);
+        Pen tp(lookColor(E_CD_TRACK), pw);
+        g.DrawEllipse(&tp, cx - rr, cy - rr, rr * 2, rr * 2);
+        Pen fp(done ? cGo : running && show <= 5 ? cWarn : lookColor(E_CD_BAR), pw);
+        fp.SetStartCap(LineCapRound);
+        fp.SetEndCap(LineCapRound);
+        if (fr > 0.003f) g.DrawArc(&fp, cx - rr, cy - rr, rr * 2, rr * 2, -90.0f, (REAL)(360.0 * fr));
+        Font df(g_ffSemi, X(10), g_semiStyle, UnitPixel);
+        const wchar_t* mid = waiting ? L"..." : done ? L"GO" : L"";
+        if (mid[0]) drawTextIn(g, mid, &df, done ? cGo : lookColor(E_CD_TENTHS), RectF(cx - rr, cy - rr, rr * 2, rr * 2), 1);
+        if (waiting || running || done || g_cdFadeT0) g_animActive = true;
+        return;
+    }
     REAL x0 = (W - (dw + gap + tenW)) / 2, baseline = X(80) + hy, x = x0;
     for (wchar_t* p = ds; *p; ++p) {
         wchar_t ch[2] = {*p, 0};
@@ -1625,7 +1652,6 @@ static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT) {
     // полоса: сколько осталось
     RectF track(X(20), X(88) + hy, W - X(40), X(4));
     fillRound(g, lookColor(E_CD_TRACK), track, track.Height / 2);
-    REAL fr = running ? (REAL)(left / (sec * 1000.0)) : done ? 0 : 1;
     if (fr > 0.003f) fillRound(g, done ? cGo : running && show <= 5 ? cWarn : lookColor(E_CD_BAR), RectF(track.X, track.Y, track.Width * fr, track.Height), track.Height / 2);
     // нижняя строка: кто ведет и что нажать
     wchar_t st[160];

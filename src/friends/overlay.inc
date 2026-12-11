@@ -178,10 +178,24 @@ static void panelUndock() {
 static int g_pnDockRestore = 0;  // куда были прикреплены до скрытия таймера
 static bool g_pnHideHave = false;  // место панели без таймера (запоминается при показе таймера, только в памяти)
 static POINT g_pnHidePos = {};
+// место без таймера хранится и в config.ini [friends] hx/hy: после перезапуска или обновления друзья уезжают туда же (12.12)
+static void panelHidePosSet(int x, int y) {
+    g_pnHidePos = {x, y};
+    g_pnHideHave = true;
+    wchar_t b[16];
+    swprintf(b, 16, L"%d", x); WritePrivateProfileStringW(L"friends", L"hx", b, g_cfgPath);
+    swprintf(b, 16, L"%d", y); WritePrivateProfileStringW(L"friends", L"hy", b, g_cfgPath);
+}
+static void panelHidePosLoad() {
+    if (g_pnHideHave) return;
+    int x = (int)GetPrivateProfileIntW(L"friends", L"hx", INT_MIN, g_cfgPath), y = (int)GetPrivateProfileIntW(L"friends", L"hy", INT_MIN, g_cfgPath);
+    if (x != INT_MIN && y != INT_MIN) { g_pnHidePos = {x, y}; g_pnHideHave = true; }
+}
 static void panelTimerHidden(bool hidden) {
     if (!g_frStrip) return;
     if (hidden) {
         if (!g_pnDock) { g_pnDockRestore = 0; return; }
+        panelHidePosLoad();
         RECT from;
         GetWindowRect(g_frStrip, &from);
         g_pnDockRestore = g_pnDock;
@@ -208,8 +222,7 @@ static void panelTimerHidden(bool hidden) {
         g_pnAnim.on = false;
         RECT cur;
         GetWindowRect(g_frStrip, &cur);
-        g_pnHidePos = {cur.left, cur.top};  // запоминаем, где стояли без таймера
-        g_pnHideHave = true;
+        panelHidePosSet(cur.left, cur.top);  // запоминаем, где стояли без таймера
         g_pnDock = side;
         panelCfgSaveDock();
         panelStartAnim(1, cur, panelDockRect(side), 520);
@@ -1212,6 +1225,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             panelStartAnim(3, r, to, 320);
         }
         g_pnDragFromDock = false;
+        if (!side && g_pnDockRestore) panelHidePosSet(r.left, r.top);  // таймер скрыт - это место без таймера, запомнить сразу
         panelCfgSave();
         return 0;
     }

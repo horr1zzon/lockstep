@@ -327,7 +327,7 @@ static bool g_cdInFrame = false;        // рисуется кадр для пе
 static ULONGLONG g_cdFadeT0 = 0;        // переход таймер <-> отсчёт: начало
 static bool g_cdFadeTo = false;
 static REAL g_cdFadeK = 1;              // множитель прозрачности оверлея во время перехода
-static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT);
+static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT, bool compact = false);
 static void cdToggleView();
 static void cdStartStop();
 static bool cdFollowLeader();  // шестеренка и кнопка списка друзей на оверлее
