@@ -438,6 +438,7 @@ static void siteShots() {
     }
     char c[32]; snprintf(c, 32, "\"cols\":%d}", cols); meta += c;
     { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\ov_meta.json", g_shotDir); FILE* f = _wfopen(p, L"wb"); fwrite(meta.data(), 1, meta.size(), f); fclose(f); }
+    if (wcsstr(GetCommandLineW(), L"--snow")) cfg.theme = 1;  // новогодняя тема для снимков
     if (wcsstr(GetCommandLineW(), L"--upd-only")) { shotUpd(); return; }
     if (wcsstr(GetCommandLineW(), L"--nt-only")) { shotNt(); return; }
     if (wcsstr(GetCommandLineW(), L"--set-only")) { shotSet(); return; }

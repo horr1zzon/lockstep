@@ -912,6 +912,7 @@ static REAL textW(Graphics& g, const wchar_t* s, Font* f) {
 // Текст в прямоугольнике: h - 0 слева, 1 по центру, 2 справа; по вертикали - по центру
 
 #include "ui/style.inc"
+#include "ui/winter.inc"
 #include "ui/look.inc"
 #include "ui/overlay_timer.inc"
 #include "ui/nsound.inc"

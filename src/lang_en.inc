@@ -1008,6 +1008,7 @@
 {L"Туман снизу", L"Fog below"},
 {L"Пятно в центре", L"Center glow"},
 {L"Оформление окон программы: фон, стекло и акцент. Оверлеи в игре не меняются.", L"Look of the program windows: background, glass and accent. In-game overlays do not change."},
+{L"Новогодняя", L"New Year"},
 {L"Новая награда", L"New award"},
 {L"Послушать", L"Listen"},
 {L"выкл", L"off"},

@@ -152,6 +152,7 @@ static void uiCard(UI& u, const RectF& r, const wchar_t* title, int helpId, cons
     const Pal& P = spal();
     if (u.mode == UI_PAINT) {
         if (P.dark) glassPane(*u.g, r, SF(14)); else glassCard(*u.g, P, r, SF(14));
+        if (g_wxCardN++ == 0) wxDrift(*u.g, RectF(r.X + SF(6), r.Y, r.Width - SF(12), SF(10)), 17);  // новогодняя тема: снег на первой карточке
         if (title) drawTextIn(*u.g, title, sCap, P.muted, RectF(r.X + SF(16), r.Y + SF(14), r.Width - SF(32), SF(16)));
     }
     if (helpId && title) uiHelp(u, helpId, r.X + SF(16) + textW(*u.g, title, sCap) + SF(7), r.Y + SF(22), help);

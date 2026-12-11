@@ -790,6 +790,7 @@ static void frLayout(Graphics* g) {
         bool hot = frIsHot(FA_ADD);
         // плоская кнопка: обычная - как поле, при наведении чуть светлее; режим добавления - залита акцентом
         premiumBtn(*g, P, addB, FS(12), g_frAddMode ? 1 : 0, hot ? 1.0f : 0.0f);
+        wxDrift(*g, addB, 29);
         Color ic = hot || g_frAddMode ? CARBON_TEXT : withA(CARBON_TEXT, 215);
         REAL cx = addB.X + addB.Width / 2, cy = addB.Y + addB.Height / 2;
         person(cx - FS(2.5f), cy + FS(0.5f), FS(16), ic, FS(1.6f));
@@ -1103,6 +1104,7 @@ static void frLayout(Graphics* g) {
         std::wstring t = grpIn ? T(L"Открыть группу") : T(L"Создать группу");
         if (grpIn && g_grpUnread) t += L"  ·  " + std::to_wstring(g_grpUnread);
         bar(RectF(0, y, W0, FS(46)), FA_GROUP, 7, t, grpIn ? 0xE716 : 0xE8FA);
+        if (g) wxDrift(*g, RectF(FS(8), y, W0 - FS(16), FS(10)), 23);  // новогодняя тема: снег на нижней полосе
     }
     // полоса прокрутки
     REAL viewH = listBot - listTop;
@@ -1852,7 +1854,9 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Graphics g(mdc);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            wxBegin(w, FS(1));
             frLayout(&g);
+            wxEnd(g, rc.right, rc.bottom);
         }
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
         SelectObject(mdc, old);
@@ -1874,6 +1878,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_TIMER:
         if (wp == 7) { KillTimer(w, 7); adSearchNow(); return 0; }
+        if (wp == WX_TIMER) { wxTick(w); return 0; }
         frRepaint();  // статусы, сообщения
         return 0;
     case WM_MOUSEMOVE: {

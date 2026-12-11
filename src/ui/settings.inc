@@ -233,6 +233,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     if (u.mode == UI_PAINT) {
         if (P.dark) glassPane(g, RectF(sx, SF(10), sw, (REAL)ch - SF(20)), SF(14));
         else glassCard(g, P, RectF(sx, SF(10), sw, (REAL)ch - SF(20)), SF(14), 200);
+        wxDrift(g, RectF(sx + SF(4), SF(10), sw - SF(8), SF(10)), 11);
         drawMark(g, ix + SF(2), SF(22), SF(40));
         drawTextFit(g, L"LOCKSTEP", sBrand, P.text, RectF(ix + SF(50), SF(21), iw - SF(52), SF(22)), 0);
         drawTextFit(g, sub, sByline, P.muted, RectF(ix + SF(50), SF(43), iw - SF(74), SF(20)), 0);
@@ -1145,7 +1146,9 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g.SetPixelOffsetMode(PixelOffsetModeHalf);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
             UI u = {&g, UI_PAINT, {-1, -1}, W_NONE};
+            wxBegin(w, SF(1));
             settingsUI(u, rc.right, rc.bottom);
+            wxEnd(g, rc.right, rc.bottom);
         }
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
         SelectObject(mdc, old);
@@ -1162,6 +1165,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_NCACTIVATE:
         return DefWindowProcW(w, msg, wp, -1);  // не перерисовывать системную шапку
     case WM_TIMER:
+        if (wp == WX_TIMER) { wxTick(w); return 0; }
         if (wp == 2) {  // демо звука
             ++g_demoStep;
             if (g_demoStep < 3) playTick(false);

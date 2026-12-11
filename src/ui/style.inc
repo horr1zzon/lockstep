@@ -13,9 +13,10 @@ static void bringFront(HWND w) {
 // Цвета и места сияний - в AUR (подобраны в превью «Цвета окна настроек»). Кэш на 4 размера окна.
 struct AuroraCfg { BYTE base[3], c1[3], c2[3]; float x1, y1, rx1, ry1, x2, y2, rx2, ry2; };
 // Темы окон (12.12): фон с двумя сияниями, стекло, акцент и подписи. cfg.theme - номер темы, 0 - основная (палитра пользователя).
-struct ThemeDef { const wchar_t* name; AuroraCfg a; BYTE gf, ge1, ge2; BYTE acc[3], mu[3]; };
+struct ThemeDef { const wchar_t* name; AuroraCfg a; BYTE gf, ge1, ge2; BYTE acc[3], mu[3]; bool snow; };
 static const ThemeDef THEMES[] = {
-    {L"Основная", {{16, 17, 19}, {9, 11, 22}, {14, 17, 26}, 0.72f, 0.08f, 600, 420, 0.08f, 0.95f, 235, 1200}, 10, 33, 11, {114, 114, 116}, {95, 100, 109}},
+    {L"Основная", {{16, 17, 19}, {9, 11, 22}, {14, 17, 26}, 0.72f, 0.08f, 600, 420, 0.08f, 0.95f, 235, 1200}, 10, 33, 11, {114, 114, 116}, {95, 100, 109}, false},
+    {L"Новогодняя", {{16, 17, 19}, {9, 11, 22}, {14, 17, 26}, 0.72f, 0.08f, 600, 420, 0.08f, 0.95f, 235, 1200}, 10, 33, 11, {114, 114, 116}, {95, 100, 109}, true},  // основная + снег
     {L"Графит-ночь", {{17, 18, 20}, {28, 31, 40}, {10, 11, 14}, 0.72f, 0.08f, 700, 480, 0.08f, 0.95f, 420, 900}, 10, 33, 11, {114, 114, 116}, {95, 100, 109}},
     {L"Сталь", {{15, 16, 18}, {34, 38, 46}, {21, 23, 28}, 0.85f, 0.00f, 760, 520, 0.00f, 1.00f, 520, 520}, 10, 33, 11, {138, 141, 148}, {102, 106, 114}},
     {L"Холодный уголь", {{13, 15, 19}, {22, 32, 58}, {10, 12, 18}, 0.72f, 0.08f, 640, 460, 0.08f, 0.95f, 235, 1200}, 10, 33, 11, {111, 118, 132}, {91, 96, 107}},
@@ -51,6 +52,7 @@ static const Pal& palWin() {  // палитра окон: PAL_WIN с акцен�
     }
     return p[thIdx()];
 }  // стекло: белая дымка и рамка (0..255)
+static void wxBg(Graphics& g, int w, int h);
 struct AurCache { Bitmap* bmp; int w, h; ULONGLONG used; int th; };
 static AurCache g_aur[4] = {};
 static void drawAuroraBg(Graphics& g, int w, int h) {
@@ -85,6 +87,7 @@ static void drawAuroraBg(Graphics& g, int w, int h) {
     }
     e->used = GetTickCount64();
     g.DrawImage(e->bmp, 0, 0, w, h);
+    wxBg(g, w, h);  // новогодняя тема: падающий снег (только в окне, которое сейчас рисуется с wxBegin)
 }
 // прозрачная стеклянная панель: белая дымка 5% и светлая рамка, ярче сверху
 static void glassPane(Graphics& g, const RectF& r, REAL rad, BYTE fillA = GLASS_FILL, bool hot = false) {
