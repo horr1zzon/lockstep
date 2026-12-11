@@ -276,7 +276,7 @@ tr.off td{color:var(--dim)}tr.lnk{cursor:pointer}tr.lnk:hover td{background:rgba
 td.ck,th.ck{width:30px;padding-right:0}input[type=checkbox],input[type=radio]{accent-color:var(--acc);width:15px;height:15px;cursor:pointer}
 .st{display:inline-flex;align-items:center;gap:7px}
 .tag,.chip{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;background:var(--chip);border:1px solid #333C4B;color:#c3cad8;font-weight:500;white-space:nowrap}
-.chip.vl{color:#FFC94D;border-color:#6b5520;background:rgba(255,176,32,.10)}.chip.vp{color:#7DBBFF;border-color:#24466e;background:rgba(77,163,255,.10)}
+.chip.vt{color:#ffb3b3;border-color:#7a2a2a;background:rgba(255,77,77,.22)}.chip.vl{color:#FFC94D;border-color:#6b5520;background:rgba(255,176,32,.10)}.chip.vp{color:#7DBBFF;border-color:#24466e;background:rgba(77,163,255,.10)}
 .chip.raid{color:var(--go);border-color:#1f5a3c}.chip.ban,.tag.ban{color:#ff8a8a;border-color:#5a2626;background:rgba(255,93,93,.08)}.chip.on{color:var(--go);border-color:#1f5a3c}
 .tag.install{color:#7be3a3;border-color:#1f5a3c}.tag.uninstall{color:#ff9aa2;border-color:#5a2626}.tag.update{color:#8fc0ff;border-color:#24466e}
 .tag.profile{color:#cdb4ff;border-color:#45366b}.tag.stop{color:#9aa4b8}.tag.start{color:#c9d3e3}
@@ -935,7 +935,7 @@ const accOnline = (a, now) => a && now - (a.seen || 0) < A_ONLINE_MS;
 const RAID_CAP = 45 * 60000;  // рейд без отметки конца (программу закрыли в рейде) считаем не дольше 45 минут
 async function loadAcc(db, now) {
   await ensureAcc(db);
-  const rows = (await db.prepare(`SELECT a.id, a.num, a.nick, a.created, a.seen, a.game, a.loc, a.raid, a.raid_at, a.device, a.uid, a.ver, a.raids, a.raid_min,
+  const rows = (await db.prepare(`SELECT a.id, a.num, a.nick, a.created, a.seen, a.game, a.loc, a.raid, a.raid_at, a.device, a.uid, a.ver, a.bld, a.raids, a.raid_min,
       a.down, a.hp, a.avatar, a.idle,
       (SELECT COUNT(*) FROM acc_friends f WHERE (f.a = a.id OR f.b = a.id) AND f.status = 1) fr,
       (SELECT COUNT(*) FROM acc_raids r WHERE r.acc = a.id AND r.start >= ?1) r7,
@@ -965,11 +965,15 @@ function accFor(u, idx) {
   return best;
 }
 // последняя версия - золотым, предыдущая - синим, остальные без подсветки
-function verRank(users) {
-  const vs = [...new Set(users.filter(u => u.active && !u.sandbox && u.version).map(u => u.version))].sort((a, b) => verNum(b) - verNum(a));
-  return { L: vs[0] || "", P: vs[1] || "" };
+// последняя опубликованная версия - золотым, предыдущая - синим; тестовые (новее опубликованной) - красным с номером сборки
+function verRank(users, lv) {
+  const pk = lv && lv.v ? verK(lv.v, lv.build) : 0;
+  const pub = u => !pk || verK(u.version, (u.acc && u.acc.bld) || 0) <= pk;
+  const vs = [...new Set(users.filter(u => u.active && !u.sandbox && u.version && pub(u)).map(u => u.version))].sort((a, b) => verNum(b) - verNum(a));
+  return { L: vs[0] || "", P: vs[1] || "", pk };
 }
-const vchip = (v, R) => !v ? "-" : v === R.L ? `<span class="chip vl">${esc(v)}</span>` : v === R.P ? `<span class="chip vp">${esc(v)}</span>` : esc(v);
+const vchip = (v, R, b) => !v ? "-" : R.pk && verK(v, b || 0) > R.pk ? `<span class="chip vt" title="тестовая сборка">${esc(v)}${b ? "." + (b | 0) : ""}</span>`
+  : v === R.L ? `<span class="chip vl">${esc(v)}</span>` : v === R.P ? `<span class="chip vp">${esc(v)}</span>` : esc(v);
 function ustat(u, a, now) {
   if (u.banFull) return { c: "ban", t: "заблокирован", v: 0 };
   if (accOnline(a, now) && a.game) {
@@ -1009,7 +1013,7 @@ function usersTable(list, ctx, opt = {}) {
     const a = u.acc;
     return `<tr class="lnk ${u.active ? "" : "off"}" data-u data-uid="${u.uid}" data-f="${flags(u)}" data-ver="${esc(u.version || "")}" data-cc="${esc(u.country || "")}" data-first="${u.first || 0}" data-last="${u.last || 0}" data-s="${esc(((u.nick || "") + " " + (a ? a.nick + " " + a.lk.map(l => l.name).join(" ") : "") + " " + (u.name || "") + " " + (u.country || "") + " " + (u.version || "") + " " + (HW ? (u.gpu || "") + " " + (u.cpu || "") : "") + " " + (PII ? (u.ip || "") + " " + (u.city || "") + " " + (u.org || "") + " " + u.uid : "")).toLowerCase())}">
 <td class="ck"><input type="checkbox" class="uck" value="${u.uid}"></td><td class="nk">${lnkU(u.uid, k, esc(u.nick || (a && a.nick) || "-"))}${userTags2(u)}</td><td data-v="${u.st.v}">${schip(u.st)}</td>
-<td data-l="Версия" data-v="${verNum(u.version)}">${vchip(u.version, R)}</td><td data-l="Страна">${esc(u.country || "-")}${PII && u.city && !opt.short ? ' <span class="s">' + esc(u.city) + "</span>" : ""}</td>
+<td data-l="Версия" data-v="${verNum(u.version)}">${vchip(u.version, R, a && a.bld)}</td><td data-l="Страна">${esc(u.country || "-")}${PII && u.city && !opt.short ? ' <span class="s">' + esc(u.city) + "</span>" : ""}</td>
 <td data-l="Друзья" data-v="${a ? a.fr : -1}">${a ? a.fr : "-"}</td><td data-l="Рейдов 7 дн" data-v="${a ? a.r7 : -1}">${a ? a.r7 : "-"}</td><td data-l="Экран">${HW ? esc(u.res || "-") : "-"}</td>
 ${opt.short ? "" : `<td data-l="Впервые" data-v="${u.first || 0}">${fmt(u.first)}</td>`}<td data-l="Был" data-v="${u.last || 0}" title="${fmt(u.last)}">${u.st.v >= 4 ? "сейчас" : ago(u.last, now)}</td>
 ${opt.short ? "" : `<td data-l="Уст./запусков" data-v="${u.starts || 0}">${u.installs.length} / ${u.starts}</td>`}</tr>`;
@@ -1035,7 +1039,7 @@ async function adminCtx(req, env) {
   for (const u of users) { u.acc = accFor(u, idx); u.st = ustat(u, u.acc, now); }
   await alog(db, req, "view", url.pathname, viewDetail(url), 60000);
   const nc = await navCounts(db);
-  return { url, key, k: encodeURIComponent(key), db, now, rows, users, bans, accs, idx, R: verRank(users), adm, nav: { adm, unread: nc.n, bans: nc.b } };
+  return { url, key, k: encodeURIComponent(key), db, now, rows, users, bans, accs, idx, R: verRank(users, await latestVer().catch(() => null)), adm, nav: { adm, unread: nc.n, bans: nc.b } };
 }
 const svgLines = (days, series, h = 200) => {
   const W = 1000, max = Math.max(1, ...series.flatMap(s => s.d)), n = days.length, px = i => n < 2 ? W / 2 : 30 + (W - 40) * i / (n - 1), py = v => 10 + (h - 34) * (1 - v / max);
@@ -1180,7 +1184,7 @@ async function handleUser(req, env) {
   u.banned = u.bans.length > 0;
   u.banFull = u.bans.some(b => b.full);
   const live = groupUsers(allRows.filter(r => !r.uninstalled_at), now, dm);
-  const R = verRank(live);
+  const R = verRank(live, await latestVer().catch(() => null));
   const ids = rows.map(r => r.id), devs = [...new Set(rows.map(r => r.device).filter(Boolean))];
   const ph = (arr, s) => arr.map((_, i) => "?" + (i + s)).join(",") || "NULL";
   const accs = (await db.prepare(`SELECT * FROM acc WHERE device IN (${ph(devs, 1)}) OR uid IN (${ph(ids, devs.length + 1)}) OR id IN (SELECT acc FROM acc_sessions WHERE device IN (${ph(devs, 1)})) ORDER BY seen DESC`).bind(...devs, ...ids).all()).results || [];
@@ -1231,7 +1235,7 @@ async function handleUser(req, env) {
   const kv = `<div class="p"><h3>Данные</h3><div class="kv">
 <span>Аккаунт</span><span>${a ? `${a.num ? "#" + a.num + " · " : ""}создан ${fmtD(a.created)}${!PII ? "" : ` <span class="s" title="ID аккаунта" style="cursor:pointer" onclick="navigator.clipboard.writeText('${a.id}');toast('ID аккаунта скопирован')">${a.id.slice(0, 4)}…${a.id.slice(-4)} ⧉</span>`}${accs.length > 1 ? ` <span class="s">(аккаунтов на ПК: ${accs.length})</span>` : ""}` : '<span class="s">нет аккаунта</span>'}</span>
 ${PII ? `<span>ID ПК</span><span class="s" style="cursor:pointer" title="Нажми, чтобы скопировать" onclick="navigator.clipboard.writeText('${u.uid}');toast('ID ПК скопирован')">${u.uid.slice(0, 4)}…${u.uid.slice(-4)} ⧉</span>` : ""}
-<span>Версия</span><span>${vchip(u.version, R)}</span>
+<span>Версия</span><span>${vchip(u.version, R, u.acc && u.acc.bld)}</span>
 <span>Страна / язык</span><span>${esc([u.country, PII ? u.city : ""].filter(Boolean).join(", ") || "-")} · ${lang}</span>
 ${a && PII ? `<span>Steam</span><span>${lnk(L("steam"))}</span><span>Discord</span><span>${lnk(L("discord"))}</span>${links.filter(l => !["steam", "discord"].includes(l.p)).map(l => `<span>${esc(A_NAMES[l.p] || l.p)}</span><span>${lnk(l)}</span>`).join("")}` : ""}
 ${HW ? (u.mons ? `<span>${u.mons.split("|").length > 1 ? "Мониторы" : "Монитор"}</span><span>${monsHtml(u.mons)}</span>` : `<span>Экран</span><span>${esc(u.res || "-")}${u.hz ? ", " + u.hz + " Гц" : ""}${u.mon > 1 ? ", мониторов: " + u.mon : ""}</span>`) : ""}
@@ -1906,7 +1910,7 @@ async function handleAccAdmin(req, env, url) {
     return `<tr class="lnk" data-u ${u ? `data-uid="${u.uid}"` : ""} data-f="" data-s="${esc((a.nick + " " + a.lk.map(l => l.name).join(" ") + " " + (a.num || "")).toLowerCase())}">
 <td class="nk">${a.num ? `<span class="s">#${a.num}</span> ` : ""}${u ? lnkU(u.uid, k, esc(a.nick)) : esc(a.nick)}</td><td data-v="${st.v}">${schip(st)}</td>
 <td data-l="Привязки" style="white-space:normal">${a.lk.map(l => `<span class="tag">${esc(A_NAMES[l.p] || l.p)}</span>`).join(" ") || "-"}</td><td data-l="Друзей" data-v="${a.fr}">${a.fr}</td>
-<td data-l="Рейдов 7 дн" data-v="${a.r7}">${a.r7}</td><td data-l="Версия" data-v="${verNum(a.ver)}">${vchip(a.ver, R)}</td><td data-l="Создан" data-v="${a.created || 0}">${fmt(a.created)}</td><td data-l="Был" data-v="${a.seen || 0}">${st.v >= 4 ? "сейчас" : ago(a.seen, now)}</td></tr>`;
+<td data-l="Рейдов 7 дн" data-v="${a.r7}">${a.r7}</td><td data-l="Версия" data-v="${verNum(a.ver)}">${vchip(a.ver, R, a.bld)}</td><td data-l="Создан" data-v="${a.created || 0}">${fmt(a.created)}</td><td data-l="Был" data-v="${a.seen || 0}">${st.v >= 4 ? "сейчас" : ago(a.seen, now)}</td></tr>`;
   }).join("");
   return page("Lockstep - аккаунты", `<div class="hd"><h1>Аккаунты</h1><span class="s">всего: ${accs.length} · показано: <span id="ushown">${accs.length}</span></span></div>
 <div class="tools"><input class="q" id="uq" placeholder="Ник, номер, Steam, Discord" oninput="filterUsers()"></div>
@@ -2147,7 +2151,7 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
@@ -2828,7 +2832,7 @@ async function aHeartbeat(req, acc, db, env) {
   const hp = hasHp ? Math.max(0, Math.min(100, Math.round(+b.hp))) : inRaidNow ? (acc.hp ?? null) : null;
   const an = hasHp ? ([4, 7, 9].includes(b.an | 0) ? b.an | 0 : 0) : hp !== null ? acc.an || 0 : 0;
   const ar = an ? (hasHp ? Math.max(0, Math.min(100, b.ar | 0)) : acc.ar || 0) : 0;
-  const ver = clean(b.v, 16);
+  const ver = clean(b.v, 16), bld = Math.max(0, Math.min(999, b.b | 0));  // версия и номер сборки программы
   const dnd = b.dnd ? 1 : 0;  // «Не беспокоить»: друзья видят статус, в группу пригласить нельзя
   // в меню (ESC, свернул игру, Сперанца) программа присылает пустой код. Рейд при этом не заканчиваем:
   // держим прежний код и время начала - вернется в тот же рейд, и у друзей время не сбросится на 0.
@@ -2843,15 +2847,15 @@ async function aHeartbeat(req, acc, db, env) {
   const raidStore = raid || (keepRaid ? acc.raid : "");
   const raidChanged = raidStore !== (acc.raid || "");
   if (raidChanged || game !== (acc.game || 0) || idle !== (acc.idle || 0) || loc !== (acc.loc || 0) || down !== (acc.down || 0) ||
-      hp !== (acc.hp ?? null) || ar !== (acc.ar || 0) || an !== (acc.an || 0) || dnd !== (acc.dnd || 0) || menuAt !== (acc.menu_at || 0) || now - (acc.seen || 0) > A_SEEN_WRITE_MS || ver !== (acc.ver || "")) {
+      hp !== (acc.hp ?? null) || ar !== (acc.ar || 0) || an !== (acc.an || 0) || dnd !== (acc.dnd || 0) || menuAt !== (acc.menu_at || 0) || bld !== (acc.bld || 0) || now - (acc.seen || 0) > A_SEEN_WRITE_MS || ver !== (acc.ver || "")) {
     // статистика: время с прошлой записи засчитываем туда, где человек был (рейд / Сперанца), не больше 5 минут за раз
     const dt = acc.seen && now - acc.seen < A_ONLINE_MS + 120000 ? Math.min(now - acc.seen, 5 * 60000) / 60000 : 0;
     const inRaid = acc.game && acc.loc === 2 ? dt : 0, inSper = acc.game && acc.loc === 1 ? dt : 0;
     const wk = weekAdd(acc.wk, now, acc.game ? dt : 0);
     const st = [db.prepare(`UPDATE acc SET seen = ?1, game = ?2, raid = ?3, raid_at = ?4, ver = ?5, idle = ?6, loc = ?7,
-        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = COALESCE(raids, 0) + ?11, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17, menu_at = ?18 WHERE id = ?12`)
+        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = COALESCE(raids, 0) + ?11, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17, menu_at = ?18, bld = ?19 WHERE id = ?12`)
       .bind(now, game, raidStore || null, raidStore ? (raidChanged ? now : acc.raid_at) : null, ver || null, idle, loc,
-        inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an, dnd, menuAt)];
+        inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an, dnd, menuAt, bld)];
     acc.dnd = dnd;
     if (raidChanged) {
       st.push(db.prepare(`UPDATE acc_raids SET end = ?1 WHERE acc = ?2 AND end IS NULL`).bind(now, acc.id));
@@ -3534,7 +3538,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 ocr-shots";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 test-chip";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
