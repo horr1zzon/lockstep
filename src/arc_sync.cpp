@@ -89,6 +89,13 @@ static const Pal PAL_DARK = {
     Color(255, 255, 176, 32), Color(255, 255, 93, 93), Color(255, 31, 37, 48), Color(255, 35, 42, 54),
     Color(255, 51, 60, 75), Color(255, 46, 54, 70), Color(255, 30, 36, 48), true};
 
+// окна в тёмной теме (настройки, друзья, профиль, группа, чат): акцент и подписи из палитры 12.12; оверлеи - PAL_DARK
+static const Pal PAL_WIN = {
+    Color(255, 13, 16, 22), Color(255, 21, 26, 35), Color(255, 38, 44, 56), Color(255, 233, 237, 244),
+    Color(255, 95, 100, 109), Color(255, 114, 114, 116), Color(255, 10, 14, 20), Color(255, 61, 220, 132),
+    Color(255, 255, 176, 32), Color(255, 255, 93, 93), Color(255, 31, 37, 48), Color(255, 35, 42, 54),
+    Color(255, 51, 60, 75), Color(255, 46, 54, 70), Color(255, 30, 36, 48), true};
+
 static const Pal PAL_LIGHT = {
     Color(255, 246, 247, 251), Color(255, 255, 255, 255), Color(255, 224, 228, 237), Color(255, 20, 24, 33),
     Color(255, 104, 112, 130), Color(255, 41, 121, 222), Color(255, 255, 255, 255), Color(255, 22, 160, 94),
@@ -304,7 +311,7 @@ static int baseH() { return cfg.compact ? COMPACT_H : BASE_H + (hintShown() ? OV
 // темном оформлении: пока рисуется оверлей, действует OvPal и pal() отдает темную палитру.
 static int g_ovPal = 0;
 struct OvPal { OvPal() { ++g_ovPal; } ~OvPal() { --g_ovPal; } };
-static const Pal& pal() { return g_ovPal || cfg.theme != 1 ? PAL_DARK : PAL_LIGHT; }
+static const Pal& pal() { return g_ovPal ? PAL_DARK : cfg.theme != 1 ? PAL_WIN : PAL_LIGHT; }
 
 static HINSTANCE g_inst;
 static HWND g_hwnd, g_set, g_ovTip;

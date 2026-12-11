@@ -896,7 +896,7 @@ static const ARGB PALETTE[8] = {
 };
 
 static REAL SF(REAL v) { return v * g_sDpi / 96.0f; }
-static const Pal& spal() { return g_pend.theme == 1 ? PAL_LIGHT : PAL_DARK; }
+static const Pal& spal() { return g_pend.theme == 1 ? PAL_LIGHT : PAL_WIN; }
 static bool isTextEl(int e) { return e < E_TEXT_COUNT; }
 // Название и подпись - фирменные, их оформление не меняется
 static bool isLockedEl(int e) { return e == E_TITLE || e == E_BY; }
