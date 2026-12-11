@@ -10,6 +10,7 @@ im=Image.open(sys.argv[1]).convert('RGBA'); W,H=im.size; b=bytearray(im.tobytes(
 b[0::4],b[2::4]=b[2::4],b[0::4]
 open('/tmp/ocr_in.raw','wb').write(struct.pack('ii',W,H)+bytes(b))" "$f"
   want=$(echo "$f" | grep -o 'p[0-9a-z]*-[0-9a-z]*-[0-9a-z]*')
-  got=$(/tmp/ocr_test /tmp/ocr_in.raw | sed 's/.*\[\(.*\)\].*/\1/')
+  m=""; case "$f" in crop_*) m=crop;; esac
+  got=$(/tmp/ocr_test /tmp/ocr_in.raw $m | sed 's/.*\[\(.*\)\].*/\1/')
   [ "$got" = "$want" ] && echo "OK   $f" || echo "FAIL $f: $got"
 done

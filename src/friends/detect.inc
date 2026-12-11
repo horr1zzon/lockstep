@@ -556,6 +556,33 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
                 bc = round ? (asc ? L'd' : L'q') : (asc ? L'b' : L'p');
             }
         }
+        // похожие пары различаем по точкам символа в исходном размере: в шаблоне 10x14 мелкий шрифт 1080p их теряет (12.12)
+        if (wcschr(L"gq89bhtl", bc)) {
+            auto ink = [&](int x, int y) { return inkPx(px + (y * w + x) * 4) && (sg.id < 0 || t_lab[(size_t)y * w + x] == sg.id); };
+            int cw = sg.x1 - sg.x0 + 1, ch = bot - top + 1;
+            if (bc == L'g' || bc == L'q') {  // у g хвост внизу уходит влево, у q - прямая палочка справа
+                int lx = sg.x1;
+                for (int x = sg.x0; x <= sg.x1; ++x) if (ink(x, bot)) { lx = x; break; }
+                bc = lx * 2 < sg.x0 + sg.x1 ? L'g' : L'q';
+            } else if ((bc == L'8' || bc == L'9') && !digitOnly) {  // у 9 слева под серединой пусто
+                bool left = false;
+                for (int y = top + ch * 58 / 100 + 1; y <= top + ch * 72 / 100; ++y) left = left || ink(sg.x0, y);
+                bc = left ? L'8' : L'9';
+            } else if (bc == L'b' || bc == L'h') {  // у b низ закрыт, у h между ножками пусто
+                bool mid = false;
+                for (int y = bot - 1; y <= bot; ++y)
+                    for (int x = sg.x0 + cw / 3; x <= sg.x1 - cw / 3; ++x) mid = mid || ink(x, y);
+                bc = mid ? L'b' : L'h';
+            } else if (bc == L't' || bc == L'l') {  // у t перекладина в верхней половине
+                bool bar = false;
+                for (int y = top; y <= top + ch / 2 && !bar; ++y) {
+                    int n = 0;
+                    for (int x = sg.x0; x <= sg.x1; ++x) n += ink(x, y);
+                    bar = n >= 3;
+                }
+                bc = bar ? L't' : L'l';
+            }
+        }
         s += bc;
     }
     // дефис по краям - это кусок значка рядом с кодом, не часть кода
