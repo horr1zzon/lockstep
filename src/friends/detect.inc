@@ -788,6 +788,9 @@ static bool pngClsid(CLSID* c) {
 // Только этот угол кадра игры, не весь экран. why: new - принят новый код, fail - текст есть, код не прочитан, unsure - прочитался по-разному
 static ULONGLONG g_ocrSentAt = 0;
 static double g_hudS = 0;           // найденный масштаб HUD (0 - еще не найден)
+// при соотношении сторон не 16:9 (4:3 растянутое и т. п.) строка отряда растянута по высоте и сдвинута (12.12, 1440x1080):
+// y = H - g_hudC - (1 - v) * He * g_hudKy. Для 16:9 Ky = 1, C = 0
+static double g_hudKy = 1.0, g_hudC = 0.0;
 static std::string b64enc(const BYTE* d, size_t n) {
     static const char* t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string o; o.reserve((n + 2) / 3 * 4);
@@ -1093,7 +1096,7 @@ static int g_hudSW = 0, g_hudSH = 0;  // для какого размера ок
 static int g_hudMiss = 0;           // сколько проверок подряд полос не видно
 static ULONGLONG g_hudSearchAt = 0;
 static double hudScale(HWND gw, int W, int H) {
-    if (W != g_hudSW || H != g_hudSH) { g_hudS = 0; g_hudSW = W; g_hudSH = H; g_hudMiss = 0; }
+    if (W != g_hudSW || H != g_hudSH) { g_hudS = 0; g_hudSW = W; g_hudSH = H; g_hudMiss = 0; g_hudKy = 1.0; g_hudC = 0.0; }
     double def = min(1.0, W * 9.0 / 16.0 / H);  // если не нашли: по высоте, а у окон уже 16:9 - по ширине
     if (g_hudS > 0) return g_hudS;
     ULONGLONG now = GetTickCount64();
@@ -1161,19 +1164,78 @@ static double hudScale(HWND gw, int W, int H) {
     }
     if (bestCost > 3) bestS = 0;  // ничего похожего на полосу ХП
     if (bestS > 0) {
-        g_hudS = bestS;
+        g_hudS = bestS; g_hudKy = 1.0; g_hudC = 0.0;
         logLine(L"интерфейс игры: масштаб %.3f для окна %dx%d", bestS, W, H);
         return bestS;
+    }
+    // не 16:9: полоса ХП та же кривая, но растянута по высоте и сдвинута. Идём вдоль самой белой полосы от левого края
+    // и подбираем растяжение и сдвиг (наименьшие квадраты): y = a - Hy * (1 - v(u)), u = x / He
+    {
+        std::vector<std::vector<std::pair<float, int>>> runs(w);  // по столбцам: середина белого отрезка и толщина
+        for (int x = 0; x < w; ++x) {
+            int st = -1;
+            for (int y = 0; y <= h; ++y) {
+                bool wv = y < h && white(x, oy + y);
+                if (wv && st < 0) st = y;
+                if (!wv && st >= 0) { runs[x].push_back({(float)(oy + (st + y - 1) / 2.0), y - st}); st = -1; }
+            }
+        }
+        double fS = 0, fK = 1, fC = 0, fCost = 1e9;
+        for (int si = 100; si >= 50; --si) {
+            double sc = si / 100.0, Hx = sc * H;
+            int x0 = (int)(Hx * HUD_U0), x1 = (int)(Hx * HUD_U1), n = x1 - x0 + 1, half = max(3, (int)lround(Hx * 5 / 1439));
+            if (n < 40 || x1 + 2 >= w) continue;
+            int tMin = max(3, (int)(Hx * 4 / 1080)), tMax = (int)(Hx * 20 / 1080) + 2;
+            std::vector<std::pair<int, float>> best;
+            for (int xs = max(0, x0 - half * 2); xs <= x0 + half * 2 && xs < w; ++xs)
+                for (auto& r0 : runs[xs]) {
+                    if (r0.second < tMin || r0.second > tMax) continue;
+                    if (!best.empty() && best[0].first <= xs) continue;  // уже есть след левее
+                    std::vector<std::pair<int, float>> tr;
+                    float prev = r0.first;
+                    int gap = 0;
+                    for (int x = xs; x <= x1 + half && x < w; ++x) {
+                        const std::pair<float, int>* hit = nullptr;
+                        for (auto& r : runs[x]) if (r.second >= tMin && r.second <= tMax && fabs(r.first - prev) <= 2.0f) { hit = &r; break; }
+                        if (hit) { tr.push_back({x, hit->first}); prev = hit->first; gap = 0; }
+                        else if (++gap > 3) break;
+                    }
+                    if (tr.size() > best.size()) best = tr;
+                }
+            if ((int)best.size() < n / 3) continue;
+            double sg = 0, sy = 0, sgg = 0, sgy = 0;
+            int m = (int)best.size();
+            auto gOf = [&](int x) { double u = x / Hx; return 1 - (HUD_A2 * u * u + HUD_A1 * u + HUD_A0); };
+            for (auto& p : best) { double g = gOf(p.first); sg += g; sy += p.second; sgg += g * g; sgy += g * p.second; }
+            double den = m * sgg - sg * sg;
+            if (fabs(den) < 1e-12) continue;
+            double b = (m * sgy - sg * sy) / den, a = (sy - b * sg) / m, Hy = -b, ky = Hy / Hx;
+            if (ky < 0.9 || ky > 1.5) continue;
+            double rmax = 0, rss = 0;
+            for (auto& p : best) { double r = p.second - (a + b * gOf(p.first)); rmax = max(rmax, fabs(r)); rss += r * r; }
+            if (rmax > max(1.6, Hx * 1.6 / 1080)) continue;
+            int first = best.front().first, last = best.back().first;
+            double cost = abs(first - x0) * 0.5 + sqrt(rss / m) + (abs(last - x1) <= half * 2 ? abs(last - x1) * 0.5 : 0);
+            if (cost < fCost) { fCost = cost; fS = sc; fK = ky; fC = H - a; }
+        }
+        if (fS > 0 && fCost <= 4) {
+            g_hudS = fS; g_hudKy = fK; g_hudC = fC;
+            logLine(L"интерфейс игры: масштаб %.3f, по высоте x%.3f, сдвиг %.1f для окна %dx%d", fS, fK, fC, W, H);
+            return fS;
+        }
     }
     return def;
 }
 // Регион снимка в масштабе интерфейса: x - доли He от левого края, y - доли "высоты раскладки" (как на 16:9)
 static bool grabHud(HWND gw, int W, int H, double s, double x0, double y0, double ww, double hh, int minH, std::vector<BYTE>& px, int& w, int& h,
                     int* ox = nullptr, int* oy = nullptr) {
-    double He = s * H, top = H - (1 - y0) * He;
+    // не 16:9: строка отряда целиком сдвинута туда, где по растянутой кривой проходит левая часть полосы ХП (u = 0.06, под ником);
+    // размеры внутри строки (ник, расстояния между полосами) не растягиваются
+    const double VM = 1 - (HUD_A2 * 0.0036 + HUD_A1 * 0.06 + HUD_A0);
+    double He = s * H, top = max(0.0, H - g_hudC - (1 - y0) * He - VM * He * (g_hudKy - 1));
     if (ox) *ox = (int)(W * (x0 * He / W));
     if (oy) *oy = (int)(H * (top / H));
-    return grabPart(gw, x0 * He / W, top / H, min(1.0, ww * He / W), hh * He / H, minH, px, w, h, nullptr, true);
+    return grabPart(gw, x0 * He / W, top / H, min(1.0, ww * He / W), min(1.0 - top / H, hh * He / H), minH, px, w, h, nullptr, true);
 }
 
 // Снимок полос ХП и брони на сервер (админка «Скрины ХП», 12.12): левый нижний угол кадра игры + что прочитано.
@@ -1197,8 +1259,8 @@ static void hpShot(HWND gw, const char* why, int hp, int arF, int arN, int hs) {
     char raid[65]; accLock(); strcpy(raid, g_raidHash); accUnlock();
     char m[512];
     snprintf(m, sizeof(m), "{\"k\":\"hp\",\"why\":\"%s\",\"hp\":%d,\"ar\":%d,\"an\":%d,\"hs\":%d,\"raid\":\"%s\",\"v\":\"%s.%d\",\"w\":%d,\"h\":%d,\"gw\":%ld,\"gh\":%ld,"
-             "\"cx\":%d,\"cy\":%d,\"dpi\":%u,\"hud\":%.3f}",
-             why, hp, arF, arN, hs, raid, u8(APP_VERSION + 1).c_str(), APP_BUILD, w, h, rc.right, rc.bottom, (int)(FX * rc.right), (int)(FY * rc.bottom), dpi ? dpi * 100 / 96 : 0, g_hudS > 0 ? g_hudS : 0.0);
+             "\"cx\":%d,\"cy\":%d,\"dpi\":%u,\"hud\":%.3f,\"ky\":%.3f,\"hc\":%.1f}",
+             why, hp, arF, arN, hs, raid, u8(APP_VERSION + 1).c_str(), APP_BUILD, w, h, rc.right, rc.bottom, (int)(FX * rc.right), (int)(FY * rc.bottom), dpi ? dpi * 100 / 96 : 0, g_hudS > 0 ? g_hudS : 0.0, g_hudKy, g_hudC);
     std::string q;  // метаданные - в адресе (percent-encoding), тело - сам PNG
     for (const char* c = m; *c; ++c) {
         unsigned char ch = (unsigned char)*c;
@@ -1261,7 +1323,8 @@ static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
         if (x < 0 || y < 0 || x >= w || y >= h) return nullptr;
         return &px[((size_t)y * w + x) * 4];
     };
-    auto yc = [&](int x, double dy) { double u = x / He; return (int)lround(Hd - (1 - (A2 * u * u + A1 * u + A0 - dy)) * He); };
+    // не 16:9: кривая растянута по высоте (g_hudKy), а расстояние между полосами брони и ХП - нет (замерено на 1440x1080)
+    auto yc = [&](int x, double dy) { double u = x / He; return (int)lround(Hd - g_hudC - (1 - (A2 * u * u + A1 * u + A0)) * He * g_hudKy - dy * He); };
     int x0 = (int)(He * U0), x1 = (int)(He * U1), n = x1 - x0 + 1;
     if (n < 50) return false;
     // ХП: белая заливка от левого края (допускаем разрывы в пару пикселей)
