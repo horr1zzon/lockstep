@@ -1666,6 +1666,7 @@ async function testSchema(db) {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS testers (uid TEXT PRIMARY KEY, acc TEXT, devs TEXT, added INTEGER, by TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS test_cfg (id INTEGER PRIMARY KEY, j TEXT)`)]);
+  try { await db.prepare(`ALTER TABLE testers ADD COLUMN act INTEGER DEFAULT 0`).run(); } catch {}  // получает ли тест сейчас (у каждого свой переключатель)
   testReady = true;
 }
 const testCache = { at: 0, v: null };
@@ -1690,7 +1691,7 @@ async function testFor(db, accId, dev) {
   const t = await testRel(db);
   if (!t || !t.on || !t.v || !t.url) return null;
   if (!accId && !(dev && HEX.test(dev))) return null;
-  const r = await db.prepare(`SELECT 1 FROM testers WHERE (?1 IS NOT NULL AND acc = ?1) OR (?2 IS NOT NULL AND instr(devs, '"' || ?2 || '"') > 0) LIMIT 1`)
+  const r = await db.prepare(`SELECT 1 FROM testers WHERE COALESCE(act, 0) = 1 AND ((?1 IS NOT NULL AND acc = ?1) OR (?2 IS NOT NULL AND instr(devs, '"' || ?2 || '"') > 0)) LIMIT 1`)
     .bind(accId || null, dev && HEX.test(dev) ? dev : null).first();
   return r ? t : null;
 }
@@ -1701,35 +1702,31 @@ async function handleTestPage(req, env) {
   await testSchema(db);
   const t = (await testRel(db)) || {};
   const lv = await latestVer();
-  const ts = new Map(((await db.prepare(`SELECT uid, added, by FROM testers`).all()).results || []).map(r => [r.uid, r]));
+  const ts = new Map(((await db.prepare(`SELECT uid, added, by, COALESCE(act, 0) act FROM testers`).all()).results || []).map(r => [r.uid, r]));
   const list = users.filter(u => !u.sandbox || ts.has(u.uid)).map(u => ({ u: u.uid, n: u.nick || (u.acc && u.acc.nick) || "", a: u.acc && u.acc.num ? u.acc.num : 0,
-    v: u.version || "", c: u.country || "", l: u.last || 0, on: u.online ? 1 : 0, t: ts.has(u.uid) ? 1 : 0 }));
+    v: u.version || "", c: u.country || "", l: u.last || 0, on: u.online ? 1 : 0, t: ts.has(u.uid) ? 1 : 0, g: ts.has(u.uid) && ts.get(u.uid).act ? 1 : 0 }));
   const data = JSON.stringify(list).replace(/</g, "\\u003c");
   const pub = lv ? lv.v : "?";
   return page("Lockstep - тестовая версия", `<div class="hd"><h1>Тестовая версия</h1><span class="s">обычная версия сейчас: ${esc(pub)}</span></div>
 <div class="p"><h3>Версия для тестеров</h3>
-<div class="tvf"><label>Версия<input class="q" id="tv" value="${esc(t.v || "")}" placeholder="2.8.3"></label>
-<label style="flex:0 0 90px;min-width:90px">Сборка<input class="q" id="tb" value="${esc(String(t.build || ""))}" placeholder="1" inputmode="numeric"></label>
-<label style="flex:2">Ссылка на установщик<input class="q" id="tu" value="${esc(t.url || "")}" placeholder="https://github.com/horr1zzon/lockstep_prod_releases/raw/main/test/Lockstep-Setup_v2.8.3.exe"></label>
-<label style="flex:2">sha256<input class="q" id="th" value="${esc(t.sha256 || "")}" placeholder="64 символа"></label></div>
-<div class="tvf"><label style="flex:1">Что нового (видят только тестеры)<input class="q" id="tn" value="${esc(t.notes || "")}"></label>
-<label class="tvon"><input type="checkbox" id="to" ${t.on ? "checked" : ""}> Включена</label><button class="btn a" onclick="tvSave()">Сохранить</button></div>
-<div class="s" id="tvm">${t.on && t.v ? `Тестерам предлагается ${esc(t.v)}${t.build ? ", сборка " + t.build : ""}${t.at ? ", сохранено " + fmt(t.at) + (t.by ? " · " + esc(t.by) : "") : ""}.` : "Выключена: тестерам приходит обычная версия."} Версия должна быть новее обычной, иначе её никто не получит.</div></div>
+<div class="tvf" style="align-items:center"><div style="flex:1;min-width:240px">${t.v && t.url ? `<b>${esc(t.v)}</b>${t.build ? " · сборка " + t.build : ""} <span class="s">· <a href="${esc(t.url)}">файл</a>${t.sha256 ? " · sha256 " + esc(t.sha256.slice(0, 8)) + "…" : ""}</span>${t.notes ? `<br><span class="s">${esc(t.notes)}</span>` : ""}` : `<span class="s">Тестовой сборки нет: в прод-репо нет test/test.json</span>`}</div>
+<label class="tvon"><input type="checkbox" id="to" ${t.on ? "checked" : ""} onchange="tvOn(this.checked)"> Тест включён</label></div>
+<div class="s" id="tvm">${t.on ? "Получают тестеры с включённым переключателем." : "Выключен: все тестеры получают обычную версию."} Тестовая версия должна быть новее обычной (${esc(pub)}).</div></div>
 <div class="tvc"><div class="p tvl" data-side="0"><h3>Все пользователи <span class="s" id="n0"></span></h3><input class="q" id="tq" placeholder="ник, #номер аккаунта, страна, версия" style="width:100%;margin-bottom:8px">
 <div class="tvlist" id="l0"></div></div>
-<div class="p tvl" data-side="1"><h3>Тестеры <span class="s" id="n1"></span></h3><div class="s" style="margin-bottom:8px">Перетащите сюда пользователя или нажмите «+»</div><div class="tvlist" id="l1"></div></div></div>
+<div class="p tvl" data-side="1"><h3>Тестеры <span class="s" id="n1"></span><span style="margin-left:auto;display:inline-flex;gap:6px"><button type="button" class="btn" onclick="actAll(1)">Всем</button><button type="button" class="btn" onclick="actAll(0)">Никому</button></span></h3><div class="s" style="margin-bottom:8px">Перетащите сюда пользователя или нажмите «+». Переключатель - получает ли он тест сейчас.</div><div class="tvlist" id="l1"></div></div></div>
 <style>.tvf{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px}.tvf label{display:grid;gap:4px;font-size:12px;color:var(--muted);flex:1;min-width:160px}.tvf .q{min-width:0}
 .tvon{display:flex!important;align-items:center;gap:6px;flex:none!important;min-width:0!important;color:var(--text)!important}
 .tvc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}@media(max-width:900px){.tvc{grid-template-columns:minmax(0,1fr)}}
 .tvlist{max-height:62vh;overflow:auto;display:grid;gap:4px;min-height:120px;border-radius:8px}.tvl.drop .tvlist{outline:2px dashed var(--acc);outline-offset:2px}
 .tvr{display:grid;grid-template-columns:minmax(0,1fr) auto 36px;gap:8px;align-items:center;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--tr);cursor:grab;font-size:12.5px}
 .tvr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tvr button{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:16px;cursor:pointer}
-.tvr.dg{opacity:.4}</style>
+.tvr.dg{opacity:.4}.tvl h3{display:flex;align-items:center;gap:8px}.tvg{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap}</style>
 <script>
 const TD=${data};
 const E=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ago=t=>{if(!t)return"";const m=Math.round((Date.now()-t)/60000);return m<60?m+" мин":m<1440?Math.round(m/60)+" ч":Math.round(m/1440)+" дн"};
-function row(x){return '<div class="tvr" draggable="true" data-u="'+x.u+'"><span class="nm"><a href="/stats/u?u='+x.u+'">'+E(x.n||"без ника")+'</a>'+(x.a?' <span class="s">#'+x.a+'</span>':'')+'<br><span class="s">'+E([x.v,x.c,x.on?"в сети":ago(x.l)].filter(Boolean).join(" · "))+'</span></span><span></span><button type="button" title="'+(x.t?"Убрать из теста":"Добавить в тест")+'" data-mv="'+x.u+'">'+(x.t?"−":"+")+'</button></div>'}
+function row(x){return '<div class="tvr" draggable="true" data-u="'+x.u+'"><span class="nm"><a href="/stats/u?u='+x.u+'">'+E(x.n||"без ника")+'</a>'+(x.a?' <span class="s">#'+x.a+'</span>':'')+'<br><span class="s">'+E([x.v,x.c,x.on?"в сети":ago(x.l)].filter(Boolean).join(" · "))+'</span></span>'+(x.t?'<label class="tvg"><input type="checkbox" data-act="'+x.u+'"'+(x.g?' checked':'')+'> получает</label>':'<span></span>')+'<button type="button" title="'+(x.t?"Убрать из теста":"Добавить в тест")+'" data-mv="'+x.u+'">'+(x.t?"−":"+")+'</button></div>'}
 function draw(){const q=document.getElementById("tq").value.trim().toLowerCase();
  const L=TD.filter(x=>!x.t&&(!q||(x.n+" #"+x.a+" "+x.c+" "+x.v).toLowerCase().includes(q))),R=TD.filter(x=>x.t);
  document.getElementById("l0").innerHTML=L.slice(0,300).map(row).join("")||'<div class="s">никого не найдено</div>';
@@ -1744,11 +1741,10 @@ document.addEventListener("dragstart",e=>{const r=e.target.closest(".tvr");if(r)
 document.addEventListener("dragend",e=>{const r=e.target.closest(".tvr");if(r)r.classList.remove("dg");document.querySelectorAll(".tvl").forEach(p=>p.classList.remove("drop"))});
 document.querySelectorAll(".tvl").forEach(p=>{p.addEventListener("dragover",e=>{e.preventDefault();p.classList.add("drop")});p.addEventListener("dragleave",()=>p.classList.remove("drop"));
  p.addEventListener("drop",e=>{e.preventDefault();p.classList.remove("drop");const u=e.dataTransfer.getData("text/plain");if(u)mv(u,Number(p.dataset.side))})});
-async function tvSave(){const g=id=>document.getElementById(id).value.trim();const m=document.getElementById("tvm");
- const b={a:"cfg",v:g("tv"),build:parseInt(g("tb"))||0,url:g("tu"),sha256:g("th").toLowerCase(),notes:g("tn"),on:document.getElementById("to").checked?1:0};
- if(b.on&&(!/^\\d+\\.\\d+\\.\\d+$/.test(b.v)||!/^https:\\/\\//.test(b.url)||!/^[0-9a-f]{64}$/.test(b.sha256))){m.textContent="Чтобы включить, нужны версия вида 2.8.3, ссылка https и sha256 из 64 символов.";return}
- try{const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});const j=await r.json();if(!r.ok||j.err)throw new Error(j.err||"ошибка");m.textContent=j.msg||"Сохранено."}
- catch(e){m.textContent="Не сохранилось: "+e.message}}
+async function post(b){const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});const j=await r.json();if(!r.ok||j.err)throw new Error(j.err||"ошибка");return j}
+async function tvOn(v){const m=document.getElementById("tvm");try{const j=await post({a:"cfg",on:v?1:0});m.textContent=j.msg||"Сохранено."}catch(e){document.getElementById("to").checked=!v;m.textContent="Не сохранилось: "+e.message}}
+document.addEventListener("change",async e=>{const c=e.target.closest("[data-act]");if(!c)return;const x=TD.find(y=>y.u===c.dataset.act);try{await post({a:"act",u:c.dataset.act,v:c.checked?1:0});if(x)x.g=c.checked?1:0}catch(er){c.checked=!c.checked;alert("Не сохранилось: "+er.message)}});
+async function actAll(v){try{await post({a:"actall",v});TD.forEach(x=>{if(x.t)x.g=v});draw()}catch(e){alert("Не сохранилось: "+e.message)}}
 draw();
 </script>`, { ...c.nav, tab: "test" });
 }
@@ -1757,22 +1753,30 @@ async function handleTestPost(req, env) {
   const J2 = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
   const db = env.DB, b = await readJson(req), now = Date.now(), who = req.adm ? req.adm.login : "";
   await ensureSchema(db); await testSchema(db);
-  if (b.a === "cfg") {
-    const v = String(b.v || "").trim(), url = String(b.url || "").trim(), sha = String(b.sha256 || "").trim().toLowerCase(), on = b.on ? 1 : 0;
-    testCache.at = 0; const tf = await testRel(db);  // версия и ссылка есть в test/test.json - поля можно не заполнять
-    if (on && !(tf && tf.file) && (!/^\d+\.\d+\.\d+$/.test(v) || !/^https:\/\/(github\.com|raw\.githubusercontent\.com)\/horr1zzon\/lockstep_prod_releases\//.test(url) || !/^[0-9a-f]{64}$/.test(sha)))
-      return J2({ err: "Нужны версия вида 2.8.3, ссылка на файл в lockstep_prod_releases и sha256" }, 400);
-    const lv = await latestVer();
-    const build = Math.max(0, Math.min(999, parseInt(b.build) || 0));
-    const j = { on, v, build, url, sha256: sha, notes: String(b.notes || "").slice(0, 600), at: now, by: who };
-    await db.prepare(`INSERT INTO test_cfg (id, j) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET j = ?1`).bind(JSON.stringify(j)).run();
+  if (b.a === "cfg") {  // общий выключатель; версия, ссылка и sha256 - из test/test.json
+    const on = b.on ? 1 : 0;
+    testCache.at = 0; const tf = await testRel(db);
+    if (on && !(tf && tf.file)) return J2({ err: "В прод-репо нет test/test.json: включать нечего" }, 400);
+    let prev = {}; try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); prev = r ? JSON.parse(r.j) : {}; } catch {}
+    await db.prepare(`INSERT INTO test_cfg (id, j) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET j = ?1`).bind(JSON.stringify({ ...prev, on, at: now, by: who })).run();
     testCache.at = 0;
-    await alog(db, req, "test_cfg", v, on ? "включена" : "выключена");
-    const older = on && lv && verK(v, build) <= verK(lv.v, lv.build);
-    return J2({ ok: 1, msg: on ? (older ? `Сохранено, но ${v} сборка ${build} не новее обычной ${lv.v}${lv.build ? " сборка " + lv.build : ""}: тестеры её не получат.` : `Сохранено. Тестерам предлагается ${v}, сборка ${build}.`) : "Сохранено. Тестовая версия выключена." });
+    await alog(db, req, "test_cfg", tf && tf.v ? tf.v : "", on ? "включена" : "выключена");
+    const lv = await latestVer();
+    const older = on && lv && tf && verK(tf.v, tf.build) <= verK(lv.v, lv.build);
+    return J2({ ok: 1, msg: on ? (older ? `Включено, но ${tf.v} не новее обычной ${lv.v}: тестеры её не получат.` : "Включено: получают тестеры с включённым переключателем.") : "Выключено: все тестеры получают обычную версию." });
+  }
+  if (b.a === "actall") {
+    await db.prepare(`UPDATE testers SET act = ?1`).bind(b.v ? 1 : 0).run();
+    await alog(db, req, "test_act", "все", b.v ? "получают" : "не получают");
+    return J2({ ok: 1 });
   }
   const uid = String(b.u || "");
   if (!HEX.test(uid)) return J2({ err: "bad uid" }, 400);
+  if (b.a === "act") {
+    await db.prepare(`UPDATE testers SET act = ?1 WHERE uid = ?2`).bind(b.v ? 1 : 0, uid).run();
+    await alog(db, req, "test_act", uid, b.v ? "получает" : "не получает");
+    return J2({ ok: 1 });
+  }
   if (b.a === "del") {
     await db.prepare(`DELETE FROM testers WHERE uid = ?1`).bind(uid).run();
     await alog(db, req, "test_del", uid);
@@ -3422,7 +3426,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 test-json2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 test-act";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
