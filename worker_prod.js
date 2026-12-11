@@ -512,7 +512,7 @@ function page(title, body, opt = {}) {
   const nfb = opt.unread || 0, nb = opt.bans || 0;
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
-    ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
+    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats">LOCKSTEP<small>admin</small></a>
 ${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" ? ` <span class="badge" data-cnt="new" style="${n ? "" : "display:none"}">${n}</span>` : bd(n)}</a>`).join("")}
@@ -566,7 +566,7 @@ const ADM_PERMS = [
   ["dash", "Сводка"], ["users", "Пользователи и карточки"], ["pii", "Личные данные: IP, город, провайдер, ID ПК, Steam/Discord"],
   ["hw", "Железо и настройки программы"], ["raids", "Рейды и функции"], ["acc", "Аккаунты"], ["fb", "Обратная связь: читать"],
   ["fb_act", "Обратная связь: статусы, заметки, удаление"], ["bans", "Блокировки: смотреть"], ["ban", "Блокировать и снимать блокировки"],
-  ["csv", "Выгрузка CSV"], ["log", "Журнал панели"], ["admins", "Админы и роли"], ["badge", "Выдавать и забирать значки"]];
+  ["csv", "Выгрузка CSV"], ["log", "Журнал панели"], ["admins", "Админы и роли"], ["badge", "Выдавать и забирать значки"], ["test", "Тестовая версия: тестеры и выпуск"]];
 const ADM_ROLES0 = {
   owner: ["Владелец", ADM_PERMS.map(p => p[0])],
   moderator: ["Модератор", ["dash", "users", "hw", "raids", "acc", "fb", "fb_act", "bans", "ban"]],
@@ -634,8 +634,8 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"]];
-const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["admins", "/stats/admins"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"]];
+const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
 function loginPage(inner, status = 200, headers = {}) {
@@ -1635,6 +1635,129 @@ async function steamLocation(cc, state, city) {
 }
 
 // POST /stats/ban?key=...  {u, a: "ban"|"unban", full, ip, reason}
+// ---- Тестовая версия: кому доступна, какая версия, отдача выбранным людям
+let testReady = false;
+async function testSchema(db) {
+  if (testReady) return;
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS testers (uid TEXT PRIMARY KEY, acc TEXT, devs TEXT, added INTEGER, by TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS test_cfg (id INTEGER PRIMARY KEY, j TEXT)`)]);
+  testReady = true;
+}
+const testCache = { at: 0, v: null };
+async function testRel(db) {
+  const now = Date.now();
+  if (now - testCache.at < 30000) return testCache.v;
+  await testSchema(db);
+  let j = null;
+  try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); j = r ? JSON.parse(r.j) : null; } catch {}
+  testCache.at = now; testCache.v = j;
+  return j;
+}
+// тестовая версия для этого человека: включена, новее обычной и он в списке (по аккаунту или ПК)
+async function testFor(db, accId, dev) {
+  const t = await testRel(db);
+  if (!t || !t.on || !t.v || !t.url) return null;
+  if (!accId && !(dev && HEX.test(dev))) return null;
+  const r = await db.prepare(`SELECT 1 FROM testers WHERE (?1 IS NOT NULL AND acc = ?1) OR (?2 IS NOT NULL AND instr(devs, '"' || ?2 || '"') > 0) LIMIT 1`)
+    .bind(accId || null, dev && HEX.test(dev) ? dev : null).first();
+  return r ? t : null;
+}
+async function handleTestPage(req, env) {
+  const c = await adminCtx(req, env);
+  if (!c) return new Response("Not found", { status: 404 });
+  const { users, db } = c;
+  await testSchema(db);
+  const t = (await testRel(db)) || {};
+  const lv = await latestVer();
+  const ts = new Map(((await db.prepare(`SELECT uid, added, by FROM testers`).all()).results || []).map(r => [r.uid, r]));
+  const list = users.filter(u => !u.sandbox || ts.has(u.uid)).map(u => ({ u: u.uid, n: u.nick || (u.acc && u.acc.nick) || "", a: u.acc && u.acc.num ? u.acc.num : 0,
+    v: u.version || "", c: u.country || "", l: u.last || 0, on: u.online ? 1 : 0, t: ts.has(u.uid) ? 1 : 0 }));
+  const data = JSON.stringify(list).replace(/</g, "\\u003c");
+  const pub = lv ? lv.v : "?";
+  return page("Lockstep - тестовая версия", `<div class="hd"><h1>Тестовая версия</h1><span class="s">обычная версия сейчас: ${esc(pub)}</span></div>
+<div class="p"><h3>Версия для тестеров</h3>
+<div class="tvf"><label>Версия<input class="q" id="tv" value="${esc(t.v || "")}" placeholder="2.8.3"></label>
+<label style="flex:2">Ссылка на установщик<input class="q" id="tu" value="${esc(t.url || "")}" placeholder="https://github.com/horr1zzon/lockstep_prod_releases/raw/main/test/Lockstep-Setup_v2.8.3.exe"></label>
+<label style="flex:2">sha256<input class="q" id="th" value="${esc(t.sha256 || "")}" placeholder="64 символа"></label></div>
+<div class="tvf"><label style="flex:1">Что нового (видят только тестеры)<input class="q" id="tn" value="${esc(t.notes || "")}"></label>
+<label class="tvon"><input type="checkbox" id="to" ${t.on ? "checked" : ""}> Включена</label><button class="btn a" onclick="tvSave()">Сохранить</button></div>
+<div class="s" id="tvm">${t.on && t.v ? `Тестерам предлагается ${esc(t.v)}${t.at ? ", сохранено " + fmt(t.at) + (t.by ? " · " + esc(t.by) : "") : ""}.` : "Выключена: тестерам приходит обычная версия."} Версия должна быть новее обычной, иначе её никто не получит.</div></div>
+<div class="tvc"><div class="p tvl" data-side="0"><h3>Все пользователи <span class="s" id="n0"></span></h3><input class="q" id="tq" placeholder="ник, #номер аккаунта, страна, версия" style="width:100%;margin-bottom:8px">
+<div class="tvlist" id="l0"></div></div>
+<div class="p tvl" data-side="1"><h3>Тестеры <span class="s" id="n1"></span></h3><div class="s" style="margin-bottom:8px">Перетащите сюда пользователя или нажмите «+»</div><div class="tvlist" id="l1"></div></div></div>
+<style>.tvf{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px}.tvf label{display:grid;gap:4px;font-size:12px;color:var(--muted);flex:1;min-width:160px}.tvf .q{min-width:0}
+.tvon{display:flex!important;align-items:center;gap:6px;flex:none!important;min-width:0!important;color:var(--text)!important}
+.tvc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}@media(max-width:900px){.tvc{grid-template-columns:minmax(0,1fr)}}
+.tvlist{max-height:62vh;overflow:auto;display:grid;gap:4px;min-height:120px;border-radius:8px}.tvl.drop .tvlist{outline:2px dashed var(--acc);outline-offset:2px}
+.tvr{display:grid;grid-template-columns:minmax(0,1fr) auto 36px;gap:8px;align-items:center;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--tr);cursor:grab;font-size:12.5px}
+.tvr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tvr button{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:16px;cursor:pointer}
+.tvr.dg{opacity:.4}</style>
+<script>
+const TD=${data};
+const E=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago=t=>{if(!t)return"";const m=Math.round((Date.now()-t)/60000);return m<60?m+" мин":m<1440?Math.round(m/60)+" ч":Math.round(m/1440)+" дн"};
+function row(x){return '<div class="tvr" draggable="true" data-u="'+x.u+'"><span class="nm"><a href="/stats/u?u='+x.u+'">'+E(x.n||"без ника")+'</a>'+(x.a?' <span class="s">#'+x.a+'</span>':'')+'<br><span class="s">'+E([x.v,x.c,x.on?"в сети":ago(x.l)].filter(Boolean).join(" · "))+'</span></span><span></span><button type="button" title="'+(x.t?"Убрать из теста":"Добавить в тест")+'" data-mv="'+x.u+'">'+(x.t?"−":"+")+'</button></div>'}
+function draw(){const q=document.getElementById("tq").value.trim().toLowerCase();
+ const L=TD.filter(x=>!x.t&&(!q||(x.n+" #"+x.a+" "+x.c+" "+x.v).toLowerCase().includes(q))),R=TD.filter(x=>x.t);
+ document.getElementById("l0").innerHTML=L.slice(0,300).map(row).join("")||'<div class="s">никого не найдено</div>';
+ document.getElementById("l1").innerHTML=R.map(row).join("")||'<div class="s">пока никого</div>';
+ document.getElementById("n0").textContent=L.length;document.getElementById("n1").textContent=R.length}
+async function mv(u,t){const x=TD.find(y=>y.u===u);if(!x||x.t===t)return;x.t=t;draw();
+ try{const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({a:t?"add":"del",u})});const j=await r.json();if(!r.ok||j.err)throw new Error(j.err||"ошибка")}
+ catch(e){x.t=t?0:1;draw();alert("Не сохранилось: "+e.message)}}
+document.getElementById("tq").addEventListener("input",draw);
+document.addEventListener("click",e=>{const b=e.target.closest("[data-mv]");if(b){const x=TD.find(y=>y.u===b.dataset.mv);if(x)mv(x.u,x.t?0:1)}});
+document.addEventListener("dragstart",e=>{const r=e.target.closest(".tvr");if(r){e.dataTransfer.setData("text/plain",r.dataset.u);r.classList.add("dg")}});
+document.addEventListener("dragend",e=>{const r=e.target.closest(".tvr");if(r)r.classList.remove("dg");document.querySelectorAll(".tvl").forEach(p=>p.classList.remove("drop"))});
+document.querySelectorAll(".tvl").forEach(p=>{p.addEventListener("dragover",e=>{e.preventDefault();p.classList.add("drop")});p.addEventListener("dragleave",()=>p.classList.remove("drop"));
+ p.addEventListener("drop",e=>{e.preventDefault();p.classList.remove("drop");const u=e.dataTransfer.getData("text/plain");if(u)mv(u,Number(p.dataset.side))})});
+async function tvSave(){const g=id=>document.getElementById(id).value.trim();const m=document.getElementById("tvm");
+ const b={a:"cfg",v:g("tv"),url:g("tu"),sha256:g("th").toLowerCase(),notes:g("tn"),on:document.getElementById("to").checked?1:0};
+ if(b.on&&(!/^\\d+\\.\\d+\\.\\d+$/.test(b.v)||!/^https:\\/\\//.test(b.url)||!/^[0-9a-f]{64}$/.test(b.sha256))){m.textContent="Чтобы включить, нужны версия вида 2.8.3, ссылка https и sha256 из 64 символов.";return}
+ try{const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});const j=await r.json();if(!r.ok||j.err)throw new Error(j.err||"ошибка");m.textContent=j.msg||"Сохранено."}
+ catch(e){m.textContent="Не сохранилось: "+e.message}}
+draw();
+</script>`, { ...c.nav, tab: "test" });
+}
+async function handleTestPost(req, env) {
+  if (!authed(req)) return new Response("Not found", { status: 404 });
+  const J2 = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
+  const db = env.DB, b = await readJson(req), now = Date.now(), who = req.adm ? req.adm.login : "";
+  await ensureSchema(db); await testSchema(db);
+  if (b.a === "cfg") {
+    const v = String(b.v || "").trim(), url = String(b.url || "").trim(), sha = String(b.sha256 || "").trim().toLowerCase(), on = b.on ? 1 : 0;
+    if (on && (!/^\d+\.\d+\.\d+$/.test(v) || !/^https:\/\/(github\.com|raw\.githubusercontent\.com)\/horr1zzon\/lockstep_prod_releases\//.test(url) || !/^[0-9a-f]{64}$/.test(sha)))
+      return J2({ err: "Нужны версия вида 2.8.3, ссылка на файл в lockstep_prod_releases и sha256" }, 400);
+    const lv = await latestVer();
+    const j = { on, v, url, sha256: sha, notes: String(b.notes || "").slice(0, 600), at: now, by: who };
+    await db.prepare(`INSERT INTO test_cfg (id, j) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET j = ?1`).bind(JSON.stringify(j)).run();
+    testCache.at = 0;
+    await alog(db, req, "test_cfg", v, on ? "включена" : "выключена");
+    const older = on && lv && verN(v) <= verN(lv.v);
+    return J2({ ok: 1, msg: on ? (older ? `Сохранено, но ${v} не новее обычной ${lv.v}: тестеры её не получат.` : `Сохранено. Тестерам предлагается ${v}.`) : "Сохранено. Тестовая версия выключена." });
+  }
+  const uid = String(b.u || "");
+  if (!HEX.test(uid)) return J2({ err: "bad uid" }, 400);
+  if (b.a === "del") {
+    await db.prepare(`DELETE FROM testers WHERE uid = ?1`).bind(uid).run();
+    await alog(db, req, "test_del", uid);
+    return J2({ ok: 1 });
+  }
+  if (b.a !== "add") return J2({ err: "bad action" }, 400);
+  const { users } = await loadUsers(db, now);
+  const u = users.find(x => x.uid === uid);
+  if (!u) return J2({ err: "Пользователь не найден" }, 404);
+  const devs = new Set(u.installs.map(r => r.device).filter(x => x && HEX.test(x)));
+  if (HEX.test(u.uid)) devs.add(u.uid);
+  const { idx } = await loadAcc(db, now);
+  const a = accFor(u, idx);
+  if (a) for (const r of (await db.prepare(`SELECT DISTINCT device FROM acc_sessions WHERE acc = ?1`).bind(a.id).all()).results || []) if (r.device && HEX.test(r.device)) devs.add(r.device);
+  await db.prepare(`INSERT INTO testers (uid, acc, devs, added, by) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(uid) DO UPDATE SET acc = ?2, devs = ?3`)
+    .bind(uid, a ? a.id : null, JSON.stringify([...devs]), now, who).run();
+  await alog(db, req, "test_add", uid, a && a.num ? "#" + a.num : "");
+  return J2({ ok: 1 });
+}
 async function handleBansPage(req, env) {
   const c = await adminCtx(req, env);
   if (!c) return new Response("Not found", { status: 404 });
@@ -1781,7 +1904,7 @@ async function handleBan(req, env) {
 // ===== журнал панели: кто и что делал в админке =====
 const ALOG_DAYS = 180;
 const ALOG_PAGES = { "/stats": "Сводка", "/stats/users": "Пользователи", "/stats/raids": "Рейды и функции", "/stats/fb": "Обратная связь", "/stats/acc": "Аккаунты",
-  "/stats/bans": "Блокировки", "/stats/log": "Журнал", "/stats/u": "Карточка пользователя", "/stats/file": "Вложение", "/stats/me": "Профиль", "/stats/admins": "Админы и роли" };
+  "/stats/bans": "Блокировки", "/stats/test": "Тестовая версия", "/stats/log": "Журнал", "/stats/u": "Карточка пользователя", "/stats/file": "Вложение", "/stats/me": "Профиль", "/stats/admins": "Админы и роли" };
 const ALOG_QS = { "f=online": "в сети", "f=old": "старые версии", "v=done": "Решено", "v=new": "Новые", "v=fav": "Избранное", "v=progress": "В работе", "v=trash": "Корзина", "v=inbox": "Входящие" };
 const ALOG_RU = { view: "открыл страницу", card: "открыл карточку", ban: "заблокировал", fbban: "заблокировал обратную связь", unban: "разблокировал",
   unbanfb: "снял блокировку обратной связи", badge: "выдал значок", unbadge: "забрал значок", csv: "выгрузил CSV", file: "открыл вложение", badkey: "неверный ключ",
@@ -2740,6 +2863,7 @@ async function aHeartbeat(req, acc, db, env) {
   // новая версия: только тем, у кого старее (сравнение по номеру)
   let upd = null;
   if (b.v) { const lv = await latestVer(); if (lv && verN(lv.v) > verN(b.v)) upd = lv; }
+  if (b.v) { const tv = await testFor(db, acc.id, acc.device); if (tv && verN(tv.v) > verN(upd ? upd.v : b.v)) upd = { v: tv.v, url: tv.url, sha256: tv.sha256, test: 1 }; }  // тестерам - тестовая версия
   const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
   const dp = await dmHbPart(db, acc, now, b);
@@ -3259,7 +3383,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 adm-logins";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 test-ver";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3710,6 +3834,10 @@ async function siteHandle(req, env, url, ctx) {
   if (p === "/lockstep/latest.json") {  // для программы: то же, что latest.json на GitHub, но установщик - со своего сайта
     const lv = await latestVer();
     if (!lv) return new Response("{}", { status: 503, headers: { "content-type": "application/json" } });
+    // тестерам (программа передаёт ?d=<ID ПК>) - тестовая версия, если она новее обычной
+    const dq = url.searchParams.get("d") || "";
+    if (dq && env.DB) { try { const tv = await testFor(env.DB, null, dq); if (tv && verN(tv.v) > verN(lv.v))
+      return new Response(JSON.stringify({ version: tv.v, url: tv.url, sha256: tv.sha256, notes: tv.notes || "", test: 1 }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }); } catch {} }
     return new Response(JSON.stringify({ version: lv.v, url: `https://lockstep.cadentastudio.com/download/${lv.v}`, ...(updCache.stats ? { stats: updCache.stats } : {}), notes: updCache.notes || "", ...(lv.sha256 ? { sha256: lv.sha256 } : {}) }),
       { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
@@ -3769,6 +3897,8 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/admins") return await handleAdminsPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/admins") return await handleAdminsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/test") return await handleTestPage(req, env);
+      if (req.method === "POST" && url.pathname === "/stats/test") return await handleTestPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/log") return await handleLogPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/log") return await handleLogPost(req, env);
     } catch (e) {
