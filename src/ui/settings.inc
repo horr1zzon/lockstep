@@ -704,7 +704,59 @@ static void commitSettings() {
     logLine(L"настройки применены");
 }
 
+// ---- своё число у ползунка: нажатие на «70%» - поле ввода, Enter - принять, Esc - отмена
+static void numRange(int slot, int* lo, int* hi, int** val) {
+    static int dummy = 0;
+    *val = &dummy; *lo = 0; *hi = 100;
+    switch (slot) {
+    case 0: *val = &g_pend.volume; *lo = 0; *hi = 100; break;
+    case 1: *val = &g_pend.scale; *lo = 60; *hi = 400; break;
+    case 2: *val = &g_pend.opacity; *lo = 30; *hi = 100; break;
+    case 3: *val = &g_look[g_selEl].size; *lo = 40; *hi = 250; break;
+    default: if (slot >= 4 && slot < 8) { *val = &g_pend.nvol[slot - 4]; *lo = 0; *hi = 200; } break;
+    }
+}
+static void numEnd(bool apply) {
+    if (g_numSlot < 0 || !g_edNum) return;
+    int slot = g_numSlot;
+    g_numSlot = -1;
+    if (apply) {
+        wchar_t b[16] = L""; GetWindowTextW(g_edNum, b, 16);
+        int lo, hi, *val; numRange(slot, &lo, &hi, &val);
+        if (b[0]) {
+            int v = _wtoi(b); v = v < lo ? lo : v > hi ? hi : v;
+            *val = v;
+            if (slot == 1 || slot == 2) previewVisual();
+            else if (slot == 3) lookChanged(true);
+            else if (slot >= 4) snPreviewVol(slot - 4, v);
+        }
+    }
+    ShowWindow(g_edNum, SW_HIDE);
+    if (g_set) { SetFocus(g_set); InvalidateRect(g_set, nullptr, FALSE); }
+}
+static LRESULT CALLBACK numEditProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_KEYDOWN && (wp == VK_RETURN || wp == VK_ESCAPE)) { numEnd(wp == VK_RETURN); return 0; }
+    if (msg == WM_CHAR && (wp == VK_RETURN || wp == VK_ESCAPE)) return 0;  // без звука Windows
+    if (msg == WM_KILLFOCUS) { LRESULT r = DefSubclassProc(e, msg, wp, lp); numEnd(true); return r; }
+    return DefSubclassProc(e, msg, wp, lp);
+}
+static void numStart(int slot) {
+    if (!g_edNum || slot < 0 || slot >= 8) return;
+    if (g_numSlot >= 0) numEnd(true);
+    int lo, hi, *val; numRange(slot, &lo, &hi, &val);
+    g_numSlot = slot;
+    RectF r = g_numRect[slot];
+    REAL eh = SF(22), ew = max(r.Width, SF(56));
+    SetWindowPos(g_edNum, HWND_TOP, (int)(r.GetRight() - ew), (int)(r.Y + (r.Height - eh) / 2), (int)ew, (int)eh, SWP_SHOWWINDOW);
+    wchar_t b[16]; swprintf(b, 16, L"%d", *val);
+    SetWindowTextW(g_edNum, b);
+    SetFocus(g_edNum);
+    SendMessageW(g_edNum, EM_SETSEL, 0, -1);
+    InvalidateRect(g_set, nullptr, FALSE);
+}
+
 static void setPage(int p) {
+    numEnd(false);
     endCapture();
     if (p != g_page) g_pageT = GetTickCount64();
     g_page = p;
@@ -784,6 +836,8 @@ static void langChanged() {
 static void settingsClick(HWND w, int id, POINT pt) {
     if (g_cap >= 0 && id != W_CHIP0 + g_cap) endCapture();
     if (id >= W_TAB0 && id < W_TAB0 + PG_COUNT) { setPage(id - W_TAB0); return; }
+    if (id >= W_NUM0 && id < W_NUM0 + 8) { numStart(id - W_NUM0); return; }  // своё число у ползунка
+    if (g_numSlot >= 0) numEnd(true);
     if (id >= W_KGRP0 && id < W_KGRP0 + 5) { g_kOpen = g_kOpen == id - W_KGRP0 ? -1 : id - W_KGRP0; InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
     if (id >= W_NVOL0 && id < W_NVOL0 + 4) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
     if (id >= W_NPLAY0 && id < W_NPLAY0 + 4) { snPreview(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать»: один звук за раз, с начала (и в «Не беспокоить»)
@@ -1355,7 +1409,8 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(w, 3);
         KillTimer(w, 4);
         g_set = nullptr;
-        g_edText = g_edHex = g_cbFont = g_edKeys = nullptr;
+        g_edText = g_edHex = g_cbFont = g_edKeys = g_edNum = nullptr;
+        g_numSlot = -1;
         snPreviewStop();  // закрыли настройки - «Послушать» замолкает
         g_fontDrop.field = g_fontDrop.list = nullptr;
         g_cap = -1;

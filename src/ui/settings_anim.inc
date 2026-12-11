@@ -336,6 +336,21 @@ static RectF rcHexBox() { return RectF(edX0() + SF(122), SF(226), SF(104), SF(30
 
 // вкладки
 
+// число у ползунка: нажатие открывает поле ввода (settings.inc: numStart); подчёркнуто при наведении
+static RectF g_numRect[8];
+static void uiNumBox(UI& u, int slot, const RectF& r, const wchar_t* text, const Color& c) {
+    const Pal& P = spal();
+    g_numRect[slot] = r;
+    bool hot = uiRegion(u, W_NUM0 + slot, r);
+    if (u.mode != UI_PAINT || g_numSlot == slot) return;  // правится - поверх лежит поле ввода
+    Graphics& g = *u.g;
+    drawTextIn(g, text, sSemi, hot ? P.accent : c, r, 2);
+    if (hot) {
+        REAL tw = textW(g, text, sSemi);
+        Pen pn(withA(P.accent, 160), 1.0f);
+        g.DrawLine(&pn, r.GetRight() - tw, r.Y + r.Height / 2 + SF(9), r.GetRight(), r.Y + r.Height / 2 + SF(9));
+    }
+}
 // Вкладка «Управление»: поиск сверху, группы раскрываются по одной (как аккордеон).
 // Пока в поиске есть текст - все подходящие действия одной карточкой.
 static int g_kOpen = 0;  // открытая группа (-1 - все свёрнуты)
@@ -467,10 +482,10 @@ static void pageTimer(UI& u) {
         RectF lv(tc.X + SF(20), tc.Y + SF(274), SF(140), SF(34));
         uiLabel(u, L"Громкость", lv);
         uiSlider(u, W_VOLUME, RectF(tc.X + SF(180), lv.Y, tc.Width - SF(180) - SF(200), SF(34)), g_pend.volume, 0, 100, &g_rcVolume);
-        if (u.mode == UI_PAINT) {
+        {
             wchar_t v[16];
             swprintf(v, 16, L"%d%%", g_pend.volume);
-            drawTextIn(g, v, sSemi, P.text, RectF(tc.GetRight() - SF(20) - SF(170), lv.Y, SF(50), SF(34)), 2);
+            uiNumBox(u, 0, RectF(tc.GetRight() - SF(20) - SF(170), lv.Y, SF(50), SF(34)), v, P.text);
         }
         uiButton(u, W_TESTSND, RectF(tc.GetRight() - SF(20) - SF(110), lv.Y, SF(110), SF(34)), L"Проверить", 0);
     }
@@ -485,10 +500,10 @@ static void pageTimer(UI& u) {
         int val = k == 0 ? g_pend.scale : g_pend.opacity;
         if (k == 0) uiSlider(u, W_SCALE, sr, val, 60, 400, &g_rcScale);
         else uiSlider(u, W_OPAC, sr, val, 30, 100, &g_rcOpac);
-        if (u.mode == UI_PAINT) {
+        {
             wchar_t v[16];
             swprintf(v, 16, L"%d%%", val);
-            drawTextIn(g, v, sSemi, P.text, RectF(oc.GetRight() - SF(20) - SF(60), y, SF(60), SF(32)), 2);
+            uiNumBox(u, 1 + k, RectF(oc.GetRight() - SF(20) - SF(60), y, SF(60), SF(32)), v, P.text);
         }
     }
     RectF cl(oc.X + SF(20), oc.Y + SF(124), SF(300), SF(30));
@@ -511,11 +526,11 @@ static void pageSound(UI& u) {
         uiLabel(u, names[k], RectF(c.X + SF(20), y, SF(200), SF(34)));
         RectF sr(c.X + SF(230), y, c.Width - SF(230) - SF(20) - SF(150) - SF(64), SF(34));
         uiSlider(u, W_NVOL0 + k, sr, g_pend.nvol[k], 0, 200, &g_rcNvol[k]);
-        if (u.mode == UI_PAINT) {
+        {
             wchar_t v[16];
             if (g_pend.nvol[k] <= 0) wcscpy(v, T(L"выкл"));
             else swprintf(v, 16, L"%d%%", g_pend.nvol[k]);
-            drawTextIn(g, v, sSemi, g_pend.nvol[k] > 0 ? P.text : P.muted, RectF(sr.GetRight() + SF(6), y, SF(58), SF(34)), 2);
+            uiNumBox(u, 4 + k, RectF(sr.GetRight() + SF(6), y, SF(58), SF(34)), v, g_pend.nvol[k] > 0 ? P.text : P.muted);
         }
         uiButton(u, W_NPLAY0 + k, RectF(c.GetRight() - SF(20) - SF(140), y, SF(140), SF(34)), L"Послушать", 0, 0xE768);
     }
@@ -612,10 +627,10 @@ static void pageLook(UI& u) {
         uiButton(u, W_ITALIC, RectF(x0 + SF(360), SF(148), SF(32), SF(30)), L"К", 3, 0, g_look[e].italic != 0);
         uiLabel(u, L"Размер", RectF(x0 + SF(16), SF(186), SF(64), SF(30)), true);
         uiSlider(u, W_ELSIZE, RectF(x0 + SF(76), SF(186), SF(260), SF(30)), g_look[e].size, 40, 250, &g_rcElSize);
-        if (u.mode == UI_PAINT) {
+        {
             wchar_t v[16];
             swprintf(v, 16, L"%d%%", g_look[e].size);
-            drawTextIn(g, v, sSemi, P.text, RectF(x0 + SF(336), SF(186), SF(56), SF(30)), 2);
+            uiNumBox(u, 3, RectF(x0 + SF(336), SF(186), SF(56), SF(30)), v, P.text);
         }
     } else if (u.mode == UI_PAINT) {
         drawTextWrap(g, ELEM[e].help, sBody, P.muted, RectF(x0 + SF(16), SF(114), SF(376), SF(96)));

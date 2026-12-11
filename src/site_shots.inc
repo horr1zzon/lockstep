@@ -345,6 +345,7 @@ static void shotSet() {
         setPage(PG_KEYS); g_kOpen = 2; InvalidateRect(g_set, nullptr, FALSE); shotPump(500); shotWnd(g_set, L"set_keys_open");
         SetWindowTextW(g_edKeys, l ? L"hide" : L"скрыть"); shotPump(500); shotWnd(g_set, L"set_keys_search");
         SetWindowTextW(g_edKeys, L""); g_kOpen = 0;
+        setPage(PG_SOUND); shotPump(700); numStart(5); SetWindowTextW(g_edNum, L"175"); shotPump(400); shotWnd(g_set, L"set_sound_num"); numEnd(true); shotPump(400); shotWnd(g_set, L"set_sound_num2");
         DestroyWindow(g_set); shotPump(200);
     }
 }

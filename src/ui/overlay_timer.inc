@@ -803,7 +803,8 @@ enum {
     W_SNDSTYLE0 = 370,
     W_VOLUME = 380, W_TESTSND, W_FLASH, W_GAMEONLY, W_COMPACT, W_QUICKPOS,
     W_NVOL0 = 390, W_NPLAY0 = 394,
-    W_KGRP0 = 680,  // группы на вкладке «Управление» (5)  // звуки уведомлений: 4 ползунка и 4 кнопки «Послушать»
+    W_KGRP0 = 680,
+    W_NUM0 = 600,  // число у ползунка: нажатие - ввести своё (8 штук)  // группы на вкладке «Управление» (5)  // звуки уведомлений: 4 ползунка и 4 кнопки «Послушать»
     W_EL0 = 400,
     W_BOLD = 450, W_ITALIC, W_ELSIZE, W_ELRESET, W_CCOPY, W_CPASTE, W_EYE, W_WHEEL, W_VAL, W_ALPHA,
     W_ALLFONT, W_ALLCOLOR, W_ALLSTYLE, W_COPYSTYLE, W_PASTESTYLE, W_LOOKSEC0, W_LOOKSEC1, W_LOOKSEC2, W_LOOKSEC3, W_MYSTYLES,
@@ -812,7 +813,7 @@ enum {
     W_ACC0 = 700,  // вкладка "Аккаунт" (friends.inc): 700..759
 };
 
-enum { IDC_EDTEXT = 2001, IDC_EDHEX, IDC_CBFONT, IDC_EDKEYS };
+enum { IDC_EDTEXT = 2001, IDC_EDHEX, IDC_CBFONT, IDC_EDKEYS, IDC_EDNUM };
 
 struct Pending {
     UINT mods[A_COUNT], vk[A_COUNT];
@@ -847,7 +848,8 @@ static wchar_t g_capErr[200];
 static wchar_t g_setMsg[160];
 static bool g_setMsgBad = false;
 static ULONGLONG g_setMsgUntil = 0;
-static HWND g_setTip, g_edText, g_edHex, g_cbFont, g_edKeys;  // g_edKeys - поиск на вкладке «Управление»
+static HWND g_setTip, g_edText, g_edHex, g_cbFont, g_edKeys, g_edNum;  // g_edNum - ввод числа у ползунка
+static int g_numSlot = -1;  // какой ползунок сейчас правится числом (-1 - никакой)  // g_edKeys - поиск на вкладке «Управление»
 // выпадающий список в стиле приложения (реализация - ниже, у окна обратной связи)
 struct DropCtl {
     HWND field, list;

@@ -1313,6 +1313,11 @@ static void openSettings() {
     g_edKeys = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, g_set,
                                (HMENU)(INT_PTR)IDC_EDKEYS, g_inst, nullptr);
     edMenu(g_edKeys);
+    g_edNum = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_NUMBER | ES_RIGHT | ES_AUTOHSCROLL, 0, 0, 10, 10, g_set,
+                              (HMENU)(INT_PTR)IDC_EDNUM, g_inst, nullptr);
+    SendMessageW(g_edNum, WM_SETFONT, (WPARAM)g_ctlFont, TRUE);
+    SendMessageW(g_edNum, EM_LIMITTEXT, 3, 0);
+    SetWindowSubclass(g_edNum, numEditProc, 9, 0);
     SendMessageW(g_edKeys, WM_SETFONT, (WPARAM)g_ctlFont, TRUE);
     SendMessageW(g_edKeys, EM_LIMITTEXT, 40, 0);
     SendMessageW(g_edKeys, EM_SETCUEBANNER, TRUE, (LPARAM)T(L"Найти действие"));
