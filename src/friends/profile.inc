@@ -1375,7 +1375,7 @@ static void pfShow() {
     if (x + ww > mi.rcWork.right) x = min((LONG)fr.left, anchor.left) - gap - ww;
     if (x < mi.rcWork.left) x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - ww) / 2;
     int y = max((int)mi.rcWork.top, min((int)fr.top, (int)mi.rcWork.bottom - wh));
-    g_pfWnd = CreateWindowExW(0, L"ArcSyncUserProfile_horr1zzon", T(L"Lockstep - профиль"), WS_POPUP, x, y, ww, wh, g_frWnd, nullptr, g_inst,
+    g_pfWnd = CreateWindowExW(WS_EX_APPWINDOW, L"ArcSyncUserProfile_horr1zzon", T(L"Lockstep - профиль"), WS_POPUP | WS_MINIMIZEBOX, x, y, ww, wh, nullptr, nullptr, g_inst,  // своё окно: не закрывается и не сворачивается вместе со списком друзей
                               nullptr);
     if (!g_pfWnd) return;
     dlgFrame(g_pfWnd, pal());
