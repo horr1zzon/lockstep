@@ -514,7 +514,9 @@ static void frShowAdd() {
 // ---------- окно профиля ----------
 // Отдельное большое окно: баннер, аватарка, ник и страна, "сейчас играет", часы в ARC Raiders (из Steam),
 // статистика Lockstep, активность за неделю, привязки. Свой профиль, друга или игрока из поиска.
-static const int PF_W = 780;
+static int PF_W = 1060;  // размер по умолчанию (DIP); окно растягивается, не уже PF_MINW
+static const int PF_MINW = 940, PF_MINH = 540;
+static RECT g_pfRestore = {};  // размер до «развернуть»
 static int PF_H = 720;
 static HWND g_pfAboutEd;  // поле "О себе" (только пока редактируем)
 static RectF g_pfAboutR;
@@ -522,7 +524,7 @@ static std::vector<FrHit> g_pfHits;
 static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 static int g_pfScroll = 0, g_pfContentH = 0;
-enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL };
+enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE };
 
 static std::wstring countryName(const std::wstring& cc) {
     if (cc.size() != 2) return L"";
@@ -547,6 +549,26 @@ static std::wstring frAgo(double unixSec) {  // "сегодня", "вчера", 
     return frDate(unixSec * 1000.0);
 }
 
+// раскладка «Бенто» (11.12, вариант 05 с холста): шапка, плитки 4 колонки одной ширины, окно меняет размер
+static bool pfMaxed() { return g_pfRestore.right > g_pfRestore.left; }
+static void pfToggleMax() {
+    if (!g_pfWnd) return;
+    if (pfMaxed()) {
+        RECT r = g_pfRestore;
+        SetRectEmpty(&g_pfRestore);
+        SetWindowPos(g_pfWnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    } else {
+        GetWindowRect(g_pfWnd, &g_pfRestore);
+        MONITORINFO mi = {sizeof(mi)};
+        GetMonitorInfoW(MonitorFromWindow(g_pfWnd, MONITOR_DEFAULTTONEAREST), &mi);
+        RECT w = mi.rcWork;
+        SetWindowPos(g_pfWnd, nullptr, w.left, w.top, w.right - w.left, w.bottom - w.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    g_pfScroll = 0;
+    InvalidateRect(g_pfWnd, nullptr, FALSE);
+}
+struct FrRow;
+static void grpFriendMenuDo(const FrRow& r, int code);
 static void pfLayout(Graphics* g) {
     const Pal& P = pal();
     struct Swap {
@@ -554,13 +576,14 @@ static void pfLayout(Graphics* g) {
         ~Swap() { std::swap(g_frHits, g_pfHits); std::swap(g_frHotAct, g_pfHotAct); std::swap(g_frHotArg, g_pfHotArg); }
     } sw;
     g_frHits.clear();
-    Font fNick(g_ffSemi, FS(24), g_semiStyle, UnitPixel), fb(g_ffUI, FS(13.5f), FontStyleRegular, UnitPixel),
+    Font fNick(g_ffSemi, FS(26), g_semiStyle, UnitPixel), fb(g_ffUI, FS(13.5f), FontStyleRegular, UnitPixel),
         fs(g_ffUI, FS(12.5f), FontStyleRegular, UnitPixel), fl(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel),
-        fbtn(g_ffSemi, FS(12.5f), g_semiStyle, UnitPixel), fv(g_ffSemi, FS(21), g_semiStyle, UnitPixel),
-        fBig(g_ffSemi, FS(36), g_semiStyle, UnitPixel), fn(g_ffSemi, FS(14.5f), g_semiStyle, UnitPixel),
-        fx(g_ffUI, FS(10.5f), FontStyleRegular, UnitPixel), fGame(g_ffSemi, FS(17), g_semiStyle, UnitPixel),
-        fchip(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel);
-    REAL W0 = FS(PF_W), H0 = FS(PF_H), pad = FS(28);
+        fbtn(g_ffSemi, FS(12.5f), g_semiStyle, UnitPixel), fv(g_ffSemi, FS(22), g_semiStyle, UnitPixel),
+        fBig(g_ffSemi, FS(38), g_semiStyle, UnitPixel), fn(g_ffSemi, FS(14), g_semiStyle, UnitPixel),
+        fx(g_ffUI, FS(10.5f), FontStyleRegular, UnitPixel), fchip(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel);
+    RECT crc = {0, 0, (LONG)FS(PF_W), (LONG)FS(PF_H)};
+    if (g_pfWnd) GetClientRect(g_pfWnd, &crc);
+    REAL W0 = (REAL)crc.right, H0 = (REAL)crc.bottom, pad = FS(28), gap = FS(16);
     REAL so = -(REAL)g_pfScroll;
     if (g) drawAppBg(*g, (int)W0, (int)H0, P);
     accLock();
@@ -572,176 +595,174 @@ static void pfLayout(Graphics* g) {
     FrRow st;
     std::wstring nick = d.loaded && !d.nick.empty() ? d.nick : (me ? myNick : L"");
     std::wstring av = d.loaded ? d.av : (me ? myAv : L"");
-    bool isFriend = false;
     if (me) st = frMe();
     else
         for (auto& r : fr)
-            if (r.id == g_frProfId) { st = r; isFriend = true; if (nick.empty()) nick = r.nick; if (av.empty()) av = r.av; }
+            if (r.id == g_frProfId) { st = r; if (nick.empty()) nick = r.nick; if (av.empty()) av = r.av; }
     bool stranger = !me && d.loaded && d.rel != 3;
     Color sc = st.st ? frRowColor(P, st) : withA(P.muted, 190);
-    Color tint = st.st && !stranger ? sc : P.accent;
-    auto cardShadow = [&](const RectF& c, REAL r) { fillRound(*g, Color(P.dark ? 60 : 18, 0, 0, 0), RectF(c.X, c.Y + FS(3), c.Width, c.Height), r); };
-    auto label = [&](REAL x, REAL y, REAL w, const wchar_t* t) {
-        if (g) drawTextIn(*g, T(t), &fl, P.muted, RectF(x + FS(2), y, w, FS(18)));
+    REAL GX = pad, GW = W0 - pad * 2, cw = (GW - gap * 3) / 4;  // 4 колонки одной ширины
+    auto colX = [&](int c) { return GX + c * (cw + gap); };
+    auto spanW = [&](int n) { return cw * n + gap * (n - 1); };
+    auto tile = [&](const RectF& r) { if (g) glassCard(*g, P, r, FS(18), P.dark ? 150 : 220); };
+    auto label = [&](REAL x, REAL y, REAL w, const wchar_t* t) { if (g) drawTextIn(*g, T(t), &fl, P.muted, RectF(x, y, w, FS(18))); };
+    auto measure = [&](const wchar_t* s, Font* f, REAL w) {
+        RectF lay(0, 0, w, FS(2000)), bb;
+        StringFormat sf;
+        HDC mdc = g ? nullptr : GetDC(nullptr);
+        Graphics* mg = g ? g : new Graphics(mdc);
+        mg->MeasureString(s, -1, f, lay, &sf, &bb);
+        if (!g) delete mg;
+        if (mdc) ReleaseDC(nullptr, mdc);
+        return bb.Height;
     };
+    REAL y = so + FS(56);  // сверху место под кнопки окна
 
-    // ---------- баннер
-    REAL bH = FS(150);
-    if (g && so + bH > 0) {
-        LinearGradientBrush lg(PointF(0, so), PointF(W0, so + bH), Color(255, (BYTE)(tint.GetR() * 0.5f), (BYTE)(tint.GetG() * 0.5f), (BYTE)(tint.GetB() * 0.5f)),
-                               Color(255, P.bg.GetR(), P.bg.GetG(), P.bg.GetB()));
-        g->FillRectangle(&lg, RectF(0, so, W0, bH));
-        auto blob = [&](REAL cx, REAL cy, REAL r, BYTE a) {
-            GraphicsPath gp;
-            gp.AddEllipse(cx - r, cy - r, r * 2, r * 2);
-            PathGradientBrush pb(&gp);
-            pb.SetCenterColor(Color(a, tint.GetR(), tint.GetG(), tint.GetB()));
-            Color e(0, tint.GetR(), tint.GetG(), tint.GetB());
-            int n = 1;
-            pb.SetSurroundColors(&e, &n);
-            g->FillPath(&pb, &gp);
-        };
-        blob(W0 * 0.82f, so + bH * 0.1f, W0 * 0.34f, 120);
-        blob(W0 * 0.35f, so + bH * 0.95f, W0 * 0.22f, 50);
-        Pen lp(Color(P.dark ? 9 : 14, 255, 255, 255), 1.0f);
-        for (REAL x = -bH; x < W0; x += FS(14)) g->DrawLine(&lp, x, so + bH, x + bH, so);
-        LinearGradientBrush fade(PointF(0, so + bH * 0.4f), PointF(0, so + bH + 1), Color(0, P.bg.GetR(), P.bg.GetG(), P.bg.GetB()),
-                                 Color(255, P.bg.GetR(), P.bg.GetG(), P.bg.GetB()));
-        g->FillRectangle(&fade, RectF(0, so + bH * 0.4f, W0, bH * 0.6f + 1));
-    }
-
-    // ---------- левая колонка: аватарка, ник, страна, статус, кнопки, о себе, привязки
-    REAL LX = pad, LW = FS(252);
-    REAL avS = FS(132);
-    RectF avr(LX, so + bH - avS * 0.62f, avS, avS);
-    REAL ly = avr.GetBottom() + FS(16);
-    if (g) {
-        fillRound(*g, P.bg, RectF(avr.X - FS(5), avr.Y - FS(5), avr.Width + FS(10), avr.Height + FS(10)), avS * 0.24f);
-        frAvatar(*g, P, av, nick, avr, (st.st && !stranger) ? &sc : nullptr, false);
-        REAL bdW = d.badges.size() * FS(28);
-        drawTextFit(*g, nick.c_str(), &fNick, P.text, RectF(LX, ly, LW - bdW, FS(32)), 0);
-        REAL bx = LX + min(LW - bdW, textW(*g, nick.c_str(), &fNick)) + FS(7);
-        for (auto& b : d.badges) { bdDraw(*g, b.k, RectF(bx, ly + FS(4), FS(24), FS(24))); bx += FS(28); }
-    }
-    ly += FS(36);
-    if (!d.cc.empty()) {  // страна
-        if (g) {
-            std::wstring cn = d.loc.empty() ? countryName(d.cc) : d.loc;
-            REAL cw = min(LW, FS(36) + textW(*g, cn.c_str(), &fs) + FS(12));
-            RectF cp(LX, ly, cw, FS(24));
-            fillRound(*g, P.dark ? Color(30, 255, 255, 255) : Color(16, 0, 0, 0), cp, FS(12));
-            RectF code(cp.X + FS(4), cp.Y + FS(4), FS(26), FS(16));
-            fillRound(*g, withA(P.accent, 70), code, FS(8));
-            drawTextIn(*g, d.cc.c_str(), &fx, P.text, code, 1);
-            drawTextIn(*g, cn.c_str(), &fs, P.text, RectF(code.GetRight() + FS(7), cp.Y, cp.GetRight() - code.GetRight() - FS(9), cp.Height));
-        }
-        ly += FS(32);
-    }
-    if (g) {
-        if (stranger) {
-            const wchar_t* t = d.rel == 1 ? T(L"запрос отправлен") : d.rel == 2 ? T(L"хочет добавить вас в друзья") : T(L"не в друзьях");
-            drawTextIn(*g, t, &fb, d.rel == 2 ? P.go : d.rel == 1 ? P.accent : P.muted, RectF(LX, ly, LW, FS(20)));
-        } else {
-            fillCircle(*g, sc, LX + FS(4.5f), ly + FS(10), FS(4));
-            drawTextFit(*g, frStText(st).c_str(), &fb, sc, RectF(LX + FS(15), ly, LW - FS(15), FS(20)), 0);
-            if (st.idle) drawZzz(*g, LX + FS(15) + min(LW - FS(40), textW(*g, frStText(st).c_str(), &fb)) + FS(6), ly + FS(10), FS(14), withA(P.muted, 200));
-        }
-        std::wstring sub;
-        if ((me || stranger) && d.created > 0) sub = std::wstring(T(L"в Lockstep с ")) + frDate(d.created);
-        else if (!me && d.since > 0) sub = std::wstring(T(L"в друзьях с ")) + frDate(d.since);
-        drawTextIn(*g, sub.c_str(), &fs, P.muted, RectF(LX, ly + FS(22), LW, FS(18)));
-    }
-    ly += FS(52);
-    // кнопки
+    // ---------- ряд 1: шапка (2 колонки) + две плитки
+    REAL r1h = FS(214);
     {
-        RectF rb(LX, ly, LW, FS(36));
-        if (me) frBtn(g, P, rb, L"Изменить ник", FA_NICK, L"", 0, &fbtn);
+        RectF hc(colX(0), y, spanW(2), r1h);
+        tile(hc);
+        REAL avS = FS(104);
+        RectF avr(hc.X + FS(24), hc.Y + FS(24), avS, avS);
+        if (g) frAvatar(*g, P, av, nick, avr, (st.st && !stranger) ? &sc : nullptr, false);
+        REAL tx = avr.GetRight() + FS(20), tw = hc.GetRight() - tx - FS(20);
+        if (g) {
+            drawTextFit(*g, nick.c_str(), &fNick, P.text, RectF(tx, avr.Y + FS(4), tw, FS(34)), 0);
+            if (stranger) {
+                const wchar_t* t = d.rel == 1 ? T(L"запрос отправлен") : d.rel == 2 ? T(L"хочет добавить вас в друзья") : T(L"не в друзьях");
+                drawTextIn(*g, t, &fb, d.rel == 2 ? P.go : d.rel == 1 ? P.accent : P.muted, RectF(tx, avr.Y + FS(44), tw, FS(20)));
+            } else {
+                fillCircle(*g, sc, tx + FS(4.5f), avr.Y + FS(54), FS(4));
+                drawTextFit(*g, frStText(st).c_str(), &fb, sc, RectF(tx + FS(15), avr.Y + FS(44), tw - FS(15), FS(20)), 0);
+            }
+            REAL sy = avr.Y + FS(72);
+            if (d.created > 0) { drawTextFit(*g, (std::wstring(T(L"в Lockstep с ")) + frDate(d.created)).c_str(), &fs, P.muted, RectF(tx, sy, tw, FS(18)), 0); sy += FS(18); }
+            if (!me && !stranger && d.since > 0) drawTextFit(*g, (std::wstring(T(L"в друзьях с ")) + frDate(d.since)).c_str(), &fs, P.muted, RectF(tx, sy, tw, FS(18)), 0);
+        }
+        // кнопки внизу шапки
+        RectF br(hc.X + FS(24), hc.GetBottom() - FS(24) - FS(38), hc.Width - FS(48), FS(38));
+        if (me) frBtn(g, P, RectF(br.X, br.Y, FS(210), br.Height), L"Редактировать профиль", PFA_ABOUT, L"", 3, &fbtn);
         else if (stranger) {
-            if (d.rel == 0) frBtn(g, P, rb, L"Отправить запрос", FA_PADD, g_frProfId, 3, &fbtn);
-            else if (d.rel == 2) frBtn(g, P, rb, L"Принять запрос", FA_PACCEPT, g_frProfId, 1, &fbtn);
-            else { frHit(rb, FA_PCANCEL, g_frProfId); if (g) frCancelBtn(*g, P, rb, frIsHot(FA_PCANCEL, g_frProfId), &fbtn); }
+            RectF b1(br.X, br.Y, FS(200), br.Height);
+            if (d.rel == 0) frBtn(g, P, b1, L"Отправить запрос", FA_PADD, g_frProfId, 3, &fbtn);
+            else if (d.rel == 2) frBtn(g, P, b1, L"Принять запрос", FA_PACCEPT, g_frProfId, 1, &fbtn);
+            else { frHit(b1, FA_PCANCEL, g_frProfId); if (g) frCancelBtn(*g, P, b1, frIsHot(FA_PCANCEL, g_frProfId), &fbtn); }
         } else {
-            RectF mb(LX + LW - FS(40), ly, FS(40), FS(36));
-            frBtn(g, P, RectF(LX, ly, LW - FS(48), FS(36)), L"Скопировать ник", FA_COPYNICK, nick, 0, &fbtn);
+            REAL mw = FS(40), bw = (br.Width - mw - FS(16)) / 2;
+            frBtn(g, P, RectF(br.X, br.Y, bw, br.Height), L"Написать", PFA_DM, nick, 1, &fbtn);
+            bool shortInv = bw < FS(g_lang == 0 ? 190 : 170);  // узкое окно - короткая подпись
+            frBtn(g, P, RectF(br.X + bw + FS(8), br.Y, bw, br.Height), shortInv ? L"В группу" : L"Пригласить в группу", PFA_INVITE, L"", 0, &fbtn);
+            RectF mb(br.GetRight() - mw, br.Y, mw, br.Height);
             frHit(mb, PFA_MORE);
             if (g) {
-                bool hot = frIsHot(PFA_MORE);
-                glassCard(*g, P, mb, FS(9), (BYTE)((P.dark ? 120 : 200) + (hot ? 60 : 0)));
+                glassCard(*g, P, mb, FS(9), (BYTE)((P.dark ? 120 : 200) + (frIsHot(PFA_MORE) ? 60 : 0)));
                 for (int k = 0; k < 3; ++k) fillCircle(*g, P.text, mb.X + mb.Width / 2 - FS(6) + k * FS(6), mb.Y + mb.Height / 2, FS(1.8f));
             }
         }
-        ly += FS(52);
-    }
-    // о себе
-    bool editing = g_pfAboutEd != nullptr;
-    if (d.loaded && (me || !d.about.empty())) {
-        label(LX, ly, LW, L"О СЕБЕ");
-        if (me && !editing) {  // "Изменить" справа от заголовка
-            RectF er(LX + LW - FS(80), ly - FS(3), FS(80), FS(22));
-            frHit(er, PFA_ABOUT);
-            if (g) drawTextIn(*g, T(L"Изменить"), &fchip, frIsHot(PFA_ABOUT) ? P.text : P.accent, er, 2);
-        }
-        ly += FS(24);
-        REAL ah = FS(96);
-        if (!editing) {  // высота по тексту - одинаково и при рисовании, и при проверке наведения (g == nullptr),
-                         // иначе зоны нажатия ниже съезжают относительно нарисованного
-            bool ph = d.about.empty();
-            const wchar_t* mt = ph ? T(L"Расскажите о себе: роль в отряде, когда обычно играете, ваш Discord...") : d.about.c_str();
-            RectF lay(0, 0, LW - FS(28), FS(400)), bb;
-            StringFormat sf;
-            HDC mdc = g ? nullptr : GetDC(nullptr);
-            {
-                Graphics* mg = g ? g : new Graphics(mdc);
-                mg->MeasureString(mt, -1, ph ? &fs : &fb, lay, &sf, &bb);
-                if (!g) delete mg;
-            }
-            if (mdc) ReleaseDC(nullptr, mdc);
-            ah = max(FS(56), bb.Height + FS(28));
-        }
-        RectF ac(LX, ly, LW, ah);
-        g_pfAboutR = ac;
-        if (me && !editing && d.about.empty()) frHit(ac, PFA_ABOUT);
+        // плитка 3: Arc Raiders из Steam (или дата в Lockstep, если Steam нет)
+        RectF t3(colX(2), y, cw, r1h);
+        tile(t3);
+        label(t3.X + FS(20), t3.Y + FS(18), t3.Width - FS(40), L"ARC RAIDERS");
         if (g) {
-            glassCard(*g, P, ac, FS(14), P.dark ? 150 : 220);
+            if (d.stLinked && d.arcOk == 1) {
+                wchar_t b[32]; swprintf(b, 32, L"%d", d.arcMin / 60);
+                drawTextIn(*g, b, &fBig, P.text, RectF(t3.X + FS(20), t3.Y + FS(48), t3.Width - FS(40), FS(48)));
+                REAL bw = textW(*g, b, &fBig);
+                drawTextIn(*g, T(L"ч"), &fn, P.muted, RectF(t3.X + FS(24) + bw, t3.Y + FS(68), FS(30), FS(22)));
+                drawTextIn(*g, T(L"в игре по Steam"), &fs, P.muted, RectF(t3.X + FS(20), t3.Y + FS(100), t3.Width - FS(40), FS(18)));
+                std::wstring w2 = std::wstring(T(L"за 2 недели: ")) + (d.arc2w > 0 ? frHours(d.arc2w) : std::wstring(T(L"не играл")));
+                drawTextFit(*g, w2.c_str(), &fs, P.text, RectF(t3.X + FS(20), t3.GetBottom() - FS(40), t3.Width - FS(40), FS(18)), 0);
+            } else {
+                const wchar_t* t = !d.stLinked ? T(L"Steam не привязан") : d.arcOk == -1 ? T(L"Скрыто в Steam") : d.arcOk == 2 ? T(L"Нет игры в Steam") : T(L"Загружаем...");
+                drawTextWrap(*g, t, &fn, P.muted, RectF(t3.X + FS(20), t3.Y + FS(56), t3.Width - FS(40), FS(60)));
+            }
+        }
+        // плитка 4: вы играли вместе (друг) или рейдов всего (свой профиль, не друг)
+        RectF t4(colX(3), y, cw, r1h);
+        tile(t4);
+        bool tog = !me && !stranger && d.together >= 0;
+        label(t4.X + FS(20), t4.Y + FS(18), t4.Width - FS(40), tog ? L"ВЫ ИГРАЛИ ВМЕСТЕ" : L"РЕЙДОВ");
+        if (g) {
+            Color vc = tog ? frStColor(P, 2, 1) : P.text;
+            std::wstring big = std::to_wstring(tog ? d.together : d.raids);
+            drawTextIn(*g, big.c_str(), &fBig, vc, RectF(t4.X + FS(20), t4.Y + FS(48), t4.Width - FS(40), FS(48)));
+            drawTextIn(*g, tog ? T(L"рейдов вместе") : T(L"всего с Lockstep"), &fs, P.muted, RectF(t4.X + FS(20), t4.Y + FS(100), t4.Width - FS(40), FS(18)));
+            std::wstring ln = tog ? frHours(d.togetherMin) + L"  ·  " + (d.lastTogether > 0 ? frAgo(d.lastTogether / 1000.0) : std::wstring(L"-"))
+                                  : frHours(d.raidMin) + std::wstring(T(L" в рейдах"));
+            drawTextFit(*g, ln.c_str(), &fs, vc, RectF(t4.X + FS(20), t4.GetBottom() - FS(40), t4.Width - FS(40), FS(18)), 0);
+        }
+        y += r1h + gap;
+    }
+
+    // ---------- ряд 2: о себе (2) + значки (2)
+    bool editing = g_pfAboutEd != nullptr;
+    {
+        REAL aw = spanW(2) - FS(40);
+        const wchar_t* ph = T(L"Расскажите о себе: роль в отряде, когда обычно играете, ваш Discord...");
+        bool empty = d.about.empty();
+        REAL th = editing ? FS(96) : measure(empty ? ph : d.about.c_str(), empty ? &fs : &fb, aw);
+        REAL nb = (REAL)d.badges.size();
+        REAL bh = nb > 0 ? FS(110) : FS(40);
+        REAL rh = max(FS(54) + th + FS(22) + (editing ? FS(46) : 0), FS(46) + bh + FS(10));
+        rh = max(rh, FS(150));
+        RectF ac(colX(0), y, spanW(2), rh);
+        tile(ac);
+        label(ac.X + FS(20), ac.Y + FS(18), ac.Width - FS(40), L"О СЕБЕ");
+        RectF at(ac.X + FS(20), ac.Y + FS(46), aw, th);
+        g_pfAboutR = at;
+        if (me && !editing && empty) frHit(ac, PFA_ABOUT);
+        if (g) {
             if (editing) {
-                strokeRound(*g, withA(P.accent, 200), FS(1.2f), ac, FS(14));
+                RectF eb(at.X - FS(8), at.Y - FS(6), at.Width + FS(16), at.Height + FS(12));
+                fillRound(*g, P.chip, eb, FS(10));
+                strokeRound(*g, withA(P.accent, 200), FS(1.2f), eb, FS(10));
                 wchar_t cnt[16];
                 swprintf(cnt, 16, L"%d/200", GetWindowTextLengthW(g_pfAboutEd));
-                drawTextIn(*g, cnt, &fx, P.muted, RectF(ac.X, ac.GetBottom() - FS(22), ac.Width - FS(12), FS(18)), 2);
-            } else if (d.about.empty()) {
-                drawTextWrap(*g, T(L"Расскажите о себе: роль в отряде, когда обычно играете, ваш Discord..."), &fs,
-                             frIsHot(PFA_ABOUT) ? P.text : withA(P.muted, 200), RectF(ac.X + FS(14), ac.Y + FS(12), ac.Width - FS(28), ac.Height - FS(16)));
-            } else {
-                drawTextWrap(*g, d.about.c_str(), &fb, P.text, RectF(ac.X + FS(14), ac.Y + FS(13), ac.Width - FS(28), ac.Height - FS(16)));
-            }
+                drawTextIn(*g, cnt, &fx, P.muted, RectF(eb.X, eb.GetBottom() + FS(4), eb.Width, FS(16)), 2);
+            } else if (empty) drawTextWrap(*g, me ? ph : T(L"Пока ничего не написал"), &fs, frIsHot(PFA_ABOUT) ? P.text : withA(P.muted, 200), RectF(at.X, at.Y, at.Width, at.Height + FS(4)));
+            else drawTextWrap(*g, d.about.c_str(), &fb, P.text, RectF(at.X, at.Y, at.Width, at.Height + FS(4)));
         }
         if (g_pfAboutEd) {
-            bool vis = ac.Y > 0 && ac.GetBottom() < H0;
-            SetWindowPos(g_pfAboutEd, nullptr, (int)(ac.X + FS(13)), (int)(ac.Y + FS(11)), (int)(ac.Width - FS(26)), (int)(ac.Height - FS(36)),
-                         SWP_NOZORDER | SWP_NOACTIVATE | (vis ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+            bool vis = at.Y > 0 && at.GetBottom() < H0;
+            SetWindowPos(g_pfAboutEd, nullptr, (int)at.X, (int)at.Y, (int)at.Width, (int)at.Height, SWP_NOZORDER | SWP_NOACTIVATE | (vis ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+            REAL bw = FS(130), by = ac.GetBottom() - FS(20) - FS(34);
+            frBtn(g, P, RectF(ac.GetRight() - FS(20) - bw * 2 - FS(8), by, bw, FS(34)), L"Отмена", PFA_ABOUT_CANCEL, L"", 2, &fbtn);
+            frBtn(g, P, RectF(ac.GetRight() - FS(20) - bw, by, bw, FS(34)), L"Сохранить", PFA_ABOUT_SAVE, L"", 1, &fbtn);
         }
-        ly += ah + FS(10);
-        if (editing) {
-            REAL bw = (LW - FS(8)) / 2;
-            frBtn(g, P, RectF(LX, ly, bw, FS(32)), L"Отмена", PFA_ABOUT_CANCEL, L"", 0, &fbtn);
-            frBtn(g, P, RectF(LX + bw + FS(8), ly, bw, FS(32)), L"Сохранить", PFA_ABOUT_SAVE, L"", 1, &fbtn);
-            ly += FS(44);
+        RectF bc(colX(2), y, spanW(2), rh);
+        tile(bc);
+        label(bc.X + FS(20), bc.Y + FS(18), bc.Width - FS(40), L"ВИТРИНА ЗНАЧКОВ");
+        if (g) {
+            if (d.badges.empty()) drawTextIn(*g, T(L"Значков пока нет"), &fs, P.muted, RectF(bc.X + FS(20), bc.Y + FS(48), bc.Width - FS(40), FS(20)));
+            REAL n = 4, iw = (bc.Width - FS(40)) / n;
+            for (size_t i = 0; i < d.badges.size() && i < 4; ++i) {
+                REAL cx = bc.X + FS(20) + i * iw;
+                RectF ib(cx + (iw - FS(56)) / 2, bc.Y + FS(50), FS(56), FS(56));
+                fillRound(*g, P.dark ? Color(16, 255, 255, 255) : Color(12, 0, 0, 0), RectF(ib.X - FS(6), ib.Y - FS(6), ib.Width + FS(12), ib.Height + FS(12)), FS(16));
+                bdDraw(*g, d.badges[i].k, ib);
+                drawTextFit(*g, bdTitle(d.badges[i].k), &fchip, P.text, RectF(cx, ib.GetBottom() + FS(12), iw, FS(18)), 1);
+            }
         }
-        ly += FS(8);
+        y += rh + gap;
     }
-    // привязки - компактно
+
+    // ---------- ряд 3: аккаунты (2) + статистика с неделей (2)
     bool animating = false;
-    if (d.loaded) {
+    {
+        REAL rh = FS(250);
+        RectF lc(colX(0), y, spanW(2), rh);
+        tile(lc);
+        label(lc.X + FS(20), lc.Y + FS(18), lc.Width - FS(40), L"АККАУНТЫ");
         static const wchar_t* order[4] = {L"steam", L"discord", L"twitch", L"youtube"};
         static const wchar_t* names[4] = {L"Steam", L"Discord", L"Twitch", L"YouTube"};
-        label(LX, ly, LW, L"ПРИВЯЗАННЫЕ АККАУНТЫ");
-        ly += FS(24);
         int shown = 0;
+        REAL lw = (lc.Width - FS(40) - FS(10)) / 2;
         for (int i = 0; i < 4; ++i) {
             const ProfLink* l = nullptr;
             for (auto& x : d.links) if (x.p == order[i]) l = &x;
             if (!l && !me) continue;
-            RectF rr(LX, ly, LW, FS(42));
+            RectF rr(lc.X + FS(20) + (shown % 2) * (lw + FS(10)), lc.Y + FS(48) + (shown / 2) * FS(54), lw, FS(44));
             bool canOpen = l && !l->url.empty();
             int act = l ? FA_PLINK : FA_PLINKADD;
             std::wstring arg = l ? l->url : std::wstring(order[i]);
@@ -750,357 +771,93 @@ static void pfLayout(Graphics* g) {
             float& hv = g_pfHover[i];
             float target = hot ? 1.0f : 0.0f;
             hv += (target - hv) * 0.3f;
-            if (fabsf(target - hv) < 0.02f) hv = target;
-            else animating = true;
+            if (fabsf(target - hv) < 0.02f) hv = target; else animating = true;
             if (g) {
-                glassCard(*g, P, rr, FS(11), (BYTE)((P.dark ? 140 : 210) + 50 * hv));
-                if (hv > 0.01f) strokeRound(*g, withA(l ? brandColor(order[i]) : P.accent, (BYTE)(120 * hv)), 1.0f, rr, FS(11));
-                drawBrand(*g, order[i], RectF(rr.X + FS(11), rr.Y + FS(10), FS(22), FS(22)), hv, l != nullptr);
-                if (l) {
-                    std::wstring nm = l->name.empty() ? std::wstring(names[i]) : l->name;
-                    drawTextIn(*g, nm.c_str(), &fn, P.text, RectF(rr.X + FS(42), rr.Y, rr.Width - FS(70), rr.Height));
-                    if (canOpen) {
-                        REAL ax = rr.GetRight() - FS(20) + FS(3) * hv, ay = rr.Y + rr.Height / 2;
-                        Pen ap(withA(P.text, (BYTE)(120 + 135 * hv)), FS(1.5f));
-                        ap.SetStartCap(LineCapRound);
-                        ap.SetEndCap(LineCapRound);
-                        g->DrawLine(&ap, ax - FS(5), ay + FS(5), ax + FS(3), ay - FS(3));
-                        g->DrawLine(&ap, ax - FS(2), ay - FS(3), ax + FS(3), ay - FS(3));
-                        g->DrawLine(&ap, ax + FS(3), ay - FS(3), ax + FS(3), ay + FS(2));
-                    }
-                } else {
-                    drawTextIn(*g, names[i], &fn, P.muted, RectF(rr.X + FS(42), rr.Y, FS(100), rr.Height));
-                    drawTextIn(*g, T(L"Привязать"), &fchip, P.accent, RectF(rr.GetRight() - FS(100), rr.Y, FS(88), rr.Height), 2);
+                fillRound(*g, P.dark ? Color((BYTE)(14 + 18 * hv), 255, 255, 255) : Color((BYTE)(10 + 10 * hv), 0, 0, 0), rr, FS(12));
+                if (hv > 0.01f) strokeRound(*g, withA(l ? brandColor(order[i]) : P.accent, (BYTE)(120 * hv)), 1.0f, rr, FS(12));
+                drawBrand(*g, order[i], RectF(rr.X + FS(11), rr.Y + FS(11), FS(22), FS(22)), hv, l != nullptr);
+                if (l) drawTextFit(*g, (l->name.empty() ? std::wstring(names[i]) : l->name).c_str(), &fn, P.text, RectF(rr.X + FS(42), rr.Y, rr.Width - FS(52), rr.Height), 0);
+                else {
+                    drawTextIn(*g, names[i], &fn, P.muted, RectF(rr.X + FS(42), rr.Y, rr.Width - FS(52), rr.Height));
+                    drawTextIn(*g, T(L"Привязать"), &fchip, P.accent, RectF(rr.X, rr.Y, rr.Width - FS(12), rr.Height), 2);
                 }
             }
-            ly += FS(48);
             ++shown;
         }
-        if (shown == 0) {
-            if (g) drawTextIn(*g, stranger ? T(L"Видны только друзьям") : T(L"Нет привязанных аккаунтов"), &fs, P.muted, RectF(LX + FS(2), ly, LW, FS(20)));
-            ly += FS(26);
+        if (shown == 0 && g) drawTextIn(*g, stranger ? T(L"Видны только друзьям") : T(L"Нет привязанных аккаунтов"), &fs, P.muted, RectF(lc.X + FS(20), lc.Y + FS(48), lc.Width - FS(40), FS(20)));
+        // статистика
+        RectF sc2(colX(2), y, spanW(2), rh);
+        tile(sc2);
+        label(sc2.X + FS(20), sc2.Y + FS(18), sc2.Width - FS(40), L"СТАТИСТИКА LOCKSTEP");
+        if (g) {
+            struct C { std::wstring v; const wchar_t* l; } cs[3] = {{std::to_wstring(d.raids), T(L"рейдов")}, {frHours(d.raidMin), T(L"в рейдах")}, {frHours(d.sperMin), T(L"в Сперанце")}};
+            REAL w3 = (sc2.Width - FS(40)) / 3;
+            for (int i = 0; i < 3; ++i) {
+                drawTextFit(*g, cs[i].v.c_str(), &fv, P.text, RectF(sc2.X + FS(20) + i * w3, sc2.Y + FS(44), w3 - FS(8), FS(30)), 0);
+                drawTextIn(*g, cs[i].l, &fs, P.muted, RectF(sc2.X + FS(20) + i * w3, sc2.Y + FS(76), w3 - FS(8), FS(18)));
+            }
+            int mx = 1;
+            for (int v : d.week) mx = max(mx, v);
+            static const wchar_t* dn[7] = {L"пн", L"вт", L"ср", L"чт", L"пт", L"сб", L"вс"};
+            static const wchar_t* dnEn[7] = {L"Mo", L"Tu", L"We", L"Th", L"Fr", L"Sa", L"Su"};
+            static const wchar_t* dnDe[7] = {L"Mo", L"Di", L"Mi", L"Do", L"Fr", L"Sa", L"So"};
+            SYSTEMTIME now;
+            GetLocalTime(&now);
+            int today = (now.wDayOfWeek + 6) % 7;
+            REAL bw = (sc2.Width - FS(40)) / 7, top = sc2.Y + FS(124), hMax = FS(80);
+            for (int i = 0; i < 7; ++i) {
+                REAL bx = sc2.X + FS(20) + i * bw;
+                REAL hgt = hMax * d.week[i] / mx;
+                if (d.week[i] > 0) hgt = max(hgt, FS(4));
+                RectF bar(bx + bw * 0.14f, top + hMax - hgt, bw * 0.72f, max(hgt, FS(3)));
+                if (d.week[i] > 0) {
+                    LinearGradientBrush lb(PointF(0, bar.Y), PointF(0, bar.GetBottom() + 1), withA(P.accent, i == 6 ? 255 : 210), withA(P.accent, i == 6 ? 160 : 100));
+                    GraphicsPath bp;
+                    roundPath(bp, bar.X, bar.Y, bar.Width, bar.Height, FS(5));
+                    g->FillPath(&lb, &bp);
+                } else fillRound(*g, withA(P.muted, 40), bar, FS(2));
+                int wd = (today - 6 + i + 14) % 7;
+                drawTextIn(*g, g_lang == 2 ? dnDe[wd] : g_lang == 1 ? dnEn[wd] : dn[wd], &fx, i == 6 ? P.text : P.muted, RectF(bx, top + hMax + FS(8), bw, FS(16)), 1);
+            }
         }
+        y += rh + gap;
     }
-
-    // ---------- правая колонка
-    REAL RX = LX + LW + FS(28), RW = W0 - pad - RX;
-    REAL ry = so + bH + FS(6);
-    if (d.loaded && !d.err.empty()) {
-        if (g) drawTextWrap(*g, d.err.c_str(), &fb, P.bad, RectF(RX, ry, RW, FS(40)));
-        ry += FS(50);
-    } else if (!d.loaded) {
-        if (g) drawTextIn(*g, T(L"Загрузка профиля..."), &fb, P.muted, RectF(RX, ry, RW, FS(24)));
-        ry += FS(40);
-    } else {
-        // --- значки: крупно, с названием, описанием и датой выдачи
-        if (!d.badges.empty()) {
-            label(RX, ry, RW, L"ЗНАЧКИ");
-            ry += FS(24);
-            RectF c(RX, ry, RW, FS(16) + d.badges.size() * FS(68));
-            if (g) {
-                cardShadow(c, FS(16));
-                glassCard(*g, P, c, FS(16), P.dark ? 170 : 230);
-                Font ft(g_ffSemi, FS(15), g_semiStyle, UnitPixel), fd(g_ffUI, FS(12.5f), FontStyleRegular, UnitPixel), fw(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
-                REAL by = c.Y + FS(8);
-                for (auto& b : d.badges) {
-                    bdDraw(*g, b.k, RectF(c.X + FS(16), by + FS(6), FS(56), FS(56)));
-                    REAL tx = c.X + FS(88), tw = c.GetRight() - tx - FS(16);
-                    drawTextIn(*g, bdTitle(b.k), &ft, P.text, RectF(tx, by + FS(8), tw, FS(20)));
-                    drawTextIn(*g, bdDesc(b.k), &fd, P.muted, RectF(tx, by + FS(29), tw, FS(18)));
-                    if (b.at > 0) drawTextIn(*g, (std::wstring(T(L"Выдан ")) + frDate(b.at)).c_str(), &fw, withA(P.muted, 170), RectF(tx, by + FS(47), tw, FS(16)));
-                    by += FS(68);
-                }
-            }
-            ry = c.GetBottom() + FS(14);
-        }
-        // --- сейчас играет
-        std::wstring game = d.game;
-        bool arc = d.gid == L"1808500";
-        if (!stranger && st.st == 2 && game.empty()) { game = L"ARC Raiders"; arc = true; }
-        if (!stranger && !game.empty()) {
-            label(RX, ry, RW, L"АКТИВНОСТЬ");
-            ry += FS(24);
-            RectF c(RX, ry, RW, FS(84));
-            if (g) {
-                // состояние: 0 - в игре, 1 - в Сперанце, 2 - в рейде, 3 - играет с тобой
-                bool poly = arc && st.loc == 3 && !(!me && st.same);  // Учебный полигон
-                bool downed = false;  // нокаут показываем только на оверлее друзей (рамка и разбитое сердце)
-                int kind = !arc ? 0 : (!me && st.same) ? 3 : st.loc >= 2 ? 2 : st.loc == 1 ? 1 : 0;
-                Color gc = downed ? P.bad : poly ? P.warn : kind == 3 ? FR_GOLD : kind == 2 ? P.go : kind == 1 ? P.accent : (arc ? FR_GOLD : P.accent);
-                const wchar_t* head = downed ? T(L"Нокнут!") : poly ? T(L"На учебном полигоне") : kind == 3 ? T(L"Играет с тобой") : kind == 2 ? T(L"В рейде") : kind == 1 ? T(L"В Сперанце")
-                                      : arc ? T(L"В игре") : T(L"Играет");
-                cardShadow(c, FS(16));
-                glassCard(*g, P, c, FS(16), P.dark ? 170 : 230);
-                GraphicsPath gp;
-                roundPath(gp, c.X, c.Y, c.Width, c.Height, FS(16));
-                {  // мягкое свечение цвета состояния слева направо, по всей ширине (без резкого края)
-                    LinearGradientBrush gl(PointF(c.X - 1, 0), PointF(c.GetRight() + 1, 0), withA(gc, P.dark ? 58 : 40), withA(gc, 0));
-                    Color cs[3] = {withA(gc, P.dark ? 58 : 40), withA(gc, P.dark ? 16 : 10), withA(gc, 0)};
-                    REAL ps[3] = {0, 0.55f, 1};
-                    gl.SetInterpolationColors(cs, ps, 3);
-                    g->FillPath(&gl, &gp);
-                }
-                strokeRound(*g, withA(gc, 70), 1.0f, c, FS(16));
-                {  // уголки "прицела", как у кнопок программы
-                    Pen bp(withA(gc, 220), FS(2));
-                    bp.SetStartCap(LineCapRound);
-                    bp.SetEndCap(LineCapRound);
-                    REAL o = FS(7), L = FS(13);
-                    PointF tl[3] = {PointF(c.X + o, c.Y + o + L), PointF(c.X + o, c.Y + o), PointF(c.X + o + L, c.Y + o)};
-                    PointF br[3] = {PointF(c.GetRight() - o, c.GetBottom() - o - L), PointF(c.GetRight() - o, c.GetBottom() - o),
-                                    PointF(c.GetRight() - o - L, c.GetBottom() - o)};
-                    g->DrawLines(&bp, tl, 3);
-                    g->DrawLines(&bp, br, 3);
-                }
-                // значок состояния в круге с тонким кольцом
-                REAL ic = FS(48), ix = c.X + FS(20), iy = c.Y + (c.Height - ic) / 2, cx = ix + ic / 2, cy = iy + ic / 2;
-                fillCircle(*g, withA(gc, 40), cx, cy, ic / 2);
-                {
-                    Pen rp(withA(gc, 150), FS(1.5f));
-                    g->DrawEllipse(&rp, ix + FS(1), iy + FS(1), ic - FS(2), ic - FS(2));
-                    Pen ip(gc, FS(2));
-                    ip.SetStartCap(LineCapRound);
-                    ip.SetEndCap(LineCapRound);
-                    if (kind == 2 || kind == 3) {  // прицел
-                        REAL r = FS(9);
-                        g->DrawEllipse(&ip, cx - r, cy - r, 2 * r, 2 * r);
-                        g->DrawLine(&ip, cx, cy - r - FS(5), cx, cy - r + FS(3));
-                        g->DrawLine(&ip, cx, cy + r - FS(3), cx, cy + r + FS(5));
-                        g->DrawLine(&ip, cx - r - FS(5), cy, cx - r + FS(3), cy);
-                        g->DrawLine(&ip, cx + r - FS(3), cy, cx + r + FS(5), cy);
-                        fillCircle(*g, gc, cx, cy, FS(2));
-                    } else if (kind == 1) {  // дом (Сперанца)
-                        PointF roof[3] = {PointF(cx - FS(11), cy - FS(1)), PointF(cx, cy - FS(10)), PointF(cx + FS(11), cy - FS(1))};
-                        g->DrawLines(&ip, roof, 3);
-                        g->DrawRectangle(&ip, cx - FS(7.5f), cy - FS(1), FS(15), FS(11));
-                        g->DrawLine(&ip, cx, cy + FS(10), cx, cy + FS(5));
-                    } else {  // "в игре" - геймпад: корпус с ручками, крестовина слева, две кнопки справа
-                        GraphicsPath pad;
-                        REAL w2 = FS(13), h2 = FS(7.5f);
-                        pad.AddArc(cx - w2, cy - h2, FS(10), FS(10), 180, 90);
-                        pad.AddLine(cx - w2 + FS(5), cy - h2, cx + w2 - FS(5), cy - h2);
-                        pad.AddArc(cx + w2 - FS(10), cy - h2, FS(10), FS(10), 270, 90);
-                        pad.AddBezier(PointF(cx + w2, cy - h2 + FS(5)), PointF(cx + w2 + FS(1.5f), cy + FS(6)),
-                                      PointF(cx + w2 + FS(1), cy + h2 + FS(3)), PointF(cx + w2 - FS(4), cy + h2 + FS(2)));
-                        pad.AddBezier(PointF(cx + w2 - FS(4), cy + h2 + FS(2)), PointF(cx + FS(6), cy + h2 - FS(1)),
-                                      PointF(cx + FS(4), cy + FS(3)), PointF(cx, cy + FS(3)));
-                        pad.AddBezier(PointF(cx, cy + FS(3)), PointF(cx - FS(4), cy + FS(3)), PointF(cx - FS(6), cy + h2 - FS(1)),
-                                      PointF(cx - w2 + FS(4), cy + h2 + FS(2)));
-                        pad.AddBezier(PointF(cx - w2 + FS(4), cy + h2 + FS(2)), PointF(cx - w2 - FS(1), cy + h2 + FS(3)),
-                                      PointF(cx - w2 - FS(1.5f), cy + FS(6)), PointF(cx - w2, cy - h2 + FS(5)));
-                        pad.CloseFigure();
-                        Pen pp(gc, FS(1.8f));
-                        pp.SetLineJoin(LineJoinRound);
-                        g->DrawPath(&pp, &pad);
-                        Pen dp(gc, FS(1.8f));
-                        dp.SetStartCap(LineCapRound);
-                        dp.SetEndCap(LineCapRound);
-                        REAL lx = cx - FS(6.5f), ly2 = cy - FS(1.5f);
-                        g->DrawLine(&dp, lx - FS(3), ly2, lx + FS(3), ly2);
-                        g->DrawLine(&dp, lx, ly2 - FS(3), lx, ly2 + FS(3));
-                        fillCircle(*g, gc, cx + FS(5), cy - FS(0.5f), FS(1.6f));
-                        fillCircle(*g, gc, cx + FS(8.5f), cy - FS(3.5f), FS(1.6f));
-                    }
-                }
-                // справа: минуты в рейде крупно
-                REAL rightW = 0;
-                if (kind >= 2 && !poly && st.rt >= 0) {
-                    wchar_t mb[16];
-                    swprintf(mb, 16, L"%d", st.rt);
-                    REAL nw = textW(*g, mb, &fv), uw = textW(*g, T(L"мин"), &fs);
-                    REAL rx = c.GetRight() - FS(26) - nw - uw - FS(4);
-                    drawTextIn(*g, mb, &fv, P.text, RectF(rx, c.Y + FS(16), nw + FS(4), FS(30)));
-                    drawTextIn(*g, T(L"мин"), &fs, P.muted, RectF(rx + nw + FS(4), c.Y + FS(24), uw + FS(4), FS(20)));
-                    REAL lw = textW(*g, T(L"в рейде"), &fx);
-                    drawTextIn(*g, T(L"в рейде"), &fx, withA(P.muted, 220), RectF(c.GetRight() - FS(26) - lw, c.Y + FS(48), lw + FS(4), FS(16)));
-                    rightW = max(nw + uw + FS(4), lw) + FS(36);
-                    Pen sp(P.dark ? Color(30, 255, 255, 255) : Color(22, 0, 0, 0), 1.0f);
-                    g->DrawLine(&sp, c.GetRight() - rightW, c.Y + FS(18), c.GetRight() - rightW, c.GetBottom() - FS(18));
-                }
-                REAL tx = ix + ic + FS(16), tw = c.GetRight() - tx - FS(16) - rightW;
-                drawTextFit(*g, head, &fGame, P.text, RectF(tx, c.Y + FS(17), tw, FS(26)), 0);
-                // вторая строка: точка "сейчас", игра и бездействие
-                fillCircle(*g, gc, tx + FS(4), c.Y + FS(56), FS(3.5f));
-                std::wstring sub = game;
-                if (st.idle) sub += std::wstring(L" · ") + T(L"бездействует");
-                drawTextFit(*g, sub.c_str(), &fs, P.muted, RectF(tx + FS(13), c.Y + FS(46), tw - FS(13), FS(20)), 0);
-            }
-            ry += FS(98);
-        }
-        // --- ARC Raiders из Steam: часы + уровень, возраст аккаунта, баны
-        if (d.stLinked && d.arcOk != -3) {
-            label(RX, ry, RW, L"ARC RAIDERS · STEAM");
-            ry += FS(24);
-            bool chips = d.level >= 0 || d.stCreated > 0 || d.bansOk;
-            RectF c(RX, ry, RW, chips ? FS(150) : FS(104));
-            if (g) {
-                cardShadow(c, FS(16));
-                glassCard(*g, P, c, FS(16), P.dark ? 160 : 225);
-                REAL topH = FS(104);
-                if (d.arcOk == 1) {
-                    wchar_t b[32];
-                    swprintf(b, 32, L"%d", d.arcMin / 60);
-                    REAL hx = c.X + FS(22);
-                    drawTextIn(*g, b, &fBig, P.text, RectF(hx, c.Y + FS(12), FS(200), FS(48)));
-                    REAL bw = textW(*g, b, &fBig);
-                    drawTextIn(*g, T(L"ч"), &fGame, P.muted, RectF(hx + bw + FS(5), c.Y + FS(27), FS(40), FS(24)));
-                    drawTextIn(*g, T(L"в игре всего"), &fs, P.muted, RectF(hx, c.Y + FS(62), FS(200), FS(18)));
-                    REAL cw = (c.Width - FS(40)) / 3;
-                    Pen sep(P.dark ? Color(28, 255, 255, 255) : Color(22, 0, 0, 0), 1.0f);
-                    for (int k = 1; k < 3; ++k) {
-                        REAL cx = c.X + FS(20) + cw * k;
-                        g->DrawLine(&sep, cx - FS(10), c.Y + FS(18), cx - FS(10), c.Y + topH - FS(16));
-                        const wchar_t* lb = k == 1 ? T(L"за 2 недели") : T(L"последний запуск");
-                        std::wstring v = k == 1 ? (d.arc2w > 0 ? frHours(d.arc2w) : std::wstring(T(L"не играл"))) : (d.arcLast > 0 ? frAgo(d.arcLast) : std::wstring(L"—"));
-                        drawTextIn(*g, lb, &fs, P.muted, RectF(cx, c.Y + FS(26), cw - FS(14), FS(18)));
-                        drawTextIn(*g, v.c_str(), &fn, P.text, RectF(cx, c.Y + FS(46), cw - FS(14), FS(22)));
-                    }
-                } else {
-                    const wchar_t* t1 = d.arcOk == -1 ? T(L"Игровая информация скрыта в Steam")
-                                        : d.arcOk == 2 ? T(L"ARC Raiders нет на этом аккаунте Steam")
-                                        : d.arcOk == -2 ? T(L"Steam сейчас не ответил - попробуем еще раз через 5 минут")
-                                                        : T(L"Получаем данные из Steam...");
-                    const wchar_t* t2 = d.arcOk == -1 && me ? T(L"Откройте ее в настройках приватности Steam, чтобы друзья видели ваши часы") : nullptr;
-                    drawBrand(*g, L"steam", RectF(c.X + FS(22), c.Y + (topH - FS(34)) / 2, FS(34), FS(34)), 0, d.arcOk != -1);
-                    REAL tx = c.X + FS(72);
-                    drawTextWrap(*g, t1, &fn, P.text, RectF(tx, c.Y + (t2 ? FS(22) : FS(34)), c.GetRight() - tx - FS(16), FS(40)));
-                    if (t2) drawTextWrap(*g, t2, &fs, P.muted, RectF(tx, c.Y + FS(50), c.GetRight() - tx - FS(16), FS(40)));
-                }
-                if (chips) {  // нижняя полоса: уровень Steam, возраст аккаунта, баны
-                    Pen sep(P.dark ? Color(26, 255, 255, 255) : Color(20, 0, 0, 0), 1.0f);
-                    g->DrawLine(&sep, c.X + FS(16), c.Y + topH, c.GetRight() - FS(16), c.Y + topH);
-                    REAL cx = c.X + FS(18), cy = c.Y + topH + FS(12);
-                    auto chip = [&](const std::wstring& t, Color fg, Color bgc) {
-                        REAL w = textW(*g, t.c_str(), &fchip) + FS(22);
-                        if (cx + w > c.GetRight() - FS(12)) return;
-                        RectF r(cx, cy, w, FS(24));
-                        fillRound(*g, bgc, r, FS(12));
-                        drawTextIn(*g, t.c_str(), &fchip, fg, r, 1);
-                        cx += w + FS(8);
-                    };
-                    Color neutralBg = P.dark ? Color(30, 255, 255, 255) : Color(16, 0, 0, 0);
-                    if (d.level >= 0) {
-                        wchar_t b[48];
-                        swprintf(b, 48, T(L"Steam ур. %d"), d.level);
-                        chip(b, P.text, neutralBg);
-                    }
-                    if (d.stCreated > 0) {
-                        FILETIME ft;
-                        GetSystemTimeAsFileTime(&ft);
-                        double nowS = (double)((((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime) / 10000000ULL - 11644473600ULL);
-                        int yrs = (int)((nowS - d.stCreated) / (365.25 * 86400));
-                        wchar_t b[64];
-                        if (yrs >= 1) swprintf(b, 64, T(L"аккаунту %d лет"), yrs);
-                        else swprintf(b, 64, T(L"аккаунт моложе года"));
-                        chip(b, yrs >= 1 ? P.text : FR_GOLD, yrs >= 1 ? neutralBg : withA(FR_GOLD, 40));
-                    }
-                    if (d.bansOk) {
-                        if (!d.vac && !d.gban && !d.comm) chip(T(L"банов нет"), P.go, withA(P.go, 40));
-                        else {
-                            wchar_t b[96];
-                            if (d.vac) swprintf(b, 96, T(L"VAC-бан: %d · %d дн. назад"), d.vac, d.banDays);
-                            else if (d.gban) swprintf(b, 96, T(L"игровой бан: %d · %d дн. назад"), d.gban, d.banDays);
-                            else swprintf(b, 96, T(L"бан сообщества Steam"));
-                            chip(b, P.bad, withA(P.bad, 40));
-                        }
-                    }
-                }
-            }
-            ry += c.Height + FS(14);
-        }
-        // --- статистика Lockstep: 4 карточки
-        label(RX, ry, RW, L"СТАТИСТИКА LOCKSTEP");
-        ry += FS(24);
-        {
-            struct Cell { std::wstring v, l; bool gold; };
-            std::vector<Cell> cells;
-            auto avgRaid = [&]() { return d.raids > 0 ? frHours(d.raidMin / d.raids) : std::wstring(L"—"); };
-            if (me || stranger) {
-                cells = {{std::to_wstring(d.raids), T(L"рейдов"), false}, {frHours(d.raidMin), T(L"в рейдах"), false},
-                         {frHours(d.sperMin), T(L"в Сперанце"), false}, {avgRaid(), T(L"средний рейд"), false}};
-            } else {
-                cells = {{std::to_wstring(max(0, d.together)), T(L"рейдов вместе"), true}, {frHours(d.togetherMin), T(L"вместе в рейдах"), true},
-                         {d.lastTogether > 0 ? frAgo(d.lastTogether / 1000.0) : std::wstring(L"—"), T(L"последний вместе"), true},
-                         {std::to_wstring(d.raids), T(L"рейдов всего"), false}};
-            }
-            REAL cw = (RW - FS(30)) / 4;
-            for (int i = 0; i < 4; ++i) {
-                RectF cr(RX + i * (cw + FS(10)), ry, cw, FS(78));
-                if (g) {
-                    glassCard(*g, P, cr, FS(14), P.dark ? 150 : 220);
-                    drawTextFit(*g, cells[i].v.c_str(), &fv, cells[i].gold ? frStColor(P, 2, 1) : P.text, RectF(cr.X + FS(6), cr.Y + FS(12), cr.Width - FS(12), FS(30)), 1);
-                    drawTextFit(*g, cells[i].l.c_str(), &fs, P.muted, RectF(cr.X + FS(6), cr.Y + FS(46), cr.Width - FS(12), FS(18)), 1);
-                }
-            }
-            ry += FS(92);
-        }
-        // --- активность за 7 дней: часы в игре по дням, итог за неделю
-        {
-            int tot = 0;
-            for (int v : d.week) tot += v;
-            label(RX, ry, RW, L"АКТИВНОСТЬ ЗА 7 ДНЕЙ");
-            if (g) {
-                std::wstring t = frHours(tot) + T(L" за неделю");
-                drawTextIn(*g, t.c_str(), &fchip, P.text, RectF(RX, ry - FS(1), RW, FS(18)), 2);
-            }
-            ry += FS(24);
-            RectF cr(RX, ry, RW, FS(128));
-            if (g) {
-                glassCard(*g, P, cr, FS(14), P.dark ? 150 : 220);
-                int mx = 1;
-                for (int v : d.week) mx = max(mx, v);
-                static const wchar_t* dn[7] = {L"пн", L"вт", L"ср", L"чт", L"пт", L"сб", L"вс"};
-                static const wchar_t* dnEn[7] = {L"Mo", L"Tu", L"We", L"Th", L"Fr", L"Sa", L"Su"};
-                static const wchar_t* dnDe[7] = {L"Mo", L"Di", L"Mi", L"Do", L"Fr", L"Sa", L"So"};
-                SYSTEMTIME now;
-                GetLocalTime(&now);
-                int today = (now.wDayOfWeek + 6) % 7;
-                REAL bw = (cr.Width - FS(32)) / 7, top = cr.Y + FS(30), hMax = FS(60);
-                for (int i = 0; i < 7; ++i) {
-                    REAL bx = cr.X + FS(16) + i * bw;
-                    REAL hgt = hMax * d.week[i] / mx;
-                    if (d.week[i] > 0) hgt = max(hgt, FS(4));
-                    RectF bar(bx + bw * 0.28f, top + hMax - hgt, bw * 0.44f, max(hgt, FS(3)));
-                    if (d.week[i] > 0) {
-                        LinearGradientBrush lb(PointF(0, bar.Y), PointF(0, bar.GetBottom() + 1), withA(P.accent, i == 6 ? 255 : 200), withA(P.accent, i == 6 ? 150 : 90));
-                        GraphicsPath bp;
-                        roundPath(bp, bar.X, bar.Y, bar.Width, bar.Height, FS(4));
-                        g->FillPath(&lb, &bp);
-                        drawTextIn(*g, frHours(d.week[i]).c_str(), &fx, P.muted, RectF(bx, bar.Y - FS(17), bw, FS(15)), 1);
-                    } else fillRound(*g, withA(P.muted, 40), bar, FS(2));
-                    int wd = (today - 6 + i + 14) % 7;
-                    drawTextIn(*g, g_lang == 2 ? dnDe[wd] : g_lang == 1 ? dnEn[wd] : dn[wd], &fx, i == 6 ? P.text : P.muted, RectF(bx, top + hMax + FS(8), bw, FS(16)), 1);
-                }
-            }
-            ry += FS(140);
-        }
-    }
+    if (d.loaded && !d.err.empty() && g) drawTextWrap(*g, d.err.c_str(), &fb, P.bad, RectF(GX, y, GW, FS(40)));
     if (g && g_pfWnd) {
         if (animating) SetTimer(g_pfWnd, 3, 16, nullptr);
         else KillTimer(g_pfWnd, 3);
     }
-    g_pfContentH = (int)(max(ly, ry) + FS(12) - so);
+    g_pfContentH = (int)(y + FS(12) - so);
+    // полоса прокрутки
     if (g && g_pfContentH > H0) {
-        REAL th = max(FS(30), H0 * H0 / g_pfContentH);
-        REAL ty = (H0 - th) * g_pfScroll / (g_pfContentH - H0);
+        REAL th = max(FS(40), H0 * H0 / g_pfContentH), ty = (H0 - th) * g_pfScroll / max(1.0f, (REAL)g_pfContentH - H0);
         fillRound(*g, withA(P.muted, 110), RectF(W0 - FS(8), ty, FS(4), th), FS(2));
     }
-    // закрыть - поверх всего
+    // кнопки окна: развернуть и закрыть (как во всех окнах программы)
     {
-        RectF r(W0 - FS(44), FS(14), FS(30), FS(30));  // как во всех окнах программы
+        RectF r(W0 - FS(44), FS(14), FS(30), FS(30)), m(W0 - FS(80), FS(14), FS(30), FS(30));
         frHit(r, PFA_CLOSE);
+        frHit(m, PFA_MAX);
         if (g) {
-            bool hot = frIsHot(PFA_CLOSE);
+            bool hot = frIsHot(PFA_CLOSE), mh = frIsHot(PFA_MAX);
             if (hot) fillRound(*g, withA(P.bad, 200), r, FS(7));
+            if (mh) fillRound(*g, withA(P.text, 30), m, FS(7));
             Pen x(hot ? Color(255, 255, 255, 255) : P.muted, FS(1.6f));
             x.SetStartCap(LineCapRound);
             x.SetEndCap(LineCapRound);
             REAL c = FS(5), cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
             g->DrawLine(&x, cx - c, cy - c, cx + c, cy + c);
             g->DrawLine(&x, cx - c, cy + c, cx + c, cy - c);
+            Pen q(mh ? P.text : P.muted, FS(1.4f));
+            REAL mx = m.X + m.Width / 2, my = m.Y + m.Height / 2, s = FS(5);
+            if (pfMaxed()) {  // два квадрата - «вернуть размер»
+                g->DrawRectangle(&q, mx - s, my - s + FS(2), s * 2 - FS(2), s * 2 - FS(2));
+                g->DrawLine(&q, mx - s + FS(2), my - s, mx + s, my - s);
+                g->DrawLine(&q, mx + s, my - s, mx + s, my + s - FS(2));
+            } else g->DrawRectangle(&q, mx - s, my - s, s * 2, s * 2);
         }
     }
-    if (g) dlgChrome(*g, P, PF_W, PF_H, false, false);
+    if (g) dlgChrome(*g, P, (int)(W0 * 96.0f / g_frDpi), (int)(H0 * 96.0f / g_frDpi), false, false);
     if (g) {
         accLock();
         std::wstring m = g_accMsg;
@@ -1195,6 +952,17 @@ static void pfAboutStart() {
 static void pfClick(int act, const std::wstring& arg) {
     switch (act) {
     case PFA_CLOSE: DestroyWindow(g_pfWnd); return;
+    case PFA_MAX: pfToggleMax(); return;
+    case PFA_DM: if (!g_frProfId.empty() && g_frProfId != L"me") dmOpen(g_frProfId, arg); return;
+    case PFA_INVITE: {
+        FrRow fr;
+        bool found = false;
+        accLock();
+        for (auto& x : g_fr) if (x.id == g_frProfId) { fr = x; found = true; }
+        accUnlock();
+        if (found) grpFriendMenuDo(fr, InterlockedCompareExchange(&g_grpIn, 0, 0) ? 1 : 2);
+        return;
+    }
     case PFA_MORE: {
         std::vector<PopItem> items(1);
         items[0].text = T(L"Удалить из друзей");
@@ -1249,6 +1017,35 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_ERASEBKGND: return 1;
+    case WM_NCHITTEST: {  // своя рамка: тянуть за края и углы (не в развёрнутом виде)
+        LRESULT hit = DefWindowProcW(w, msg, wp, lp);
+        if (hit != HTCLIENT || pfMaxed()) return hit;
+        POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        RECT r; GetWindowRect(w, &r);
+        int b = (int)FS(6);
+        bool L = p.x < r.left + b, R = p.x >= r.right - b, T_ = p.y < r.top + b, B = p.y >= r.bottom - b;
+        if (T_ && L) return HTTOPLEFT;
+        if (T_ && R) return HTTOPRIGHT;
+        if (B && L) return HTBOTTOMLEFT;
+        if (B && R) return HTBOTTOMRIGHT;
+        if (L) return HTLEFT;
+        if (R) return HTRIGHT;
+        if (T_) return HTTOP;
+        if (B) return HTBOTTOM;
+        return hit;
+    }
+    case WM_GETMINMAXINFO: {
+        MINMAXINFO* mm = (MINMAXINFO*)lp;
+        mm->ptMinTrackSize.x = (LONG)FS(PF_MINW);
+        mm->ptMinTrackSize.y = (LONG)FS(PF_MINH);
+        return 0;
+    }
+    case WM_SIZE: {
+        RECT cr; GetClientRect(w, &cr);
+        g_pfScroll = max(0, min(g_pfScroll, (int)(g_pfContentH - cr.bottom)));
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
     case WM_TIMER:
         if (wp == 4) {  // раз в 30 секунд - свежие данные (во что играет, часы)
             if (!g_frProfId.empty()) {
@@ -1297,7 +1094,8 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (HIWORD(wp) == EN_CHANGE) InvalidateRect(w, nullptr, FALSE);
         return 0;
     case WM_MOUSEWHEEL: {
-        int maxS = max(0, (int)(g_pfContentH - FS(PF_H)));
+        RECT cr; GetClientRect(w, &cr);
+        int maxS = max(0, (int)(g_pfContentH - cr.bottom));
         g_pfScroll = max(0, min(maxS, g_pfScroll - GET_WHEEL_DELTA_WPARAM(wp) * (int)FS(48) / 120));
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -1331,6 +1129,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DESTROY:
         g_pfWnd = nullptr;
         g_pfAboutEd = nullptr;
+        SetRectEmpty(&g_pfRestore);
         g_frProfId.clear();
         frRepaint();
         return 0;
@@ -1366,7 +1165,8 @@ static void pfShow() {
     if (g_frWnd) GetWindowRect(g_frWnd, &fr);
     MONITORINFO mi = {sizeof(mi)};
     GetMonitorInfoW(MonitorFromRect(&fr, MONITOR_DEFAULTTONEAREST), &mi);
-    PF_H = min(740, (int)((mi.rcWork.bottom - mi.rcWork.top) * 96.0 / g_frDpi) - 40);
+    PF_H = min(800, (int)((mi.rcWork.bottom - mi.rcWork.top) * 96.0 / g_frDpi) - 40);
+    PF_W = min(1060, (int)((mi.rcWork.right - mi.rcWork.left) * 96.0 / g_frDpi) - 40);
     int ww = (int)FS(PF_W), wh = (int)FS(PF_H), gap = (int)FS(10);
     // рядом с окном друзей; если открыто окно поиска - рядом с ним
     RECT anchor = fr;

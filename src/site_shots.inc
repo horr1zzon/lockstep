@@ -374,7 +374,23 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
     for (int i = 0; i < 4; i++) { g_kNowFix = g_kT[1] + at[i]; g_kT[0] = g_kT[1]; InvalidateRect(g_set, nullptr, FALSE); UpdateWindow(g_set);
         wchar_t n[32]; swprintf(n, 32, L"look_acc_%d", at[i]); shotWnd(g_set, n); }
     g_kNowFix = 0; DestroyWindow(g_set); shotPump(300);
-    pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile"); if (g_pfWnd) DestroyWindow(g_pfWnd);
+    {   // профиль «Бенто»: друг user_1 и свой
+        std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"user_1\",\"st\":2,\"loc\":2,\"rt\":14,\"bd\":\"beta,bee\"}]";
+        accLock(); parseRows(shotJson(fr), g_fr); accUnlock();
+        ProfData d; d.loaded = true; d.id = shotId(2); d.nick = L"user_1"; d.created = 1796428800000.0; d.since = 1796515200000.0;
+        d.raids = 214; d.raidMin = 96 * 60; d.sperMin = 41 * 60; d.together = 48; d.togetherMin = 21 * 60; d.lastTogether = (sysNow() - 86400) * 1000.0;
+        int wk[7] = {30, 55, 20, 70, 95, 100, 60}; for (int i = 0; i < 7; i++) d.week[i] = wk[i];
+        d.about = L"Играю по вечерам, чаще всего в Голубых вратах. Беру в группу всех, кто не уходит без лута.";
+        d.stLinked = true; d.arcOk = 1; d.arcMin = 312 * 60; d.arc2w = 18 * 60;
+        d.links = {{L"steam", L"user_1", L"https://steamcommunity.com"}, {L"discord", L"user_1", L""}};
+        d.badges = {{L"beta", 0}, {L"bee", 0}};
+        g_frProfId = shotId(2); accLock(); g_pf = d; accUnlock();
+        pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile");
+        SetWindowPos(g_pfWnd, nullptr, 0, 0, 1500, 900, SWP_NOMOVE | SWP_NOZORDER); shotPump(800); shotWnd(g_pfWnd, L"look_profile_max"); SetWindowPos(g_pfWnd, nullptr, 0, 0, 940, 600, SWP_NOMOVE | SWP_NOZORDER); shotPump(800); shotWnd(g_pfWnd, L"look_profile_min");
+        if (g_pfWnd) DestroyWindow(g_pfWnd);
+        d.nick = L"horr1zzon"; d.together = -1; g_frProfId = L"me"; accLock(); g_pf = d; accUnlock();
+        pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile_me"); if (g_pfWnd) DestroyWindow(g_pfWnd);
+    }
 }
 static void siteShots() {
     GetModuleFileNameW(nullptr, g_shotDir, MAX_PATH);
