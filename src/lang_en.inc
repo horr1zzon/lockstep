@@ -1019,3 +1019,6 @@
 {L"ВИТРИНА ЗНАЧКОВ", L"BADGE SHOWCASE"},
 {L"Значков пока нет", L"No badges yet"},
 {L"АККАУНТЫ", L"ACCOUNTS"},
+{L"ЗА НЕДЕЛЮ", L"THIS WEEK"},
+{L"в игре за 7 дней", L"in game, last 7 days"},
+{L" в Сперанце всего", L" in Speranza total"},

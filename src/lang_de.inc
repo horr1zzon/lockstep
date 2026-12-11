@@ -1019,3 +1019,6 @@
 {L"ВИТРИНА ЗНАЧКОВ", L"ABZEICHEN"},
 {L"Значков пока нет", L"Noch keine Abzeichen"},
 {L"АККАУНТЫ", L"KONTEN"},
+{L"ЗА НЕДЕЛЮ", L"DIESE WOCHE"},
+{L"в игре за 7 дней", L"im Spiel, letzte 7 Tage"},
+{L" в Сперанце всего", L" in Speranza insgesamt"},
