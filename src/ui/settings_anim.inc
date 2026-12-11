@@ -306,9 +306,22 @@ static void drawSwatch(Graphics& g, const RectF& r, const Color& c, REAL rad, bo
 static void uiChip(UI& u, int i, const RectF& area) {
     const Pal& P = spal();
     int id = W_CHIP0 + i;
-    bool hot = uiRegion(u, id, area);
-    if (u.mode != UI_PAINT) return;
     Graphics& g = *u.g;
+    RectF hitR = area;  // наведение и нажатие - только по самой капсуле бинда
+    if (g_cap != i) {
+        UINT vk0 = g_pend.vk[i];
+        if (vk0) {
+            wchar_t pp[5][32]; int nn = hotkeyParts(g_pend.mods[i], vk0, pp);
+            std::wstring t0; for (int k = 0; k < nn; ++k) { if (k) t0 += L"  +  "; t0 += pp[k]; }
+            REAL kh0 = SF(26), tw0 = textW(g, t0.c_str(), sKey) + SF(26);
+            hitR = RectF(area.GetRight() - SF(2) - tw0, area.Y + (area.Height - kh0) / 2, tw0, kh0);
+        } else {
+            REAL tw0 = textW(g, L"не назначено", sBody) + SF(16);
+            hitR = RectF(area.GetRight() - SF(8) - tw0, area.Y, tw0 + SF(8), area.Height);
+        }
+    }
+    bool hot = uiRegion(u, id, hitR);
+    if (u.mode != UI_PAINT) return;
     if (g_cap == i) {
         fillRound(g, withA(P.accent, P.dark ? 28 : 22), area, SF(7));
         strokeRound(g, P.accent, SF(1.3f), area, SF(7), true);
