@@ -414,7 +414,7 @@ static void pageKeys(UI& u) {
             RectF c(X, y, W, h), hr(X, y, W, SF(46));
             bool hot = uiRegion(u, W_KGRP0 + b, hr);
             if (u.mode == UI_PAINT) {
-                if (P.dark) glassPane(g, c, SF(12), open ? 16 : 11, hot && !open);
+                if (P.dark) glassPane(g, c, SF(12), (BYTE)(open ? GLASS_FILL + 3 : max(0, GLASS_FILL - 2)), hot && !open);
                 else glassCard(g, P, c, SF(12));
                 if (open) strokeRound(g, withA(P.accent, 120), 1.0f, c, SF(12));
                 drawIcon(g, KBLK_IC[b], L"•", sIconL, sSemi, P.accent, RectF(X + SF(16), y, SF(22), SF(46)));

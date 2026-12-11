@@ -72,8 +72,8 @@ static void glassCard(Graphics& g, const Pal& P, const RectF& r, REAL rad, BYTE 
 // Окно настроек (тёмная тема): «стекло на фоне сияния» - глубокий фон, синее сияние справа сверху и фиолетовое слева снизу.
 // Цвета и места сияний - в AUR (подобраны в превью «Цвета окна настроек»). Кэш на 4 размера окна.
 struct AuroraCfg { BYTE base[3], c1[3], c2[3]; float x1, y1, rx1, ry1, x2, y2, rx2, ry2; };
-static const AuroraCfg AUR = {{7, 11, 20}, {29, 63, 122}, {58, 31, 107}, 0.72f, 0.08f, 600, 420, 0.08f, 0.95f, 520, 440};
-static const BYTE GLASS_FILL = 13, GLASS_EDGE_TOP = 44, GLASS_EDGE_BOT = 16;  // стекло: белая дымка и рамка (0..255)
+static const AuroraCfg AUR = {{26, 28, 35}, {54, 58, 73}, {56, 60, 77}, 0.72f, 0.08f, 600, 420, 0.08f, 0.95f, 520, 440};  // подобрано 11.12 (графит)
+static const BYTE GLASS_FILL = 10, GLASS_EDGE_TOP = 34, GLASS_EDGE_BOT = 16;  // стекло: белая дымка и рамка (0..255)
 struct AurCache { Bitmap* bmp; int w, h; ULONGLONG used; };
 static AurCache g_aur[4] = {};
 static void drawAuroraBg(Graphics& g, int w, int h) {

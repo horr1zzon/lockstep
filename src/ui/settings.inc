@@ -230,7 +230,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     wchar_t sub[64];
     wcscpy(sub, L"by horr1zzon");  // версия - внизу бокового меню
     if (u.mode == UI_PAINT) {
-        if (P.dark) glassPane(g, RectF(sx, SF(10), sw, (REAL)ch - SF(20)), SF(14), 10);
+        if (P.dark) glassPane(g, RectF(sx, SF(10), sw, (REAL)ch - SF(20)), SF(14));
         else glassCard(g, P, RectF(sx, SF(10), sw, (REAL)ch - SF(20)), SF(14), 200);
         drawMark(g, ix + SF(2), SF(22), SF(40));
         drawTextFit(g, L"LOCKSTEP", sBrand, P.text, RectF(ix + SF(50), SF(21), iw - SF(52), SF(22)), 0);
