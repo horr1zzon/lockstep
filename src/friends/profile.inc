@@ -487,7 +487,7 @@ static void frShowAdd() {
     if (x + ww > mi.rcWork.right) x = fr.left - gap - ww;
     if (x < mi.rcWork.left) x = max((int)mi.rcWork.left, (int)(fr.left + (fr.right - fr.left - ww) / 2));
     int y = max((int)mi.rcWork.top, min((int)fr.top, (int)mi.rcWork.bottom - wh));
-    g_adWnd = CreateWindowExW(WS_EX_TOPMOST, L"ArcSyncAddFriend_horr1zzon", T(L"Lockstep - добавить друга"), WS_POPUP, x, y, ww, wh,
+    g_adWnd = CreateWindowExW(0, L"ArcSyncAddFriend_horr1zzon", T(L"Lockstep - добавить друга"), WS_POPUP, x, y, ww, wh,
                               g_frWnd, nullptr, g_inst, nullptr);
     if (!g_adWnd) return;
     dlgFrame(g_adWnd, pal());
@@ -1375,7 +1375,7 @@ static void pfShow() {
     if (x + ww > mi.rcWork.right) x = min((LONG)fr.left, anchor.left) - gap - ww;
     if (x < mi.rcWork.left) x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - ww) / 2;
     int y = max((int)mi.rcWork.top, min((int)fr.top, (int)mi.rcWork.bottom - wh));
-    g_pfWnd = CreateWindowExW(WS_EX_TOPMOST, L"ArcSyncUserProfile_horr1zzon", T(L"Lockstep - профиль"), WS_POPUP, x, y, ww, wh, g_frWnd, nullptr, g_inst,
+    g_pfWnd = CreateWindowExW(0, L"ArcSyncUserProfile_horr1zzon", T(L"Lockstep - профиль"), WS_POPUP, x, y, ww, wh, g_frWnd, nullptr, g_inst,
                               nullptr);
     if (!g_pfWnd) return;
     dlgFrame(g_pfWnd, pal());

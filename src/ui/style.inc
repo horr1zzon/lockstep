@@ -1,3 +1,13 @@
+// вывести обычное (не «поверх всех») окно вперёд: если Windows не дала фокус, поднять над всеми на миг и вернуть обычный уровень
+static void bringFront(HWND w) {
+    if (!w) return;
+    if (IsIconic(w)) ShowWindow(w, SW_RESTORE); else ShowWindow(w, SW_SHOWNORMAL);
+    if (!SetForegroundWindow(w) || GetForegroundWindow() != w) {
+        SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        SetForegroundWindow(w);
+    }
+}
 // ---------- стиль "Стекло": фон окон (сдержанная аврора + зерно + виньетка) и стеклянные карточки ----------
 // Окно настроек (тёмная тема): «стекло на фоне сияния» - глубокий фон, синее сияние справа сверху и фиолетовое слева снизу.
 // Цвета и места сияний - в AUR (подобраны в превью «Цвета окна настроек»). Кэш на 4 размера окна.

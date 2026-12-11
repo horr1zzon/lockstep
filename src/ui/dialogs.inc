@@ -342,7 +342,7 @@ static void showProfileDialog(HWND owner) {
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     DWORD style = WS_POPUP | WS_CLIPCHILDREN;  // своя рамка; крестика нет, если никнейм обязателен
     int ww = (int)PS(PROF_W), wh = (int)PS(PROF_H);
-    g_prof = CreateWindowExW(WS_EX_TOPMOST, L"ArcSyncProfile_horr1zzon", T(L"Lockstep - знакомство"), style,
+    g_prof = CreateWindowExW(0, L"ArcSyncProfile_horr1zzon", T(L"Lockstep - знакомство"), style,
                              wa.left + (wa.right - wa.left - ww) / 2, wa.top + (wa.bottom - wa.top - wh) / 2, ww, wh, owner, nullptr,
                              g_inst, nullptr);
     if (!g_prof) return;
@@ -547,7 +547,7 @@ static bool textDialog(HWND owner, int mode, const wchar_t* title, const wchar_t
     RECT orc;
     GetWindowRect(owner ? owner : GetDesktopWindow(), &orc);
     int ww = (int)PS(TD_W), wh = (int)PS(TD_H);
-    g_td = CreateWindowExW(WS_EX_TOPMOST, L"LockstepTextDlg_horr1zzon", g_tdTitle.c_str(), WS_POPUP | WS_CLIPCHILDREN, (orc.left + orc.right - ww) / 2,
+    g_td = CreateWindowExW(0, L"LockstepTextDlg_horr1zzon", g_tdTitle.c_str(), WS_POPUP | WS_CLIPCHILDREN, (orc.left + orc.right - ww) / 2,
                            (orc.top + orc.bottom - wh) / 2, ww, wh, owner, nullptr, g_inst, nullptr);
     if (!g_td) return false;
     dlgFrame(g_td, P);
@@ -809,7 +809,7 @@ static void showMyStyles(HWND owner) {
     RECT wa;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     int x = (orc.left + orc.right - ww) / 2, y = max((int)wa.top, (int)(orc.top + orc.bottom - wh) / 2);
-    g_ms = CreateWindowExW(WS_EX_TOPMOST, L"LockstepMyStyles_horr1zzon", T(L"Мои стили"), WS_POPUP, x, y, ww, wh, owner, nullptr, g_inst,
+    g_ms = CreateWindowExW(0, L"LockstepMyStyles_horr1zzon", T(L"Мои стили"), WS_POPUP, x, y, ww, wh, owner, nullptr, g_inst,
                            nullptr);
     if (!g_ms) return;
     dlgFrame(g_ms, P);

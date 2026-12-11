@@ -464,7 +464,7 @@ static HWND gMakeWnd(const wchar_t* cls, WNDPROC proc, const wchar_t* title, int
     int ww = (int)FS(w96), wh = (int)FS(h96);
     int x = wa.left + (wa.right - wa.left - ww) / 2, y = wa.top + (wa.bottom - wa.top - wh) / 2;
     if (near_) { RECT r; GetWindowRect(near_, &r); x = (r.left + r.right - ww) / 2; y = (r.top + r.bottom - wh) / 2; }
-    HWND h = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_TOPMOST, cls, title, WS_POPUP | WS_MINIMIZEBOX, x, y, ww, wh, nullptr, nullptr, g_inst, nullptr);
+    HWND h = CreateWindowExW(WS_EX_APPWINDOW, cls, title, WS_POPUP | WS_MINIMIZEBOX, x, y, ww, wh, nullptr, nullptr, g_inst, nullptr);
     if (h) dlgFrame(h, pal());
     return h;
 }

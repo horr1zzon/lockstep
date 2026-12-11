@@ -1177,7 +1177,7 @@ static void showFeedbackDialog(HWND owner) {
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     DWORD style = WS_POPUP | WS_CLIPCHILDREN;  // своя рамка и крестик
     int ww = (int)PS(FB_W), wh = (int)PS(FB_H);
-    g_fb = CreateWindowExW(WS_EX_TOPMOST, L"ArcSyncFeedback_horr1zzon", T(L"Lockstep - обратная связь"), style,
+    g_fb = CreateWindowExW(0, L"ArcSyncFeedback_horr1zzon", T(L"Lockstep - обратная связь"), style,
                            wa.left + (wa.right - wa.left - ww) / 2, wa.top + max(0L, (wa.bottom - wa.top - wh) / 2), ww, wh, owner,
                            nullptr, g_inst, nullptr);
     if (!g_fb) return;
@@ -1242,11 +1242,7 @@ static void showFeedbackDialog(HWND owner) {
 }
 
 static void openSettings() {
-    if (g_set) {
-        ShowWindow(g_set, SW_SHOWNORMAL);
-        SetForegroundWindow(g_set);
-        return;
-    }
+    if (g_set) { bringFront(g_set); return; }
     static bool registered = false;
     if (!registered) {
         WNDCLASSEXW wc = {};
@@ -1300,7 +1296,7 @@ static void openSettings() {
     // системная шапка убрана (WM_NCCALCSIZE): окно целиком - наша клиентская область, кнопки окна рисуем сами,
     // а тень, скругление и анимация сворачивания остаются от DWM
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-    DWORD ex = WS_EX_TOPMOST;
+    DWORD ex = 0;  // обычное окно: не поверх других программ (11.12)
     RECT wa;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     int ww = (int)SF(SET_W), wh = (int)SF(SET_H);
@@ -1351,7 +1347,7 @@ static void openSettings() {
     settingsTips(g_set);
     SetTimer(g_set, 1, 500, nullptr);
     ShowWindow(g_set, SW_SHOWNORMAL);
-    SetForegroundWindow(g_set);
+    bringFront(g_set);
 }
 
 // действия

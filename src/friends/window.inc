@@ -2028,9 +2028,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 
 static void showFriends() {
     if (g_frWnd) {
-        ShowWindow(g_frWnd, SW_SHOWNORMAL);
-        SetWindowPos(g_frWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-        SetForegroundWindow(g_frWnd);
+        bringFront(g_frWnd);
         return;
     }
     static bool reg = false;
@@ -2062,8 +2060,8 @@ static void showFriends() {
     FR_W = min(FR_W, (int)((wa.right - wa.left) * 96.0 / g_frDpi));
     FR_H = min(FR_H, (int)((wa.bottom - wa.top) * 96.0 / g_frDpi));
     int ww = (int)FS(FR_W), wh = (int)FS(FR_H);
-    // поверх остальных окон, как настройки - иначе прячется за ними
-    g_frWnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_TOPMOST, L"ArcSyncFriends_horr1zzon", T(L"Lockstep - друзья"), WS_POPUP | WS_MINIMIZEBOX,
+    // обычное окно (не поверх других программ, 11.12)
+    g_frWnd = CreateWindowExW(WS_EX_APPWINDOW, L"ArcSyncFriends_horr1zzon", T(L"Lockstep - друзья"), WS_POPUP | WS_MINIMIZEBOX,
                               wa.left + (wa.right - wa.left - ww) / 2, wa.top + (wa.bottom - wa.top - wh) / 2, ww, wh, nullptr, nullptr, g_inst,
                               nullptr);
     if (!g_frWnd) return;
@@ -2088,7 +2086,7 @@ static void showFriends() {
     SetTimer(g_frWnd, 1, 1000, nullptr);
     frLayout(nullptr);  // расставить поля ввода
     ShowWindow(g_frWnd, SW_SHOWNORMAL);
-    SetForegroundWindow(g_frWnd);
+    bringFront(g_frWnd);
     if (accLoggedIn()) {
         accPush([]() { accFetchMe(); accHeartbeat(); accFetchSuggest(); accNotify(); });
     }
