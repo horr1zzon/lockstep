@@ -479,6 +479,10 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
     g_grp.in = true; g_grp.id = gid; g_grp.name = g[L"name"].str(); g_grp.lead = g[L"lead"].str(); g_grp.me = g[L"me"].str(); g_grp.code = g[L"code"].str();
     if (g[L"pinv"].t == 4) { g_grp.pinv.clear(); for (auto& x : g[L"pinv"].a) g_grp.pinv.push_back(x.str()); }
     g_grp.inv = g[L"inv"].num(); g_grp.chat = g[L"chat"].num(); g_grp.ready = g[L"ready"].num(); g_grp.max = g[L"max"].num(); if (GetTickCount64() - g_cdPendAt > 2500) g_grp.cd = g[L"cd"].num();
+    {
+        double va = jnum(g[L"viewAt"]);
+        if (va != g_grp.viewAt && va > 0) logLine(L"группа: сервер - экран %ls в %.0f (лидер %ls)", g[L"view"].num() ? L"отсчёт" : L"таймер", va, g[L"lead"].str() == g[L"me"].str() ? L"я" : L"не я");
+    }
     g_grp.cdAt = jnum(g[L"cdAt"]); g_grp.viewAt = jnum(g[L"viewAt"]); g_grp.view = g[L"view"].num(); g_grp.rc = jnum(g[L"rc"]);
     SYSTEMTIME st; GetSystemTime(&st); FILETIME ft; SystemTimeToFileTime(&st, &ft);
     double mine = (double)((((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime) / 10000ULL - 11644473600000ULL);
