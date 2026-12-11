@@ -330,7 +330,7 @@ static REAL g_cdFadeK = 1;              // множитель прозрачно
 static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT);
 static void cdToggleView();
 static void cdStartStop();
-static void cdFollowLeader();  // шестеренка и кнопка списка друзей на оверлее
+static bool cdFollowLeader();  // шестеренка и кнопка списка друзей на оверлее
 static bool g_gearDown = false, g_frBtnDown = false;
 static bool g_hidden = false;      // скрыт вручную (оба оверлея)
 static bool g_timerHidden = false; // скрыт только оверлей таймера

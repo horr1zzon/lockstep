@@ -90,7 +90,6 @@ static void paintOverlay(Graphics& g) {
 
     ULONGLONG nowT = GetTickCount64();
     g_animActive = false;
-    if (!g_cdInFrame) cdFollowLeader();  // лидер группы переключил экран - сменить и здесь в назначенный момент
 
     // рамка: закрепленный - тонкая подсветка, ярче сверху и гаснет книзу; открепленный - акцентная, чтобы видно режим
     if (cfg.locked) {
