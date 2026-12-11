@@ -599,10 +599,10 @@ static void pageTimer(UI& u) {
 static void pageSound(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
-    static const wchar_t* names[4] = {L"Нок друга из группы", L"Новое сообщение", L"Приглашение в группу", L"Вышло обновление"};
-    RectF c(SF(CX), SF(64), SF(CWID), SF(44 + 4 * 46 + 14));
+    static const wchar_t* names[5] = {L"Нок друга из группы", L"Новое сообщение", L"Приглашение в группу", L"Вышло обновление", L"Новая награда"};
+    RectF c(SF(CX), SF(64), SF(CWID), SF(44 + 5 * 46 + 14));
     uiCard(u, c, L"ГРОМКОСТЬ", 0, nullptr);
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < 5; ++k) {
         REAL y = c.Y + SF(44) + k * SF(46);
         uiLabel(u, names[k], RectF(c.X + SF(20), y, SF(200), SF(34)));
         RectF sr(c.X + SF(230), y, c.Width - SF(230) - SF(20) - SF(150) - SF(64), SF(34));

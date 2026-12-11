@@ -993,6 +993,7 @@
 {L"Нок друга из группы", L"Freund niedergeschlagen"},
 {L"Новое сообщение", L"Neue Nachricht"},
 {L"Вышло обновление", L"Update verfügbar"},
+{L"Новая награда", L"Neue Auszeichnung"},
 {L"Послушать", L"Anhören"},
 {L"выкл", L"aus"},
 {L"0% выключает звук. Выше 100% звук громче обычного. В режиме «Не беспокоить» звуков нет, кнопка «Послушать» работает всегда.", L"0% schaltet den Ton aus. Über 100% ist der Ton lauter als normal. Im Modus „Nicht stören“ gibt es keine Töne, die Schaltfläche „Anhören“ funktioniert immer."},
