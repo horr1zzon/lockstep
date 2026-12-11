@@ -1738,7 +1738,7 @@ async function handleTestPage(req, env) {
 const TD=${data};const L=TD.L,G=TD.G;const open={};
 const E=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ago=t=>{if(!t)return"";const m=Math.round((Date.now()-t)/60000);return m<60?m+" мин":m<1440?Math.round(m/60)+" ч":Math.round(m/1440)+" дн"};
-async function post(b){const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});const j=await r.json();if(!r.ok||j.err)throw new Error(j.err||"ошибка");return j}
+async function post(b){const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error("ответ "+r.status+" "+r.url+": "+t.slice(0,120))}if(!r.ok||j.err)throw new Error(j.err||"ошибка "+r.status);return j}
 function row(x){return '<div class="tvr" draggable="true" data-u="'+x.u+'"><span class="nm"><a href="/stats/u?u='+x.u+'">'+E(x.n||"без ника")+'</a>'+(x.a?' <span class="s">#'+x.a+'</span>':'')+'<br><span class="s">'+E([x.v,x.c,x.on?"в сети":ago(x.l)].filter(Boolean).join(" · "))+'</span></span><button type="button" title="'+(x.t?"Убрать из теста":"Добавить в тест")+'" data-mv="'+x.u+'">'+(x.t?"−":"+")+'</button></div>'}
 const gs=()=>[{id:0,n:"Без списка",a:-1}].concat(G);
 function draw(){const q=document.getElementById("tq").value.trim().toLowerCase();
@@ -3453,7 +3453,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 test-groups";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 test-groups2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3987,6 +3987,8 @@ export default {
       if (req.method === "POST" && url.pathname === "/stats/test") return await handleTestPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/log") return await handleLogPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/log") return await handleLogPost(req, env);
+      if (url.pathname.startsWith("/stats/") && req.method === "POST")  // неизвестное действие админки - понятная ошибка вместо «Lockstep»
+        return new Response(JSON.stringify({ err: `сервер не знает ${req.method} ${url.pathname} (сборка ${SITE_BUILD})` }), { status: 404, headers: { "content-type": "application/json" } });
     } catch (e) {
       return new Response("error: " + String(e && e.message || e).slice(0, 300), { status: 500 });
     }
