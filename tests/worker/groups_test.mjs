@@ -66,3 +66,15 @@ r = await G('aa', { a: 'create', name: 'Код' }); const code = (await HB('aa')
   h = await HL('aa', { ig: 1, gf: 0, gv: ver - 1 }); ok(h.grp && h.grp.mem, 'лёгкий, группа поменялась: участники есть');
   h = await HL('bb', { ig: 0, gf: 0, gv: -1 }); ok(!h.grp && !h.ginv && h.friends, 'не в группе, лёгкий: групповой части нет, друзья есть'); }
 console.log('таблицы:', sq.prepare("select count(*) n from grp").get().n, 'групп');
+// «Не беспокоить»: статус у друзей, приглашение запрещено, после выключения снова можно
+{
+  const HBD = async (u, dnd) => (await (await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Bearer ' + tok[u], 'content-type': 'application/json' }, body: JSON.stringify({ game: 1, v: '2.8.3', dnd }) }), env)).json());
+  await G('aa', { a: 'leave' }); await G('dd', { a: 'leave' });
+  await HBD('dd', 1);
+  r = await G('aa', { a: 'create', name: 'Проверка dnd' }); ok(r[0] === 200, 'группа для проверки dnd');
+  let h = await HB('aa'); const fd = (h.friends || []).find(f => f.id === H('dd'));
+  ok(fd && fd.ss === 2 && fd.dnd === 1, 'друг видит «не беспокоить»');
+  r = await G('aa', { a: 'invite', to: H('dd') }); ok(r[0] === 409 && r[1].err === 'Не беспокоить', 'в «не беспокоить» пригласить нельзя: ' + r[1].err);
+  await HBD('dd', 0);
+  r = await G('aa', { a: 'invite', to: H('dd') }); ok(r[0] === 200, 'после выключения приглашение проходит');
+}

@@ -20,10 +20,11 @@ static REAL g_frViewH = 300;
 static ULONGLONG g_frConfirmAt = 0;
 static std::wstring g_frConfirmId;
 void grpShow();
+static void dndSet(bool on);  // notify.inc
 static void grpShowSettings(bool create);
 static void grpJoinByCode();
 enum { FA_NONE, FA_CLOSE, FA_TAB0, FA_TAB1, FA_LOGIN_STEAM, FA_LOGIN_DISCORD, FA_CANCEL, FA_ADD, FA_ACCEPT, FA_DECLINE, FA_REMOVE, FA_CANCELREQ,
-       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN, FA_CHAT };
+       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN, FA_CHAT, FA_DND };
 enum { AD_CLOSE = 300, AD_PROF, AD_ADD, AD_ACCEPT, AD_CANCEL, AD_ROW };  // поиск игроков (profile.inc): отдельное окно и панель в окне друзей
 struct FrHit { RectF r; int act; std::wstring arg; };
 static std::vector<FrHit> g_frHits;
@@ -62,6 +63,7 @@ static bool frIsFav(const std::wstring& id) {
 
 static void frCfgLoad() {
     g_frCfgStrip = GetPrivateProfileIntW(L"friends", L"panel", 1, g_cfgPath) ? 1 : 0;
+    g_dnd = GetPrivateProfileIntW(L"friends", L"dnd", 0, g_cfgPath) != 0;
     g_pnX = (int)GetPrivateProfileIntW(L"friends", L"px", INT_MIN, g_cfgPath);
     g_pnY = (int)GetPrivateProfileIntW(L"friends", L"py", INT_MIN, g_cfgPath);
     if (g_pnY == INT_MIN) g_pnX = INT_MIN;
@@ -265,7 +267,7 @@ static FrRow frMe() {
     me.idle = g_idle;
     me.loc = !g_gameOn ? 0 : g_inMenu ? 1 : g_raidHash[0] ? (g_polygon ? 3 : 2) : 0;
     me.down = g_downed && g_gameOn && !g_inMenu ? 1 : 0;
-    me.ss = g_accSteamSt;
+    me.ss = g_dnd ? 2 : g_accSteamSt;  // «Не беспокоить» в программе - как в Steam
     if (me.loc == 2 && g_raidStartAt) me.rt = (int)((GetTickCount64() - g_raidStartAt) / 60000);
     if (me.ss == 3 || me.ss == 4) me.idle = 1;
     return me;
@@ -646,13 +648,16 @@ static void frLayout(Graphics* g) {
             REAL bdW = bdList(myBd).size() * FS(24);
             REAL tw = W0 - tx - FS(126) - (me.idle && sub.empty() ? FS(24) : 0) - bdW;  // до кнопок свернуть/развернуть/закрыть
             REAL bx = tx + min(tw, frMeasure(title, &fh)) + FS(6);
+            if (sub.empty()) frHit(RectF(tx, FS(36), min(tw, FS(300)), FS(21)), FA_DND, L"");
             bx += frBadges(g, myBd, bx, FS(25), FS(20), L"me");
             if (g) {
                 drawTextFit(*g, title.c_str(), &fh, P.text, RectF(tx, FS(13), tw, FS(24)), 0);
                 if (me.idle && sub.empty()) drawZzz(*g, bx, FS(26), FS(16), withA(P.muted, 200));
-                if (sub.empty()) {
+                if (sub.empty()) {  // свой статус: нажатие включает и выключает «Не беспокоить»
+                    std::wstring stt = frStText(me);
+                    if (frIsHot(FA_DND)) stt += std::wstring(L"  ·  ") + T(g_dnd ? L"выключить «Не беспокоить»" : L"включить «Не беспокоить»");
                     fillCircle(*g, sc, tx + FS(4), FS(38) + FS(17) / 2, FS(3.6f));
-                    drawTextIn(*g, frStText(me).c_str(), &fs, sc, RectF(tx + FS(13), FS(38), FS(300), FS(17)));
+                    drawTextIn(*g, stt.c_str(), &fs, frIsHot(FA_DND) ? P.text : sc, RectF(tx + FS(13), FS(38), FS(300), FS(17)));
                 } else drawTextIn(*g, sub.c_str(), &fs, P.bad, RectF(tx, FS(38), FS(330), FS(17)));
             }
         } else if (g) {
@@ -1644,6 +1649,7 @@ static void frClick(int idx) {
     case FA_SECTION: { int k = _wtoi(h.arg.c_str()); if (k >= 0 && k < 6) g_frCollapsed[k] = !g_frCollapsed[k]; frCfgSave(); break; }
     case FA_PROFILE: case FA_AVATAR: g_miniId.clear(); frOpenProfile(h.arg); break;
     case FA_BADGE: return;  // значок - только подсказка
+    case FA_DND: dndSet(!g_dnd); return;
     case FA_ROW: break;  // нажатие на строку ничего не делает - профиль только по аватарке
     case FA_FAVHINT: g_frFavHint = false; frCfgSave(); break;
     case FA_MIN: ShowWindow(g_frWnd, SW_MINIMIZE); return;

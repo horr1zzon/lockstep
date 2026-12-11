@@ -1,0 +1,270 @@
+// ===== Уведомления справа снизу =====
+// Карточки в стиле окна обновления (utShow): приглашение в группу, личное сообщение, заявка в друзья,
+// сообщение в чате группы, системные события группы. Фокус у игры не забирают.
+// Не больше 3 карточек сразу: новые встают сверху, остальные ждут очереди («ещё N» на верхней).
+// В рейде карточки не появляются: ждут выхода. В режиме «Не беспокоить» не появляются совсем
+// (приглашение при этом всё равно видно в списке друзей и в чате).
+
+enum { NT_INVITE = 1, NT_DM, NT_FRIEND, NT_GROUP, NT_NOTE };
+struct NToast {
+    int kind = 0;
+    std::wstring key, title, text, av, nick, peer;  // peer - id друга (личка)
+    GInv inv;
+    int n = 1;                    // сколько событий объединено (сообщения от одного человека)
+    ULONGLONG t0 = 0, closeT = 0, life = 9000;
+    HWND w = nullptr;
+    int hot = -1;                 // 0 - карточка, 1 - крестик
+    REAL y = -1;                  // текущая высота окна на экране (для плавного сдвига)
+};
+static std::vector<NToast*> g_nt;   // на экране: [0] - нижняя (самая старая)
+static std::vector<NToast*> g_ntQ;  // ждут показа
+static const int NT_W = 360, NT_H = 86, NT_GAP = 10, NT_MAX = 3;
+static float g_ntK = 1;
+static void ntTick();
+static HWND utWnd();  // окно обновления (tray_main.inc): карточки встают выше него
+
+static bool ntInRaid() { return g_gameOn && !g_inMenu && g_raidHash[0]; }
+static bool ntInvAlive(const NToast* t) {  // приглашение ещё действует (не отменили и не истекло)
+    if (t->kind != NT_INVITE) return true;
+    if ((double)GetTickCount64() >= t->inv.exp) return false;
+    bool alive = false;
+    accLock(); for (auto& v : g_grpInv) if (v.gid == t->inv.gid) alive = true; accUnlock();
+    return alive;
+}
+static void ntClose(NToast* t) { if (t->w && !t->closeT) t->closeT = GetTickCount64(); }
+static void ntPaint(NToast* t, Graphics& g) {
+    REAL k = g_ntK, W = NT_W * k, H = NT_H * k;
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+    bool gold = t->kind == NT_INVITE;
+    Color acc = gold ? Color(255, 255, 196, 46) : Color(255, 77, 163, 255);
+    SolidBrush bg(Color(255, 15, 19, 27)); g.FillRectangle(&bg, 0.0f, 0.0f, W, H);
+    {   // мягкое сияние слева сверху
+        GraphicsPath gp; gp.AddEllipse(-W * 0.3f, -H * 0.9f, W * 0.9f, H * 1.6f);
+        PathGradientBrush pg(&gp); Color c0(gold ? 38 : 30, acc.GetR(), acc.GetG(), acc.GetB()), c1(0, acc.GetR(), acc.GetG(), acc.GetB()); int n = 1;
+        pg.SetCenterColor(c0); pg.SetSurroundColors(&c1, &n); g.FillPath(&pg, &gp);
+    }
+    if (t->hot == 0) { SolidBrush hb(Color(14, 255, 255, 255)); g.FillRectangle(&hb, 0.0f, 0.0f, W, H); }
+    Pen bp(Color(90, acc.GetR(), acc.GetG(), acc.GetB()), 1.0f); g.DrawRectangle(&bp, 0.5f, 0.5f, W - 1, H - 1);
+    { SolidBrush sb(acc); g.FillRectangle(&sb, 0.0f, 0.0f, 3.5f * k, H); }
+    RectF av(18 * k, 18 * k, 40 * k, 40 * k);
+    if (t->kind == NT_NOTE || (t->av.empty() && t->nick.empty())) {
+        if (g_logo) g.DrawImage(g_logo, av, 0, 0, (REAL)LOGO_SRC, (REAL)LOGO_SRC, UnitPixel);
+    } else drawAvatar(g, t->av, t->nick, av, 20 * k);
+    Font ft(g_ffSemi, 14 * k, g_semiStyle, UnitPixel), fs(g_ffUI, 12.5f * k, FontStyleRegular, UnitPixel), fm(g_ffUI, 11 * k, FontStyleRegular, UnitPixel);
+    std::wstring title = t->title;
+    if (t->n > 1) title += L"  ·  " + std::to_wstring(t->n);
+    REAL tx = 70 * k, tw = W - tx - 34 * k;
+    drawTextIn(g, title.c_str(), &ft, Color(255, 236, 240, 247), RectF(tx, 14 * k, tw, 20 * k), 0);
+    {   // текст в две строки
+        StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisWord);
+        SolidBrush tb(Color(255, 160, 170, 186));
+        g.DrawString(t->text.c_str(), -1, &fs, RectF(tx, 36 * k, W - tx - 16 * k, 34 * k), &sf, &tb);
+    }
+    {   // крестик
+        RectF x(W - 30 * k, 8 * k, 22 * k, 22 * k);
+        if (t->hot == 1) fillRound(g, Color(40, 255, 255, 255), x, 6 * k);
+        Pen xp(Color(t->hot == 1 ? 255 : 150, 200, 208, 222), 1.4f * k);
+        REAL c = x.X + x.Width / 2, m = x.Y + x.Height / 2, d = 4.5f * k;
+        g.DrawLine(&xp, c - d, m - d, c + d, m + d); g.DrawLine(&xp, c - d, m + d, c + d, m - d);
+    }
+    if (!g_nt.empty() && g_nt.back() == t && !g_ntQ.empty()) {  // верхняя карточка: сколько ещё ждёт
+        wchar_t b[32]; swprintf(b, 32, T(L"ещё %d"), (int)g_ntQ.size());
+        drawTextIn(g, b, &fm, Color(200, 141, 151, 168), RectF(W - 96 * k, H - 22 * k, 80 * k, 16 * k), 2);
+    }
+    if (t->kind == NT_INVITE) {  // полоса: сколько осталось до конца приглашения (5 мин)
+        double left = t->inv.exp - (double)GetTickCount64();
+        REAL f = (REAL)max(0.0, min(1.0, left / 300000.0));
+        SolidBrush tr(Color(40, 255, 255, 255)); g.FillRectangle(&tr, 3.5f * k, H - 3 * k, W - 3.5f * k, 3 * k);
+        SolidBrush fb(acc); g.FillRectangle(&fb, 3.5f * k, H - 3 * k, (W - 3.5f * k) * f, 3 * k);
+    }
+}
+static void ntOpen(NToast* t) {  // нажатие на карточку
+    NToast c = *t;
+    ntClose(t);
+    switch (c.kind) {
+    case NT_INVITE: if (ntInvAlive(&c)) grpShowInvite(c.inv); else showFriends(); break;
+    case NT_DM: dmOpen(c.peer, c.nick); break;
+    case NT_FRIEND: showFriends(); break;
+    case NT_GROUP: case NT_NOTE: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else showFriends(); break; }
+    }
+}
+static void ntLayout() {  // куда встать каждой карточке: снизу вверх, выше окна обновления
+    RECT wa; HMONITOR mon = MonitorFromWindow(g_hwnd ? g_hwnd : GetDesktopWindow(), MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(mon, &mi); wa = mi.rcWork;
+    REAL k = g_ntK, base = (REAL)wa.bottom - 16 * k;
+    if (HWND ut = utWnd()) { RECT r; GetWindowRect(ut, &r); base = (REAL)r.top - NT_GAP * k; }
+    ULONGLONG now = GetTickCount64();
+    for (size_t i = 0; i < g_nt.size(); ++i) {
+        NToast* t = g_nt[i];
+        if (!t->w) continue;
+        REAL to = base - (i + 1) * NT_H * k - i * NT_GAP * k;
+        if (t->y < 0) t->y = to;
+        t->y += (to - t->y) * 0.25f;
+        if (fabs(to - t->y) < 0.6f) t->y = to;
+        double a = t->closeT ? 1.0 - min(1.0, (now - t->closeT) / 220.0) : min(1.0, (now - t->t0) / 320.0);
+        double e = 1 - pow(1 - a, 3);
+        int x = wa.right - (int)(NT_W * k) - (int)(16 * k) + (int)((1 - e) * 46 * k);
+        SetWindowPos(t->w, HWND_TOPMOST, x, (int)t->y, (int)(NT_W * k), (int)(NT_H * k), SWP_NOACTIVATE);
+        SetLayeredWindowAttributes(t->w, 0, (BYTE)(250 * e), LWA_ALPHA);
+    }
+}
+static LRESULT CALLBACK ntProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    NToast* t = (NToast*)GetWindowLongPtrW(w, GWLP_USERDATA);
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps); RECT rc; GetClientRect(w, &rc);
+        HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
+        if (t) { Graphics g(mdc); ntPaint(t, g); }
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY); SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc); EndPaint(w, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND: return 1;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_TIMER: ntTick(); return 0;  // анимация и закрытие по времени (окно может быть удалено внутри)
+    case WM_MOUSEMOVE: {
+        if (!t) return 0;
+        REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp), k = g_ntK;
+        int h = (x >= NT_W * k - 30 * k && y <= 30 * k) ? 1 : 0;
+        if (h != t->hot) { t->hot = h; InvalidateRect(w, nullptr, FALSE); }
+        TRACKMOUSEEVENT tm = {sizeof(tm), TME_LEAVE, w, 0}; TrackMouseEvent(&tm);
+        return 0;
+    }
+    case WM_SETCURSOR: SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE;
+    case WM_MOUSELEAVE: if (t) { t->hot = -1; InvalidateRect(w, nullptr, FALSE); } return 0;
+    case WM_LBUTTONUP: if (t) { if (t->hot == 1) ntClose(t); else ntOpen(t); } return 0;
+    case WM_RBUTTONUP: if (t) ntClose(t); return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static void ntCreate(NToast* t) {
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSEXW wc = {}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = ntProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
+        wc.style = CS_DROPSHADOW; wc.lpszClassName = L"LockstepNote_horr1zzon"; RegisterClassExW(&wc); reg = true;
+    }
+    HDC sdc = GetDC(nullptr); g_ntK = GetDeviceCaps(sdc, LOGPIXELSY) / 96.0f; ReleaseDC(nullptr, sdc);
+    t->w = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"LockstepNote_horr1zzon", L"Lockstep", WS_POPUP,
+                           0, 0, (int)(NT_W * g_ntK), (int)(NT_H * g_ntK), nullptr, nullptr, g_inst, nullptr);
+    if (!t->w) return;
+    SetWindowLongPtrW(t->w, GWLP_USERDATA, (LONG_PTR)t);
+    int corner = 2; DwmSetWindowAttribute(t->w, 33, &corner, sizeof(corner));
+    SetLayeredWindowAttributes(t->w, 0, 0, LWA_ALPHA);
+    t->t0 = GetTickCount64(); t->closeT = 0; t->y = -1;
+    SetTimer(t->w, 1, 15, nullptr);
+    ShowWindow(t->w, SW_SHOWNOACTIVATE);
+}
+static void ntClearAll() {  // «Не беспокоить» включили: убрать всё
+    for (auto* t : g_ntQ) delete t;
+    g_ntQ.clear();
+    for (auto* t : g_nt) ntClose(t);
+}
+// вызывается из таймера кадров главного окна: очередь, анимация, закрытие по времени
+static void ntTick() {
+    if (g_nt.empty() && g_ntQ.empty()) return;
+    ULONGLONG now = GetTickCount64();
+    // приглашения, которые отменили или которые истекли, - убрать
+    for (size_t i = 0; i < g_ntQ.size();) if (!ntInvAlive(g_ntQ[i])) { delete g_ntQ[i]; g_ntQ.erase(g_ntQ.begin() + i); } else ++i;
+    for (auto* t : g_nt) {
+        if (!t->w || t->closeT) continue;
+        if (!ntInvAlive(t)) { ntClose(t); continue; }
+        POINT cp; GetCursorPos(&cp); RECT wr; GetWindowRect(t->w, &wr);
+        if (PtInRect(&wr, cp)) t->t0 = max(t->t0, now - t->life + 4000);  // навели - не закрывать, пока смотрят
+        else if (now - t->t0 > t->life) ntClose(t);
+    }
+    // закрытые - убрать
+    for (size_t i = 0; i < g_nt.size();) {
+        NToast* t = g_nt[i];
+        if (!t->w || (t->closeT && now - t->closeT > 230)) { if (t->w) DestroyWindow(t->w); delete t; g_nt.erase(g_nt.begin() + i); }
+        else ++i;
+    }
+    if (!ntInRaid() && !g_dnd) {
+        while (g_nt.size() < NT_MAX && !g_ntQ.empty()) {
+            NToast* t = g_ntQ.front();
+            g_ntQ.erase(g_ntQ.begin());
+            g_nt.push_back(t);
+            ntCreate(t);
+        }
+    }
+    ntLayout();
+    for (auto* t : g_nt) if (t->w) InvalidateRect(t->w, nullptr, FALSE);
+}
+static void ntPush(NToast n) {
+    if (g_dnd) return;
+    for (auto* t : g_nt) if (t->key == n.key && !t->closeT) {  // то же событие уже на экране - обновить его
+        t->n += n.n; t->text = n.text; t->title = n.title; t->t0 = GetTickCount64();
+        if (n.kind == NT_INVITE) t->inv = n.inv;
+        if (t->w) InvalidateRect(t->w, nullptr, FALSE);
+        return;
+    }
+    for (auto* t : g_ntQ) if (t->key == n.key) { t->n += n.n; t->text = n.text; t->title = n.title; if (n.kind == NT_INVITE) t->inv = n.inv; return; }
+    g_ntQ.push_back(new NToast(n));
+    ntTick();
+}
+static void dndSet(bool on) {
+    if (g_dnd == on) return;
+    g_dnd = on;
+    WritePrivateProfileStringW(L"friends", L"dnd", on ? L"1" : nullptr, g_cfgPath);
+    if (on) ntClearAll();
+    flash(on ? L"не беспокоить вкл" : L"не беспокоить выкл");
+    g_grpForceFull = true;  // друзья увидят статус со следующим сигналом
+    if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
+    renderOverlay();
+}
+
+// ---- источники уведомлений
+static void ntInvite(const GInv& v) {
+    NToast n; n.kind = NT_INVITE; n.key = L"inv|" + v.gid; n.inv = v; n.nick = v.from;
+    accLock(); for (auto& f : g_fr) if (f.id == v.fromId) n.av = f.av; accUnlock();
+    n.title = T(L"Приглашение в группу");
+    wchar_t b[200]; swprintf(b, 200, T(L"%ls зовёт тебя в группу «%ls». Нажми, чтобы ответить."), v.from.c_str(), v.name.c_str());
+    n.text = b;
+    n.life = (ULONGLONG)max(5000.0, min(60000.0, v.exp - (double)GetTickCount64()));
+    ntPush(n);
+}
+static void ntFriendReq(const wchar_t* who) {
+    NToast n; n.kind = NT_FRIEND; n.key = L"fr|" + std::wstring(who); n.nick = who;
+    accLock(); for (auto& f : g_frIn) if (f.nick == who) n.av = f.av; accUnlock();
+    n.title = T(L"Заявка в друзья");
+    wchar_t b[160]; swprintf(b, 160, T(L"%ls хочет добавить тебя в друзья."), who);
+    n.text = b;
+    n.life = 10000;
+    ntPush(n);
+}
+static void ntNote(const std::wstring& text) {
+    NToast n; n.kind = NT_NOTE; n.key = L"note|" + text; n.title = T(L"Группа"); n.text = text; n.life = 8000;
+    ntPush(n);
+}
+static void ntGroupMsg(int cnt) {  // новые сообщения в чате группы, окно группы не на переднем плане
+    GMsg last; bool have = false;
+    std::wstring av, gname;
+    accLock();
+    gname = g_grp.name;
+    for (auto it = g_grpMsgs.rbegin(); it != g_grpMsgs.rend(); ++it) if (!it->sys && it->from != g_grp.me) { last = *it; have = true; break; }
+    if (have) for (auto& m : g_grp.mem) if (m.id == last.from) av = m.av;
+    accUnlock();
+    if (!have) return;
+    NToast n; n.kind = NT_GROUP; n.key = L"grp"; n.n = cnt; n.nick = last.nick; n.av = av;
+    n.title = gname.empty() ? std::wstring(T(L"Группа")) : gname;
+    n.text = last.nick + L": " + last.txt;
+    n.life = 8000;
+    ntPush(n);
+}
+static std::map<std::wstring, long long> g_ntDmSeen;  // последнее сообщение от друга, о котором уже было уведомление
+static void ntDmCheck() {
+    struct P { std::wstring id, t; long long l; int n; };
+    std::vector<P> ps;
+    accLock(); for (auto& u : g_dmU) if (u.second.l > 0 && !u.second.t.empty()) ps.push_back({u.first, u.second.t, u.second.l, u.second.n}); accUnlock();
+    for (auto& p : ps) {
+        long long& seen = g_ntDmSeen[p.id];
+        if (p.l <= seen) continue;
+        int add = seen ? 1 : p.n;  // первый раз - сколько всего непрочитанных
+        seen = p.l;
+        if (g_dw && p.id == g_dmPeer && GetForegroundWindow() == g_dw) continue;
+        NToast n; n.kind = NT_DM; n.key = L"dm|" + p.id; n.peer = p.id; n.n = add;
+        accLock(); for (auto& f : g_fr) if (f.id == p.id) { n.nick = f.nick; n.av = f.av; } accUnlock();
+        if (n.nick.empty()) continue;
+        n.title = n.nick; n.text = p.t; n.life = 9000;
+        ntPush(n);
+    }
+}

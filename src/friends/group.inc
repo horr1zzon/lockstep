@@ -1,6 +1,9 @@
 // Группы (docs/GROUPS.md): окно группы (чат слева, участники справа), создание/настройки, приглашение.
 // Данные - g_grp/g_grpMsgs/g_grpInv (core.inc, под accLock). Запросы - POST /a/grp через accPush.
 struct GHit { RectF r; int act; std::wstring arg; };
+static void ntNote(const std::wstring& text);  // уведомления справа снизу (notify.inc)
+static void ntInvite(const GInv& v);
+static void ntGroupMsg(int cnt);
 // ---- текст чата через DirectWrite: цветные смайлики и подбор шрифта для любых символов (GDI+ так не умеет).
 // Рисуется прямо в буфер окна (тот же HDC, что у GDI+): перед этим GDI+ сбрасывается (Flush).
 static ID2D1Factory* g_d2f;
@@ -584,8 +587,7 @@ static void grpShowInvite(const GInv& v) {
     if (!g_giw) return;
     SetTimer(g_giw, 1, 250, nullptr);
     ShowWindow(g_giw, SW_SHOWNORMAL);
-    SetForegroundWindow(g_giw);
-    MessageBeep(MB_ICONASTERISK);
+    SetForegroundWindow(g_giw);  // открывается только по нажатию на карточку
 }
 
 // ---- окно группы
@@ -1473,16 +1475,14 @@ static void grpOnUpdate(int newMsgs) {
     inv = g_grpInv;
     in = g_grp.in;
     accUnlock();
-    for (auto& n : notes) {
-        if (g_gw) gToast(n);
-        g_balloonKind = 0;
-        NOTIFYICONDATAW nd = g_nid;
-        nd.uFlags = NIF_INFO; nd.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON; nd.hBalloonIcon = g_iconSmall;
-        wcsncpy(nd.szInfoTitle, T(L"Группа"), 63);
-        wcsncpy(nd.szInfo, n.c_str(), 255);
-        Shell_NotifyIconW(NIM_MODIFY, &nd);
+    for (auto& n : notes) {  // окно группы открыто - сообщение в нём, иначе карточка справа снизу
+        if (g_gw && IsWindowVisible(g_gw) && !IsIconic(g_gw)) gToast(n);
+        else ntNote(n);
     }
-    if (newMsgs > 0 && !(g_gw && GetForegroundWindow() == g_gw)) { g_grpUnread += newMsgs; g_notifT0 = GetTickCount64(); gNotifSync(); }
+    if (newMsgs > 0 && !(g_gw && GetForegroundWindow() == g_gw)) {
+        g_grpUnread += newMsgs; g_notifT0 = GetTickCount64(); gNotifSync();
+        if (!(g_gw && IsWindowVisible(g_gw) && !IsIconic(g_gw))) ntGroupMsg(newMsgs);  // окно группы закрыто или свернуто
+    }
     if (in && g_gOpenOnJoin) { g_gOpenOnJoin = false; grpShow(); }
     if (g_giw && GetTickCount64() - g_grpFullAt > 5000) g_grpForceFull = true;  // окно приглашения открыто: отмену увидеть быстро
     if (g_giw) {  // приглашение отменили или оно истекло - окно закрыть
@@ -1492,10 +1492,9 @@ static void grpOnUpdate(int newMsgs) {
     }
     for (auto& v : inv) {
         std::wstring key = v.gid + L"|" + v.fromId + L"|" + std::to_wstring((long long)v.sexp);
-        if (std::find(g_giSeen.begin(), g_giSeen.end(), key) == g_giSeen.end() && !g_giw) {
+        if (std::find(g_giSeen.begin(), g_giSeen.end(), key) == g_giSeen.end()) {  // новое приглашение - карточка справа снизу
             g_giSeen.push_back(key);
-            grpShowInvite(v);
-            break;
+            ntInvite(v);
         }
     }
     gRepaintAll();

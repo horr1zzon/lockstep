@@ -2106,7 +2106,7 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
@@ -2786,6 +2786,7 @@ async function aHeartbeat(req, acc, db, env) {
   const an = hasHp ? ([4, 7, 9].includes(b.an | 0) ? b.an | 0 : 0) : hp !== null ? acc.an || 0 : 0;
   const ar = an ? (hasHp ? Math.max(0, Math.min(100, b.ar | 0)) : acc.ar || 0) : 0;
   const ver = clean(b.v, 16);
+  const dnd = b.dnd ? 1 : 0;  // «Не беспокоить»: друзья видят статус, в группу пригласить нельзя
   // в меню (ESC, свернул игру, Сперанца) программа присылает пустой код. Рейд при этом не заканчиваем:
   // держим прежний код и время начала - вернется в тот же рейд, и у друзей время не сбросится на 0.
   // "Играет с тобой" и минуты все равно показываем только тем, кто сейчас в рейде (loc = 2).
@@ -2795,15 +2796,16 @@ async function aHeartbeat(req, acc, db, env) {
   const raidStore = raid || (keepRaid ? acc.raid : "");
   const raidChanged = raidStore !== (acc.raid || "");
   if (raidChanged || game !== (acc.game || 0) || idle !== (acc.idle || 0) || loc !== (acc.loc || 0) || down !== (acc.down || 0) ||
-      hp !== (acc.hp ?? null) || ar !== (acc.ar || 0) || an !== (acc.an || 0) || now - (acc.seen || 0) > A_SEEN_WRITE_MS || ver !== (acc.ver || "")) {
+      hp !== (acc.hp ?? null) || ar !== (acc.ar || 0) || an !== (acc.an || 0) || dnd !== (acc.dnd || 0) || now - (acc.seen || 0) > A_SEEN_WRITE_MS || ver !== (acc.ver || "")) {
     // статистика: время с прошлой записи засчитываем туда, где человек был (рейд / Сперанца), не больше 5 минут за раз
     const dt = acc.seen && now - acc.seen < A_ONLINE_MS + 120000 ? Math.min(now - acc.seen, 5 * 60000) / 60000 : 0;
     const inRaid = acc.game && acc.loc === 2 ? dt : 0, inSper = acc.game && acc.loc === 1 ? dt : 0;
     const wk = weekAdd(acc.wk, now, acc.game ? dt : 0);
     const st = [db.prepare(`UPDATE acc SET seen = ?1, game = ?2, raid = ?3, raid_at = ?4, ver = ?5, idle = ?6, loc = ?7,
-        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = COALESCE(raids, 0) + ?11, down = ?13, hp = ?14, ar = ?15, an = ?16 WHERE id = ?12`)
+        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = COALESCE(raids, 0) + ?11, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17 WHERE id = ?12`)
       .bind(now, game, raidStore || null, raidStore ? (raidChanged ? now : acc.raid_at) : null, ver || null, idle, loc,
-        inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an)];
+        inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an, dnd)];
+    acc.dnd = dnd;
     if (raidChanged) {
       st.push(db.prepare(`UPDATE acc_raids SET end = ?1 WHERE acc = ?2 AND end IS NULL`).bind(now, acc.id));
       if (raidStore) st.push(db.prepare(`INSERT INTO acc_raids (acc, raid, start) VALUES (?1, ?2, ?3)`).bind(acc.id, raidStore, now));
@@ -2823,7 +2825,7 @@ async function aHeartbeat(req, acc, db, env) {
       await db.prepare(`UPDATE acc SET av_at = ?1 WHERE id = ?2`).bind(now, acc.id).run();
     }
   }
-  const rows = ((await db.prepare(`SELECT f.a, f.b, f.status, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an,
+  const rows = ((await db.prepare(`SELECT f.a, f.b, f.status, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.dnd,
       a.steam_st, a.steam_at, (SELECT GROUP_CONCAT(badge) FROM acc_badges g WHERE g.acc = a.id) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM acc_friends f
       JOIN acc a ON a.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END WHERE f.a = ?1 OR f.b = ?1`).bind(acc.id).all()).results) || [];
@@ -2862,7 +2864,7 @@ async function aHeartbeat(req, acc, db, env) {
     const same = online && raid && r.game && (r.loc === 2 || r.loc === 3) && r.raid === raid && now - (r.raid_at || 0) < A_RAID_TTL && now - myRaidAt < A_RAID_TTL ? 1 : 0;
     return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", st, loc: st === 2 ? (r.loc || 0) : 0,
       rt: st === 2 && r.loc === 2 && r.raid && r.raid_at ? Math.max(0, Math.floor((now - r.raid_at) / 60000)) : -1,  // минут в рейде
-      ss: online ? ssOf(r.id, r.steam_st) : 0, same, down: online && r.game && r.down ? 1 : 0, idle: online && r.idle ? 1 : 0, seen: online ? 0 : Math.round((now - (r.seen || 0)) / 60000),
+      ss: online ? (r.dnd ? 2 : ssOf(r.id, r.steam_st)) : 0, ...(online && r.dnd ? { dnd: 1 } : {}), same, down: online && r.game && r.down ? 1 : 0, idle: online && r.idle ? 1 : 0, seen: online ? 0 : Math.round((now - (r.seen || 0)) / 60000),
       // здоровье и броня - только тем, кто с другом в одном рейде
       ...(same && r.hp !== null && r.hp !== undefined ? { hp: r.hp, ar: r.ar || 0, an: r.an || 0 } : {}) };
   };
@@ -2955,6 +2957,7 @@ async function gInviteBlock(db, g, from, to, now) {
   if (now - (to.seen || 0) >= A_ONLINE_MS) return "Не в сети";
   if (await db.prepare(`SELECT 1 FROM grp_mem WHERE acc = ?1 AND gid = ?2`).bind(to.id, g.id).first()) return "Уже в этой группе";
   if (to.banned) return "Заблокирован";
+  if (to.dnd) return "Не беспокоить";
   if (to.device || to.uid) { const bn = await findBan(db, to.uid || "", to.device || "", { u: null, m: null, v: null }, ""); if (bn && bn.full) return "Заблокирован"; }
   if (await db.prepare(`SELECT 1 FROM acc_noinv WHERE acc = ?1 AND who = ?2`).bind(to.id, from.id).first()) return "Запретил приглашать себя";
   if (to.noinv) { let allow = []; try { allow = JSON.parse(to.noinv_allow || "[]"); } catch {} if (!allow.includes(from.id)) return "Запретил приглашать себя в группы"; }
@@ -3258,8 +3261,9 @@ async function dmHbPart(db, acc, now, b) {
   if (!b.dmv) return {};
   await ensureDm(db);
   const out = {};
-  const u = (await db.prepare(`SELECT peer, n, inv FROM dm_unread WHERE acc = ?1 AND n > 0`).bind(acc.id).all()).results || [];
-  out.dmu = u.map(r => ({ p: r.peer, n: r.n, i: r.inv }));
+  // t, l - текст и номер последнего непрочитанного (для уведомления справа снизу)
+  const u = (await db.prepare(`SELECT u.peer, u.n, u.inv, m.id l, m.txt t FROM dm_unread u LEFT JOIN dm m ON m.id = (SELECT id FROM dm WHERE pk = CASE WHEN ?1 < u.peer THEN ?1 || ':' || u.peer ELSE u.peer || ':' || ?1 END AND to_acc = ?1 ORDER BY id DESC LIMIT 1) WHERE u.acc = ?1 AND u.n > 0`).bind(acc.id).all()).results || [];
+  out.dmu = u.map(r => ({ p: r.peer, n: r.n, i: r.inv, ...(r.l ? { l: r.l, t: String(r.t || "").slice(0, 120) } : {}) }));
   const peer = String(b.dp || "");
   if (/^[0-9a-f]{32}$/.test(peer)) {
     const rows = (await db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND id > ?2 ORDER BY id LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0).all()).results || [];
@@ -3410,7 +3414,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 logo05";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 dnd";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

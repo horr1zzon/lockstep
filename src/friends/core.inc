@@ -516,7 +516,8 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
 }
 // ---------- чат с друзьями ----------
 struct DMsg { long long id = 0; double at = 0; bool me = false; std::wstring txt; int k = 0; std::wstring gn; int g = 0; };  // k = 1 - приглашение в группу
-struct DUnread { int n = 0, inv = 0; };
+struct DUnread { int n = 0, inv = 0; long long l = 0; std::wstring t; };  // l, t - последнее непрочитанное (для уведомления)
+static bool g_dnd = false;  // «Не беспокоить» (config.ini [friends] dnd): без уведомлений и звуков, друзья видят статус
 static std::map<std::wstring, DUnread> g_dmU;  // непрочитанное по другу (id)
 static std::wstring g_dmPeer;                   // открытый чат
 static std::vector<DMsg> g_dmMsgs;
@@ -538,7 +539,7 @@ static int dmParseHb(const JV& j) {
         g_dmU.clear();
         LONG n = 0, inv = 0;
         for (auto& v : j[L"dmu"].a) {
-            DUnread u; u.n = (int)v[L"n"].num(); u.inv = (int)v[L"i"].num();
+            DUnread u; u.n = (int)v[L"n"].num(); u.inv = (int)v[L"i"].num(); u.l = (long long)v[L"l"].num(); u.t = v[L"t"].str();
             std::wstring p = v[L"p"].str();
             if (p.empty() || p == g_dmPeer) continue;
             g_dmU[p] = u; n += u.n; inv += u.inv;
@@ -562,7 +563,7 @@ static void accHeartbeat() {
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
                        ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
                        (g_gameOn && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
-                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"b\":" + std::to_string(APP_BUILD) + ",\"gm\":" + std::to_string(g_grpLastMsg) + ",\"gr\":" + std::to_string((long long)g_grpReactAt);
+                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"b\":" + std::to_string(APP_BUILD) + ",\"gm\":" + std::to_string(g_grpLastMsg) + (g_dnd ? ",\"dnd\":1" : "") + ",\"gr\":" + std::to_string((long long)g_grpReactAt);
     {   // облегченный сигнал: ig - я в группе, gv - известная версия группы, gf - полный ответ (раз в 30 с и после своих действий)
         ULONGLONG t = GetTickCount64();
         bool full = g_grpForceFull || t - g_grpFullAt > 30000;

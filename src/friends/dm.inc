@@ -509,7 +509,9 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     SetFocus(g_dwEd);
 }
 // сигнал принёс новое: перерисовать чат, метки и кнопку друзей; новое сообщение в свёрнутом чате - мигнуть в панели задач
+static void ntDmCheck();
 static void dmOnUpdate(int newMsgs) {
+    ntDmCheck();  // новое сообщение от друга - карточка справа снизу
     LONG n = 0, inv = 0;
     accLock(); for (auto& u : g_dmU) { n += u.second.n; inv += u.second.inv; } accUnlock();
     (void)n; (void)inv;

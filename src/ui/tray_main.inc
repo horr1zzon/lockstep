@@ -80,6 +80,7 @@ static void doAction(int a) {
         break;
     case A_CDVIEW: cdToggleView(); break;
     case A_CDSTART: cdStartStop(); break;
+    case A_DND: dndSet(!g_dnd); return;
     case A_SETTINGS:
         openSettings();
         return;
@@ -131,6 +132,7 @@ static bool tmOn(int cmd) {
     case ID_HIDE: return g_hidden;
     case ID_HIDETIMER: return g_timerHidden;
     case ID_HIDEFR: return !g_frCfgStrip;
+    case ID_DND: return g_dnd;
     case ID_SOUND: return cfg.sound != 0;
     case ID_AUTOSTART: return g_tmAuto;
     }
@@ -285,6 +287,7 @@ static bool tmExec(int cmd) {
     case ID_HIDE: doAction(A_HIDE); return false;
     case ID_HIDETIMER: doAction(A_HIDETIMER); return false;
     case ID_HIDEFR: doAction(A_FRIENDS); return false;
+    case ID_DND: dndSet(!g_dnd); return false;
     case ID_SOUND: doAction(A_SOUND); return false;
     case ID_AUTOSTART:
         setAutostart(!autostartEnabled());
@@ -406,6 +409,7 @@ static void showMenu() {
     add(MK_TOGGLE, ID_HIDE, A_HIDE, L"Скрыть все оверлеи", 0xED1A);
     add(MK_TOGGLE, ID_HIDETIMER, A_HIDETIMER, L"Скрыть таймер", 0xE916);
     add(MK_TOGGLE, ID_HIDEFR, A_FRIENDS, L"Скрыть друзей", 0xE716);
+    add(MK_TOGGLE, ID_DND, A_DND, L"Не беспокоить", 0xE708);
     add(MK_TOGGLE, ID_SOUND, A_SOUND, L"Звуковой отсчет", 0xE767);
     add(MK_ITEM, ID_RESYNC, A_RESYNC, L"Синхронизировать время", 0xE895);
     add(MK_TARGET, 0, -1, L"Секунда старта", 0xE916);
@@ -490,6 +494,7 @@ static bool cursorOnGear() {
 // Windows прячет свои уведомления, пока игра открыта на весь экран, - поэтому окно своё: справа внизу, поверх всего,
 // не забирает фокус. Показывается вне рейда; «Позже» или 15 с без внимания - напомнит через 3 часа.
 static HWND g_ut;
+static HWND utWnd() { return g_ut; }
 static ULONGLONG g_utT0 = 0, g_utCloseT = 0, g_utRemindAt = 0;
 static int g_utHot = -1;
 static REAL g_utK = 1;
@@ -674,6 +679,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         if (wp == TIMER_FRAME && g_updPending) updMaybeNotify();
+        if (wp == TIMER_FRAME) ntTick();  // уведомления справа снизу: очередь (после рейда), закрытие
         if (wp == TIMER_FRAME) {  // программу удалили, пока она работала (файла больше нет) - закрыться
             static ULONGLONG chkAt = 0; static int miss = 0;
             if (GetTickCount64() - chkAt > 3000) {
@@ -938,17 +944,8 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_GRP_UPDATE: grpOnUpdate((int)wp); dmOnUpdate((int)lp); return 0;
     case WM_GRP_RESULT: grpOnResult(lp); return 0;
-    case WM_FR_NOTIFY: {  // новая заявка в друзья: сообщение у часов Windows
-        g_balloonKind = 0;
-        NOTIFYICONDATAW n = g_nid;
-        n.uFlags = NIF_INFO;
-        n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
-        n.hBalloonIcon = g_iconSmall;
-        wcsncpy(n.szInfoTitle, T(L"Заявка в друзья"), 63);
-        const wchar_t* who = (const wchar_t*)lp;
-        if ((int)wp > 1) swprintf(n.szInfo, 256, T(L"Новых заявок в друзья: %d. Последняя от %ls."), (int)wp, who);
-        else swprintf(n.szInfo, 256, T(L"%ls хочет добавить тебя в друзья."), who);
-        Shell_NotifyIconW(NIM_MODIFY, &n);
+    case WM_FR_NOTIFY: {  // новая заявка в друзья: карточка справа снизу
+        ntFriendReq((const wchar_t*)lp);
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
