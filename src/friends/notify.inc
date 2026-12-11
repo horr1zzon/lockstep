@@ -15,6 +15,8 @@ struct NToast {
     HWND w = nullptr;
     int hot = -1;                 // 0 - карточка, 1 - крестик
     REAL y = -1;                  // текущая высота окна на экране (для плавного сдвига)
+    bool placed = false;          // окно стоит на месте, анимация закончилась
+    int qShown = -1;              // «ещё N», нарисованное в прошлый раз
 };
 static std::vector<NToast*> g_nt;   // на экране: [0] - нижняя (самая старая)
 static std::vector<NToast*> g_ntQ;  // ждут показа
@@ -55,6 +57,12 @@ static void ntPaint(NToast* t, Graphics& g) {
     std::wstring title = t->title;
     if (t->n > 1) title += L"  ·  " + std::to_wstring(t->n);
     REAL tx = 70 * k, tw = W - tx - 34 * k;
+    if (!g_nt.empty() && g_nt.back() == t && !g_ntQ.empty()) {  // верхняя карточка: сколько ещё ждёт (в строке заголовка, у крестика)
+        wchar_t b[32]; swprintf(b, 32, T(L"ещё %d"), (int)g_ntQ.size());
+        REAL lw = 64 * k;
+        drawTextIn(g, b, &fm, Color(200, 141, 151, 168), RectF(W - 34 * k - lw, 14 * k, lw, 20 * k), 2);
+        tw -= lw;
+    }
     drawTextIn(g, title.c_str(), &ft, Color(255, 236, 240, 247), RectF(tx, 14 * k, tw, 20 * k), 0);
     {   // текст в две строки
         StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisWord);
@@ -67,10 +75,6 @@ static void ntPaint(NToast* t, Graphics& g) {
         Pen xp(Color(t->hot == 1 ? 255 : 150, 200, 208, 222), 1.4f * k);
         REAL c = x.X + x.Width / 2, m = x.Y + x.Height / 2, d = 4.5f * k;
         g.DrawLine(&xp, c - d, m - d, c + d, m + d); g.DrawLine(&xp, c - d, m + d, c + d, m - d);
-    }
-    if (!g_nt.empty() && g_nt.back() == t && !g_ntQ.empty()) {  // верхняя карточка: сколько ещё ждёт
-        wchar_t b[32]; swprintf(b, 32, T(L"ещё %d"), (int)g_ntQ.size());
-        drawTextIn(g, b, &fm, Color(200, 141, 151, 168), RectF(W - 96 * k, H - 22 * k, 80 * k, 16 * k), 2);
     }
     if (t->kind == NT_INVITE) {  // полоса: сколько осталось до конца приглашения (5 мин)
         double left = t->inv.exp - (double)GetTickCount64();
@@ -89,12 +93,13 @@ static void ntOpen(NToast* t) {  // нажатие на карточку
     case NT_GROUP: case NT_NOTE: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else showFriends(); break; }
     }
 }
-static void ntLayout() {  // куда встать каждой карточке: снизу вверх, выше окна обновления
+static bool ntLayout() {  // куда встать каждой карточке: снизу вверх, выше окна обновления; true - ещё идёт анимация
     RECT wa; HMONITOR mon = MonitorFromWindow(g_hwnd ? g_hwnd : GetDesktopWindow(), MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(mon, &mi); wa = mi.rcWork;
     REAL k = g_ntK, base = (REAL)wa.bottom - 16 * k;
     if (HWND ut = utWnd()) { RECT r; GetWindowRect(ut, &r); base = (REAL)r.top - NT_GAP * k; }
     ULONGLONG now = GetTickCount64();
+    bool anim = false;
     for (size_t i = 0; i < g_nt.size(); ++i) {
         NToast* t = g_nt[i];
         if (!t->w) continue;
@@ -105,9 +110,15 @@ static void ntLayout() {  // куда встать каждой карточке
         double a = t->closeT ? 1.0 - min(1.0, (now - t->closeT) / 220.0) : min(1.0, (now - t->t0) / 320.0);
         double e = 1 - pow(1 - a, 3);
         int x = wa.right - (int)(NT_W * k) - (int)(16 * k) + (int)((1 - e) * 46 * k);
-        SetWindowPos(t->w, HWND_TOPMOST, x, (int)t->y, (int)(NT_W * k), (int)(NT_H * k), SWP_NOACTIVATE);
-        SetLayeredWindowAttributes(t->w, 0, (BYTE)(250 * e), LWA_ALPHA);
+        bool moving = t->y != to || a < 1.0 || t->closeT;
+        if (moving || !t->placed) {  // окно двигаем только пока идёт анимация
+            SetWindowPos(t->w, HWND_TOPMOST, x, (int)t->y, (int)(NT_W * k), (int)(NT_H * k), SWP_NOACTIVATE);
+            SetLayeredWindowAttributes(t->w, 0, (BYTE)(250 * e), LWA_ALPHA);
+            t->placed = !moving;
+        }
+        anim = anim || moving;
     }
+    return anim;
 }
 static LRESULT CALLBACK ntProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     NToast* t = (NToast*)GetWindowLongPtrW(w, GWLP_USERDATA);
@@ -121,7 +132,6 @@ static LRESULT CALLBACK ntProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_ERASEBKGND: return 1;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
-    case WM_TIMER: ntTick(); return 0;  // анимация и закрытие по времени (окно может быть удалено внутри)
     case WM_MOUSEMOVE: {
         if (!t) return 0;
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp), k = g_ntK;
@@ -151,7 +161,6 @@ static void ntCreate(NToast* t) {
     int corner = 2; DwmSetWindowAttribute(t->w, 33, &corner, sizeof(corner));
     SetLayeredWindowAttributes(t->w, 0, 0, LWA_ALPHA);
     t->t0 = GetTickCount64(); t->closeT = 0; t->y = -1;
-    SetTimer(t->w, 1, 15, nullptr);
     ShowWindow(t->w, SW_SHOWNOACTIVATE);
 }
 static void ntClearAll() {  // «Не беспокоить» включили: убрать всё
@@ -186,8 +195,20 @@ static void ntTick() {
             ntCreate(t);
         }
     }
-    ntLayout();
-    for (auto* t : g_nt) if (t->w) InvalidateRect(t->w, nullptr, FALSE);
+    bool anim = ntLayout();
+    static ULONGLONG barAt = 0;
+    bool bar = now - barAt > 500;  // полоса времени у приглашения - дважды в секунду
+    if (bar) barAt = now;
+    int qn = (int)g_ntQ.size();
+    for (auto* t : g_nt) if (t->w && ((bar && t->kind == NT_INVITE) || (t == g_nt.back() && t->qShown != qn))) { t->qShown = qn; InvalidateRect(t->w, nullptr, FALSE); }
+    // один общий таймер: 15 мс пока что-то движется, иначе 250 мс; карточек нет - не нужен (очередь проверяет таймер кадров)
+    static UINT_PTR tid = 0; static UINT cur = 0;
+    UINT want = g_nt.empty() ? 0 : anim ? 15 : 250;
+    if (want != cur) {
+        if (tid) { KillTimer(nullptr, tid); tid = 0; }
+        if (want) tid = SetTimer(nullptr, 0, want, [](HWND, UINT, UINT_PTR, DWORD) { ntTick(); });
+        cur = want;
+    }
 }
 static void ntPush(NToast n) {
     if (g_dnd) return;

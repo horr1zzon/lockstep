@@ -222,6 +222,24 @@ static void shotUpd() {
         if (g_ut) { KillTimer(g_ut, 1); shotWnd(g_ut, L"upd_toast"); DestroyWindow(g_ut); shotPump(100); }
     }
 }
+// уведомления справа снизу: три карточки (приглашение, личка, заявка) и одна в очереди
+static void shotNt() {
+    for (int l = 0; l < 3; l++) {
+        g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout();
+        GInv v; v.gid = L"g1"; v.name = L"Трио #1"; v.from = L"Morgan"; v.fromId = shotId(8); v.exp = (double)GetTickCount64() + 190000;
+        accLock(); g_grpInv.clear(); g_grpInv.push_back(v); accUnlock();
+        auto keep = []() { for (auto* t : g_nt) t->life = 600000; for (auto* t : g_ntQ) t->life = 600000; };  // снимок: не закрывать по времени
+        ntInvite(v); keep();
+        NToast d; d.kind = NT_DM; d.key = L"dm|x"; d.peer = shotId(2); d.nick = L"Andrew"; d.title = L"Andrew"; d.text = L"идём на Плотину? жду у лифта"; d.n = 2; d.life = 600000; ntPush(d); keep();
+        ntFriendReq(L"Rasta_Kid"); keep();
+        ntNote(T(L"Группа")); keep();
+        shotPump(900);
+        for (size_t i = 0; i < g_nt.size(); ++i) { wchar_t b[32]; swprintf(b, 32, L"nt_%d", (int)i); if (g_nt[i]->w) shotWnd(g_nt[i]->w, b); }
+        for (auto* t : g_nt) { if (t->w) DestroyWindow(t->w); delete t; }
+        g_nt.clear(); for (auto* t : g_ntQ) delete t; g_ntQ.clear();
+        shotPump(100);
+    }
+}
 // окно друзей: панель «Поиск игроков» (переворот и результаты)
 static void shotFrAdd() {
     for (int l = 0; l < 3; l++) {
@@ -353,6 +371,7 @@ static void siteShots() {
     char c[32]; snprintf(c, 32, "\"cols\":%d}", cols); meta += c;
     { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\ov_meta.json", g_shotDir); FILE* f = _wfopen(p, L"wb"); fwrite(meta.data(), 1, meta.size(), f); fclose(f); }
     if (wcsstr(GetCommandLineW(), L"--upd-only")) { shotUpd(); return; }
+    if (wcsstr(GetCommandLineW(), L"--nt-only")) { shotNt(); return; }
     if (wcsstr(GetCommandLineW(), L"--fradd-only")) { shotFrAdd(); return; }
     if (wcsstr(GetCommandLineW(), L"--grp-fix")) { shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--ui-only")) { shotUi(); return; }
