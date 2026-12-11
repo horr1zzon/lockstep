@@ -239,7 +239,7 @@ const CSS = `:root{--bg:#0D1016;--card:#151A23;--card2:#1A202B;--line:#262C38;--
 a{color:#7DBBFF;text-decoration:none}a:hover{text-decoration:underline}
 .app{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
 .side{position:sticky;top:0;height:100vh;background:#0A0D12;border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:3px}
-.logo{font-weight:700;letter-spacing:3px;font-size:15px;padding:4px 10px 18px;color:var(--text)}.logo:hover{text-decoration:none}.logo small{font-weight:500;letter-spacing:0;color:var(--muted);font-size:11px;margin-left:6px}
+.logo{font-weight:700;letter-spacing:3px;font-size:15px;padding:4px 10px 18px;color:var(--text)}.logo:hover{text-decoration:none}.logo small{font-weight:500;letter-spacing:0;color:var(--muted);font-size:11px;padding-left:33px}.logo{display:flex;flex-direction:column;gap:4px}.lk{display:flex;align-items:center;gap:7px}.lk svg{flex:none}.lk b{font-size:13px;letter-spacing:2px}.lk i{flex:none;width:1px;height:22px;background:#2a3755}.lk em{font-style:normal;font-weight:600;font-size:7.5px;line-height:1.5;letter-spacing:.2em;color:var(--muted)}
 .nv{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;color:var(--muted);font-weight:500}
 .nv:hover{background:var(--tr);color:var(--text);text-decoration:none}.nv.on{background:var(--chip);color:var(--text);box-shadow:inset 3px 0 0 var(--acc)}
 .nv b{width:18px;text-align:center;font-weight:400}.nv .badge{margin-left:auto}.side .sp{flex:1}.side .env{font-size:11px;color:var(--muted);padding:10px;border-top:1px solid var(--line);line-height:1.6}
@@ -529,7 +529,7 @@ function page(title, body, opt = {}) {
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
     ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
-  const side = adm ? `<aside class="side"><a class="logo" href="/stats">LOCKSTEP<small>admin</small></a>
+  const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
 ${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" ? ` <span class="badge" data-cnt="new" style="${n ? "" : "display:none"}">${n}</span>` : bd(n)}</a>`).join("")}
 <div class="sp"></div><a class="nv ${opt.tab === "me" ? "on" : ""}" href="/stats/me"><b>☺</b>${esc(adm.login)} <span class="s" style="margin-left:auto">${esc(adm.roleTitle)}</span></a>
 <div class="env">обновлено ${fmt(Date.now())} · <a href="javascript:location.reload()">обновить</a><br><a href="/stats/logout">выйти</a></div></aside>` : "";
@@ -658,14 +658,14 @@ function loginPage(inner, status = 200, headers = {}) {
   return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>Lockstep - вход</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet"><style>${CSS}
-.lw{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}.lb{width:100%;max-width:400px}.lb .logo{display:block;text-align:center;padding:0 0 18px}
+.lw{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}.lb{width:100%;max-width:400px}.lb .logo{align-items:center;padding:0 0 18px}.lb .logo small{padding-left:0}
 .lb input[type=text],.lb input[type=password]{width:100%;background:var(--tr);border:1px solid var(--line);border-radius:9px;padding:11px 13px;color:var(--text);font:14px Montserrat,sans-serif;outline:none;margin-bottom:10px}
 .lb input:focus{border-color:var(--acc)}.lb .btn{width:100%;justify-content:center;padding:11px}.lb label{display:block;color:var(--muted);font-size:12px;margin:2px 0 5px}
 .err{background:rgba(255,93,93,.1);border:1px solid #5a2626;color:#ff9a9a;border-radius:9px;padding:9px 12px;margin-bottom:12px;font-size:12.5px}
 .code{font:600 15px ui-monospace,Consolas,monospace;letter-spacing:2px;background:var(--tr);border-radius:8px;padding:9px;text-align:center;word-break:break-all;margin:8px 0}
 .pwerr{color:#ff6b6b;font-size:12.5px;margin:-4px 0 10px;min-height:0}.pwerr:empty{display:none}.lb input.bad{border-color:#ff5d5d}
 #qr{background:#fff;padding:10px;border-radius:10px;width:200px;height:200px;margin:10px auto}.rc{display:grid;grid-template-columns:1fr 1fr;gap:6px}.rc div{font:600 14px ui-monospace,Consolas,monospace;background:var(--tr);border-radius:7px;padding:7px;text-align:center}
-</style></head><body><div class="lw"><div class="lb"><div class="logo">LOCKSTEP<small>admin</small></div>${inner}</div></div>
+</style></head><body><div class="lw"><div class="lb"><div class="logo"><span class="lk">${siteLogo(26, "l")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></div>${inner}</div></div>
 <script>document.querySelectorAll("form").forEach(f=>{const a=f.querySelector("[data-pw='1']"),b=f.querySelector("[data-pw='2']"),e=f.querySelector(".pwerr");if(!a||!b||!e)return;let touched=false;
 const chk=()=>{let m="";if(a.value&&a.value.length<10)m="Ошибка: пароль должен быть не короче 10 символов";else if(b.value&&touched&&a.value!==b.value)m="Ошибка: введённые пароли не совпадают";
 e.textContent=m;b.classList.toggle("bad",m.includes("не совпадают"));a.classList.toggle("bad",m.includes("короче"));return!m};
@@ -3411,7 +3411,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 privacy4";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 logo05";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3602,7 +3602,7 @@ a{color:inherit}img,svg{display:block}
 .sky i:nth-child(3){width:1800px;height:620px;border-color:rgba(125,170,255,.05)}
 header.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(6,10,20,.72);border-bottom:1px solid rgba(31,43,69,.6)}
 .bar{display:flex;align-items:center;gap:28px;height:68px}
-.brand{display:flex;align-items:center;gap:12px;text-decoration:none;font:700 17px/1 var(--disp);letter-spacing:.08em}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;font:700 17px/1 var(--disp);letter-spacing:.08em}.brand i{width:1px;height:30px;background:#2a3755;margin:0 4px}.brand em{font:600 9px/1.5 var(--body);letter-spacing:.3em;color:var(--mute);font-style:normal}
 .nav{display:flex;gap:26px;margin-left:auto}.nav a{text-decoration:none;color:var(--mute);font-weight:600;font-size:14px}.nav a:hover{color:var(--ink)}
 .lang{display:flex;gap:2px;background:var(--deep);border:1px solid var(--line);border-radius:10px;padding:3px}
 .lang a{font:600 12px/1 var(--body);padding:7px 9px;border-radius:7px;text-decoration:none;color:var(--mute);text-transform:uppercase}
@@ -3704,7 +3704,7 @@ footer nav{display:flex;gap:20px}footer a{text-decoration:none}footer a:hover{co
 .prod:hover{border-color:#34507f}.prod h2{margin:0 0 6px;font-size:26px}.prod p{margin:0;color:var(--mute)}
 @media (max-width:900px){.hero,.feat{grid-template-columns:1fr;gap:36px}.feat.flip .vis{order:0}.ov,.cap{margin-left:0}.how{grid-template-columns:1fr}.how div+div{border-left:0;padding-left:0;border-top:1px solid var(--line)}.how div{padding:24px 0}
  .nav{display:none}.bar{gap:14px}.bar .lang{margin-left:auto}.sup{padding:34px 26px}.prod{grid-template-columns:1fr}.gw{grid-template-columns:1fr}}
-@media (max-width:560px){.bar>.btn{display:none}.dig{font-size:84px}}
+@media (max-width:560px){.bar>.btn{display:none}.brand i,.brand em{display:none}.dig{font-size:84px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 `;
 
@@ -3749,7 +3749,7 @@ async function siteLockstep(req, env, url, lang) {
   const sub = url.hostname.toLowerCase().startsWith("lockstep.");  // свой поддомен: страница в корне
   const P = sub ? "/" : "/lockstep";
   const body = `<div class="sky"><i></i><i></i><i></i></div>
-<header class="top"><div class="wrap bar"><a class="brand" href="${P}?lang=${lang}">${siteLogo(38, "h")}LOCKSTEP</a>
+<header class="top"><div class="wrap bar"><a class="brand" href="${P}?lang=${lang}">${siteLogo(38, "h")}LOCKSTEP<i></i><em>CADENTA<br>STUDIO</em></a>
 <nav class="nav"><a href="#features">${t.nav[0]}</a><a href="#changes">${t.nav[1]}</a>${SITE_SUPPORT ? `<a href="#support">${t.nav[2]}</a>` : ""}</nav>
 ${siteTgBtn()}${siteLangSw(lang, P)}<a class="btn prime small" href="/download">${t.dl}</a></div></header>
 <main>
@@ -3809,7 +3809,7 @@ function sitePrivacy(req, env, url, lang) {
   const tg = SITE_LINKS.tg ? `<a href="${SITE_LINKS.tg}" target="_blank" rel="noopener">${SITE_LINKS.tg.replace(/^https:\/\//, "")}</a>` : "Telegram";
   const para = x => Array.isArray(x) ? `<ul>${x.map(i => `<li>${siteEsc(i)}</li>`).join("")}</ul>` : `<p>${siteEsc(x).replace("TG", tg)}</p>`;
   const body = `<div class="sky"><i></i><i></i><i></i></div>
-<header class="top"><div class="wrap bar"><a class="brand" href="/?lang=${lang}">LOCKSTEP</a><div style="margin-left:auto"></div>${siteLangSw(lang, "/privacy")}</div></header>
+<header class="top"><div class="wrap bar"><a class="brand" href="/?lang=${lang}">${siteLogo(38, "h")}LOCKSTEP<i></i><em>CADENTA<br>STUDIO</em></a><div style="margin-left:auto"></div>${siteLangSw(lang, "/privacy")}</div></header>
 <main><div class="wrap priv"><h1>${siteEsc(h)}</h1><p class="lead">${siteEsc(lead)}</p>
 ${secs.map(([st, ps]) => `<h2>${siteEsc(st)}</h2>${ps.map(para).join("")}`).join("\n")}
 <p class="upd">${siteEsc(upd)}</p></div></main>${siteFoot(t, lang)}`;
