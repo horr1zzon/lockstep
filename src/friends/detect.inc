@@ -356,7 +356,7 @@ static inline bool inkPx(const BYTE* p) {
     return mn >= t_inkMin && mx - mn <= t_satMax;  // белый текст; яркий песок/небо сюда почти не попадают
 }
 
-struct Seg { int x0, x1, id = -1; };
+struct Seg { int x0, x1, id = -1, yt = 0, yb = -1; };  // yt/yb - верх и низ области (для обломков)
 // метки связных областей строки (символ = своя область; так "r" и хвост "j" под ней не слипаются)
 static thread_local std::vector<int> t_lab;
 static thread_local int t_labW = 0;
@@ -396,7 +396,7 @@ static bool segmentText(const BYTE* px, int w, int h, int& y0, int& y1, std::vec
         for (int x = 0; x < w; ++x) {
             if (t_lab[(size_t)y * w + x] >= 0 || !inkPx(px + (y * w + x) * 4)) continue;
             int id = (int)comps.size();
-            Seg c{x, x, id};
+            Seg c{x, x, id, y, y};
             stk.assign(1, y * w + x);
             t_lab[(size_t)y * w + x] = id;
             while (!stk.empty()) {
@@ -405,6 +405,8 @@ static bool segmentText(const BYTE* px, int w, int h, int& y0, int& y1, std::vec
                 int qx = q % w, qy = q / w;
                 c.x0 = min(c.x0, qx);
                 c.x1 = max(c.x1, qx);
+                c.yt = min(c.yt, qy);
+                c.yb = max(c.yb, qy);
                 for (int dy = -1; dy <= 1; ++dy)
                     for (int dx = -1; dx <= 1; ++dx) {
                         int nx = qx + dx, ny = qy + dy;
@@ -426,10 +428,15 @@ static bool segmentText(const BYTE* px, int w, int h, int& y0, int& y1, std::vec
             Seg& l = segs.back();
             int ov = min(l.x1, c.x1) - max(l.x0, c.x0) + 1;
             int nw = min(l.x1 - l.x0, c.x1 - c.x0) + 1;
-            if (ov * 2 >= nw) {
+            // обломок в 1-2 точки шириной и не выше трети строки вплотную к букве - её часть (оторванный кончик хвоста g, 12.12)
+            auto crumb = [&](const Seg& q) { return q.x1 - q.x0 <= 1 && q.yb - q.yt + 1 <= bh / 3; };
+            bool touch = c.x0 <= l.x1 + 1 && (crumb(c) || crumb(l));
+            if (ov * 2 >= nw || touch) {
                 for (auto& v : t_lab) if (v == c.id) v = l.id;
                 l.x0 = min(l.x0, c.x0);
                 l.x1 = max(l.x1, c.x1);
+                l.yt = min(l.yt, c.yt);
+                l.yb = max(l.yb, c.yb);
                 continue;
             }
         }
