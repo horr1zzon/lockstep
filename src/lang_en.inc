@@ -1000,5 +1000,7 @@
 {L"выключить «Не беспокоить»", L"turn off Do not disturb"},
 {L"не беспокоить вкл", L"do not disturb on"},
 {L"не беспокоить выкл", L"do not disturb off"},
-{L"%ls зовёт тебя в группу «%ls». Нажми, чтобы ответить.", L"%ls invites you to the group \"%ls\". Click to answer."},
 {L"ещё %d", L"%d more"},
+
+{L"%ls приглашает тебя в группу «%ls».", L"%ls invites you to the group \"%ls\"."},
+{L"Нажми, чтобы ответить.", L"Click to answer."},

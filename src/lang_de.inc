@@ -1000,5 +1000,7 @@
 {L"выключить «Не беспокоить»", L"„Nicht stören“ ausschalten"},
 {L"не беспокоить вкл", L"nicht stören an"},
 {L"не беспокоить выкл", L"nicht stören aus"},
-{L"%ls зовёт тебя в группу «%ls». Нажми, чтобы ответить.", L"%ls lädt dich in die Gruppe „%ls“ ein. Klicke, um zu antworten."},
 {L"ещё %d", L"noch %d"},
+
+{L"%ls приглашает тебя в группу «%ls».", L"%ls lädt dich in die Gruppe „%ls“ ein."},
+{L"Нажми, чтобы ответить.", L"Klicke, um zu antworten."},

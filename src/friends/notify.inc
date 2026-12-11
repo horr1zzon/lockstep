@@ -8,7 +8,8 @@
 enum { NT_INVITE = 1, NT_DM, NT_FRIEND, NT_GROUP, NT_NOTE };
 struct NToast {
     int kind = 0;
-    std::wstring key, title, text, av, nick, peer;  // peer - id друга (личка)
+    std::wstring key, title, text, hint, av, nick, peer;  // peer - id друга (личка); hint - подчёркнутая строка под текстом
+    int h = 86;                   // высота карточки (96 dpi)
     GInv inv;
     int n = 1;                    // сколько событий объединено (сообщения от одного человека)
     ULONGLONG t0 = 0, closeT = 0, life = 9000;
@@ -20,7 +21,7 @@ struct NToast {
 };
 static std::vector<NToast*> g_nt;   // на экране: [0] - нижняя (самая старая)
 static std::vector<NToast*> g_ntQ;  // ждут показа
-static const int NT_W = 360, NT_H = 86, NT_GAP = 10, NT_MAX = 3;
+static const int NT_W = 360, NT_GAP = 10, NT_MAX = 3;
 static float g_ntK = 1;
 static void ntTick();
 static HWND utWnd();  // окно обновления (tray_main.inc): карточки встают выше него
@@ -35,7 +36,7 @@ static bool ntInvAlive(const NToast* t) {  // приглашение ещё де
 }
 static void ntClose(NToast* t) { if (t->w && !t->closeT) t->closeT = GetTickCount64(); }
 static void ntPaint(NToast* t, Graphics& g) {
-    REAL k = g_ntK, W = NT_W * k, H = NT_H * k;
+    REAL k = g_ntK, W = NT_W * k, H = t->h * k;
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
     bool gold = t->kind == NT_INVITE;
@@ -67,7 +68,16 @@ static void ntPaint(NToast* t, Graphics& g) {
     {   // текст в две строки
         StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisWord);
         SolidBrush tb(Color(255, 160, 170, 186));
-        g.DrawString(t->text.c_str(), -1, &fs, RectF(tx, 36 * k, W - tx - 16 * k, 34 * k), &sf, &tb);
+        RectF tr(tx, 36 * k, W - tx - 16 * k, 34 * k);
+        g.DrawString(t->text.c_str(), -1, &fs, tr, &sf, &tb);
+        if (!t->hint.empty()) {  // подсказка под текстом, подчёркнутая
+            SizeF sz; INT chars = 0, lines = 1;  // сколько строк занял текст (1 или 2)
+            g.MeasureString(t->text.c_str(), -1, &fs, SizeF(tr.Width, 1000 * k), &sf, &sz, &chars, &lines);
+            lines = max(1, min(2, (int)lines));
+            Font fu(g_ffUI, 12.5f * k, FontStyleUnderline, UnitPixel);
+            SolidBrush hb(Color(255, 236, 240, 247));
+            g.DrawString(t->hint.c_str(), -1, &fu, PointF(tx, 36 * k + lines * fs.GetHeight(&g) + 3 * k), &hb);
+        }
     }
     {   // крестик
         RectF x(W - 30 * k, 8 * k, 22 * k, 22 * k);
@@ -100,10 +110,13 @@ static bool ntLayout() {  // куда встать каждой карточке
     if (HWND ut = utWnd()) { RECT r; GetWindowRect(ut, &r); base = (REAL)r.top - NT_GAP * k; }
     ULONGLONG now = GetTickCount64();
     bool anim = false;
+    REAL top = base;
     for (size_t i = 0; i < g_nt.size(); ++i) {
         NToast* t = g_nt[i];
         if (!t->w) continue;
-        REAL to = base - (i + 1) * NT_H * k - i * NT_GAP * k;
+        top -= t->h * k;
+        REAL to = top;
+        top -= NT_GAP * k;
         if (t->y < 0) t->y = to;
         t->y += (to - t->y) * 0.25f;
         if (fabs(to - t->y) < 0.6f) t->y = to;
@@ -112,7 +125,7 @@ static bool ntLayout() {  // куда встать каждой карточке
         int x = wa.right - (int)(NT_W * k) - (int)(16 * k) + (int)((1 - e) * 46 * k);
         bool moving = t->y != to || a < 1.0 || t->closeT;
         if (moving || !t->placed) {  // окно двигаем только пока идёт анимация
-            SetWindowPos(t->w, HWND_TOPMOST, x, (int)t->y, (int)(NT_W * k), (int)(NT_H * k), SWP_NOACTIVATE);
+            SetWindowPos(t->w, HWND_TOPMOST, x, (int)t->y, (int)(NT_W * k), (int)(t->h * k), SWP_NOACTIVATE);
             SetLayeredWindowAttributes(t->w, 0, (BYTE)(250 * e), LWA_ALPHA);
             t->placed = !moving;
         }
@@ -155,7 +168,7 @@ static void ntCreate(NToast* t) {
     }
     HDC sdc = GetDC(nullptr); g_ntK = GetDeviceCaps(sdc, LOGPIXELSY) / 96.0f; ReleaseDC(nullptr, sdc);
     t->w = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"LockstepNote_horr1zzon", L"Lockstep", WS_POPUP,
-                           0, 0, (int)(NT_W * g_ntK), (int)(NT_H * g_ntK), nullptr, nullptr, g_inst, nullptr);
+                           0, 0, (int)(NT_W * g_ntK), (int)(t->h * g_ntK), nullptr, nullptr, g_inst, nullptr);
     if (!t->w) return;
     SetWindowLongPtrW(t->w, GWLP_USERDATA, (LONG_PTR)t);
     int corner = 2; DwmSetWindowAttribute(t->w, 33, &corner, sizeof(corner));
@@ -238,8 +251,10 @@ static void ntInvite(const GInv& v) {
     NToast n; n.kind = NT_INVITE; n.key = L"inv|" + v.gid; n.inv = v; n.nick = v.from;
     accLock(); for (auto& f : g_fr) if (f.id == v.fromId) n.av = f.av; accUnlock();
     n.title = T(L"Приглашение в группу");
-    wchar_t b[200]; swprintf(b, 200, T(L"%ls зовёт тебя в группу «%ls». Нажми, чтобы ответить."), v.from.c_str(), v.name.c_str());
+    wchar_t b[200]; swprintf(b, 200, T(L"%ls приглашает тебя в группу «%ls»."), v.from.c_str(), v.name.c_str());
     n.text = b;
+    n.hint = T(L"Нажми, чтобы ответить.");
+    n.h = 104;
     n.life = (ULONGLONG)max(5000.0, min(60000.0, v.exp - (double)GetTickCount64()));
     ntPush(n);
 }
