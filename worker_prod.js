@@ -1234,6 +1234,26 @@ ${PII ? `<label><input type="checkbox" id="bip"> Также по IP${u.ip ? " ("
 <input type="datetime-local" id="bdate" class="q" style="display:none"></label>
 <div><button class="btn d" onclick="banAct('${u.uid}','ban')">Применить</button></div>
 <div class="s">По ПК: номер компьютера и отпечаток (${fpN ? fpN + " из 3" : "нет - версия до 2.4.1"}). Переустановка не снимает.</div></div></div>`;
+  // ---- входы в аккаунт по ПК + другие аккаунты на тех же ПК
+  let lgHtml = "";
+  if (a) {
+    const PRV = { steam: "Steam", discord: "Discord", twitch: "Twitch", youtube: "YouTube", tg: "Telegram", telegram: "Telegram" };
+    const ss = await q(`SELECT device, prov, created, last, COALESCE(act, 0) act FROM acc_sessions WHERE acc = ?1 ORDER BY last DESC LIMIT 50`, a.id);
+    const byDev = new Map();
+    for (const x of ss) { const kd = x.device || "?"; const g = byDev.get(kd) || { dev: x.device, first: x.created, last: x.last, act: 0, n: 0, pv: new Set() };
+      g.first = Math.min(g.first, x.created || g.first); g.last = Math.max(g.last, x.last || 0); g.act += x.act; g.n++; if (x.prov) g.pv.add(PRV[x.prov] || x.prov); byDev.set(kd, g); }
+    const dl = [...byDev.values()].map(g => g.dev).filter(Boolean), allD = [...new Set(dl.concat(devs))];
+    const info = new Map(dl.length ? (await q(`SELECT device, res, city, country, MAX(last_seen) ls FROM installs WHERE device IN (${ph(dl, 1)}) GROUP BY device`, ...dl)).map(r => [r.device, r]) : []);
+    const oth = allD.length ? await q(`SELECT s.acc id, m.num, m.nick, m.device, m.uid, GROUP_CONCAT(DISTINCT s.prov) pv, MAX(s.last) last FROM acc_sessions s JOIN acc m ON m.id = s.acc
+      WHERE s.device IN (${ph(allD, 2)}) AND s.acc <> ?1 GROUP BY s.acc ORDER BY last DESC LIMIT 20`, a.id, ...allD) : [];
+    const sd = d => d ? esc(d.slice(0, 4) + "…" + d.slice(-4)) : "неизвестно";
+    const rowsL = [...byDev.values()].sort((x, y) => y.last - x.last).map(g => { const i = info.get(g.dev) || {};
+      return `<tr><td><span title="${esc(g.dev || "")}">${sd(g.dev)}</span>${g.dev && devs.includes(g.dev) ? ' <span class="s">этот ПК</span>' : ""}<div class="s">${esc([i.res, [i.country, i.city].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || "")}</div></td>
+<td>${g.pv.size ? esc([...g.pv].join(", ")) : '<span class="s">-</span>'}</td><td>${fmt(g.first)}</td><td>${fmt(g.last)}</td><td>${g.act ? hm(g.act) : '<span class="s">-</span>'}</td></tr>`; }).join("");
+    lgHtml = `<div class="p"><h3>Входы в аккаунт <span class="s">${byDev.size} ПК</span><span class="rt s">активность считается с 11.12.2026</span></h3>
+<div style="overflow-x:auto"><table><tr><th>ПК</th><th>Вход через</th><th>Первый вход</th><th>Последний раз</th><th>Активен</th></tr>${rowsL || '<tr><td colspan="5" class="s">нет входов</td></tr>'}</table></div>
+${oth.length ? `<div class="lbl" style="margin-top:10px">На этих ПК входили и в другие аккаунты</div>${oth.map(o => `<div class="ft"><span>${lnkU(userOf(o), k, esc((o.num ? "#" + o.num + " " : "") + (o.nick || "?")))} <span class="s">${esc(String(o.pv || "").split(",").filter(Boolean).map(p => PRV[p] || p).join(", "))}</span></span><span class="s">${fmt(o.last)}</span></div>`).join("")}` : ""}</div>`;
+  }
   const mxN = Math.max(1, ...mates.map(m => m.n));
   const mHtml = `<div class="p"><h3>С кем играет <span class="s">${mates.length}</span><span class="rt s">вместе в рейдах, всё время</span></h3>${mates.length ? mates.map(m => `<div class="mate"><div class="mh" onclick="if(!event.target.closest('a'))this.parentNode.classList.toggle('op')">
 <span>${lnkU(userOf(m), k, esc(m.nick || "?"))}<div class="mbar"><i style="width:${Math.round(m.n / mxN * 100)}%"></i></div></span><span>${m.n}<span class="s">рейдов</span></span><span>${hm(m.t)}<span class="s">вместе</span></span><i>›</i></div>
@@ -1259,7 +1279,7 @@ ${iph.length > 1 ? `<div class="lbl">История IP</div><div style="overflow
     bdHtml = `<div class="p"><h3>Значки <span class="s">${have.size}</span></h3>${Object.entries(BADGES).map(([bk, x]) => { const h = have.get(bk);
       return `<div class="ft"><span><b>${esc(x.t)}</b> <span class="s">${h ? "выдан " + fmtD(h.at) + (h.by ? " · " + esc(h.by) : "") : "нет"}</span></span>${BDG ? `<button class="btn ${h ? "g" : "a"}" onclick="bdSet('${a.id}','${bk}',${h ? 0 : 1},'${u.uid}')">${h ? "Забрать" : "Выдать"}</button>` : ""}</div>`; }).join("")}</div>`;
   }
-  const html = `${head}${vm}<div class="dcols"><div>${kv}${bdHtml}${actv}${banHtml}${HW ? pc : ""}${PII ? net : ""}</div><div>${mHtml}${fHtml}${FB ? fbHtml : ""}${hist}</div></div>`;
+  const html = `${head}${vm}<div class="dcols"><div>${kv}${bdHtml}${actv}${banHtml}${HW ? pc : ""}${PII ? net : ""}</div><div>${mHtml}${lgHtml}${fHtml}${FB ? fbHtml : ""}${hist}</div></div>`;
   await alog(db, req, "card", u.uid, title + (PII ? " · с личными данными" : "") , 60000);
   if (frag) return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   const nc = await navCounts(db);
@@ -1940,6 +1960,8 @@ async function ensureAcc(db) {
       "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
+  // входы: сколько активен (мс) и через что вошёл - для карточки в админке
+  for (const col of ["act INTEGER DEFAULT 0", "prov TEXT"]) { try { await db.prepare(`ALTER TABLE acc_sessions ADD COLUMN ${col}`).run(); } catch {} }
   // порядковый номер аккаунта (#1, #2, ...): выдается один раз и не меняется; номер удаленного аккаунта больше не выдается.
   // Аккаунтам без номера (созданным до появления номеров) - по дате создания, после самого большого номера
   const noNum = (await db.prepare(`SELECT id FROM acc WHERE num IS NULL ORDER BY created, id`).all()).results || [];
@@ -2008,7 +2030,9 @@ async function authAcc(req, db) {
   const s = await db.prepare(`SELECT s.th, s.last, a.* FROM acc_sessions s JOIN acc a ON a.id = s.acc WHERE s.th = ?1`).bind(th).first();
   if (!s || s.banned) return null;
   const now = Date.now();
-  if (now - (s.last || 0) > 6 * 3600000) await db.prepare(`UPDATE acc_sessions SET last = ?1 WHERE th = ?2`).bind(now, th).run();
+  // раз в 5 мин: отметка и время активности (перерыв больше 10 мин не считается)
+  const gap = now - (s.last || 0);
+  if (gap > 300000) await db.prepare(`UPDATE acc_sessions SET last = ?1, act = COALESCE(act, 0) + ?2 WHERE th = ?3`).bind(now, gap <= 600000 ? gap : 0, th).run();
   return s;
 }
 
@@ -2173,7 +2197,7 @@ async function finishLink(db, pd, provider, ext, name, avatar = "") {
     st.push(db.prepare(`INSERT INTO acc_links (provider, ext_id, acc, name, ts) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(provider, ext, accId, clean(name, 64), now));
   }
   const token = randHex(32);
-  st.push(db.prepare(`INSERT INTO acc_sessions (th, acc, created, last, device) VALUES (?1, ?2, ?3, ?3, ?4)`).bind(await sha256(token), accId, now, pd.device || null));
+  st.push(db.prepare(`INSERT INTO acc_sessions (th, acc, created, last, device, prov) VALUES (?1, ?2, ?3, ?3, ?4, ?5)`).bind(await sha256(token), accId, now, pd.device || null, provider || null));
   st.push(db.prepare(`UPDATE acc_pending SET status = 1, token = ?1, acc = ?2 WHERE code = ?3`).bind(token, accId, pd.code));
   await db.batch(st);
   return {};
@@ -3235,7 +3259,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 adm-card";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 adm-logins";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
