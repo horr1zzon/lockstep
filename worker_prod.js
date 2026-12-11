@@ -2765,6 +2765,7 @@ function linkUrl(p, ext, name) {
 }
 
 // POST /a/profile {id} - свой профиль (id пустой) или друга (только если вы друзья)
+const TOGETHER_MIN_MS = 10 * 60000;  // рейд вместе: не меньше 10 минут в одном рейде
 async function aProfile(req, acc, db, env) {
   const b = await readJson(req);
   const now = Date.now();
@@ -2797,10 +2798,11 @@ async function aProfile(req, acc, db, env) {
   }
   if (id !== acc.id) {
     // рейды вместе: совпавший отпечаток кода, пересечение по времени
-    const t = await db.prepare(`SELECT COUNT(*) n, SUM(MAX(0, MIN(COALESCE(x.end, ?3), COALESCE(y.end, ?3)) - MAX(x.start, y.start))) ms
-        FROM acc_raids x JOIN acc_raids y ON x.raid = y.raid AND y.acc = ?2 WHERE x.acc = ?1`).bind(acc.id, id, now).first();
+    // засчитываются только рейды, где были вместе не меньше 10 минут (решение 11.12)
+    const t = await db.prepare(`SELECT COUNT(*) n, SUM(ov) ms, MAX(st) t FROM (SELECT MIN(COALESCE(x.end, ?3), COALESCE(y.end, ?3)) - MAX(x.start, y.start) ov, x.start st
+        FROM acc_raids x JOIN acc_raids y ON x.raid = y.raid AND y.acc = ?2 WHERE x.acc = ?1) WHERE ov >= ?4`).bind(acc.id, id, now, TOGETHER_MIN_MS).first();
     out.together = t ? t.n || 0 : 0;
-    const lt = await db.prepare(`SELECT MAX(x.start) t FROM acc_raids x JOIN acc_raids y ON x.raid = y.raid AND y.acc = ?2 WHERE x.acc = ?1`).bind(acc.id, id).first();
+    const lt = t;
     out.lastTogether = lt && lt.t ? lt.t : 0;
     out.togetherMin = t ? Math.round((t.ms || 0) / 60000) : 0;
   }
@@ -3454,7 +3456,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 test-gdel";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 together-10m";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
