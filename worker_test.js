@@ -526,7 +526,7 @@ function page(title, body, opt = {}) {
   const nfb = opt.unread || 0, nb = opt.bans || 0;
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
-    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["ocr", "/stats/ocr", "▤", "Снимки кода", "Коды", 0, "ocr"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
+    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["ocr", "/stats/ocr", "▤", "Снимки кода", "Коды", 0, "ocr"], ["ocra", "/stats/ocr/arch", "▥", "Снимки кода (архив)", "Архив кодов", 0, "ocr"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
 ${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" ? ` <span class="badge" data-cnt="new" style="${n ? "" : "display:none"}">${n}</span>` : bd(n)}</a>`).join("")}
@@ -649,7 +649,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -3343,6 +3343,7 @@ async function ensureOcr(db) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS ocr_shots (id INTEGER PRIMARY KEY AUTOINCREMENT, acc TEXT, at INTEGER, txt TEXT, why TEXT, raid TEXT, ver TEXT,
     w INTEGER, h INTEGER, gw INTEGER, gh INTEGER, dpi INTEGER, hud REAL, fid TEXT)`).run();
   await db.prepare(`CREATE INDEX IF NOT EXISTS ocr_at ON ocr_shots (at)`).run();
+  try { await db.prepare(`ALTER TABLE ocr_shots ADD COLUMN arch INTEGER DEFAULT 0`).run(); } catch (e) {}  // 1 - уже скачан архивом (12.12)
   ocrReady = true;
 }
 async function aOcr(req, acc, db, env) {
@@ -3378,14 +3379,24 @@ async function handleOcrImg(req, env) {
   if (!o) return new Response("Not found", { status: 404 });
   return new Response(o.body, { headers: { "content-type": "image/png", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'", "cache-control": "private, max-age=86400" } });
 }
+// новые (arch = 0) или уже скачанные (arch = 1), свежие сверху
+async function ocrRows(db, q, arch) {
+  return ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = ?1 ORDER BY o.id DESC LIMIT 400`).bind(arch ? 1 : 0).all()).results || [])
+    .filter(r => !q || String(r.nick || "").toLowerCase().includes(q) || String(r.txt || "").toLowerCase().includes(q));
+}
 // архив .tar: shots.json (все данные) + снимки как есть. tar, а не zip: zip требует CRC по всем байтам, на это не хватит лимита CPU
 async function handleOcrTar(req, env) {
   const c = await adminCtxLite(req, env);
   const db = c.db;
   await ensureOcr(db);
-  const q = (new URL(req.url).searchParams.get("q") || "").trim().toLowerCase();
-  const rows = ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc ORDER BY o.id DESC LIMIT 400`).all()).results || [])
-    .filter(r => !q || String(r.nick || "").toLowerCase().includes(q) || String(r.txt || "").toLowerCase().includes(q));
+  const sp = new URL(req.url).searchParams, arch = sp.get("a") === "1";
+  const q = (sp.get("q") || "").trim().toLowerCase();
+  const rows = await ocrRows(db, q, arch);
+  // скачанные новые уходят в архив: в следующий архив они не попадут
+  if (!arch) for (let k = 0; k < rows.length; k += 90) {
+    const ids = rows.slice(k, k + 90).map(r => r.id);
+    await db.prepare(`UPDATE ocr_shots SET arch = 1 WHERE id IN (${ids.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...ids).run();
+  }
   const san = (v, n) => String(v || "").replace(/[^A-Za-z0-9_.-]+/g, "_").slice(0, n);
   const list = rows.map((r, i) => {
     const file = `shots/${String(i + 1).padStart(3, "0")}_${san(r.nick, 20) || "acc" + r.acc}_${san((r.txt || "").split(" / ")[0], 20) || "none"}_${san(r.why, 8)}.png`;
@@ -3424,13 +3435,12 @@ async function handleOcrTar(req, env) {
   const d = new Date(now + 5 * 3600000).toISOString().slice(0, 16).replace(/[-T:]/g, "");
   return new Response(stream, { headers: { "content-type": "application/x-tar", "content-disposition": `attachment; filename="lockstep_ocr_${d}.tar"`, "cache-control": "no-store" } });
 }
-async function handleOcrPage(req, env) {
+async function handleOcrPage(req, env, arch) {
   const c = await adminCtxLite(req, env);
   const db = c.db;
   await ensureOcr(db);
   const q = (new URL(req.url).searchParams.get("q") || "").trim().toLowerCase();
-  const rows = ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc ORDER BY o.id DESC LIMIT 400`).all()).results || [])
-    .filter(r => !q || String(r.nick || "").toLowerCase().includes(q) || String(r.txt || "").toLowerCase().includes(q));
+  const rows = await ocrRows(db, q, arch);
   // одновременные снимки разных людей (в пределах 3 минут) - сравнить, одинаково ли прочитался код
   const why = { new: ["Новый код", "chip vl"], fail: ["Не прочитан", "chip"], unsure: ["Сомнение", "chip vp"], raid: ["В рейде без кода", "chip"] };
   const trs = rows.map((r, i) => {
@@ -3441,11 +3451,11 @@ async function handleOcrPage(req, env) {
 <td><span class="${w[1]}">${w[0]}</span>${near ? '<div class="s">рядом по времени</div>' : ""}</td><td><code style="font-size:14px">${esc(r.txt || "—")}</code><div class="s">${r.raid ? "рейд " + esc(r.raid.slice(0, 8)) : ""}</div></td>
 <td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:90px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
   }).join("");
-  return page("Lockstep - снимки кода", `<div class="hd"><h1>Снимки кода лобби</h1><span class="s">что видела программа и что прочитала · хранятся 7 дней · ${rows.length} шт.</span></div>
-<div class="p"><form method="get" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="ник или код" style="flex:1"><button>Найти</button><a class="btn" href="/stats/ocr/tar${q ? "?q=" + encodeURIComponent(q) : ""}" title="снимки и все данные одним файлом">Скачать архив</a></form>
+  return page("Lockstep - снимки кода", `<div class="hd"><h1>${arch ? "Снимки кода: архив" : "Снимки кода лобби"}</h1><span class="s">${arch ? "уже скачанные" : "новые, ещё не скачанные · после «Скачать архив» уходят в архив"} · хранятся 7 дней · ${rows.length}${rows.length >= 400 ? " (показаны последние 400)" : ""} шт.</span></div>
+<div class="p"><form method="get" action="${arch ? "/stats/ocr/arch" : "/stats/ocr"}" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="ник или код" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="/stats/ocr/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}" title="${arch ? "снимки и данные одним файлом" : "снимки и данные одним файлом; скачанные уйдут в архив"}"${arch ? "" : ` onclick="setTimeout(()=>location.reload(),4000)"`}>Скачать архив</a>` : ""}</form>
 <div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Почему</th><th>Прочитано</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="6" class="s">Пока пусто</td></tr>'}</tbody></table></div></div>
 <style>tr.ocrnear td{background:rgba(232,176,74,.06)}</style>
-<script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: "ocr" });
+<script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: arch ? "ocra" : "ocr" });
 }
 async function grpSweep(db, now) {
   await ensureGrp(db); await ensureDm(db);
@@ -3583,7 +3593,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 ocr-tar";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 ocr-arch";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4114,7 +4124,8 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/admins") return await handleAdminsPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/admins") return await handleAdminsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
-      if (req.method === "GET" && url.pathname === "/stats/ocr") return await handleOcrPage(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/ocr") return await handleOcrPage(req, env, 0);
+      if (req.method === "GET" && url.pathname === "/stats/ocr/arch") return await handleOcrPage(req, env, 1);
       if (req.method === "GET" && url.pathname === "/stats/ocr/img") return await handleOcrImg(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr/tar") return await handleOcrTar(req, env);
       if (req.method === "GET" && url.pathname === "/stats/test") return await handleTestPage(req, env);
