@@ -180,6 +180,7 @@ function ago(ts, now) {
 
 // виртуальные машины и песочницы антивирусов (VirusTotal и т.п.) - они запускают программу, но ник не вводят
 const VM_RE = /basic display|basic render|vmware|virtualbox|vbox|hyper-v|qxl|parallels|virtio|standard vga|red hat|bochs|cirrus|qemu/i;
+const DC_RE = /amazon|aws|google|microsoft|azure|alibaba|aliyun|tencent|huawei cloud|baidu|oracle|digitalocean|linode|akamai|ovh|hetzner|vultr|choopa|leaseweb|contabo|m247|datacamp|cloudflare|data ?cent|hosting|colo|server/i;  // сеть дата-центра
 
 // установки -> пользователи
 function groupUsers(rows, now) {
@@ -208,7 +209,8 @@ function groupUsers(rows, now) {
     u.tracked = verNum(u.version) >= 20400;  // версия 2.4.0+ сообщает "в сети"; у старых статус неизвестен
     u.online = u.tracked && u.active && u.onlineAt > 0 && now - u.onlineAt < ONLINE_MS;
     u.noNick = !u.nick;
-    u.sandbox = u.noNick && (VM_RE.test(u.gpu || "") || VM_RE.test(u.cpu || ""));
+    u.vmHw = VM_RE.test(u.gpu || "") || VM_RE.test(u.cpu || ""); u.dcNet = DC_RE.test(u.org || "");
+    u.sandbox = u.noNick && (u.vmHw || u.dcNet);  // без ника + железо ВМ или сеть дата-центра = проверка антивирусом
     u.state = !u.active ? "removed" : u.online ? "online" : "offline";
     u.status = !u.active ? "удалил " + fmt(u.removedAt) : u.online ? "в сети" : u.tracked ? "не в сети" : "установлена";
   }
@@ -301,13 +303,14 @@ select.q{cursor:pointer}input.q{min-width:280px;flex:1}input.q:focus,select.q:fo
 .rl{display:none;margin:8px 0 2px;background:var(--tr);border-radius:8px;padding:4px 10px}.mate.op .rl{display:block}
 .rr{display:grid;grid-template-columns:86px 48px minmax(0,1fr);gap:8px;font-size:11.5px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04)}.rr:last-child{border:0}.rr b{font-weight:600;text-align:right}
 .shade{position:fixed;inset:0;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}.shade.on{opacity:1;pointer-events:auto}
-.drw{position:fixed;top:0;right:0;bottom:0;width:min(940px,80vw);background:#11151C;border-left:1px solid var(--line);box-shadow:-20px 0 40px rgba(0,0,0,.5);transform:translateX(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);overflow:auto;z-index:21;padding:18px 22px 40px}
+.drw{position:fixed;top:0;right:0;bottom:0;width:min(940px,80vw);container:drw/inline-size;background:#11151C;border-left:1px solid var(--line);box-shadow:-20px 0 40px rgba(0,0,0,.5);transform:translateX(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);overflow:auto;z-index:21;padding:18px 22px 40px}
 .drw.on{transform:none}.drw .x{position:sticky;top:0;float:right;background:var(--card2);border:1px solid var(--line);color:var(--muted);width:32px;height:32px;border-radius:8px;font-size:18px;cursor:pointer;z-index:2}
 .drw .ld{color:var(--muted);padding:40px 0;text-align:center}
 .uh{display:flex;align-items:center;gap:12px;margin-bottom:14px}.av{width:48px;height:48px;border-radius:50%;background:var(--chip);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;border:2px solid var(--acc);flex:none;overflow:hidden}
 .av img{width:100%;height:100%;object-fit:cover}.av.on{border-color:var(--go)}.av.ban{border-color:var(--bad)}.av.raid{border-color:var(--warn)}
 .uh .nm{font-size:18px;font-weight:600}.uh .ss{color:var(--muted);font-size:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.dcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}.dcols>div{display:grid;gap:12px}
+.dcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}.dcols>div{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);min-width:0}
+@container drw (max-width:820px){.dcols{grid-template-columns:minmax(0,1fr)}}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;background:#1b2433;border:1px solid #2d3a50;color:#fff;padding:10px 16px;border-radius:12px;transition:.25s;font-size:13px;pointer-events:none;z-index:40}
 .toast.on{opacity:1;transform:translateX(-50%)}
 @media(max-width:1100px){.row2,.row3{grid-template-columns:minmax(0,1fr)}}
@@ -532,7 +535,7 @@ ${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}
 const card = (t, v, s, cls = "") => `<div class="c ${cls}"><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
 const statusCell = u => `<span class="st"><span class="dot ${u.state === "online" ? "on" : u.state === "removed" ? "rm" : "off"}"></span>${esc(u.status)}</span>`;
 const userTags = u => (u.banned ? ` <span class="tag ban" title="${esc(u.bans[0].reason || "")}">${u.banFull ? "заблокирован" : "без обратной связи"}</span>` : "") + (u.noNick ? ' <span class="tag nonick" title="Не ввел никнейм">без ника</span>' : "") +
-  (u.sandbox ? ' <span class="tag vm" title="Видеокарта или процессор виртуальной машины и нет никнейма - скорее всего, автоматическая проверка антивирусом">проверка антивирусом?</span>' : "");
+  (u.sandbox ? ' <span class="tag vm" title="Виртуальная машина или сеть дата-центра и нет никнейма - скорее всего, автоматическая проверка антивирусом">проверка антивирусом?</span>' : "");
 
 // какие блокировки относятся к пользователю (по любому совпадению)
 function userBan(u, bans) {
@@ -956,7 +959,7 @@ function ustat(u, a, now) {
 }
 const schip = s => `<span class="chip ${s.c}">${esc(s.t)}</span>`;
 const userTags2 = u => (u.banned && !u.banFull ? ' <span class="chip ban">обратная связь заблокирована</span>' : "") + (u.noNick ? ' <span class="tag nonick">без ника</span>' : "") +
-  (u.sandbox ? ' <span class="tag vm" title="Виртуальная машина и нет ника - похоже на проверку антивирусом">антивирус?</span>' : "");
+  (u.sandbox ? ' <span class="tag vm" title="' + (u.dcNet ? "Сеть дата-центра" + (u.org ? " (" + esc(u.org) + ")" : "") : "Виртуальная машина") + ', нет ника: похоже на автоматическую проверку антивирусом">антивирус?</span>' : "");
 const lnkU = (uid, k, text) => HEX.test(uid || "") ? `<a href="/stats/u?u=${uid}">${text}</a>` : text;
 // панель действий над отмеченными
 function bulkBar(kind) {
@@ -1154,7 +1157,7 @@ async function handleUser(req, env) {
   const R = verRank(live);
   const ids = rows.map(r => r.id), devs = [...new Set(rows.map(r => r.device).filter(Boolean))];
   const ph = (arr, s) => arr.map((_, i) => "?" + (i + s)).join(",") || "NULL";
-  const accs = (await db.prepare(`SELECT * FROM acc WHERE device IN (${ph(devs, 1)}) OR uid IN (${ph(ids, devs.length + 1)}) ORDER BY seen DESC`).bind(...devs, ...ids).all()).results || [];
+  const accs = (await db.prepare(`SELECT * FROM acc WHERE device IN (${ph(devs, 1)}) OR uid IN (${ph(ids, devs.length + 1)}) OR id IN (SELECT acc FROM acc_sessions WHERE device IN (${ph(devs, 1)})) ORDER BY seen DESC`).bind(...devs, ...ids).all()).results || [];
   const a = accs[0] || null;
   u.acc = a;
   u.st = ustat(u, a, now);
@@ -1802,7 +1805,7 @@ async function handleBadge(req, env) {
       const a = ids.slice(i, i + 40), d = devs.slice(i, i + 40);
       if (!a.length && !d.length) continue;
       const ph = (n, o) => Array.from({ length: n }, (_, j) => "?" + (j + o)).join(",") || "NULL";
-      const r = (await db.prepare(`SELECT id, nick FROM acc WHERE uid IN (${ph(a.length, 1)}) OR device IN (${ph(d.length, a.length + 1)})`).bind(...a, ...d).all()).results || [];
+      const r = (await db.prepare(`SELECT id, nick FROM acc WHERE uid IN (${ph(a.length, 1)}) OR device IN (${ph(d.length, a.length + 1)}) OR id IN (SELECT acc FROM acc_sessions WHERE device IN (${ph(d.length, a.length + 1)}))`).bind(...a, ...d).all()).results || [];
       for (const x of r) if (!seen.has(x.id)) { seen.add(x.id); accs.push(x); }
     }
   }
@@ -3231,7 +3234,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-10 sha-stub";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 adm-card";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
