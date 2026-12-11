@@ -1760,7 +1760,7 @@ document.getElementById("ta").addEventListener("change",async e=>{try{await tpos
 document.addEventListener("change",async e=>{const c=e.target.closest("[data-gact]");if(!c)return;const g=G.find(y=>y.id==c.dataset.gact);try{await tpost({a:"gact",id:+c.dataset.gact,v:c.checked?1:0});if(g)g.a=c.checked?1:0}catch(er){c.checked=!c.checked;alert("Не сохранилось: "+er.message)}});
 document.addEventListener("click",async e=>{let b=e.target.closest("[data-mv]");if(b){const x=L.find(y=>y.u===b.dataset.mv);if(x)mv(x.u,x.t?-1:+document.getElementById("tdst").value);return}
  b=e.target.closest("[data-ren]");if(b){e.stopPropagation();const g=G.find(y=>y.id==b.dataset.ren);const n=prompt("Новое название",g?g.n:"");if(!n||!n.trim()||!g)return;try{await tpost({a:"gren",id:g.id,name:n.trim()});g.n=n.trim();draw()}catch(er){alert("Не сохранилось: "+er.message)}return}
- b=e.target.closest("[data-gdel]");if(b){e.stopPropagation();const g=G.find(y=>y.id==b.dataset.gdel);if(!g||!confirm("Удалить список «"+g.n+"»? Тестеры из него останутся без списка."))return;try{await tpost({a:"gdel",id:g.id});G.splice(G.indexOf(g),1);L.forEach(x=>{if(x.g===g.id)x.g=0});draw()}catch(er){alert("Не сохранилось: "+er.message)}return}
+ b=e.target.closest("[data-gdel]");if(b){e.stopPropagation();const g=G.find(y=>y.id==b.dataset.gdel);if(!g||!confirm("Удалить список «"+g.n+"» вместе с тестерами из него? Они перестанут быть тестерами."))return;try{await tpost({a:"gdel",id:g.id});G.splice(G.indexOf(g),1);L.forEach(x=>{if(x.t&&x.g===g.id){x.t=0;x.g=0}});draw()}catch(er){alert("Не сохранилось: "+er.message)}return}
  b=e.target.closest("[data-tog]");if(b){const id=+b.dataset.tog;open[id]=open[id]===false;draw()}});
 document.addEventListener("dragstart",e=>{const r=e.target.closest(".tvr");if(r){e.dataTransfer.setData("text/plain",r.dataset.u);r.classList.add("dg")}});
 document.addEventListener("dragend",e=>{const r=e.target.closest(".tvr");if(r)r.classList.remove("dg");document.querySelectorAll(".drop").forEach(p=>p.classList.remove("drop"))});
@@ -1799,7 +1799,7 @@ async function handleTestPost(req, env) {
   }
   const gid = parseInt(b.id) || 0;
   if (b.a === "gren") { const name = String(b.name || "").trim().slice(0, 40); if (!name) return J2({ err: "Пустое название" }, 400); await db.prepare(`UPDATE test_groups SET name = ?1 WHERE id = ?2`).bind(name, gid).run(); testCache.at = 0; return J2({ ok: 1 }); }
-  if (b.a === "gdel") { await db.batch([db.prepare(`UPDATE testers SET grp = 0 WHERE grp = ?1`).bind(gid), db.prepare(`DELETE FROM test_groups WHERE id = ?1`).bind(gid)]); await alog(db, req, "test_gdel", String(gid)); return J2({ ok: 1 }); }
+  if (b.a === "gdel") { await db.batch([db.prepare(`DELETE FROM testers WHERE grp = ?1`).bind(gid), db.prepare(`DELETE FROM test_groups WHERE id = ?1`).bind(gid)]); await alog(db, req, "test_gdel", String(gid)); return J2({ ok: 1 }); }
   if (b.a === "gact") { await db.prepare(`UPDATE test_groups SET act = ?1 WHERE id = ?2`).bind(b.v ? 1 : 0, gid).run(); await alog(db, req, "test_gact", String(gid), b.v ? "доступ" : "без доступа"); return J2({ ok: 1 }); }
   const uid = String(b.u || "");
   if (!HEX.test(uid)) return J2({ err: "bad uid" }, 400);
@@ -3454,7 +3454,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 test-groups4";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 test-gdel";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
