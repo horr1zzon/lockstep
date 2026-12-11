@@ -206,6 +206,8 @@ static void ntTick() {
             g_ntQ.erase(g_ntQ.begin());
             g_nt.push_back(t);
             ntCreate(t);
+            if (t->kind == NT_INVITE) nSound(SN_INVITE);  // звук - вместе с появлением карточки (после рейда тоже)
+            else if (t->kind == NT_DM || t->kind == NT_GROUP || t->kind == NT_FRIEND) nSound(SN_MESSAGE);
         }
     }
     bool anim = ntLayout();

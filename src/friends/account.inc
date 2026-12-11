@@ -532,6 +532,7 @@ static void accStart() {
     accLock();
     accUnlock();
     frCfgLoad();
+    nvolLoad();
     accLoadToken();
     g_accEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_raidEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);

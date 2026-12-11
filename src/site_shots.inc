@@ -333,6 +333,17 @@ static void shotUi() {
     shotWnd(g_dw, L"ui_dm");
     if (g_dw) DestroyWindow(g_dw);
 }
+// окно настроек: вкладки «Звуки» и «Управление»
+static void shotSet() {
+    for (int l = 0; l < 3; l++) {
+        g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout();
+        g_nvol[1] = 140; g_nvol[3] = 0;
+        openSettings(); shotPump(600);
+        setPage(PG_SOUND); shotPump(900); shotWnd(g_set, L"set_sound");
+        setPage(PG_KEYS); shotPump(900); shotWnd(g_set, L"set_keys");
+        DestroyWindow(g_set); shotPump(200);
+    }
+}
 static void siteShots() {
     GetModuleFileNameW(nullptr, g_shotDir, MAX_PATH);
     *wcsrchr(g_shotDir, L'\\') = 0;
@@ -372,6 +383,7 @@ static void siteShots() {
     { wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\ov_meta.json", g_shotDir); FILE* f = _wfopen(p, L"wb"); fwrite(meta.data(), 1, meta.size(), f); fclose(f); }
     if (wcsstr(GetCommandLineW(), L"--upd-only")) { shotUpd(); return; }
     if (wcsstr(GetCommandLineW(), L"--nt-only")) { shotNt(); return; }
+    if (wcsstr(GetCommandLineW(), L"--set-only")) { shotSet(); return; }
     if (wcsstr(GetCommandLineW(), L"--fradd-only")) { shotFrAdd(); return; }
     if (wcsstr(GetCommandLineW(), L"--grp-fix")) { shotUi(); return; }
     if (wcsstr(GetCommandLineW(), L"--ui-only")) { shotUi(); return; }

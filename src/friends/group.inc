@@ -1483,6 +1483,20 @@ static void grpOnUpdate(int newMsgs) {
         g_grpUnread += newMsgs; g_notifT0 = GetTickCount64(); gNotifSync();
         if (!(g_gw && IsWindowVisible(g_gw) && !IsIconic(g_gw))) ntGroupMsg(newMsgs);  // окно группы закрыто или свернуто
     }
+    {   // упал участник группы (не я) - звук нока, один раз на падение
+        static std::vector<std::wstring> downWas;
+        std::vector<std::wstring> downNow;
+        accLock();  // друзей сервер присылает в каждом сигнале, участников группы - реже: берём свежее из списка друзей
+        if (g_grp.in) for (auto& m : g_grp.mem) {
+            if (m.me) continue;
+            bool dn = m.down != 0;
+            for (auto& f : g_fr) if (f.id == m.id) dn = f.down != 0;
+            if (dn) downNow.push_back(m.id);
+        }
+        accUnlock();
+        for (auto& id : downNow) if (std::find(downWas.begin(), downWas.end(), id) == downWas.end()) { nSound(SN_KNOCK); break; }
+        downWas.swap(downNow);
+    }
     if (in && g_gOpenOnJoin) { g_gOpenOnJoin = false; grpShow(); }
     if (g_giw && GetTickCount64() - g_grpFullAt > 5000) g_grpForceFull = true;  // окно приглашения открыто: отмену увидеть быстро
     if (g_giw) {  // приглашение отменили или оно истекло - окно закрыть

@@ -32,6 +32,11 @@
 443 RCDATA "badges/bee_72.png"
 444 RCDATA "badges/bee_96.png"
 445 RCDATA "badges/bee_128.png"
+// звуки уведомлений (ui/nsound.inc)
+460 RCDATA "sounds/knock.wav"
+461 RCDATA "sounds/message.wav"
+462 RCDATA "sounds/invite.wav"
+463 RCDATA "sounds/update.wav"
 #endif
 400 RCDATA "badges/beta_16.png"
 401 RCDATA "badges/beta_18.png"

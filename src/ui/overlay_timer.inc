@@ -780,7 +780,7 @@ static LPCWSTR edgeCursor(int e) {
 // Самописный интерфейс (immediate-mode): одна функция и рисует, и проверяет попадание мыши.
 // Боковое меню: Клавиши | Таймер | Внешний вид | Общие.
 
-enum { PG_KEYS, PG_TIMER, PG_LOOK, PG_GENERAL, PG_ACCOUNT, PG_COUNT };
+enum { PG_KEYS, PG_TIMER, PG_LOOK, PG_GENERAL, PG_ACCOUNT, PG_SOUND, PG_COUNT };
 
 enum {
     W_NONE = 0,
@@ -802,6 +802,7 @@ enum {
     W_OPENDIR = 360,
     W_SNDSTYLE0 = 370,
     W_VOLUME = 380, W_TESTSND, W_FLASH, W_GAMEONLY, W_COMPACT, W_QUICKPOS,
+    W_NVOL0 = 390, W_NPLAY0 = 394,  // звуки уведомлений: 4 ползунка и 4 кнопки «Послушать»
     W_EL0 = 400,
     W_BOLD = 450, W_ITALIC, W_ELSIZE, W_ELRESET, W_CCOPY, W_CPASTE, W_EYE, W_WHEEL, W_VAL, W_ALPHA,
     W_ALLFONT, W_ALLCOLOR, W_ALLSTYLE, W_COPYSTYLE, W_PASTESTYLE, W_LOOKSEC0, W_LOOKSEC1, W_LOOKSEC2, W_LOOKSEC3, W_MYSTYLES,
@@ -817,6 +818,7 @@ struct Pending {
     int target, sound, autostart, theme, scale, opacity;
     int soundStyle, volume, flashGo, gameOnly, compact, quickPos;
     int lang, splash;
+    int nvol[4];  // громкость звуков уведомлений, %
 };
 
 static Pending g_pend, g_snap;     // правка в окне; g_snap - примененное состояние (для "Отмены")
@@ -832,7 +834,7 @@ static Look g_snapLook[E_COUNT];
 static int g_sDpi = 96;
 static int g_page = PG_ACCOUNT;
 // порядок вкладок в меню: Мой аккаунт, Внешний вид, Управление, Таймер, Общие
-static const int TAB_ORDER[PG_COUNT] = {PG_ACCOUNT, PG_LOOK, PG_KEYS, PG_TIMER, PG_GENERAL};
+static const int TAB_ORDER[PG_COUNT] = {PG_ACCOUNT, PG_LOOK, PG_KEYS, PG_TIMER, PG_SOUND, PG_GENERAL};
 static int tabPos(int page) {
     for (int i = 0; i < PG_COUNT; ++i)
         if (TAB_ORDER[i] == page) return i;
@@ -881,7 +883,7 @@ static double g_hh = 0, g_ss = 0, g_vv = 1;
 static int g_aa = 255;
 static Bitmap* g_wheelBmp;
 static int g_wheelPx = 0;
-static RectF g_rcWheel, g_rcVal, g_rcAlpha, g_rcElSize, g_rcScale, g_rcOpac, g_rcVolume;
+static RectF g_rcWheel, g_rcVal, g_rcAlpha, g_rcElSize, g_rcScale, g_rcOpac, g_rcVolume, g_rcNvol[4];
 static int g_demoStep = 0;
 static int g_stepHold = 0;            // W_STEPM/W_STEPP, пока кнопка зажата
 static ULONGLONG g_stepHoldT = 0, g_stepLast = 0;

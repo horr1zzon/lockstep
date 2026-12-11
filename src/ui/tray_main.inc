@@ -641,6 +641,7 @@ static void utShow() {
     g_utT0 = GetTickCount64(); g_utCloseT = 0;
     SetTimer(g_ut, 1, 15, nullptr);
     ShowWindow(g_ut, SW_SHOWNOACTIVATE);
+    nSound(SN_UPDATE);
 }
 // уведомление у часов о новой версии: только когда человек не в рейде (в меню игры, в Сперанце или игра не запущена)
 static wchar_t g_updNotifiedVer[32];

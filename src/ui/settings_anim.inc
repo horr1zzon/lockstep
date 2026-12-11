@@ -460,6 +460,33 @@ static void pageTimer(UI& u) {
     uiToggle(u, W_COMPACT, RectF(oc.GetRight() - SF(20) - SF(44), cl.Y + SF(4), SF(44), SF(22)), g_pend.compact != 0);
 }
 
+// звуки уведомлений: громкость каждого типа 0-200% и «Послушать»
+static void pageSound(UI& u) {
+    const Pal& P = spal();
+    Graphics& g = *u.g;
+    static const wchar_t* names[4] = {L"Нок друга из группы", L"Новое сообщение", L"Приглашение в группу", L"Вышло обновление"};
+    RectF c(SF(CX), SF(64), SF(CWID), SF(44 + 4 * 46 + 14));
+    uiCard(u, c, L"ГРОМКОСТЬ", 0, nullptr);
+    for (int k = 0; k < 4; ++k) {
+        REAL y = c.Y + SF(44) + k * SF(46);
+        uiLabel(u, names[k], RectF(c.X + SF(20), y, SF(200), SF(34)));
+        RectF sr(c.X + SF(230), y, c.Width - SF(230) - SF(20) - SF(150) - SF(64), SF(34));
+        uiSlider(u, W_NVOL0 + k, sr, g_pend.nvol[k], 0, 200, &g_rcNvol[k]);
+        if (u.mode == UI_PAINT) {
+            wchar_t v[16];
+            if (g_pend.nvol[k] <= 0) wcscpy(v, T(L"выкл"));
+            else swprintf(v, 16, L"%d%%", g_pend.nvol[k]);
+            drawTextIn(g, v, sSemi, g_pend.nvol[k] > 0 ? P.text : P.muted, RectF(sr.GetRight() + SF(6), y, SF(58), SF(34)), 2);
+        }
+        uiButton(u, W_NPLAY0 + k, RectF(c.GetRight() - SF(20) - SF(140), y, SF(140), SF(34)), L"Послушать", 0, 0xE768);
+    }
+    if (u.mode == UI_PAINT) {
+        RectF nr(SF(CX) + SF(4), c.GetBottom() + SF(14), SF(CWID) - SF(8), SF(60));
+        drawTextWrap(g, T(L"0% выключает звук. Выше 100% звук громче обычного. В режиме «Не беспокоить» звуков нет, кнопка «Послушать» работает всегда."),
+                     sSmall, P.muted, nr);
+    }
+}
+
 static void pageLook(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;

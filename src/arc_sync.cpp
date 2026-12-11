@@ -908,6 +908,7 @@ static REAL textW(Graphics& g, const wchar_t* s, Font* f) {
 #include "ui/style.inc"
 #include "ui/look.inc"
 #include "ui/overlay_timer.inc"
+#include "ui/nsound.inc"
 #include "ui/settings_anim.inc"
 #include "net/update_stats.inc"
 #include "ui/settings.inc"

@@ -517,7 +517,7 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
 // ---------- чат с друзьями ----------
 struct DMsg { long long id = 0; double at = 0; bool me = false; std::wstring txt; int k = 0; std::wstring gn; int g = 0; };  // k = 1 - приглашение в группу
 struct DUnread { int n = 0, inv = 0; long long l = 0; std::wstring t; };  // l, t - последнее непрочитанное (для уведомления)
-static bool g_dnd = false;  // «Не беспокоить» (config.ini [friends] dnd): без уведомлений и звуков, друзья видят статус
+// g_dnd («Не беспокоить», config.ini [friends] dnd) - в ui/nsound.inc
 static std::map<std::wstring, DUnread> g_dmU;  // непрочитанное по другу (id)
 static std::wstring g_dmPeer;                   // открытый чат
 static std::vector<DMsg> g_dmMsgs;

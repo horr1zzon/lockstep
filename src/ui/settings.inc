@@ -255,8 +255,8 @@ static void settingsUI(UI& u, int cw, int ch) {
     uiHelp(u, W_HELPABOUT, ix + SF(50) + min(iw - SF(74), textW(g, sub, sByline)) + SF(6), SF(53),
            L"Lockstep - таймер синхронного старта рейда для Arc Raiders. Время сверяется с серверами точного времени (NTP), "
            L"поэтому у всех друзей секунда меняется одновременно. Неофициальная фанатская программа, не связана с Embark Studios.");
-    static const wchar_t* tabs[PG_COUNT] = {L"Управление", L"Таймер", L"Внешний вид", L"Общие", L"Мой аккаунт"};
-    static const wchar_t icons[PG_COUNT] = {0xE765, 0xE916, 0xE790, 0xE713, 0xE77B};
+    static const wchar_t* tabs[PG_COUNT] = {L"Управление", L"Таймер", L"Внешний вид", L"Общие", L"Мой аккаунт", L"Звуки"};
+    static const wchar_t icons[PG_COUNT] = {0xE765, 0xE916, 0xE790, 0xE713, 0xE77B, 0xE767};
     if (u.mode == UI_PAINT) {  // выделение вкладки плавно переезжает
         RectF r(ix, SF(124) + g_tabA * SF(44), iw, SF(40));
         fillRound(g, withA(P.accent, P.dark ? 50 : 36), r, SF(9));
@@ -275,7 +275,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     }
 
     // заголовок вкладки
-    static const wchar_t* titles[PG_COUNT] = {L"Управление", L"Таймер и оверлей", L"Внешний вид", L"Общие", L"Мой аккаунт"};
+    static const wchar_t* titles[PG_COUNT] = {L"Управление", L"Таймер и оверлей", L"Внешний вид", L"Общие", L"Мой аккаунт", L"Звуки уведомлений"};
     REAL pa = u.mode == UI_PAINT ? pageAnim() : 1;
     if (pa < 1) g.TranslateTransform(0, SF(10) * (1 - pa));
     if (u.mode == UI_PAINT) drawTextIn(g, titles[g_page], sH1, P.text, RectF(SF(CX), SF(18), SF(300), SF(34)));
@@ -286,11 +286,12 @@ static void settingsUI(UI& u, int cw, int ch) {
     case PG_LOOK: pageLook(u); break;
     case PG_GENERAL: pageGeneral(u); break;
     case PG_ACCOUNT: pageAccount(u); break;
+    case PG_SOUND: pageSound(u); break;
     }
     if (pa < 1) g.ResetTransform();  // новая вкладка въезжает снизу (без заливки - под ней фон-аврора)
 
     // обратная связь - в боковом меню, под вкладками
-    uiButton(u, W_FEEDBACK, RectF(SF(18), SF(356), SF(164), SF(36)), L"Обратная связь", 0, 0xE8BD);
+    uiButton(u, W_FEEDBACK, RectF(SF(18), SF(400), SF(164), SF(36)), L"Обратная связь", 0, 0xE8BD);
     // нижняя панель
     REAL by = SF(SET_H - 52), bh = SF(36);
     uiButton(u, W_DEF, RectF(SF(CX - 8), by, SF(170), bh), L"По умолчанию", 2, 0xE72C);
@@ -305,7 +306,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     if (u.mode == UI_PAINT && g_setMsg[0] && GetTickCount64() < g_setMsgUntil) {
         // уведомление - карточкой в боковом меню
         Color mc = g_setMsgBad ? P.bad : P.go;
-        RectF box(SF(12), SF(448), SF(176), SF(96));
+        RectF box(SF(12), SF(492), SF(176), SF(96));
         fillRound(g, withA(mc, P.dark ? 34 : 26), box, SF(10));
         strokeRound(g, withA(mc, 140), 1.0f, box, SF(10));
         drawTextWrap(g, g_setMsg, sSmallSemi, mc, RectF(box.X + SF(12), box.Y + SF(10), box.Width - SF(24), box.Height - SF(16)));
@@ -602,6 +603,7 @@ static void pendFromCurrent(Pending& p) {
     p.opacity = cfg.opacity;
     p.soundStyle = cfg.soundStyle;
     p.volume = cfg.volume;
+    for (int k = 0; k < 4; ++k) p.nvol[k] = g_nvol[k];
     p.flashGo = cfg.flashGo;
     p.gameOnly = cfg.gameOnly;
     p.compact = cfg.compact;
@@ -674,6 +676,8 @@ static void commitSettings() {
     cfg.sound = g_pend.sound;
     cfg.soundStyle = g_pend.soundStyle;
     cfg.volume = g_pend.volume;
+    for (int k = 0; k < 4; ++k) g_nvol[k] = g_pend.nvol[k];
+    nvolSave();
     cfg.flashGo = g_pend.flashGo;
     cfg.gameOnly = g_pend.gameOnly;
     cfg.quickPos = g_pend.quickPos;
@@ -713,6 +717,9 @@ static void dragUpdate(POINT pt) {
     } else if (g_drag == W_OPAC) {
         g_pend.opacity = sliderValue(g_rcOpac, pt.x, 30, 100);
         previewVisual();
+    } else if (g_drag >= W_NVOL0 && g_drag < W_NVOL0 + 4) {
+        g_pend.nvol[g_drag - W_NVOL0] = sliderValue(g_rcNvol[g_drag - W_NVOL0], pt.x, 0, 200);
+        InvalidateRect(g_set, nullptr, FALSE);
     } else if (g_drag == W_VOLUME) {
         g_pend.volume = sliderValue(g_rcVolume, pt.x, 0, 100);
         InvalidateRect(g_set, nullptr, FALSE);
@@ -772,6 +779,8 @@ static void langChanged() {
 static void settingsClick(HWND w, int id, POINT pt) {
     if (g_cap >= 0 && id != W_CHIP0 + g_cap) endCapture();
     if (id >= W_TAB0 && id < W_TAB0 + PG_COUNT) { setPage(id - W_TAB0); return; }
+    if (id >= W_NVOL0 && id < W_NVOL0 + 4) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
+    if (id >= W_NPLAY0 && id < W_NPLAY0 + 4) { snPlay(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать» (и в «Не беспокоить»)
     if (id >= W_ACC0 && id < W_ACC0 + 60) { accountClick(id - W_ACC0); return; }
     if (id >= W_CHIP0 && id < W_CHIP0 + A_COUNT) {
         int i = id - W_CHIP0;
@@ -981,6 +990,9 @@ static void settingsClick(HWND w, int id, POINT pt) {
             g_pend.soundStyle = 0;
             g_pend.volume = 70;
             g_pend.compact = 0;
+            previewVisual();
+        } else if (g_page == PG_SOUND) {
+            for (int k = 0; k < 4; ++k) g_pend.nvol[k] = 100;
             previewVisual();
         } else if (g_page == PG_LOOK) {
             for (int e = 0; e < E_COUNT; ++e) lookReset(e);
@@ -1260,6 +1272,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g_drag = W_NONE;
             ReleaseCapture();
             if (d == W_WHEEL || d == W_VAL || d == W_ALPHA || d == W_EYE) pushRecent(lookColor(g_selEl).GetValue());
+            if (d >= W_NVOL0 && d < W_NVOL0 + 4) snPlay(d - W_NVOL0, g_pend.nvol[d - W_NVOL0]);  // отпустили ползунок - проиграть с новой громкостью
             if (d == W_VOLUME) {
                 buildSounds(g_pend.soundStyle, g_pend.volume);
                 playTick(true);
