@@ -4,9 +4,9 @@
 // редкие пики выше 85% мягко прижимаются. Каждый звук в своём потоке, Windows смешивает их сама.
 // Громкость у каждого типа своя (config.ini [sounds]), 0% - звук выключен. В «Не беспокоить» звуков нет.
 
-enum { SN_KNOCK, SN_MESSAGE, SN_INVITE, SN_UPDATE, SN_COUNT };
-static const int SN_RES[SN_COUNT] = {460, 461, 462, 463};
-static const wchar_t* SN_KEY[SN_COUNT] = {L"knock", L"message", L"invite", L"update"};
+enum { SN_KNOCK, SN_MESSAGE, SN_INVITE, SN_UPDATE, SN_AWARD, SN_COUNT };
+static const int SN_RES[SN_COUNT] = {460, 461, 462, 463, 464};
+static const wchar_t* SN_KEY[SN_COUNT] = {L"knock", L"message", L"invite", L"update", L"award"};
 struct SnData { const short* pcm = nullptr; size_t n = 0; int rate = 22050; bool tried = false; };
 static SnData g_sn[SN_COUNT];
 
@@ -138,7 +138,7 @@ static void snPreview(int k, int volPct) {  // прежний звук «Пос�
 static void snPreviewVol(int k, int volPct) { if (g_prevKind == k) InterlockedExchange(&g_prevVol, volPct); }  // ползунок - сразу в звук
 static void snPreviewStop() { InterlockedIncrement(&g_prevGen); }
 
-static int g_nvol[SN_COUNT] = {100, 100, 100, 100};  // громкость каждого типа, %
+static int g_nvol[SN_COUNT] = {100, 100, 100, 100, 100};  // громкость каждого типа, %
 static void nvolLoad() {
     for (int k = 0; k < SN_COUNT; ++k) {
         int v = GetPrivateProfileIntW(L"sounds", SN_KEY[k], 100, g_cfgPath);

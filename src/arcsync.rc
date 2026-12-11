@@ -37,6 +37,7 @@
 461 RCDATA "sounds/message.wav"
 462 RCDATA "sounds/invite.wav"
 463 RCDATA "sounds/update.wav"
+464 RCDATA "sounds/award.wav"
 #endif
 400 RCDATA "badges/beta_16.png"
 401 RCDATA "badges/beta_18.png"

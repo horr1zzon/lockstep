@@ -991,6 +991,7 @@
 {L"Нок друга из группы", L"Group member knocked"},
 {L"Новое сообщение", L"New message"},
 {L"Вышло обновление", L"Update available"},
+{L"Новая награда", L"New award"},
 {L"Послушать", L"Listen"},
 {L"выкл", L"off"},
 {L"0% выключает звук. Выше 100% звук громче обычного. В режиме «Не беспокоить» звуков нет, кнопка «Послушать» работает всегда.", L"0% turns the sound off. Above 100% the sound is louder than normal. In Do not disturb mode there are no sounds, the Listen button always works."},

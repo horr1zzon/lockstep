@@ -802,7 +802,7 @@ enum {
     W_OPENDIR = 360,
     W_SNDSTYLE0 = 370,
     W_VOLUME = 380, W_TESTSND, W_FLASH, W_GAMEONLY, W_COMPACT, W_QUICKPOS,
-    W_NVOL0 = 390, W_NPLAY0 = 394,
+    W_NVOL0 = 390, W_NPLAY0 = 395,
     W_KGRP0 = 680,
     W_NUM0 = 600,  // число у ползунка: нажатие - ввести своё (8 штук)  // группы на вкладке «Управление» (5)  // звуки уведомлений: 4 ползунка и 4 кнопки «Послушать»
     W_EL0 = 400,
@@ -820,7 +820,7 @@ struct Pending {
     int target, sound, autostart, theme, scale, opacity;
     int soundStyle, volume, flashGo, gameOnly, compact, quickPos;
     int lang, splash;
-    int nvol[4];  // громкость звуков уведомлений, %
+    int nvol[5];  // громкость звуков уведомлений, %
 };
 
 static Pending g_pend, g_snap;     // правка в окне; g_snap - примененное состояние (для "Отмены")
@@ -886,7 +886,7 @@ static double g_hh = 0, g_ss = 0, g_vv = 1;
 static int g_aa = 255;
 static Bitmap* g_wheelBmp;
 static int g_wheelPx = 0;
-static RectF g_rcWheel, g_rcVal, g_rcAlpha, g_rcElSize, g_rcScale, g_rcOpac, g_rcVolume, g_rcNvol[4];
+static RectF g_rcWheel, g_rcVal, g_rcAlpha, g_rcElSize, g_rcScale, g_rcOpac, g_rcVolume, g_rcNvol[5];
 static int g_demoStep = 0;
 static int g_stepHold = 0;            // W_STEPM/W_STEPP, пока кнопка зажата
 static ULONGLONG g_stepHoldT = 0, g_stepLast = 0;

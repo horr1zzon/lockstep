@@ -607,7 +607,7 @@ static void pendFromCurrent(Pending& p) {
     p.opacity = cfg.opacity;
     p.soundStyle = cfg.soundStyle;
     p.volume = cfg.volume;
-    for (int k = 0; k < 4; ++k) p.nvol[k] = g_nvol[k];
+    for (int k = 0; k < 5; ++k) p.nvol[k] = g_nvol[k];
     p.flashGo = cfg.flashGo;
     p.gameOnly = cfg.gameOnly;
     p.compact = cfg.compact;
@@ -680,7 +680,7 @@ static void commitSettings() {
     cfg.sound = g_pend.sound;
     cfg.soundStyle = g_pend.soundStyle;
     cfg.volume = g_pend.volume;
-    for (int k = 0; k < 4; ++k) g_nvol[k] = g_pend.nvol[k];
+    for (int k = 0; k < 5; ++k) g_nvol[k] = g_pend.nvol[k];
     nvolSave();
     cfg.flashGo = g_pend.flashGo;
     cfg.gameOnly = g_pend.gameOnly;
@@ -713,7 +713,7 @@ static void numRange(int slot, int* lo, int* hi, int** val) {
     case 1: *val = &g_pend.scale; *lo = 60; *hi = 400; break;
     case 2: *val = &g_pend.opacity; *lo = 30; *hi = 100; break;
     case 3: *val = &g_look[g_selEl].size; *lo = 40; *hi = 250; break;
-    default: if (slot >= 4 && slot < 8) { *val = &g_pend.nvol[slot - 4]; *lo = 0; *hi = 200; } break;
+    default: if (slot >= 4 && slot < 9) { *val = &g_pend.nvol[slot - 4]; *lo = 0; *hi = 200; } break;
     }
 }
 static void numEnd(bool apply) {
@@ -773,7 +773,7 @@ static void dragUpdate(POINT pt) {
     } else if (g_drag == W_OPAC) {
         g_pend.opacity = sliderValue(g_rcOpac, pt.x, 30, 100);
         previewVisual();
-    } else if (g_drag >= W_NVOL0 && g_drag < W_NVOL0 + 4) {
+    } else if (g_drag >= W_NVOL0 && g_drag < W_NVOL0 + 5) {
         g_pend.nvol[g_drag - W_NVOL0] = sliderValue(g_rcNvol[g_drag - W_NVOL0], pt.x, 0, 200);
         snPreviewVol(g_drag - W_NVOL0, g_pend.nvol[g_drag - W_NVOL0]);  // если этот звук сейчас звучит - громкость меняется сразу
         InvalidateRect(g_set, nullptr, FALSE);
@@ -836,11 +836,11 @@ static void langChanged() {
 static void settingsClick(HWND w, int id, POINT pt) {
     if (g_cap >= 0 && id != W_CHIP0 + g_cap) endCapture();
     if (id >= W_TAB0 && id < W_TAB0 + PG_COUNT) { setPage(id - W_TAB0); return; }
-    if (id >= W_NUM0 && id < W_NUM0 + 8) { numStart(id - W_NUM0); return; }  // своё число у ползунка
+    if (id >= W_NUM0 && id < W_NUM0 + 9) { numStart(id - W_NUM0); return; }  // своё число у ползунка
     if (g_numSlot >= 0) numEnd(true);
     if (id >= W_KGRP0 && id < W_KGRP0 + 5) { kToggle(id - W_KGRP0); InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
-    if (id >= W_NVOL0 && id < W_NVOL0 + 4) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
-    if (id >= W_NPLAY0 && id < W_NPLAY0 + 4) { snPreview(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать»: один звук за раз, с начала (и в «Не беспокоить»)
+    if (id >= W_NVOL0 && id < W_NVOL0 + 5) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
+    if (id >= W_NPLAY0 && id < W_NPLAY0 + 5) { snPreview(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать»: один звук за раз, с начала (и в «Не беспокоить»)
     if (id >= W_ACC0 && id < W_ACC0 + 60) { accountClick(id - W_ACC0); return; }
     if (id >= W_CHIP0 && id < W_CHIP0 + A_COUNT) {
         int i = id - W_CHIP0;
