@@ -318,7 +318,7 @@ select.q{cursor:pointer}input.q{min-width:280px;flex:1}input.q:focus,select.q:fo
 .rl{display:none;margin:8px 0 2px;background:var(--tr);border-radius:8px;padding:4px 10px}.mate.op .rl{display:block}
 .rr{display:grid;grid-template-columns:86px 48px minmax(0,1fr);gap:8px;font-size:11.5px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04)}.rr:last-child{border:0}.rr b{font-weight:600;text-align:right}
 .shade{position:fixed;inset:0;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}.shade.on{opacity:1;pointer-events:auto}
-.drw{position:fixed;top:0;right:0;bottom:0;width:min(940px,80vw);container:drw/inline-size;background:#11151C;border-left:1px solid var(--line);box-shadow:-20px 0 40px rgba(0,0,0,.5);transform:translateX(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);overflow:auto;z-index:21;padding:18px 22px 40px}
+.drw{position:fixed;top:0;right:0;bottom:0;width:min(1880px,96vw);container:drw/inline-size;background:#11151C;border-left:1px solid var(--line);box-shadow:-20px 0 40px rgba(0,0,0,.5);transform:translateX(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);overflow:auto;z-index:21;padding:18px 22px 40px}
 .drw.on{transform:none}.drw .x{position:sticky;top:0;float:right;background:var(--card2);border:1px solid var(--line);color:var(--muted);width:32px;height:32px;border-radius:8px;font-size:18px;cursor:pointer;z-index:2}
 .drw .ld{color:var(--muted);padding:40px 0;text-align:center}
 .uh{display:flex;align-items:center;gap:12px;margin-bottom:14px}.av{width:48px;height:48px;border-radius:50%;background:var(--chip);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;border:2px solid var(--acc);flex:none;overflow:hidden}
@@ -3407,7 +3407,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 acc-merge2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 drw-wide";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
