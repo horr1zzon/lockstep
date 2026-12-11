@@ -3383,7 +3383,7 @@ async function aShot(req, acc, db, env) {
   const n = (x, lo, hi) => Math.max(lo, Math.min(hi, +x || 0));
   const hp = Math.round(n(m.hp, -1, 100)), ar = Math.round(n(m.ar, 0, 100)), an = Math.round(n(m.an, 0, 20)), hs = Math.round(n(m.hs, -1, 9));
   const txt = hp < 0 ? "-" : `ХП ${hp} · броня ${an ? ar + "% из " + an : "нет"}`;
-  const ex = JSON.stringify({ hp, ar, an, hs, cx: Math.round(n(m.cx, 0, 16000)), cy: Math.round(n(m.cy, 0, 16000)) });
+  const ex = JSON.stringify({ hp, ar, an, hs, cx: Math.round(n(m.cx, 0, 16000)), cy: Math.round(n(m.cy, 0, 16000)), ky: Math.round(n(m.ky, 0, 5) * 1000) / 1000, hc: Math.round(n(m.hc, -500, 500) * 10) / 10 });
   await db.prepare(`INSERT INTO ocr_shots (acc, at, txt, why, raid, ver, w, h, gw, gh, dpi, hud, fid, kind, ex) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'hp', ?14)`)
     .bind(acc.id, now, txt, clean(m.why, 12), /^[0-9a-f]{64}$/.test(String(m.raid || "")) ? m.raid : "", clean(m.v, 16),
       n(m.w, 0, 9999) | 0, n(m.h, 0, 9999) | 0, n(m.gw, 0, 16000) | 0, n(m.gh, 0, 16000) | 0, n(m.dpi, 0, 1000) | 0, Math.round(n(m.hud, 0, 10) * 1000) / 1000, fid, ex).run();
@@ -3621,7 +3621,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 hp-shots";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 hp-ky";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
