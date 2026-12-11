@@ -1302,6 +1302,12 @@ static void stripTick(ULONGLONG now) {
         g_frStrip = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"ArcSyncFriendPanel_horr1zzon", L"",
                                     WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, g_inst, nullptr);
         if (!g_frStrip) return;
+        if (g_timerHidden && g_pnDock) {  // запуск со скрытым таймером: друзья сразу на своём месте без таймера, к таймеру - когда его покажут
+            g_pnDockRestore = g_pnDock;
+            g_pnDock = 0;
+            panelHidePosLoad();
+            if (g_pnHideHave) { g_pnX = g_pnHidePos.x; g_pnY = g_pnHidePos.y; }
+        }
     }
     if (!want) {
         if (IsWindowVisible(g_frStrip)) ShowWindow(g_frStrip, SW_HIDE);
