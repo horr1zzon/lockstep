@@ -152,15 +152,30 @@ async function handleEvent(req, env) {
 // Кто есть кто: установка -> пользователь. Основной ключ - номер компьютера (версии 2.3.2+).
 // Старые установки без номера компьютера склеиваются по никнейму (с пользователем, у которого такой же ник,
 // или между собой), без ника - остаются отдельными.
-function userKeys(rows) {
+// ПК, с которых входили в один аккаунт, считаются одним пользователем: ключ = наименьший ID ПК этого аккаунта.
+// ПК, с которого входили в несколько аккаунтов, относится к аккаунту с самым свежим входом.
+async function devAccMap(db) {
+  const dm = new Map();
+  try {
+    const rs = (await db.prepare(`SELECT acc, device, MAX(last) l FROM acc_sessions WHERE device IS NOT NULL GROUP BY acc, device
+      UNION ALL SELECT id, device, COALESCE(seen, 0) FROM acc WHERE device IS NOT NULL`).all()).results || [];
+    const best = new Map();
+    for (const r of rs) { if (!HEX.test(r.device || "")) continue; const o = best.get(r.device); if (!o || (r.l || 0) > o.l) best.set(r.device, { acc: r.acc, l: r.l || 0 }); }
+    const byAcc = new Map();
+    for (const [d, o] of best) { const a = byAcc.get(o.acc) || []; a.push(d); byAcc.set(o.acc, a); }
+    for (const ds of byAcc.values()) { const c = ds.slice().sort()[0]; for (const d of ds) dm.set(d, c); }
+  } catch {}
+  return dm;
+}
+function userKeys(rows, dm) {
   const byNick = new Map(), key = new Map();
   const nk = r => (r.nick || "").trim().toLowerCase();
   for (const r of rows) if (r.device && nk(r) && !byNick.has(nk(r))) byNick.set(nk(r), r.device);
   for (const r of rows) {
-    let k = r.device;
+    let k = r.device ? (dm && dm.get(r.device)) || r.device : "";
     if (!k) k = nk(r) ? (byNick.get(nk(r)) || "nick:" + nk(r)) : r.id;
     key.set(r.id, k);
-    if (r.device) key.set(r.device, r.device);
+    if (r.device) key.set(r.device, k);
   }
   return key;  // id установки или компьютера -> ключ пользователя
 }
@@ -184,8 +199,8 @@ const VM_RE = /basic display|basic render|vmware|virtualbox|vbox|hyper-v|qxl|par
 const DC_RE = /amazon|aws|google|microsoft|azure|alibaba|aliyun|tencent|huawei cloud|baidu|oracle|digitalocean|linode|akamai|ovh|hetzner|vultr|choopa|leaseweb|contabo|m247|datacamp|cloudflare|data ?cent|hosting|colo|server/i;  // сеть дата-центра
 
 // установки -> пользователи
-function groupUsers(rows, now) {
-  const keys = userKeys(rows);
+function groupUsers(rows, now, dm) {
+  const keys = userKeys(rows, dm);
   const m = new Map();
   for (const r of rows) {
     const k = keys.get(r.id);
@@ -549,7 +564,8 @@ function userBan(u, bans) {
 async function loadUsers(db, now) {
   const rows = (await db.prepare(`SELECT * FROM installs`).all()).results || [];
   const bans = (await db.prepare(`SELECT * FROM bans WHERE until IS NULL OR until > ?1 ORDER BY ts DESC`).bind(Date.now()).all()).results || [];
-  const users = groupUsers(rows, now);
+  const dm = await devAccMap(db);
+  const users = groupUsers(rows, now, dm);
   for (const u of users) {
     u.bans = userBan(u, bans);
     u.banned = u.bans.length > 0;
@@ -930,6 +946,14 @@ async function loadAcc(db, now) {
     a.lk = (a.links || "").split("\n").filter(Boolean).map(s => { const [p, ext, ...n] = s.split("|"); return { p, ext, name: n.join("|") }; });
     for (const k of [a.device, a.uid]) if (k) { const o = idx.get(k); if (!o || (a.seen || 0) > (o.seen || 0)) idx.set(k, a); }
   }
+  // ПК, с которых входили в аккаунт (не только тот, где его создали): берётся аккаунт с самым свежим входом
+  try {
+    const byId = new Map(rows.map(a => [a.id, a])), bl = new Map();
+    for (const r of (await db.prepare(`SELECT acc, device, MAX(last) l FROM acc_sessions WHERE device IS NOT NULL GROUP BY acc, device`).all()).results || []) {
+      const a = byId.get(r.acc); if (!a) continue;
+      if (!bl.has(r.device) || (r.l || 0) > bl.get(r.device)) { bl.set(r.device, r.l || 0); idx.set(r.device, a); }
+    }
+  } catch {}
   return { accs: rows, idx };
 }
 function accFor(u, idx) {
@@ -1042,7 +1066,7 @@ async function handleStats(req, env) {
   const real = users.filter(u => !u.sandbox), active = real.filter(u => u.active);
   const online = real.filter(u => u.st.v >= 4), inRaid = real.filter(u => u.st.v === 6);
   const groups = Object.values(inRaid.reduce((m, u) => ((m[u.acc.raid] ||= []).push(u), m), {})).filter(g => g.length > 1);
-  const keys = userKeys(rows), uk = id => keys.get(id) || id;
+  const keys = userKeys(rows, await devAccMap(db)), uk = id => keys.get(id) || id;
   const vmKeys = new Set(users.filter(u => u.sandbox).map(u => u.uid));
   const from = dayOf(now - (range - 1) * DAY), from2 = dayOf(now - 13 * DAY);
   const dl = await all(`SELECT day, id FROM daily WHERE day >= ?1`, from < from2 ? from : from2);
@@ -1145,16 +1169,17 @@ async function handleUser(req, env) {
   await ensureAcc(db);
   const now = Date.now();
   const allRows = (await db.prepare(`SELECT * FROM installs ORDER BY first_seen`).all()).results || [];
-  const keys = userKeys(allRows);
+  const dm = await devAccMap(db);
+  const keys = userKeys(allRows, dm);
   const target = keys.get(uid);
   const rows = target ? allRows.filter(r => keys.get(r.id) === target) : [];
   if (!rows.length) return new Response(frag ? '<div class="ld">Пользователь не найден</div>' : "Not found", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
-  const u = groupUsers(rows, now)[0];
+  const u = groupUsers(rows, now, dm)[0];
   const bans = (await db.prepare(`SELECT * FROM bans WHERE until IS NULL OR until > ?1 ORDER BY ts DESC`).bind(Date.now()).all()).results || [];
   u.bans = userBan(u, bans);
   u.banned = u.bans.length > 0;
   u.banFull = u.bans.some(b => b.full);
-  const live = groupUsers(allRows.filter(r => !r.uninstalled_at), now);
+  const live = groupUsers(allRows.filter(r => !r.uninstalled_at), now, dm);
   const R = verRank(live);
   const ids = rows.map(r => r.id), devs = [...new Set(rows.map(r => r.device).filter(Boolean))];
   const ph = (arr, s) => arr.map((_, i) => "?" + (i + s)).join(",") || "NULL";
@@ -1941,7 +1966,7 @@ async function handleBadge(req, env) {
   if (HEX.test(String(b.acc || ""))) accs = [await db.prepare(`SELECT id, nick FROM acc WHERE id = ?1`).bind(b.acc).first()].filter(Boolean);
   else if (Array.isArray(b.us)) {
     const allRows = (await db.prepare(`SELECT id, device, nick FROM installs`).all()).results || [];
-    const keys = userKeys(allRows), want = new Set(b.us.map(String).slice(0, 500));
+    const keys = userKeys(allRows, await devAccMap(db)), want = new Set(b.us.map(String).slice(0, 500));
     const rows = allRows.filter(r => want.has(keys.get(r.id)) || want.has(r.id));
     const ids = rows.map(r => r.id), devs = [...new Set(rows.map(r => r.device).filter(Boolean))];
     const seen = new Set();
@@ -3383,7 +3408,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 test-ver";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 acc-merge";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
