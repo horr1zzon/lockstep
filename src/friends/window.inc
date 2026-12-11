@@ -1305,6 +1305,12 @@ static int popRun(HWND owner, int x, int y, int w, int h) {
 }
 
 // меню в стиле программы у курсора; вернет индекс пункта или -1
+static int appMenu(HWND owner, const std::vector<PopItem>& items);
+static int themeMenu(HWND owner, int cur) {  // тема окон: список, у текущей - галочка
+    std::vector<PopItem> it;
+    for (int i = 0; i < THEME_N; ++i) { PopItem p; p.text = T(THEMES[i].name); p.icon = i == cur ? 0xE73E : 0; it.push_back(p); }
+    return appMenu(owner, it);
+}
 static int appMenu(HWND owner, const std::vector<PopItem>& items) {
     g_pop.kind = 1;
     g_pop.items = items;

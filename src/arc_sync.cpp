@@ -199,7 +199,7 @@ static const wchar_t* HELP_OVERLAY =
     L"Размер и видимость оверлея. Изменения видны сразу - так удобно подобрать вид прямо поверх игры. "
     L"\"Отмена\" вернет как было.";
 static const wchar_t* HELP_THEME =
-    L"Оформление оверлея и окна настроек: темное или светлое.";
+    L"Оформление окон программы: фон, стекло и акцент. Оверлеи в игре не меняются.";
 
 static bool isExtendedVk(UINT vk) {
     switch (vk) {
@@ -311,7 +311,8 @@ static int baseH() { return cfg.compact ? COMPACT_H : BASE_H + (hintShown() ? OV
 // темном оформлении: пока рисуется оверлей, действует OvPal и pal() отдает темную палитру.
 static int g_ovPal = 0;
 struct OvPal { OvPal() { ++g_ovPal; } ~OvPal() { --g_ovPal; } };
-static const Pal& pal() { return g_ovPal ? PAL_DARK : cfg.theme != 1 ? PAL_WIN : PAL_LIGHT; }
+static const Pal& palWin();
+static const Pal& pal() { return g_ovPal ? PAL_DARK : palWin(); }  // светлой темы больше нет (12.12)
 
 static HINSTANCE g_inst;
 static HWND g_hwnd, g_set, g_ovTip;
@@ -589,7 +590,8 @@ static void cfgLoad() {
     cfg.locked = readInt(L"overlay", L"locked", 1);
     cfg.sound = readInt(L"overlay", L"sound", 0);
     cfg.target = ((readInt(L"overlay", L"target", 0) % 60) + 60) % 60;
-    cfg.theme = readInt(L"overlay", L"theme", 0) == 1 ? 1 : 0;
+    cfg.theme = readInt(L"overlay", L"theme2", 0);  // номер темы окон (12.12); старый ключ theme - тёмная/светлая - не читаем
+    if (cfg.theme < 0 || cfg.theme > 63) cfg.theme = 0;
     cfg.soundStyle = readInt(L"overlay", L"soundSet", -1);
     if (cfg.soundStyle < 0) {  // конфиг до 1.9: 0 мягкий, 1 колокольчик, 2 щелчок, 3 8-бит, 4 свои
         static const int map[5] = {0, 1, 7, 8, 0};
@@ -642,7 +644,7 @@ static void cfgSave() {
     writeInt(L"locked", cfg.locked);
     writeInt(L"sound", cfg.sound);
     writeInt(L"target", cfg.target);
-    writeInt(L"theme", cfg.theme);
+    writeInt(L"theme2", cfg.theme);
     writeInt(L"soundSet", cfg.soundStyle);
     WritePrivateProfileStringW(L"overlay", L"soundStyle", nullptr, g_cfgPath);
     writeInt(L"volume", cfg.volume);

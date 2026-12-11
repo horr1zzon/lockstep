@@ -1,3 +1,4 @@
+static int themeMenu(HWND owner, int cur);  // список тем (window.inc)
 // --- пошаговое обучение ---
 // Затемняем окно, оставляя "окно" на объясняемом пункте; карточка с текстом и кнопками Назад/Далее.
 // Координаты - в логических единицах окна настроек (как SF()).
@@ -908,13 +909,16 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_MYSTYLES:
         showMyStyles(w);
         break;
-    case W_THEME0:
-    case W_THEME1:
-        g_pend.theme = id - W_THEME0;
+    case W_THEME0: {
+        int r = themeMenu(w, g_pend.theme);
+        if (r < 0) break;
+        g_pend.theme = r;
         previewVisual();
+        InvalidateRect(w, nullptr, FALSE);
         syncHsvFrom(lookColor(g_selEl).GetValue());
         updateHexEdit();
         break;
+    }
     case W_SCALE: case W_OPAC: case W_ELSIZE: case W_WHEEL: case W_VAL: case W_ALPHA: case W_EYE: case W_VOLUME:
         g_drag = id;
         SetCapture(w);

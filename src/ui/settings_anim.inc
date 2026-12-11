@@ -626,8 +626,9 @@ static void pageLook(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
     // тема - справа от заголовка
-    static const wchar_t* themes[2] = {L"Темная", L"Светлая"};
-    uiSegmented(u, W_THEME0, RectF(SF(CX + CWID - 300), SF(18), SF(210), SF(34)), themes, 2, g_pend.theme);
+    // тема окон - кнопка со списком из 16 тем (12.12, вместо тёмная/светлая)
+    uiButton(u, W_THEME0, RectF(SF(CX + CWID - 300), SF(18), SF(210), SF(34)), THEMES[g_pend.theme >= 0 && g_pend.theme < THEME_N ? g_pend.theme : 0].name, 0, 0xE790);
+    uiLabel(u, L"Тема", RectF(SF(CX + CWID - 380), SF(18), SF(50), SF(34)));
     uiHelp(u, W_HELPTHEME, SF(CX + CWID - 322), SF(35), HELP_THEME);
 
     // список элементов: раскрывающиеся разделы - оверлей таймера, оверлей друзей, список друзей
