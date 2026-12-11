@@ -951,7 +951,7 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Graphics g(mdc);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-            { RECT crc; GetClientRect(w, &crc); drawAppBg(g, crc.right, crc.bottom, P); }
+            { RECT crc; GetClientRect(w, &crc); if (P.dark) drawAuroraBg(g, crc.right, crc.bottom); else drawAppBg(g, crc.right, crc.bottom, P); }
             Font fh(g_ffSemi, PS(19), g_semiStyle, UnitPixel), fb(g_ffUI, PS(13.5f), FontStyleRegular, UnitPixel),
                 fl(g_ffSemi, PS(12.5f), g_semiStyle, UnitPixel), fbtn(g_ffSemi, PS(13.5f), g_semiStyle, UnitPixel),
                 fe(g_ffUI, PS(12.5f), FontStyleRegular, UnitPixel);

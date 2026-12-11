@@ -54,7 +54,7 @@ FunctionEnd
 RequestExecutionLevel user          ; без прав администратора и без UAC
 BrandingText "Cadenta Studio · by horr1zzon"
 
-VIProductVersion "2.8.4.1"
+VIProductVersion "2.8.4.2"
 VIAddVersionKey "ProductName" "Lockstep"
 VIAddVersionKey "CompanyName" "Cadenta Studio"
 VIAddVersionKey "FileDescription" "Lockstep Setup"

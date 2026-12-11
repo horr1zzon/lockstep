@@ -723,6 +723,7 @@ static void dragUpdate(POINT pt) {
         previewVisual();
     } else if (g_drag >= W_NVOL0 && g_drag < W_NVOL0 + 4) {
         g_pend.nvol[g_drag - W_NVOL0] = sliderValue(g_rcNvol[g_drag - W_NVOL0], pt.x, 0, 200);
+        snPreviewVol(g_drag - W_NVOL0, g_pend.nvol[g_drag - W_NVOL0]);  // если этот звук сейчас звучит - громкость меняется сразу
         InvalidateRect(g_set, nullptr, FALSE);
     } else if (g_drag == W_VOLUME) {
         g_pend.volume = sliderValue(g_rcVolume, pt.x, 0, 100);
@@ -785,7 +786,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     if (id >= W_TAB0 && id < W_TAB0 + PG_COUNT) { setPage(id - W_TAB0); return; }
     if (id >= W_KGRP0 && id < W_KGRP0 + 5) { g_kOpen = g_kOpen == id - W_KGRP0 ? -1 : id - W_KGRP0; InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
     if (id >= W_NVOL0 && id < W_NVOL0 + 4) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
-    if (id >= W_NPLAY0 && id < W_NPLAY0 + 4) { snPlay(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать» (и в «Не беспокоить»)
+    if (id >= W_NPLAY0 && id < W_NPLAY0 + 4) { snPreview(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать»: один звук за раз, с начала (и в «Не беспокоить»)
     if (id >= W_ACC0 && id < W_ACC0 + 60) { accountClick(id - W_ACC0); return; }
     if (id >= W_CHIP0 && id < W_CHIP0 + A_COUNT) {
         int i = id - W_CHIP0;
@@ -1278,7 +1279,6 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g_drag = W_NONE;
             ReleaseCapture();
             if (d == W_WHEEL || d == W_VAL || d == W_ALPHA || d == W_EYE) pushRecent(lookColor(g_selEl).GetValue());
-            if (d >= W_NVOL0 && d < W_NVOL0 + 4) snPlay(d - W_NVOL0, g_pend.nvol[d - W_NVOL0]);  // отпустили ползунок - проиграть с новой громкостью
             if (d == W_VOLUME) {
                 buildSounds(g_pend.soundStyle, g_pend.volume);
                 playTick(true);
@@ -1356,6 +1356,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(w, 4);
         g_set = nullptr;
         g_edText = g_edHex = g_cbFont = g_edKeys = nullptr;
+        snPreviewStop();  // закрыли настройки - «Послушать» замолкает
         g_fontDrop.field = g_fontDrop.list = nullptr;
         g_cap = -1;
         g_drag = W_NONE;

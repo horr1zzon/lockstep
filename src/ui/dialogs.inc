@@ -201,7 +201,7 @@ static LRESULT CALLBACK profProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Graphics g(mdc);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-            { RECT crc; GetClientRect(w, &crc); drawAppBg(g, crc.right, crc.bottom, P); }
+            { RECT crc; GetClientRect(w, &crc); if (P.dark) drawAuroraBg(g, crc.right, crc.bottom); else drawAppBg(g, crc.right, crc.bottom, P); }
             Font fh(g_ffSemi, PS(19), g_semiStyle, UnitPixel), fb(g_ffUI, PS(13.5f), FontStyleRegular, UnitPixel),
                 fl(g_ffSemi, PS(12.5f), g_semiStyle, UnitPixel), fbtn(g_ffSemi, PS(13.5f), g_semiStyle, UnitPixel),
                 fe(g_ffUI, PS(12.5f), FontStyleRegular, UnitPixel);
@@ -441,7 +441,7 @@ static LRESULT CALLBACK tdProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Graphics g(mdc);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-            drawAppBg(g, rc.right, rc.bottom, P);
+            if (P.dark) drawAuroraBg(g, rc.right, rc.bottom); else drawAppBg(g, rc.right, rc.bottom, P);
             Font fh(g_ffSemi, PS(19), g_semiStyle, UnitPixel), fb(g_ffUI, PS(13.5f), FontStyleRegular, UnitPixel),
                 fbtn(g_ffSemi, PS(13.5f), g_semiStyle, UnitPixel), fe(g_ffUI, PS(12.5f), FontStyleRegular, UnitPixel);
             dlgChrome(g, P, TD_W, TD_H, true, g_tdHover == TB_X);
@@ -699,7 +699,7 @@ static LRESULT CALLBACK msProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Graphics g(mdc);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-            drawAppBg(g, rc.right, rc.bottom, P);
+            if (P.dark) drawAuroraBg(g, rc.right, rc.bottom); else drawAppBg(g, rc.right, rc.bottom, P);
             Font fh(g_ffSemi, PS(19), g_semiStyle, UnitPixel), fb(g_ffUI, PS(13.5f), FontStyleRegular, UnitPixel),
                 fn(g_ffSemi, PS(14), g_semiStyle, UnitPixel), fbtn(g_ffSemi, PS(13), g_semiStyle, UnitPixel),
                 fe(g_ffUI, PS(12.5f), FontStyleRegular, UnitPixel);
@@ -717,7 +717,7 @@ static LRESULT CALLBACK msProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                              withA(P.muted, 200), RectF(PS(24), PS(160), PS(MS_W - 48), PS(44)));
             for (int i = 0; i < (int)g_my.size(); ++i) {
                 RectF row = msRect(i, 0);
-                glassCard(g, P, row, PS(9), P.dark ? 150 : 220);
+                if (P.dark) glassPane(g, row, PS(9), 14); else glassCard(g, P, row, PS(9), 220);
                 drawTextFit(g, g_my[i].name.c_str(), &fn, P.text, RectF(row.X + PS(14), row.Y, msRect(i, 1).X - row.X - PS(22), row.Height), 0);
                 RectF ba = msRect(i, 1), br = msRect(i, 2), bd = msRect(i, 3);
                 premiumBtn(g, P, ba, PS(8), 1, g_msHover == (i + 1) * 10 + 1 ? 1.0f : 0.0f);
@@ -921,7 +921,7 @@ static LRESULT CALLBACK mbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Graphics g(mdc);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-            { RECT crc; GetClientRect(w, &crc); drawAppBg(g, crc.right, crc.bottom, P); }
+            { RECT crc; GetClientRect(w, &crc); if (P.dark) drawAuroraBg(g, crc.right, crc.bottom); else drawAppBg(g, crc.right, crc.bottom, P); }
             // тонкая рамка и акцентная полоска сверху
             Pen bp(P.border, 1.0f);
             g.DrawRectangle(&bp, 0.5f, 0.5f, (REAL)rc.right - 1.0f, (REAL)rc.bottom - 1.0f);

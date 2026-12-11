@@ -71,6 +71,73 @@ static void snPlay(int k, int volPct) {
     HANDLE t = CreateThread(nullptr, 0, snThread, j, 0, nullptr);
     if (t) CloseHandle(t); else { delete[] j->buf; delete j; }
 }
+
+// «Послушать» в настройках: один звук за раз, повторное нажатие - сначала, громкость меняется прямо во время звучания.
+// Звук идёт кусками по 40 мс (3 в очереди), каждый кусок умножается на текущую громкость - отставание около 0,1 с.
+static volatile LONG g_prevGen = 0, g_prevVol = 100, g_prevKind = -1;
+static float snScale(short s, float v) {
+    float x = s / 32768.0f * v, a = fabsf(x);
+    if (a > 0.85f) a = 0.85f + 0.15f * tanhf((a - 0.85f) / 0.15f);
+    return copysignf(a, x) * 32767.0f;
+}
+struct SnPrevJob { int k; LONG gen; };
+static DWORD WINAPI snPrevThread(LPVOID arg) {
+    SnPrevJob job = *(SnPrevJob*)arg; delete (SnPrevJob*)arg;
+    const SnData& d = g_sn[job.k];
+    WAVEFORMATEX wf = {}; wf.wFormatTag = WAVE_FORMAT_PCM; wf.nChannels = 1; wf.nSamplesPerSec = d.rate; wf.wBitsPerSample = 16;
+    wf.nBlockAlign = 2; wf.nAvgBytesPerSec = d.rate * 2;
+    HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HWAVEOUT wo = nullptr;
+    if (!ev || waveOutOpen(&wo, WAVE_MAPPER, &wf, (DWORD_PTR)ev, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) { if (ev) CloseHandle(ev); return 0; }
+    const size_t CH = (size_t)d.rate / 25;  // 40 мс
+    static const int NB = 3;
+    std::vector<short> buf[NB];
+    WAVEHDR hd[NB] = {};
+    size_t pos = 0;
+    bool busy[NB] = {};
+    auto fill = [&](int i) -> bool {
+        if (pos >= d.n) return false;
+        size_t n = min(CH, d.n - pos);
+        buf[i].resize(n);
+        LONG pv = g_prevVol; float v = (pv < 0 ? 0 : pv > 200 ? 200 : pv) / 100.0f;
+        for (size_t j = 0; j < n; ++j) buf[i][j] = (short)snScale(d.pcm[pos + j], v);
+        pos += n;
+        hd[i] = {}; hd[i].lpData = (LPSTR)buf[i].data(); hd[i].dwBufferLength = (DWORD)(n * 2);
+        if (waveOutPrepareHeader(wo, &hd[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) return false;
+        if (waveOutWrite(wo, &hd[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) { waveOutUnprepareHeader(wo, &hd[i], sizeof(WAVEHDR)); return false; }
+        busy[i] = true;
+        return true;
+    };
+    for (int i = 0; i < NB; ++i) fill(i);
+    ULONGLONG t0 = GetTickCount64(), limit = d.n * 1000 / d.rate + 3000;
+    while (GetTickCount64() - t0 < limit) {
+        if (g_prevGen != job.gen) { waveOutReset(wo); break; }  // нажали «Послушать» ещё раз или закрыли настройки
+        bool any = false;
+        for (int i = 0; i < NB; ++i) {
+            if (busy[i] && (hd[i].dwFlags & WHDR_DONE)) { waveOutUnprepareHeader(wo, &hd[i], sizeof(WAVEHDR)); busy[i] = false; fill(i); }
+            any = any || busy[i];
+        }
+        if (!any) break;
+        WaitForSingleObject(ev, 20);
+    }
+    for (int i = 0; i < NB; ++i) if (busy[i]) { waveOutReset(wo); break; }
+    for (int i = 0; i < NB; ++i) if (busy[i]) waveOutUnprepareHeader(wo, &hd[i], sizeof(WAVEHDR));
+    waveOutClose(wo);
+    CloseHandle(ev);
+    if (g_prevGen == job.gen) InterlockedExchange(&g_prevKind, -1);
+    return 0;
+}
+static void snPreview(int k, int volPct) {  // прежний звук «Послушать» обрывается, новый - с начала
+    LONG gen = InterlockedIncrement(&g_prevGen);
+    if (k < 0 || k >= SN_COUNT || !snLoad(k)) return;
+    InterlockedExchange(&g_prevVol, volPct);
+    InterlockedExchange(&g_prevKind, k);
+    HANDLE t = CreateThread(nullptr, 0, snPrevThread, new SnPrevJob{k, gen}, 0, nullptr);
+    if (t) CloseHandle(t);
+}
+static void snPreviewVol(int k, int volPct) { if (g_prevKind == k) InterlockedExchange(&g_prevVol, volPct); }  // ползунок - сразу в звук
+static void snPreviewStop() { InterlockedIncrement(&g_prevGen); }
+
 static int g_nvol[SN_COUNT] = {100, 100, 100, 100};  // громкость каждого типа, %
 static void nvolLoad() {
     for (int k = 0; k < SN_COUNT; ++k) {
