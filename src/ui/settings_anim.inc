@@ -174,32 +174,10 @@ static void uiSegmented(UI& u, int idBase, const RectF& r, const wchar_t* const*
 }
 
 // Кнопка своего цвета (нижняя панель настроек); при наведении чуть светлее
-// кнопка «стекло» (тёмная тема настроек): kind 0 - обычная, 1 - главная (залита акцентом), 4 - включена
-static Color glassBtn(Graphics& g, const Pal& P, const RectF& r, int kind, REAL h) {
-    REAL rad = SF(9);
-    if (kind == 1) {
-        fillRound(g, Color((BYTE)(225 + 30 * h), P.accent.GetR(), P.accent.GetG(), P.accent.GetB()), r, rad);
-        if (h > 0) fillRound(g, Color((BYTE)(40 * h), 255, 255, 255), r, rad);
-        return Color(255, 7, 18, 34);
-    }
-    if (kind == 4) {
-        fillRound(g, withA(P.accent, (BYTE)(60 + 30 * h)), r, rad);
-        strokeRound(g, withA(P.accent, 200), 1.0f, r, rad);
-        return P.text;
-    }
-    fillRound(g, Color((BYTE)(16 + 16 * h), 255, 255, 255), r, rad);
-    strokeRound(g, Color((BYTE)(40 + 40 * h), 255, 255, 255), 1.0f, r, rad);
-    return P.text;
-}
 static void uiColorButton(UI& u, int id, const RectF& r, const wchar_t* label, Color bg, Color fg) {
     bool hot = uiRegion(u, id, r);
     if (u.mode != UI_PAINT) return;
-    if (spal().dark) {  // «Сохранить» - главная, остальные - стекло
-        RectF pr = pressed(id, r);
-        Color tc = glassBtn(*u.g, spal(), pr, id == W_SAVE ? 1 : 0, hovAmt(id));
-        drawTextIn(*u.g, label, sSemi, tc, pr, 1);
-        return;
-    }
+
     auto lift = [&](BYTE c) { return (BYTE)(c + (255 - c) * 12 / 100); };
     (void)hot;
     (void)lift;
@@ -219,9 +197,7 @@ static void uiButton(UI& u, int id, const RectF& rIn, const wchar_t* label, int 
     REAL h = hovAmt(id);
     Font* tf = f ? f : sSemi;
     Color tc = P.text;
-    if (P.dark && kind != 2) {  // тёмная тема: стекло
-        tc = glassBtn(*u.g, P, r, kind == 1 ? 1 : (kind == 3 && on) ? 4 : 0, h);
-    } else if (kind == 1) {
+    if (kind == 1) {
         premiumBtn(*u.g, P, r, SF(10), 1, h);  // главная - акцентная
         tc = CARBON_TEXT;
     } else if (kind == 0 || kind == 3) {

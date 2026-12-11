@@ -302,7 +302,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     RectF ba(bc.X - SF(10) - SF(114), by, SF(114), bh);
     RectF bs(ba.X - SF(10) - SF(124), by, SF(124), bh);
     uiColorButton(u, W_SAVE, bs, L"Сохранить", Color(0xF6, 0x51, 0xE1, 0x5D), Color(255, 10, 32, 14));
-    uiButton(u, W_APPLY, ba, L"Применить", spal().dark ? 0 : 1);
+    uiButton(u, W_APPLY, ba, L"Применить", 1);
     uiColorButton(u, W_CANCEL, bc, L"Отмена", Color(0xF6, 0x9E, 0x16, 0x1C), Color(255, 255, 255, 255));
     if (u.mode == UI_PAINT && g_setMsg[0] && GetTickCount64() < g_setMsgUntil) {
         // уведомление - карточкой в боковом меню
