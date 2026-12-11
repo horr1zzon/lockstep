@@ -1692,16 +1692,26 @@ async function testRel(db) {
   return j;
 }
 // тестовая версия для этого человека: доступ включён и (это владелец #1, или «Всем» и он тестер, или он в отмеченном списке)
+// ответ «тестер или нет» - в памяти на 2 мин: проверка идёт при каждом сигнале (12.12, лимит чтения строк D1)
+const testerCache = new Map();
 async function testFor(db, accId, dev) {
   const t = await testRel(db);
   if (!t || !t.on || !t.v || !t.url) return null;
   const d = dev && HEX.test(dev) ? dev : null;
   if (!accId && !d) return null;
+  const ck = (accId || "") + "|" + (d || "") + "|" + (t.all ? 1 : 0), now = Date.now(), hit = testerCache.get(ck);
+  if (hit && now - hit.at < 120000) return hit.ok ? t : null;
+  if (testerCache.size > 5000) testerCache.clear();
+  const ok = await testForDb(db, accId, d, t);
+  testerCache.set(ck, { at: now, ok });
+  return ok ? t : null;
+}
+async function testForDb(db, accId, d, t) {
   const owner = await db.prepare(`SELECT 1 FROM acc a WHERE a.num = 1 AND (a.id = ?1 OR (?2 IS NOT NULL AND (a.device = ?2 OR a.id IN (SELECT acc FROM acc_sessions WHERE device = ?2)))) LIMIT 1`).bind(accId || "", d).first();
-  if (owner) return t;
+  if (owner) return true;
   const r = await db.prepare(`SELECT 1 FROM testers t WHERE ((?1 IS NOT NULL AND t.acc = ?1) OR (?2 IS NOT NULL AND instr(t.devs, '"' || ?2 || '"') > 0))
       AND (?3 = 1 OR t.grp IN (SELECT id FROM test_groups WHERE act = 1)) LIMIT 1`).bind(accId || null, d, t.all ? 1 : 0).first();
-  return r ? t : null;
+  return !!r;
 }
 async function handleTestPage(req, env) {
   const c = await adminCtx(req, env);
@@ -1777,6 +1787,7 @@ async function handleTestPost(req, env) {
   const J2 = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
   const db = env.DB, b = await readJson(req), now = Date.now(), who = req.adm ? req.adm.login : "";
   await ensureSchema(db); await testSchema(db);
+  testerCache.clear();  // списки тестеров меняются - ответы «тестер или нет» пересчитать (в этом экземпляре сервера)
   const cfgSet = async (patch) => {
     let prev = {}; try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); prev = r ? JSON.parse(r.j) : {}; } catch {}
     await db.prepare(`INSERT INTO test_cfg (id, j) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET j = ?1`).bind(JSON.stringify({ ...prev, ...patch, at: now, by: who })).run();
@@ -2155,6 +2166,8 @@ async function ensureAcc(db) {
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
   for (const col of ["act INTEGER DEFAULT 0", "prov TEXT"]) { try { await db.prepare(`ALTER TABLE acc_sessions ADD COLUMN ${col}`).run(); } catch {} }
+  // индексы под частые запросы сигнала (12.12: проверка тестера при каждом сигнале перебирала acc и acc_sessions целиком)
+  for (const q of [`CREATE INDEX IF NOT EXISTS acc_num ON acc (num)`, `CREATE INDEX IF NOT EXISTS acc_sessions_dev ON acc_sessions (device)`]) { try { await db.prepare(q).run(); } catch {} }
   // порядковый номер аккаунта (#1, #2, ...): выдается один раз и не меняется; номер удаленного аккаунта больше не выдается.
   // Аккаунтам без номера (созданным до появления номеров) - по дате создания, после самого большого номера
   const noNum = (await db.prepare(`SELECT id FROM acc WHERE num IS NULL ORDER BY created, id`).all()).results || [];
@@ -2970,6 +2983,8 @@ async function ensureGrp(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS grp_msg (id INTEGER PRIMARY KEY AUTOINCREMENT, gid TEXT, at INTEGER, acc TEXT, nick TEXT, txt TEXT, sys INTEGER DEFAULT 0, reply INTEGER, react TEXT)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS grp_msg_g ON grp_msg (gid, id)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS acc_noinv (acc TEXT, who TEXT, PRIMARY KEY (acc, who))`),  // acc запретил приглашать себя человеку who
+    db.prepare(`CREATE INDEX IF NOT EXISTS grp_note_acc ON grp_note (acc)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS grp_inv_to ON grp_inv (to_acc)`),
   ]);
   for (const col of ["noinv INTEGER DEFAULT 0", "noinv_allow TEXT"]) { try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {} }
   try { await db.prepare(`ALTER TABLE grp_inv ADD COLUMN seen INTEGER`).run(); } catch {}
@@ -3346,6 +3361,7 @@ async function ensureOcr(db) {
   try { await db.prepare(`ALTER TABLE ocr_shots ADD COLUMN arch INTEGER DEFAULT 0`).run(); } catch (e) {}  // 1 - уже скачан архивом (12.12)
   try { await db.prepare(`ALTER TABLE ocr_shots ADD COLUMN kind TEXT DEFAULT ''`).run(); } catch (e) {}  // '' - код лобби, hp - полосы ХП и брони
   try { await db.prepare(`ALTER TABLE ocr_shots ADD COLUMN ex TEXT`).run(); } catch (e) {}  // доп. данные снимка (json)
+  try { await db.prepare(`CREATE INDEX IF NOT EXISTS ocr_acc ON ocr_shots (acc, at)`).run(); } catch (e) {}  // лимит снимков на аккаунт без перебора всех за сутки
   ocrReady = true;
 }
 async function aOcr(req, acc, db, env) {
@@ -3621,7 +3637,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 hp-ky";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 d1-reads";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
