@@ -1703,11 +1703,12 @@ async function handleTestPage(req, env) {
   return page("Lockstep - тестовая версия", `<div class="hd"><h1>Тестовая версия</h1><span class="s">обычная версия сейчас: ${esc(pub)}</span></div>
 <div class="p"><h3>Версия для тестеров</h3>
 <div class="tvf"><label>Версия<input class="q" id="tv" value="${esc(t.v || "")}" placeholder="2.8.3"></label>
+<label style="flex:0 0 90px;min-width:90px">Сборка<input class="q" id="tb" value="${esc(String(t.build || ""))}" placeholder="1" inputmode="numeric"></label>
 <label style="flex:2">Ссылка на установщик<input class="q" id="tu" value="${esc(t.url || "")}" placeholder="https://github.com/horr1zzon/lockstep_prod_releases/raw/main/test/Lockstep-Setup_v2.8.3.exe"></label>
 <label style="flex:2">sha256<input class="q" id="th" value="${esc(t.sha256 || "")}" placeholder="64 символа"></label></div>
 <div class="tvf"><label style="flex:1">Что нового (видят только тестеры)<input class="q" id="tn" value="${esc(t.notes || "")}"></label>
 <label class="tvon"><input type="checkbox" id="to" ${t.on ? "checked" : ""}> Включена</label><button class="btn a" onclick="tvSave()">Сохранить</button></div>
-<div class="s" id="tvm">${t.on && t.v ? `Тестерам предлагается ${esc(t.v)}${t.at ? ", сохранено " + fmt(t.at) + (t.by ? " · " + esc(t.by) : "") : ""}.` : "Выключена: тестерам приходит обычная версия."} Версия должна быть новее обычной, иначе её никто не получит.</div></div>
+<div class="s" id="tvm">${t.on && t.v ? `Тестерам предлагается ${esc(t.v)}${t.build ? ", сборка " + t.build : ""}${t.at ? ", сохранено " + fmt(t.at) + (t.by ? " · " + esc(t.by) : "") : ""}.` : "Выключена: тестерам приходит обычная версия."} Версия должна быть новее обычной, иначе её никто не получит.</div></div>
 <div class="tvc"><div class="p tvl" data-side="0"><h3>Все пользователи <span class="s" id="n0"></span></h3><input class="q" id="tq" placeholder="ник, #номер аккаунта, страна, версия" style="width:100%;margin-bottom:8px">
 <div class="tvlist" id="l0"></div></div>
 <div class="p tvl" data-side="1"><h3>Тестеры <span class="s" id="n1"></span></h3><div class="s" style="margin-bottom:8px">Перетащите сюда пользователя или нажмите «+»</div><div class="tvlist" id="l1"></div></div></div>
@@ -1738,7 +1739,7 @@ document.addEventListener("dragend",e=>{const r=e.target.closest(".tvr");if(r)r.
 document.querySelectorAll(".tvl").forEach(p=>{p.addEventListener("dragover",e=>{e.preventDefault();p.classList.add("drop")});p.addEventListener("dragleave",()=>p.classList.remove("drop"));
  p.addEventListener("drop",e=>{e.preventDefault();p.classList.remove("drop");const u=e.dataTransfer.getData("text/plain");if(u)mv(u,Number(p.dataset.side))})});
 async function tvSave(){const g=id=>document.getElementById(id).value.trim();const m=document.getElementById("tvm");
- const b={a:"cfg",v:g("tv"),url:g("tu"),sha256:g("th").toLowerCase(),notes:g("tn"),on:document.getElementById("to").checked?1:0};
+ const b={a:"cfg",v:g("tv"),build:parseInt(g("tb"))||0,url:g("tu"),sha256:g("th").toLowerCase(),notes:g("tn"),on:document.getElementById("to").checked?1:0};
  if(b.on&&(!/^\\d+\\.\\d+\\.\\d+$/.test(b.v)||!/^https:\\/\\//.test(b.url)||!/^[0-9a-f]{64}$/.test(b.sha256))){m.textContent="Чтобы включить, нужны версия вида 2.8.3, ссылка https и sha256 из 64 символов.";return}
  try{const r=await fetch("/stats/test",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});const j=await r.json();if(!r.ok||j.err)throw new Error(j.err||"ошибка");m.textContent=j.msg||"Сохранено."}
  catch(e){m.textContent="Не сохранилось: "+e.message}}
@@ -1755,12 +1756,13 @@ async function handleTestPost(req, env) {
     if (on && (!/^\d+\.\d+\.\d+$/.test(v) || !/^https:\/\/(github\.com|raw\.githubusercontent\.com)\/horr1zzon\/lockstep_prod_releases\//.test(url) || !/^[0-9a-f]{64}$/.test(sha)))
       return J2({ err: "Нужны версия вида 2.8.3, ссылка на файл в lockstep_prod_releases и sha256" }, 400);
     const lv = await latestVer();
-    const j = { on, v, url, sha256: sha, notes: String(b.notes || "").slice(0, 600), at: now, by: who };
+    const build = Math.max(0, Math.min(999, parseInt(b.build) || 0));
+    const j = { on, v, build, url, sha256: sha, notes: String(b.notes || "").slice(0, 600), at: now, by: who };
     await db.prepare(`INSERT INTO test_cfg (id, j) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET j = ?1`).bind(JSON.stringify(j)).run();
     testCache.at = 0;
     await alog(db, req, "test_cfg", v, on ? "включена" : "выключена");
-    const older = on && lv && verN(v) <= verN(lv.v);
-    return J2({ ok: 1, msg: on ? (older ? `Сохранено, но ${v} не новее обычной ${lv.v}: тестеры её не получат.` : `Сохранено. Тестерам предлагается ${v}.`) : "Сохранено. Тестовая версия выключена." });
+    const older = on && lv && verK(v, build) <= verK(lv.v, lv.build);
+    return J2({ ok: 1, msg: on ? (older ? `Сохранено, но ${v} сборка ${build} не новее обычной ${lv.v}${lv.build ? " сборка " + lv.build : ""}: тестеры её не получат.` : `Сохранено. Тестерам предлагается ${v}, сборка ${build}.`) : "Сохранено. Тестовая версия выключена." });
   }
   const uid = String(b.u || "");
   if (!HEX.test(uid)) return J2({ err: "bad uid" }, 400);
@@ -2132,11 +2134,12 @@ const UPD_RAW = "https://raw.githubusercontent.com/horr1zzon/lockstep_prod_relea
 const updCache = { at: 0, v: null, etag: "", apiOff: 0 };
 const hbBdCache = new Map();
 const verN = s => String(s || "").replace(/^v/i, "").split(".").reduce((a, x, i) => a + (parseInt(x) || 0) * [1e6, 1e3, 1][i], 0);
+const verK = (v, b) => verN(v) * 1000 + Math.max(0, Math.min(999, parseInt(b) || 0));  // версия + номер сборки
 async function latestVer() {
   const now = Date.now();
   if (now - updCache.at < 60000) return updCache.v;
   updCache.at = now;
-  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) ? { sha256: String(j.sha256).toLowerCase() } : {}), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) && j.vtClean === true ? { sha: String(j.sha256).toLowerCase() } : {}) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
+  const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url), build: Math.max(0, Math.min(999, parseInt(j.build) || 0)), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) ? { sha256: String(j.sha256).toLowerCase() } : {}), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) && j.vtClean === true ? { sha: String(j.sha256).toLowerCase() } : {}) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
   try {
     const r = now < updCache.apiOff ? null : await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
     if (r && r.status === 304) return updCache.v;
@@ -2887,8 +2890,8 @@ async function aHeartbeat(req, acc, db, env) {
   myBd = myBd.v;
   // новая версия: только тем, у кого старее (сравнение по номеру)
   let upd = null;
-  if (b.v) { const lv = await latestVer(); if (lv && verN(lv.v) > verN(b.v)) upd = lv; }
-  if (b.v) { const tv = await testFor(db, acc.id, acc.device); if (tv && verN(tv.v) > verN(upd ? upd.v : b.v)) upd = { v: tv.v, url: tv.url, sha256: tv.sha256, test: 1 }; }  // тестерам - тестовая версия
+  if (b.v) { const lv = await latestVer(); if (lv && verK(lv.v, lv.build) > verK(b.v, b.b)) upd = lv; }
+  if (b.v) { const tv = await testFor(db, acc.id, acc.device); if (tv && verK(tv.v, tv.build) > (upd ? verK(upd.v, upd.build) : verK(b.v, b.b))) upd = { v: tv.v, build: tv.build || 0, url: tv.url, sha256: tv.sha256, test: 1 }; }  // тестерам - тестовая версия
   const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
   const dp = await dmHbPart(db, acc, now, b);
@@ -3408,7 +3411,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-11 drw-wide";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-11 test-build";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -3861,9 +3864,9 @@ async function siteHandle(req, env, url, ctx) {
     if (!lv) return new Response("{}", { status: 503, headers: { "content-type": "application/json" } });
     // тестерам (программа передаёт ?d=<ID ПК>) - тестовая версия, если она новее обычной
     const dq = url.searchParams.get("d") || "";
-    if (dq && env.DB) { try { const tv = await testFor(env.DB, null, dq); if (tv && verN(tv.v) > verN(lv.v))
-      return new Response(JSON.stringify({ version: tv.v, url: tv.url, sha256: tv.sha256, notes: tv.notes || "", test: 1 }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }); } catch {} }
-    return new Response(JSON.stringify({ version: lv.v, url: `https://lockstep.cadentastudio.com/download/${lv.v}`, ...(updCache.stats ? { stats: updCache.stats } : {}), notes: updCache.notes || "", ...(lv.sha256 ? { sha256: lv.sha256 } : {}) }),
+    if (dq && env.DB) { try { const tv = await testFor(env.DB, null, dq); if (tv && verK(tv.v, tv.build) > verK(lv.v, lv.build))
+      return new Response(JSON.stringify({ version: tv.v, build: tv.build || 0, url: tv.url, sha256: tv.sha256, notes: tv.notes || "", test: 1 }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }); } catch {} }
+    return new Response(JSON.stringify({ version: lv.v, ...(lv.build ? { build: lv.build } : {}), url: `https://lockstep.cadentastudio.com/download/${lv.v}`, ...(updCache.stats ? { stats: updCache.stats } : {}), notes: updCache.notes || "", ...(lv.sha256 ? { sha256: lv.sha256 } : {}) }),
       { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
   const lang = siteLang(req, url);

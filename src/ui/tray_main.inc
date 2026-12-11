@@ -978,10 +978,20 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         updMaybeNotify();
         return 0;
     case WM_UPD_HB:  // сервер сообщил о новой версии - сразу (не ждем проверки раз в 20 минут)
+        if (!wp) {  // сервер перестал предлагать тестовую версию
+            if (g_updTest && g_updState == UPD_AVAILABLE && !g_updAsked) {
+                g_updTest = false; g_updPending = false; g_updBuild = 0;
+                InterlockedExchange(&g_updState, UPD_LATEST);
+                updAvailSync();
+                if (g_set) InvalidateRect(g_set, nullptr, FALSE);
+            }
+            return 0;
+        }
         if (!g_updNotified && g_updState != UPD_DOWNLOADING && g_updState != UPD_CHECKING && !g_updAsked) {
             wcsncpy(g_updVer, (const wchar_t*)wp, 31);
             wcsncpy(g_updUrl, (const wchar_t*)lp, 1023);
-            g_updSha[0] = 0;  // sha256 возьмет загрузка из latest.json
+            g_updBuild = g_updHbBuild; g_updTest = g_updHbTest;
+            wcsncpy(g_updSha, g_updHbSha, 71);  // нет sha256 - возьмет загрузка из latest.json
             InterlockedExchange(&g_updState, UPD_AVAILABLE);
             g_updPending = true;
             updAvailSync();

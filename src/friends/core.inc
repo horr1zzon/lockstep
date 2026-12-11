@@ -562,7 +562,7 @@ static void accHeartbeat() {
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
                        ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
                        (g_gameOn && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
-                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"gm\":" + std::to_string(g_grpLastMsg) + ",\"gr\":" + std::to_string((long long)g_grpReactAt);
+                       "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"b\":" + std::to_string(APP_BUILD) + ",\"gm\":" + std::to_string(g_grpLastMsg) + ",\"gr\":" + std::to_string((long long)g_grpReactAt);
     {   // облегченный сигнал: ig - я в группе, gv - известная версия группы, gf - полный ответ (раз в 30 с и после своих действий)
         ULONGLONG t = GetTickCount64();
         bool full = g_grpForceFull || t - g_grpFullAt > 30000;
@@ -624,15 +624,20 @@ static void accHeartbeat() {
     }
     // вышла новая версия: сервер сообщает в сигнале (без задержки кэша GitHub) - уведомление вне рейда
     JV uj;
+    static wchar_t sv[32], su[1024], ss[72];
     if (r.find("\"upd\":{") != std::string::npos && jParseUtf8(r, uj)) {
-        std::wstring v = uj[L"upd"][L"v"].str(), u = uj[L"upd"][L"url"].str();
+        std::wstring v = uj[L"upd"][L"v"].str(), u = uj[L"upd"][L"url"].str(), sh = uj[L"upd"][L"sha256"].str();
+        int bld = (int)uj[L"upd"][L"build"].num(), tst = (int)uj[L"upd"][L"test"].num();
         bool host = u.rfind(L"https://raw.githubusercontent.com/horr1zzon/", 0) == 0 || u.rfind(L"https://github.com/horr1zzon/", 0) == 0 || u.rfind(L"https://lockstep.cadentastudio.com/", 0) == 0;
-        if (!v.empty() && host && u.size() < 1000 && verNum(v.c_str()) > verNum(APP_VERSION) && g_hwnd) {
-            static wchar_t sv[32], su[1024];
+        if (!v.empty() && host && u.size() < 1000 && verKey(v.c_str(), bld) > verKey(APP_VERSION, APP_BUILD) && g_hwnd) {
             wcsncpy(sv, v.c_str(), 31); sv[31] = 0;
             wcsncpy(su, u.c_str(), 1023); su[1023] = 0;
+            wcsncpy(ss, sh.size() == 64 ? sh.c_str() : L"", 71); ss[71] = 0;
+            g_updHbBuild = bld; g_updHbTest = tst == 1; wcscpy(g_updHbSha, ss);
             PostMessageW(g_hwnd, WM_UPD_HB, (WPARAM)sv, (LPARAM)su);
         }
+    } else if (g_updTest && g_hwnd && r.find("\"nick\"") != std::string::npos) {
+        PostMessageW(g_hwnd, WM_UPD_HB, 0, 0);  // тестовую версию больше не предлагают (убрали из тестеров) - снять «Доступна»
     }
 }
 

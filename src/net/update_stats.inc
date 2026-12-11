@@ -21,6 +21,10 @@ static wchar_t g_updApi[512];  // можно подменить аргумент
 enum { UPD_IDLE, UPD_CHECKING, UPD_LATEST, UPD_AVAILABLE, UPD_ERROR, UPD_DOWNLOADING, UPD_FAILED };
 static volatile LONG g_updState = UPD_IDLE, g_updPct = 0;
 static wchar_t g_updVer[32], g_updUrl[1024], g_updNotes[700], g_updFile[MAX_PATH], g_updSha[72];
+static void statsEnsureDevice();  // ниже: постоянный номер ПК
+static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
+static bool g_updTest = false;  // найденная версия - тестовая (только для тестеров)
+static int g_updHbBuild = 0; static bool g_updHbTest = false; static wchar_t g_updHbSha[72];  // из сигнала, для WM_UPD_HB
 static bool g_updAsked = false;
 static bool g_updPending = false, g_updNotified = false;  // фоновая проверка нашла обновление: показать уведомление (не в рейде), один раз
 static int g_balloonKind = 0;                             // последнее уведомление у часов: 0 - друзья, 1 - обновление
@@ -117,6 +121,17 @@ static bool jsonStr(const std::wstring& j, const wchar_t* key, std::wstring& val
     return false;
 }
 
+// числовое поле JSON: "build": 2
+static int jsonInt(const std::wstring& j, const wchar_t* key, int def = 0) {
+    std::wstring k = L"\"" + std::wstring(key) + L"\"";
+    size_t p = j.find(k);
+    if (p == std::wstring::npos) return def;
+    p = j.find(L':', p + k.size());
+    if (p == std::wstring::npos) return def;
+    p = j.find_first_not_of(L" \t\r\n\"", p + 1);
+    if (p == std::wstring::npos || j[p] < L'0' || j[p] > L'9') return def;
+    return (int)wcstol(j.c_str() + p, nullptr, 10);
+}
 // "v2.4.0" -> 2001005
 static long verNum(const wchar_t* v) {
     while (*v && (*v < L'0' || *v > L'9')) ++v;
@@ -124,6 +139,8 @@ static long verNum(const wchar_t* v) {
     swscanf(v, L"%d.%d.%d", &a, &b, &c);
     return a * 1000000L + b * 1000L + c;
 }
+// версия + сборка: 2.8.3 сборка 2 новее 2.8.3 сборка 1
+static long long verKey(const wchar_t* v, int b) { return (long long)verNum(v) * 1000 + (b < 0 ? 0 : b > 999 ? 999 : b); }
 
 static SYSTEMTIME g_updCheckedAt;  // когда последний раз проверяли вручную (для подписи "проверено в ...")
 static volatile LONG g_updManualShown = 0;
@@ -134,7 +151,8 @@ static DWORD WINAPI updCheckThread(LPVOID manual) {
     std::string body;
     // GitHub отдает файл через кэш (~5 мин): с меткой времени в адресе получаем свежий latest.json сразу после выкладки
     wchar_t url[1200];
-    swprintf(url, 1200, L"%ls%lst=%llu", g_updApi, wcschr(g_updApi, L'?') ? L"&" : L"?", (unsigned long long)time(nullptr));
+    if (!g_deviceId[0]) statsEnsureDevice();
+    swprintf(url, 1200, L"%ls%lst=%llu&d=%ls", g_updApi, wcschr(g_updApi, L'?') ? L"&" : L"?", (unsigned long long)time(nullptr), g_deviceId);  // d - тестерам сервер отдаёт тестовую версию
     int code = httpGet(url, &body, nullptr, nullptr);
     if (code != 200 && code != 404) code = httpGet(g_updApi, &body, nullptr, nullptr);  // запасной путь - без метки
     if (code != 200 && !wcscmp(g_updApi, UPD_API)) {  // сайт недоступен - GitHub
@@ -158,9 +176,12 @@ static DWORD WINAPI updCheckThread(LPVOID manual) {
         }
         if (jsonStr(j, L"version", tag) && jsonStr(j, L"url", url)) {
             jsonStr(j, L"notes", notes);
-            if (verNum(tag.c_str()) > verNum(APP_VERSION)) {
+            int bld = jsonInt(j, L"build");
+            if (verKey(tag.c_str(), bld) > verKey(APP_VERSION, APP_BUILD)) {
                 wcsncpy(g_updVer, tag[0] == L'v' || tag[0] == L'V' ? tag.c_str() + 1 : tag.c_str(), 31);
                 wcsncpy(g_updUrl, url.c_str(), 1023);
+                g_updBuild = bld;
+                g_updTest = jsonInt(j, L"test") == 1;
                 if (notes.size() > 600) notes = notes.substr(0, 600) + L"...";
                 wcsncpy(g_updNotes, notes.c_str(), 699);
                 std::wstring sh;
@@ -246,7 +267,8 @@ static DWORD WINAPI updDownloadThread(LPVOID) {
     {  // перед загрузкой сверить с latest.json: могла выйти версия новее (старые установщики убираются), и нужен sha256
         wchar_t lu[600];
         std::string body;
-        swprintf(lu, 600, L"%ls?t=%llu", g_updApi[0] ? g_updApi : UPD_API, (unsigned long long)time(nullptr));
+        if (!g_deviceId[0]) statsEnsureDevice();
+        swprintf(lu, 600, L"%ls?t=%llu&d=%ls", g_updApi[0] ? g_updApi : UPD_API, (unsigned long long)time(nullptr), g_deviceId);
         int code = httpGet(lu, &body, nullptr, nullptr);
         if (code != 200) {
             body.clear();
@@ -257,8 +279,11 @@ static DWORD WINAPI updDownloadThread(LPVOID) {
             int n = MultiByteToWideChar(CP_UTF8, 0, body.data(), (int)body.size(), nullptr, 0);
             std::wstring j(n, L'\0'), v, u, sh;
             MultiByteToWideChar(CP_UTF8, 0, body.data(), (int)body.size(), &j[0], n);
-            if (jsonStr(j, L"version", v) && jsonStr(j, L"url", u) && verNum(v.c_str()) >= verNum(g_updVer) && verNum(v.c_str()) > verNum(APP_VERSION)) {
+            int bld = jsonInt(j, L"build");
+            if (jsonStr(j, L"version", v) && jsonStr(j, L"url", u) && verKey(v.c_str(), bld) >= verKey(g_updVer, g_updBuild) && verKey(v.c_str(), bld) > verKey(APP_VERSION, APP_BUILD)) {
                 jsonStr(j, L"sha256", sh);
+                g_updBuild = bld;
+                g_updTest = jsonInt(j, L"test") == 1;
                 wcsncpy(g_updVer, v[0] == L'v' || v[0] == L'V' ? v.c_str() + 1 : v.c_str(), 31);
                 wcsncpy(g_updUrl, u.c_str(), 1023);
                 wcsncpy(g_updSha, sh.size() == 64 ? sh.c_str() : L"", 71);
@@ -267,15 +292,23 @@ static DWORD WINAPI updDownloadThread(LPVOID) {
     }
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);
-    swprintf(g_updFile, MAX_PATH, L"%lsLockstep-Setup_v%ls.exe", tmp, g_updVer);
+    if (g_updTest && !g_updSha[0]) {  // тестовая сборка - только с проверкой sha256
+        logLine(L"обновление: тестовая сборка без sha256, загрузка отменена");
+        InterlockedExchange(&g_updState, UPD_ERROR);
+        if (g_hwnd) PostMessageW(g_hwnd, WM_UPD_RESULT, 0, 0);
+        return 0;
+    }
+    swprintf(g_updFile, MAX_PATH, L"%lsLockstep-Setup_v%ls_b%d.exe", tmp, g_updVer, g_updBuild);
     bool ok = false;
     HANDLE f = CreateFileW(g_updFile, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
     // откуда качать: адрес из latest.json, затем свой сайт, затем GitHub
     wchar_t urls[3][1024]; int nu = 0;
     wcsncpy(urls[nu++], g_updUrl, 1023);
-    swprintf(urls[nu], 1024, UPD_DL_SITE, g_updVer); if (wcscmp(urls[nu], urls[0])) ++nu;
-    swprintf(urls[nu], 1024, UPD_DL_GH, g_updVer); if (wcscmp(urls[nu], urls[0])) ++nu;
+    if (!g_updTest) {  // запасные адреса - только для обычной версии (там лежит обычный установщик)
+        swprintf(urls[nu], 1024, UPD_DL_SITE, g_updVer); if (wcscmp(urls[nu], urls[0])) ++nu;
+        swprintf(urls[nu], 1024, UPD_DL_GH, g_updVer); if (wcscmp(urls[nu], urls[0])) ++nu;
+    }
     for (int ui = 0; ui < nu && !ok && f != INVALID_HANDLE_VALUE; ui++) {
         f = CreateFileW(g_updFile, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (f == INVALID_HANDLE_VALUE) break;
