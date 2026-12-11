@@ -649,7 +649,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -3378,6 +3378,52 @@ async function handleOcrImg(req, env) {
   if (!o) return new Response("Not found", { status: 404 });
   return new Response(o.body, { headers: { "content-type": "image/png", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'", "cache-control": "private, max-age=86400" } });
 }
+// архив .tar: shots.json (все данные) + снимки как есть. tar, а не zip: zip требует CRC по всем байтам, на это не хватит лимита CPU
+async function handleOcrTar(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db;
+  await ensureOcr(db);
+  const q = (new URL(req.url).searchParams.get("q") || "").trim().toLowerCase();
+  const rows = ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc ORDER BY o.id DESC LIMIT 400`).all()).results || [])
+    .filter(r => !q || String(r.nick || "").toLowerCase().includes(q) || String(r.txt || "").toLowerCase().includes(q));
+  const san = (v, n) => String(v || "").replace(/[^A-Za-z0-9_.-]+/g, "_").slice(0, n);
+  const list = rows.map((r, i) => {
+    const file = `shots/${String(i + 1).padStart(3, "0")}_${san(r.nick, 20) || "acc" + r.acc}_${san((r.txt || "").split(" / ")[0], 20) || "none"}_${san(r.why, 8)}.png`;
+    return { file, fid: r.fid, at: new Date(r.at).toISOString(), nick: r.nick || "", num: r.num || 0, acc: r.acc, ver: r.ver || "", why: r.why || "", read: r.txt || "",
+      raid: r.raid || "", shot: r.w && r.h ? r.w + "x" + r.h : "", game: r.gw && r.gh ? r.gw + "x" + r.gh : "", dpi: r.dpi || 0, hud: r.hud || 0 };
+  });
+  const enc = new TextEncoder();
+  const hdr = (name, size, mtime) => {
+    const h = new Uint8Array(512);
+    const put = (str, off, len) => { const b = enc.encode(str); h.set(b.subarray(0, len), off); };
+    put(name, 0, 100); put("0000644\0", 100, 8); put("0000000\0", 108, 8); put("0000000\0", 116, 8);
+    put(size.toString(8).padStart(11, "0") + "\0", 124, 12); put(Math.floor(mtime / 1000).toString(8).padStart(11, "0") + "\0", 136, 12);
+    put("        ", 148, 8); put("0", 156, 1); put("ustar\0" + "00", 257, 8);
+    let sum = 0; for (const x of h) sum += x;
+    put(sum.toString(8).padStart(6, "0") + "\0 ", 148, 8);
+    return h;
+  };
+  const pad = n => new Uint8Array((512 - n % 512) % 512);
+  const json = enc.encode(JSON.stringify({ made: new Date().toISOString(), count: list.length, note: "read - что прочитала программа; shot - размер снимка; game - окно игры; dpi - масштаб Windows, %; hud - масштаб HUD", shots: list }, null, 1));
+  const now = Date.now();
+  let i = -1;
+  const stream = new ReadableStream({
+    async pull(ctl) {
+      if (i < 0) { ctl.enqueue(hdr("shots.json", json.length, now)); ctl.enqueue(json); ctl.enqueue(pad(json.length)); i = 0; return; }
+      while (i < list.length) {
+        const it = list[i++];
+        const o = env.FILES && /^[0-9a-f]{32}$/.test(it.fid || "") ? await env.FILES.get("ocr/" + it.fid) : null;
+        if (!o) continue;
+        const b = new Uint8Array(await new Response(o.body).arrayBuffer());
+        ctl.enqueue(hdr(it.file, b.length, Date.parse(it.at) || now)); ctl.enqueue(b); ctl.enqueue(pad(b.length));
+        return;
+      }
+      ctl.enqueue(new Uint8Array(1024)); ctl.close();
+    }
+  });
+  const d = new Date(now + 5 * 3600000).toISOString().slice(0, 16).replace(/[-T:]/g, "");
+  return new Response(stream, { headers: { "content-type": "application/x-tar", "content-disposition": `attachment; filename="lockstep_ocr_${d}.tar"`, "cache-control": "no-store" } });
+}
 async function handleOcrPage(req, env) {
   const c = await adminCtxLite(req, env);
   const db = c.db;
@@ -3396,7 +3442,7 @@ async function handleOcrPage(req, env) {
 <td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:90px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
   }).join("");
   return page("Lockstep - снимки кода", `<div class="hd"><h1>Снимки кода лобби</h1><span class="s">что видела программа и что прочитала · хранятся 7 дней · ${rows.length} шт.</span></div>
-<div class="p"><form method="get" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="ник или код" style="flex:1"><button>Найти</button></form>
+<div class="p"><form method="get" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="ник или код" style="flex:1"><button>Найти</button><a class="btn" href="/stats/ocr/tar${q ? "?q=" + encodeURIComponent(q) : ""}" title="снимки и все данные одним файлом">Скачать архив</a></form>
 <div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Почему</th><th>Прочитано</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="6" class="s">Пока пусто</td></tr>'}</tbody></table></div></div>
 <style>tr.ocrnear td{background:rgba(232,176,74,.06)}</style>
 <script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: "ocr" });
@@ -3537,7 +3583,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 test-chip";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 ocr-tar";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4070,6 +4116,7 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr") return await handleOcrPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr/img") return await handleOcrImg(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/ocr/tar") return await handleOcrTar(req, env);
       if (req.method === "GET" && url.pathname === "/stats/test") return await handleTestPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/test") return await handleTestPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/log") return await handleLogPage(req, env);
