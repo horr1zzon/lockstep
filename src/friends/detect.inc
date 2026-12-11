@@ -496,7 +496,7 @@ static bool isDash(const BYTE* px, int w, int y0, int y1, const Seg& s) {
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim);
 static std::wstring ocrCode(const BYTE* px, int w, int h) {
     for (bool trim : {false, true})  // сначала как раньше; не вышло - со срезом значка над кодом
-        for (int thr : {190, 140}) {
+        for (int thr : {190, 205, 140}) {  // 205 - светлый фон (песок, камни) за кодом, 11.12
             t_inkMin = thr;
             std::wstring c = ocrCode1(px, w, h, trim);
             if (!c.empty()) { t_inkMin = 190; return c; }
@@ -509,7 +509,13 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     std::vector<Seg> segs;
     if (!segmentText(px, w, h, y0, y1, segs, trim)) return L"";
     std::wstring s;
-    for (auto& sg : segs) {
+    // формат кода 5-5-5: если символов ровно 17, на 6-м и 12-м месте дефисы. Их не распознаём: на светлом фоне
+    // к дефису прилипают блики песка, и он перестаёт быть похож на дефис (11.12)
+    bool fixedDash = segs.size() == 17;
+    int bh = y1 - y0 + 1;
+    for (size_t si = 0; si < segs.size(); ++si) {
+        auto& sg = segs[si];
+        if (fixedDash && (si == 5 || si == 11)) { s += L'-'; continue; }
         if (isDash(px, w, y0, y1, sg)) { s += L'-'; continue; }
         if (g_glyphs.empty()) return L"";
         unsigned char b[GL_W * GL_H];
@@ -522,6 +528,18 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
             if (d < best) { best = d; bc = g.c; }
         }
         if (best > GL_W * GL_H * 8 / 100) return L"";  // не уверены - этот кадр пропускаем, прочитаем следующий
+        // d/q и b/p отличаются только тем, вверх или вниз уходит палочка: проверяем это прямо по точкам символа
+        if (bc == L'd' || bc == L'q' || bc == L'b' || bc == L'p') {
+            int top = y1, bot = y0;
+            for (int y = y0; y <= y1; ++y)
+                for (int x = sg.x0; x <= sg.x1; ++x)
+                    if (inkPx(px + (y * w + x) * 4) && (sg.id < 0 || t_lab[(size_t)y * w + x] == sg.id)) { top = min(top, y); bot = max(bot, y); }
+            bool asc = top <= y0 + bh * 15 / 100, desc = bot >= y0 + bh * 88 / 100;
+            if (asc != desc) {
+                bool round = bc == L'd' || bc == L'q';
+                bc = round ? (asc ? L'd' : L'q') : (asc ? L'b' : L'p');
+            }
+        }
         s += bc;
     }
     // дефис по краям - это кусок значка рядом с кодом, не часть кода
