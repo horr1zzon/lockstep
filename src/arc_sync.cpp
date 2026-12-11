@@ -604,6 +604,7 @@ static void cfgLoad() {
     cfg.flashGo = readInt(L"overlay", L"flashGo", 1) ? 1 : 0;
     cfg.gameOnly = readInt(L"overlay", L"gameOnly", 0) ? 1 : 0;
     cfg.compact = readInt(L"overlay", L"compact", 0) ? 1 : 0;
+    g_timerHidden = readInt(L"overlay", L"timerhidden", 0) != 0;  // скрытый таймер остаётся скрытым после перезапуска и обновления (12.12)
     cfg.quickPos = readInt(L"overlay", L"quickPos", 0) ? 1 : 0;
     {
         wchar_t sec[64];  // файл мог быть только что создан пустым (проверка записи) - смотрим, есть ли в нем настройки

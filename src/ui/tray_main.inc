@@ -34,12 +34,14 @@ static void doAction(int a) {
         g_hidden = !g_hidden;
         if (!g_hidden && g_timerHidden) {  // "показать все" возвращает и таймер
             g_timerHidden = false;
+            WritePrivateProfileStringW(L"overlay", L"timerhidden", L"0", g_cfgPath);
             panelTimerHidden(false);
         }
         updateVisibility(GetTickCount64());
         break;
     case A_HIDETIMER:
         g_timerHidden = !g_timerHidden;
+        WritePrivateProfileStringW(L"overlay", L"timerhidden", g_timerHidden ? L"1" : L"0", g_cfgPath);
         if (!g_timerHidden) g_hidden = false;
         updateVisibility(GetTickCount64());
         panelTimerHidden(g_timerHidden);  // прикрепленные друзья: открепить на время / вернуть

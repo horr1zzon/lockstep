@@ -1469,6 +1469,7 @@ static void grpFriendMenuDo(const FrRow& r, int code) {
     }
 }
 // сигнал пришел (главный поток): новые приглашения - окно; уведомления - у часов; непрочитанные - на кнопке друзей
+static void grpViewKeep(bool in);
 static void grpOnUpdate(int newMsgs) {
     std::vector<std::wstring> notes;
     std::vector<GInv> inv;
@@ -1478,6 +1479,7 @@ static void grpOnUpdate(int newMsgs) {
     inv = g_grpInv;
     in = g_grp.in;
     accUnlock();
+    grpViewKeep(in);
     for (auto& n : notes) {  // окно группы открыто - сообщение в нём, иначе карточка справа снизу
         if (g_gw && IsWindowVisible(g_gw) && !IsIconic(g_gw)) gToast(n);
         else ntNote(n);
@@ -1558,12 +1560,31 @@ static void cdStartStop() {
     g_cdLastSec = -1;
     renderOverlay();
 }
+// Экран до вступления в группу (таймер или отсчёт) - в config.ini [overlay] pregrp; вышел, исключили или группу
+// расформировали - вернуть его (12.12). Запоминаем только при входе, если записи ещё нет (перезапуск в группе её не портит)
+static void grpViewKeep(bool in) {
+    static int was = -1;
+    if (was == (int)in) return;
+    was = in;
+    int saved = GetPrivateProfileIntW(L"overlay", L"pregrp", -1, g_cfgPath);
+    if (in) {
+        if (saved < 0) {
+            bool cur = g_cdFadeT0 ? g_cdFadeTo : g_cdShow;
+            WritePrivateProfileStringW(L"overlay", L"pregrp", cur ? L"1" : L"0", g_cfgPath);
+            logLine(L"группа: до вступления был экран %ls", cur ? L"отсчёт" : L"таймер");
+        }
+    } else if (saved >= 0) {
+        WritePrivateProfileStringW(L"overlay", L"pregrp", nullptr, g_cfgPath);
+        if (cdSetView(saved != 0)) logLine(L"группа: вне группы - экран снова %ls", saved ? L"отсчёт" : L"таймер");
+    }
+}
 // лидер переключил экран - у меня тоже, когда наступит назначенный момент (таймер кадров, 10 мс).
 // true - переход начат, нужно перерисовать оверлей. Лидер свой экран уже сменил сам: его эхо с сервера не применяем,
 // иначе при двух быстрых нажатиях промежуточное состояние с сервера возвращало экран назад (12.12)
 static bool cdFollowLeader() {
     bool in, lead; double va; int v;
     accLock(); in = g_grp.in; lead = in && g_grp.lead == g_grp.me; va = g_grp.viewAt; v = g_grp.view; accUnlock();
+    if (in) grpViewKeep(true);  // сначала запомнить свой экран до группы, потом уже следовать за лидером
     if (!in || va <= 0 || va == g_cdViewSeen) return false;
     if (lead) { g_cdViewSeen = va; return false; }
     if (clockNow() * 1000.0 < va) return false;
