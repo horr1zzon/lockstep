@@ -74,10 +74,10 @@ VIAddVersionKey "LegalCopyright" "horr1zzon, Cadenta Studio"
 
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_LICENSEPAGE_CHECKBOX
-!define MUI_LICENSEPAGE_CHECKBOX_TEXT "Я принимаю условия пользовательского соглашения"
-!define MUI_PAGE_HEADER_TEXT "Пользовательское соглашение"
-!define MUI_PAGE_HEADER_SUBTEXT "Прочитайте условия перед установкой Lockstep."
-!define MUI_LICENSEPAGE_TEXT_TOP "Прокрутите текст, чтобы прочитать соглашение полностью."
+!define MUI_LICENSEPAGE_CHECKBOX_TEXT "I accept the agreement / Я принимаю условия соглашения"
+!define MUI_PAGE_HEADER_TEXT "User Agreement / Пользовательское соглашение"
+!define MUI_PAGE_HEADER_SUBTEXT "Read the terms before installing. Прочитайте условия перед установкой."
+!define MUI_LICENSEPAGE_TEXT_TOP "English first, Russian below. Сначала английский текст, ниже русский."
 !define MUI_LICENSEPAGE_TEXT_BOTTOM "Чтобы продолжить, отметьте согласие с условиями."
 !insertmacro MUI_PAGE_LICENSE "license_ru.txt"
 !insertmacro MUI_PAGE_DIRECTORY

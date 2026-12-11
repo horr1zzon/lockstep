@@ -1,4 +1,70 @@
-﻿ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ LOCKSTEP
+﻿LOCKSTEP USER AGREEMENT
+
+Please read this agreement before installing. By installing or using Lockstep (formerly Arc Sync, the "Program"), you agree to its terms. If you do not agree, do not install the Program.
+
+1. ABOUT THE AUTHOR AND THE PROGRAM
+1.1. The Program is created and owned by horr1zzon (Cadenta Studio, the "Author"). All rights to the Program, its code, name, logo and design belong to the Author.
+1.2. The Program is a free overlay timer for starting raids at the same time in Arc Raiders, with a friends list and player profiles.
+1.3. The Program is an unofficial fan project. It is not affiliated with, endorsed or supported by Embark Studios or Valve. Names of games, services and companies belong to their owners.
+
+2. WHAT IS ALLOWED
+2.1. Installing and using the Program for free for personal purposes.
+2.2. Sharing the original, unmodified installer of the Program with friends.
+
+3. WHAT IS NOT ALLOWED
+3.1. Modifying, decompiling or disassembling the Program or its installer, except where expressly permitted by law.
+3.2. Removing or changing the author information, name and logo.
+3.3. Distributing the Program under your own name, selling it or including it in paid products.
+3.4. Using the Program to break the rules of games and services.
+3.5. Choosing offensive nicknames or nicknames of other people, posting offensive text in your profile, and sending prohibited files or files that are not yours through feedback.
+
+4. ACCOUNT
+4.1. The Program requires a Lockstep account. It is created automatically when you first sign in with Steam or Discord. Sign-in is confirmed on the Steam or Discord website in your browser. The Program and the Author never receive your password.
+4.2. When you sign in, the Program receives your account number, public name and avatar from Steam or Discord. The number is used to recognize you on later sign-ins.
+4.3. If you sign in with Steam, the Lockstep server uses the official Steam API to get public data from your profile: country, current game, hours in Arc Raiders, last played date, Steam level and account age, and whether there are VAC or game bans. If your profile or game details are hidden in your Steam privacy settings, this data is not received.
+4.4. Your nickname is visible to other users in search and in friends lists. You can change your nickname once every 30 days. The "About me" text, linked accounts and Steam data are visible only to your friends.
+4.5. Friends can see whether the Program and the game are running on your computer, and whether you are in the same raid with them. To do this, the Program reads the lobby code in the lower right corner of the game screen and sends only its irreversible hash to the server. The code itself, screen images and other game data are not sent.
+4.6. Your session is stored on your computer in encrypted form (using Windows). You can sign out in the settings: "General" tab, then "Account".
+
+5. USAGE STATISTICS AND ABUSE PROTECTION
+5.1. So that the Author knows how many people use the Program and can protect it from abuse, the Program sends usage statistics.
+5.2. What is sent and stored:
+  - random installation and computer numbers created by the Program;
+  - events: installation, launch, update, closing and removal of the Program, and a short "online" signal every 5 minutes while the Program is running;
+  - the Program version and interface language;
+  - IP address, and the country, city and internet provider determined from it;
+  - computer specifications: processor and graphics card model, amount of RAM, Windows version and language, time zone, screen resolution and refresh rate, number of monitors;
+  - anonymized hardware identifiers: irreversible hashes of the Windows identifier, system drive and motherboard (the serial numbers themselves are not sent), for abuse protection;
+  - time synchronization accuracy and main Program settings (sound, start second, theme, display modes, size);
+  - nickname and name (optional);
+  - feedback messages and attached files that you sent from the Program yourself. Files are kept for up to 90 days.
+5.3. What is NOT sent: passwords, email address, computer name and Windows user name, your files (except those you attached to feedback yourself), screen contents (except screenshots you attached yourself and the lobby code hash from 4.5), keystrokes.
+5.4. The data is used only for the Program to work, for statistics, for replying to feedback and for abuse protection. It is not shared with third parties, except the hosting service (Cloudflare) where it is stored.
+5.5. By installing the Program, you agree to this data being sent and stored. If you do not agree, do not install the Program.
+
+6. ACCESS RESTRICTION
+6.1. If this agreement is violated (including section 3), or in case of spam, insults or attempts to interfere with the Program or the server, the Author may restrict access to the Program, the account or feedback for the account, the computer and/or the IP address.
+6.2. When access is restricted, the Program shows a message with the reason.
+
+7. UPDATES
+7.1. The Program checks for a new version at launch and may automatically download and install an update from the Author's official GitHub page. Settings are kept when updating.
+
+8. DISCLAIMER OF WARRANTIES
+8.1. The Program is provided "as is", without any warranties. The Author does not guarantee uninterrupted operation, time synchronization accuracy, raid detection, or compatibility with specific games, programs and systems.
+8.2. The Author is not liable for any direct or indirect damage related to the use of or inability to use the Program, including in-game consequences.
+8.3. The user is responsible for following the rules of the games and services the Program is used with.
+
+9. OTHER
+9.1. The Author may change this agreement. The new version applies from the moment the Program is installed or updated.
+9.2. You can remove the Program at any time in "Windows Settings, Apps" or with the "Uninstall Lockstep" shortcut. To delete your account and related data, write to the Author through feedback.
+9.3. This agreement is provided in English and Russian. Both versions have the same meaning.
+
+(c) horr1zzon, Cadenta Studio. All rights reserved.
+
+==============================================================
+
+
+ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ LOCKSTEP
 
 Пожалуйста, прочитайте это соглашение перед установкой. Устанавливая или используя программу Lockstep (ранее - Arc Sync, далее - "Программа"), вы соглашаетесь с его условиями. Если вы не согласны, не устанавливайте Программу.
 
@@ -57,5 +123,6 @@
 9. ПРОЧЕЕ
 9.1. Автор может изменять это соглашение. Новая редакция действует с момента установки или обновления Программы.
 9.2. Удалить Программу можно в любой момент через "Параметры Windows - Приложения" или ярлык "Удалить Lockstep". Чтобы удалить аккаунт и связанные с ним данные, напишите Автору через обратную связь.
+9.3. Соглашение составлено на английском и русском языках. Обе версии имеют одинаковый смысл.
 
 (c) horr1zzon, Cadenta Studio. Все права защищены.
