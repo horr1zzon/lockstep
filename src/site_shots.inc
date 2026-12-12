@@ -297,6 +297,16 @@ static void shotUi() {
     accLock(); parseRows(shotJson(fr), g_fr); { DUnread u; u.n = 2; g_dmU[shotId(4)] = u; } accUnlock();
     showFriends(); shotPump(1200);
     shotWnd(g_frWnd, L"ui_friends");
+    {   // мини-профиль с баннером (как при наведении на аватарку user_1)
+        ProfData d; d.loaded = true; d.since = 1796515200000.0; d.together = 48; d.togetherMin = 21 * 60; d.raids = 214;
+        d.bn = L"speranza"; d.bnUrl = L"https://api.cadentastudio.com/lockstep/bn/speranza.jpg?v=1";
+        std::string data; if (FILE* f = _wfopen(L"bn_speranza.jpg", L"rb")) { char b[8192]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) data.append(b, n); fclose(f); }
+        accLock(); if (!data.empty()) g_av[d.bnUrl] = avDecode(data, true); g_miniCache[shotId(2)] = {GetTickCount64(), d}; accUnlock();
+        g_frHotAct = FA_AVATAR; g_frHotArg = shotId(2);  // как будто мышь на аватарке
+        InvalidateRect(g_frWnd, nullptr, FALSE); shotPump(600);
+        shotWnd(g_frWnd, L"ui_friends_mini");
+        g_frHotAct = 0; g_frHotArg.clear(); g_miniId.clear();
+    }
     if (g_frWnd) DestroyWindow(g_frWnd);
     g_accTok[0] = 0;  // дальше без сети: сигнал не нужен
     shotPump(500);
