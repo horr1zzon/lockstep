@@ -179,7 +179,7 @@ static void paintOverlay(Graphics& g) {
     {   // версия программы - мелко справа от названия
         REAL tw = min(textW(g, t, oFont[E_TITLE]), titleMax);
         Font vf(g_ffUI, X(7.5f), FontStyleRegular, UnitPixel);
-        const wchar_t* ver = APP_VERSION;
+        const wchar_t* ver = appVer();
         REAL vx = X(37) + tw + X(5), vw = textW(g, ver, &vf);
         if (vx + vw < X(37) + titleMax + X(20))
             drawTextIn(g, ver, &vf, withA(lookColor(E_TITLE), 120), RectF(vx, X(11.5f), vw + X(4), X(13)), 0);
@@ -317,7 +317,7 @@ static void paintOverlay(Graphics& g) {
         wcscpy(st, g_flash);
         sc = P.accent;
     } else if (updShow) {  // вышла новая версия - золотом, пока не обновились (в рейде не показываем)
-        swprintf(st, 128, T(L"Доступна %ls"), g_updAvailVer);
+        swprintf(st, 128, T(L"Доступна %ls"), updVerShow(g_updAvailVer, g_updBuild));
         sc = Color(255, 233, 185, 73);
         healthy = false;
     } else if (healthy) {

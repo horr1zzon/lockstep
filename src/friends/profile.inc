@@ -525,7 +525,7 @@ static std::vector<FrHit> g_pfHits;
 static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 static int g_pfScroll = 0, g_pfContentH = 0;
-enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL };
+enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN };
 static bool g_pfEdit = false;  // свой профиль в режиме правки: кисточка у баннера, значки у ника нажимаются
 // выбранное в режиме правки - только показывается, на сервер уходит по «Применить» (12.12)
 static bool g_pfPBn = false, g_pfPBd[3] = {};
@@ -597,34 +597,28 @@ struct FrRow;
 static void grpFriendMenuDo(const FrRow& r, int code);
 static std::vector<std::wstring> g_bdL[3];  // свои значки по видам: [1] выданные вручную, [2] автоматические
 static bool g_bdLoaded = false;
-// кисточка (кнопка «Баннер» в режиме правки): ручка, обжим, ворс с краской
-static void pfBrushIcon(Graphics& g, REAL cx, REAL cy, REAL s, const Color& paint) {
-    // кисть по диагонали: тонкая длинная ручка снизу справа, металлический обжим, ворс сужается к кончику с краской сверху слева
-    GraphicsState gs = g.Save();
-    g.TranslateTransform(cx, cy);
-    g.RotateTransform(45);
-    {   // ручка
-        GraphicsPath p; roundPath(p, -s * 0.06f, s * 0.02f, s * 0.12f, s * 0.46f, s * 0.06f);
-        LinearGradientBrush hb(PointF(-s * 0.06f, 0), PointF(s * 0.06f, 0), Color(255, 214, 160, 104), Color(255, 132, 82, 44));
-        g.FillPath(&hb, &p);
+// кисточка (кнопка «Баннер» в режиме правки): контур как у значков вкладок смайликов (Tabler brush, 24x24), под ним мягкая тёмная тень
+static void pfBrushPath(GraphicsPath& p, REAL x0, REAL y0, REAL k) {
+    auto P = [&](REAL x, REAL y) { return PointF(x0 + x * k, y0 + y * k); };
+    p.StartFigure();  // кончик: капля из дуги
+    p.AddLine(P(7, 21), P(3, 21));
+    p.AddLine(P(3, 21), P(3, 17));
+    p.AddArc(x0 + 3 * k, y0 + 13 * k, 8 * k, 8 * k, 180, 270);
+    p.StartFigure(); p.AddBezier(P(21, 3), P(15.186f, 3.795f), P(10.273f, 7.71f), P(8.2f, 13.2f));
+    p.StartFigure(); p.AddBezier(P(21, 3), P(20.205f, 8.814f), P(16.29f, 13.727f), P(10.8f, 15.8f));
+    p.StartFigure(); p.AddBezier(P(10.6f, 9), P(12.543f, 9.897f), P(14.103f, 11.457f), P(15, 13.4f));
+}
+static void pfBrushIcon(Graphics& g, REAL cx, REAL cy, REAL s, const Color& c) {
+    REAL k = s / 24, x0 = cx - s / 2, y0 = cy - s / 2;
+    GraphicsPath p; pfBrushPath(p, x0, y0, k);
+    for (int i = 3; i >= 1; --i) {  // ореол: несколько широких полупрозрачных обводок
+        Pen sh(Color((BYTE)(i == 3 ? 45 : i == 2 ? 80 : 120), 0, 0, 0), k * (1.7f + i * 1.0f));
+        sh.SetLineJoin(LineJoinRound); sh.SetStartCap(LineCapRound); sh.SetEndCap(LineCapRound);
+        g.DrawPath(&sh, &p);
     }
-    {   // обжим
-        LinearGradientBrush fb(PointF(-s * 0.08f, 0), PointF(s * 0.08f, 0), Color(255, 236, 240, 246), Color(255, 120, 126, 136));
-        g.FillRectangle(&fb, RectF(-s * 0.08f, -s * 0.12f, s * 0.16f, s * 0.15f));
-        Pen ln(Color(120, 60, 64, 72), s * 0.015f);
-        g.DrawLine(&ln, -s * 0.08f, -s * 0.05f, s * 0.08f, -s * 0.05f);
-    }
-    {   // ворс: от обжима сужается к кончику
-        GraphicsPath tip;
-        PointF pts[] = {PointF(-s * 0.08f, -s * 0.12f), PointF(-s * 0.09f, -s * 0.25f), PointF(-s * 0.03f, -s * 0.4f), PointF(0, -s * 0.47f), PointF(s * 0.03f, -s * 0.4f), PointF(s * 0.09f, -s * 0.25f), PointF(s * 0.08f, -s * 0.12f)};
-        tip.AddCurve(pts, 7, 0.4f);
-        tip.CloseFigure();
-        LinearGradientBrush tb(PointF(0, -s * 0.47f), PointF(0, -s * 0.12f), paint, Color(255, 70, 52, 44));
-        g.FillPath(&tb, &tip);
-        Pen hl(Color(110, 255, 255, 255), s * 0.02f);
-        g.DrawLine(&hl, -s * 0.03f, -s * 0.15f, -s * 0.02f, -s * 0.33f);
-    }
-    g.Restore(gs);
+    Pen ln(c, k * 1.7f);
+    ln.SetLineJoin(LineJoinRound); ln.SetStartCap(LineCapRound); ln.SetEndCap(LineCapRound);
+    g.DrawPath(&ln, &p);
 }
 static void pfBadgeLoad(int openSlot);
 static void pfLayout(Graphics* g) {
@@ -755,12 +749,14 @@ static void pfLayout(Graphics* g) {
         if (edit) {  // кисточка справа вверху баннера: выбрать баннер
             RectF bb(hc.GetRight() - FS(54), hc.Y + FS(14), FS(40), FS(40));
             frHit(bb, PFA_BANNER);
-            if (g) {
+            if (g) {  // прозрачная кнопка: белая кисточка с мягкой тенью, при наведении - полупрозрачный стеклянный круг
                 bool hot = frIsHot(PFA_BANNER);
-                fillRound(*g, Color(hot ? 200 : 160, 10, 11, 14), bb, FS(12));
-                glassCard(*g, P, bb, FS(12), (BYTE)((P.dark ? 150 : 210) + (hot ? 70 : 0)));
-                strokeRound(*g, withA(P.accent, hot ? 255 : 150), FS(1.2f), bb, FS(12));
-                pfBrushIcon(*g, bb.X + bb.Width / 2 + FS(1), bb.Y + bb.Height / 2 + FS(1), FS(34), Color(255, 232, 90, 70));
+                if (hot) {
+                    fillCircle(*g, Color(24, 255, 255, 255), bb.X + bb.Width / 2, bb.Y + bb.Height / 2, bb.Width / 2);
+                    Pen rim(Color(48, 255, 255, 255), FS(1));
+                    g->DrawEllipse(&rim, bb.X + FS(0.5f), bb.Y + FS(0.5f), bb.Width - FS(1), bb.Height - FS(1));
+                }
+                pfBrushIcon(*g, bb.X + bb.Width / 2, bb.Y + bb.Height / 2, FS(24), Color(255, 255, 255, 255));
             }
         }
         if (g) {
@@ -886,10 +882,10 @@ static void pfLayout(Graphics* g) {
             REAL n = 4, iw = (bc.Width - FS(40)) / n;
             for (size_t i = 0; i < d.badges.size() && i < 4; ++i) {
                 REAL cx = bc.X + FS(20) + i * iw;
-                RectF ib(cx + (iw - FS(56)) / 2, bc.Y + FS(50), FS(56), FS(56));
-                fillRound(*g, P.dark ? Color(16, 255, 255, 255) : Color(12, 0, 0, 0), RectF(ib.X - FS(6), ib.Y - FS(6), ib.Width + FS(12), ib.Height + FS(12)), FS(16));
+                RectF ib(cx + (iw - FS(64)) / 2, bc.Y + FS(44), FS(64), FS(64));  // без подложки: у значков своя форма, снизу мягкая тень
+                bdShadow(*g, ib);
                 bdDraw(*g, d.badges[i].k, ib);
-                drawTextFit(*g, bdTitle(d.badges[i].k), &fchip, P.text, RectF(cx, ib.GetBottom() + FS(12), iw, FS(18)), 1);
+                drawTextFit(*g, bdTitle(d.badges[i].k), &fchip, P.text, RectF(cx, ib.GetBottom() + FS(10), iw, FS(18)), 1);
             }
         }
         y += rh + gap;
@@ -983,9 +979,19 @@ static void pfLayout(Graphics* g) {
     }
     // кнопки окна: развернуть и закрыть (как во всех окнах программы)
     {
-        RectF r(W0 - FS(44), FS(14), FS(30), FS(30)), m(W0 - FS(80), FS(14), FS(30), FS(30));
+        RectF r(W0 - FS(44), FS(14), FS(30), FS(30)), m(W0 - FS(80), FS(14), FS(30), FS(30)), n(W0 - FS(116), FS(14), FS(30), FS(30));
         frHit(r, PFA_CLOSE);
         frHit(m, PFA_MAX);
+        frHit(n, PFA_MIN);
+        if (g) {  // свернуть
+            bool nh = frIsHot(PFA_MIN);
+            if (nh) fillRound(*g, withA(P.text, 30), n, FS(7));
+            Pen q(nh ? P.text : P.muted, FS(1.4f));
+            q.SetStartCap(LineCapRound);
+            q.SetEndCap(LineCapRound);
+            REAL mx = n.X + n.Width / 2, my = n.Y + n.Height / 2 + FS(1);
+            g->DrawLine(&q, mx - FS(5), my, mx + FS(5), my);
+        }
         if (g) {
             bool hot = frIsHot(PFA_CLOSE), mh = frIsHot(PFA_MAX);
             if (hot) fillRound(*g, withA(P.bad, 200), r, FS(7));
@@ -1332,6 +1338,7 @@ static void pfClick(int act, const std::wstring& arg) {
     switch (act) {
     case PFA_CLOSE: g_pfEdit = false; pfPendReset(); waClose(g_pfWnd); return;
     case PFA_MAX: pfToggleMax(); return;
+    case PFA_MIN: waMin(g_pfWnd); return;
     case PFA_DM: if (!g_frProfId.empty() && g_frProfId != L"me") dmOpen(g_frProfId, arg); return;
     case PFA_INVITE: {
         FrRow fr;

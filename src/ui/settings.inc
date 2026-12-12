@@ -259,9 +259,9 @@ static void settingsUI(UI& u, int cw, int ch) {
         // версия - тихой строкой внизу бокового меню
         wchar_t ver[48];
 #ifdef TEST_BUILD
-        swprintf(ver, 48, L"%ls TEST", APP_VERSION);
+        swprintf(ver, 48, L"%ls TEST", appVer());
 #else
-        swprintf(ver, 48, L"Lockstep %ls", APP_VERSION);
+        swprintf(ver, 48, L"Lockstep %ls", appVer());
 #endif
         drawTextIn(g, ver, sSmall, withA(P.muted, 170), RectF(sx, (REAL)ch - SF(44), sw, SF(20)), 1);
         wchar_t st[64];

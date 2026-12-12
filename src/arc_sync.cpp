@@ -54,7 +54,10 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.8.4";
-static const int APP_BUILD = 35;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 36;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const wchar_t* appVer() { static wchar_t b[32]; if (!b[0]) swprintf(b, 32, L"%ls.%d", APP_VERSION, APP_BUILD); return b; }  // для показа: версия полностью, с номером сборки (v2.8.4.35)
+static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
+static const wchar_t* updVerShow(const wchar_t* v, int b) { static wchar_t o[48]; if (b > 0) swprintf(o, 48, L"%ls.%d", v, b); else swprintf(o, 48, L"%ls", v); return o; }
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -1165,7 +1168,7 @@ static void splashPaint(Graphics& g, int w, int h, ULONGLONG now) {
         wchar_t buf[96];
         if (g_splUpd && g_updDone == 1) st = T(L"Установка обновления...");
         else if (g_splUpd && g_updDone == 0) {
-            swprintf(buf, 96, T(L"Загрузка обновления %ls: %ld%%"), g_updVer, (long)g_updPct);
+            swprintf(buf, 96, T(L"Загрузка обновления %ls: %ld%%"), updVerShow(g_updVer, g_updBuild), (long)g_updPct);
             st = buf;
         } else if (g_splOutT) st = T(L"Готово! Удачных рейдов!");
         else if (el < 1200) st = T(L"Загрузка настроек...");
@@ -1185,7 +1188,7 @@ static void splashPaint(Graphics& g, int w, int h, ULONGLONG now) {
         Font f1(g_ffSemi, S(17), g_semiStyle, UnitPixel), f2(g_ffUI, S(14), FontStyleRegular, UnitPixel);
         bool upd = g_splUpd && g_updDone == 1;
         wchar_t uv[64];
-        swprintf(uv, 64, T(L"Обновление %ls загружено"), g_updVer);
+        swprintf(uv, 64, T(L"Обновление %ls загружено"), updVerShow(g_updVer, g_updBuild));
         const wchar_t* t1 = upd ? uv : T(L"Всё готово");
         const wchar_t* t2 = upd ? T(L"перезапуск...") : T(L"удачных рейдов!");
         REAL w1 = textW(g, t1, &f1), w2 = textW(g, t2, &f2), sep = S(18);
@@ -1255,10 +1258,10 @@ static void splashPaint(Graphics& g, int w, int h, ULONGLONG now) {
     REAL ha = easeOut((t - 1.4f) / 0.6f);
     (void)ha;  // заставку пропустить нельзя - подсказки нет
     if (ca > 0.01f) {
-        REAL vw = textW(g, APP_VERSION, &fsm) + S(20);
+        REAL vw = textW(g, appVer(), &fsm) + S(20);
         RectF vr(card.GetRight() - S(22) - vw, card.GetBottom() - S(38), vw, S(22));
         fillRound(g, P.dark ? Color((BYTE)(26 * ca), 255, 255, 255) : Color((BYTE)(16 * ca), 0, 0, 0), vr, S(11));
-        drawTextIn(g, APP_VERSION, &fsm, withA(P.muted, (BYTE)(200 * ca)), vr, 1);
+        drawTextIn(g, appVer(), &fsm, withA(P.muted, (BYTE)(200 * ca)), vr, 1);
     }
 }
 
@@ -1462,7 +1465,7 @@ static LONG WINAPI crashFilter(EXCEPTION_POINTERS* ep) {
     const wchar_t* mn = wcsrchr(mname, L'\\');
     wchar_t t[1024];
     swprintf(t, 1024, T(L"Lockstep %ls упал.\n\nКод: 0x%08lX\nМодуль: %ls + 0x%llX\nexe + 0x%llX\nШаг: %ls\n\nОтчет сохранен в %%TEMP%%\\Lockstep_crash.txt"),
-             APP_VERSION, (unsigned long)ep->ExceptionRecord->ExceptionCode, mn ? mn + 1 : mname,
+             appVer(), (unsigned long)ep->ExceptionRecord->ExceptionCode, mn ? mn + 1 : mname,
              (unsigned long long)(addr - (ULONG_PTR)mod), (unsigned long long)(addr - (ULONG_PTR)base), g_step);
     // стек: адреса внутри exe (по ним по map-файлу видно, какие функции вызывались)
     {
@@ -1600,7 +1603,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     cfgLoad();
     lookLoad();
     g_ffNumReg = nullptr;  // "не жирные" цифры - тем же основным шрифтом (Montserrat)
-    logLine(L"запуск %ls, конфиг: %ls, закреплен=%d, тема=%d", APP_VERSION, g_cfgPath, cfg.locked, cfg.theme);
+    logLine(L"запуск %ls, конфиг: %ls, закреплен=%d, тема=%d", appVer(), g_cfgPath, cfg.locked, cfg.theme);
     logLine(L"шрифт: %ls", g_gdiFace);
     g_step = L"после настроек";
     timeBeginPeriod(1);

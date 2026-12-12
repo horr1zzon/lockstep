@@ -172,8 +172,8 @@ static void tmLayout(Graphics* g) {
         Font fh(g_ffSemi, PS(15), g_semiStyle, UnitPixel), fs(g_ffUI, PS(12), FontStyleRegular, UnitPixel);
         drawTextIn(*g, L"Lockstep", &fh, P.text, RectF(PS(56), PS(11), PS(200), PS(20)));
         wchar_t sub[96];
-        if (g_synced) swprintf(sub, 96, T(L"%ls · точное время ±%ld мс"), APP_VERSION, (long)g_errMs);
-        else swprintf(sub, 96, T(L"%ls · нет связи с NTP"), APP_VERSION);
+        if (g_synced) swprintf(sub, 96, T(L"%ls · точное время ±%ld мс"), appVer(), (long)g_errMs);
+        else swprintf(sub, 96, T(L"%ls · нет связи с NTP"), appVer());
         REAL dx = PS(56);
         SolidBrush db(g_synced ? P.go : P.warn);
         g->FillEllipse(&db, dx, PS(37), PS(7), PS(7));
@@ -399,7 +399,7 @@ static void showMenu() {
     };
     static wchar_t updLabel[64];
     if (g_updAvail && g_updState != UPD_DOWNLOADING) {  // новая версия - первым пунктом
-        swprintf(updLabel, 64, T(L"Обновить до %ls"), g_updAvailVer);
+        swprintf(updLabel, 64, T(L"Обновить до %ls"), updVerShow(g_updAvailVer, g_updBuild));
         add(MK_ITEM, ID_UPDATE, -1, updLabel, 0xE896);
         add(MK_SEP, 0, -1, nullptr, 0);
     }
@@ -569,7 +569,7 @@ static void utPaint(HWND w, Graphics& g) {
     Font ft(g_ffSemi, 14.5f * k, g_semiStyle, UnitPixel), fs(g_ffUI, 12 * k, FontStyleRegular, UnitPixel), fb(g_ffSemi, 12.5f * k, g_semiStyle, UnitPixel);
     wchar_t t[96];
     if (g_updTest) swprintf(t, 96, T(L"Тестовая версия %ls, сборка %d"), g_updAvailVer, g_updBuild);  // для тестеров
-    else swprintf(t, 96, T(L"Вышла версия Lockstep %ls"), g_updAvailVer);
+    else swprintf(t, 96, T(L"Вышла версия Lockstep %ls"), updVerShow(g_updAvailVer, g_updBuild));
     drawTextIn(g, t, &ft, Color(255, 236, 240, 247), RectF(70 * k, 16 * k, W - 86 * k, 22 * k), 0);
     {   // описание в две строки
         StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisWord);

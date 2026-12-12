@@ -22,7 +22,7 @@ enum { UPD_IDLE, UPD_CHECKING, UPD_LATEST, UPD_AVAILABLE, UPD_ERROR, UPD_DOWNLOA
 static volatile LONG g_updState = UPD_IDLE, g_updPct = 0;
 static wchar_t g_updVer[32], g_updUrl[1024], g_updNotes[700], g_updFile[MAX_PATH], g_updSha[72];
 static void statsEnsureDevice();  // ниже: постоянный номер ПК
-static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
+// g_updBuild объявлен в arc_sync.cpp (рядом с appVer): нужен раньше, в overlay_timer.inc
 static bool g_updTest = false;  // найденная версия - тестовая (только для тестеров)
 static int g_updHbBuild = 0; static bool g_updHbTest = false; static wchar_t g_updHbSha[72];  // из сигнала, для WM_UPD_HB
 static bool g_updAsked = false;
@@ -775,17 +775,17 @@ static void updStatusText(wchar_t* out, size_t n) {
     switch (g_updState) {
     case UPD_CHECKING: wcsncpy(out, T(L"Проверка обновлений..."), n); break;
     case UPD_LATEST:
-        if (g_updManualShown) swprintf(out, n, T(L"У вас последняя версия (%ls) · проверено в %02d:%02d"), APP_VERSION, g_updCheckedAt.wHour, g_updCheckedAt.wMinute);
-        else swprintf(out, n, T(L"У вас последняя версия (%ls)"), APP_VERSION);
+        if (g_updManualShown) swprintf(out, n, T(L"У вас последняя версия (%ls) · проверено в %02d:%02d"), appVer(), g_updCheckedAt.wHour, g_updCheckedAt.wMinute);
+        else swprintf(out, n, T(L"У вас последняя версия (%ls)"), appVer());
         break;
     case UPD_AVAILABLE:
         if (g_updTest) swprintf(out, n, T(L"Доступна тестовая версия %ls, сборка %d"), g_updVer, g_updBuild);
-        else swprintf(out, n, T(L"Доступна новая версия %ls"), g_updVer);
+        else swprintf(out, n, T(L"Доступна новая версия %ls"), updVerShow(g_updVer, g_updBuild));
         break;
     case UPD_ERROR: wcsncpy(out, T(L"Не удалось проверить - нет связи с GitHub"), n); break;
     case UPD_DOWNLOADING: swprintf(out, n, T(L"Загрузка обновления: %ld%%"), (long)g_updPct); break;
     case UPD_FAILED: wcsncpy(out, T(L"Не удалось скачать обновление"), n); break;
-    default: swprintf(out, n, T(L"Установлена версия %ls"), APP_VERSION); break;
+    default: swprintf(out, n, T(L"Установлена версия %ls"), appVer()); break;
     }
 }
 
@@ -814,7 +814,7 @@ static void trayTipText(wchar_t* out, size_t n) {
     } else {
         wcscpy(st, g_syncing ? T(L"синхронизация...") : T(L"нет NTP (часы ПК)"));
     }
-    if (g_updAvail) swprintf(out, n, T(L"Lockstep - доступна версия %ls\nПКМ: меню, «Обновить»"), g_updAvailVer);
+    if (g_updAvail) swprintf(out, n, T(L"Lockstep - доступна версия %ls\nПКМ: меню, «Обновить»"), updVerShow(g_updAvailVer, g_updBuild));
     else swprintf(out, n, T(L"Lockstep - %ls\nПКМ: меню, двойной клик: скрыть/показать"), st);
 }
 

@@ -260,6 +260,7 @@ a.c{color:inherit;display:block;transition:border-color .15s}a.c:hover{text-deco
 .c.hl{border-color:#1f4a33}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}.dot.on{background:var(--go);animation:pulse 2s infinite}
 .dot.off{background:#4a5468}.dot.rm{background:var(--bad)}.dot.raid{background:var(--warn)}
+.spin{display:inline-block;width:14px;height:14px;margin-left:8px;vertical-align:middle;border:2px solid rgba(255,255,255,.18);border-top-color:#8fb4ff;border-radius:50%;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(61,220,132,.55)}70%{box-shadow:0 0 0 7px rgba(61,220,132,0)}100%{box-shadow:0 0 0 0 rgba(61,220,132,0)}}
 .p h3{margin:0 0 12px;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.p h3 .s{font-weight:400}.p h3 .rt{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
 .r{display:grid;grid-template-columns:minmax(64px,38%) 1fr 44px;align-items:center;gap:10px;margin:7px 0;font-size:12px}
@@ -485,10 +486,17 @@ async function bulkBan(full){const p=picked().map(i=>i.value);if(!p.length){toas
   fields:[{id:"reason",label:"Причина (её увидит пользователь)",placeholder:"например, читы"},{id:"days",type:"select",label:"Срок",value:"0",options:BAN_DAYS}]});
  if(!f)return;const reason=f.reason,days=+f.days;
  try{const j=await post("/stats/ban",{a:"ban",us:p,full:full?1:0,reason:reason.trim(),days});toast("Заблокировано: "+j.n);setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
-async function bnSet(acc,k,v,uid){if(!v&&!await uiConfirm("Баннер закроется у пользователя и снимется с профиля, если стоит.",{title:"Забрать баннер?",ok:"Забрать",danger:1}))return;
- try{await post("/stats/banner",{acc,k,v});toast(v?"Баннер выдан":"Баннер забран");sessionStorage.setItem("reopen",uid);setTimeout(()=>location.reload(),400)}catch(e){toast("Ошибка: "+e.message)}}
-async function bdSet(acc,k,v,uid){if(!v&&!await uiConfirm("Значок пропадёт у пользователя в профиле и у ника.",{title:"Забрать значок?",ok:"Забрать",danger:1}))return;
- try{await post("/stats/badge",{acc,k,v});toast(v?"Значок выдан":"Значок забран");sessionStorage.setItem("reopen",uid);setTimeout(()=>location.reload(),400)}catch(e){toast("Ошибка: "+e.message)}}
+// выдача/забор значка и баннера без перезагрузки страницы: кружок у кнопки, затем кнопка и строка меняются на месте
+async function admToggle(btn,url,body,okOn,okOff,st){if(btn.dataset.busy)return;const v=+btn.dataset.v;btn.dataset.busy=1;btn.disabled=true;
+ const sp=document.createElement("span");sp.className="spin";btn.after(sp);
+ try{const j=await post(url,Object.assign(body,{v}));if(j&&j.err)throw new Error(j.err);
+  btn.dataset.v=v?0:1;btn.textContent=v?"Забрать":"Выдать";btn.classList.toggle("g",!!v);btn.classList.toggle("a",!v);
+  const s=btn.parentElement.querySelector(".s");if(s)s.textContent=st(v);toast(v?okOn:okOff)}catch(e){toast("Ошибка: "+e.message)}
+ finally{sp.remove();btn.disabled=false;delete btn.dataset.busy}}
+async function bnSet(btn,acc,k){if(!+btn.dataset.v&&!await uiConfirm("Баннер закроется у пользователя и снимется с профиля, если стоит.",{title:"Забрать баннер?",ok:"Забрать",danger:1}))return;
+ admToggle(btn,"/stats/banner",{acc,k},"Баннер выдан","Баннер забран",v=>btn.dataset.how+" · "+(v?"выдан только что":(+btn.dataset.own?"открыт":"закрыт")))}
+async function bdSet(btn,acc,k){if(!+btn.dataset.v&&!await uiConfirm("Значок пропадёт у пользователя в профиле и у ника.",{title:"Забрать значок?",ok:"Забрать",danger:1}))return;
+ admToggle(btn,"/stats/badge",{acc,k},"Значок выдан","Значок забран",v=>v?"выдан только что":"нет")}
 async function bulkBadge(){const p=picked().map(i=>i.value);if(!p.length){toast("Отметь пользователей галочками");return}
  const f=await uiModal({title:"Значок: "+p.length+" чел.",text:"У кого нет аккаунта, будут пропущены.",ok:"Готово",fields:[{id:"k",type:"select",label:"Значок",value:"beta",options:BADGE_OPT},{id:"v",type:"select",label:"Действие",value:"1",options:[["1","Выдать"],["0","Забрать"]]}]});
  if(!f)return;try{const j=await post("/stats/badge",{us:p,k:f.k,v:+f.v});toast((+f.v?"Выдано: ":"Забрано: ")+j.n);setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
@@ -1310,7 +1318,7 @@ ${iph.length > 1 ? `<div class="lbl">История IP</div><div style="overflow
   if (a) {
     const have = new Map(((await db.prepare(`SELECT badge, at, by FROM acc_badges WHERE acc = ?1`).bind(a.id).all()).results || []).map(x => [x.badge, x]));
     bdHtml = `<div class="p"><h3>Значки <span class="s">${have.size}</span></h3>${Object.entries(BADGES).map(([bk, x]) => { const h = have.get(bk);
-      return `<div class="ft"><span><b>${esc(x.t)}</b> <span class="s">${h ? "выдан " + fmtD(h.at) + (h.by ? " · " + esc(h.by) : "") : "нет"}</span></span>${BDG ? `<button class="btn ${h ? "g" : "a"}" onclick="bdSet('${a.id}','${bk}',${h ? 0 : 1},'${u.uid}')">${h ? "Забрать" : "Выдать"}</button>` : ""}</div>`; }).join("")}</div>`;
+      return `<div class="ft"><span><b>${esc(x.t)}</b> <span class="s">${h ? "выдан " + fmtD(h.at) + (h.by ? " · " + esc(h.by) : "") : "нет"}</span></span>${BDG ? `<button class="btn ${h ? "g" : "a"}" data-v="${h ? 0 : 1}" onclick="bdSet(this,'${a.id}','${bk}')">${h ? "Забрать" : "Выдать"}</button>` : ""}</div>`; }).join("")}</div>`;
     // баннеры профиля: бесплатные и бета открываются сами, остальные - вручную (и позже за достижения)
     const own = await bnOwned(db, a.id);
     const manual = new Map(((await db.prepare(`SELECT bn, at, by FROM acc_banners WHERE acc = ?1`).bind(a.id).all()).results || []).map(x => [x.bn, x]));
@@ -1318,7 +1326,7 @@ ${iph.length > 1 ? `<div class="lbl">История IP</div><div style="overflow
     bdHtml += `<div class="p"><h3>Баннеры <span class="s">открыто ${own.size} из ${Object.keys(BANNERS).length}${sel ? " · стоит «" + esc(BANNERS[sel].t) + "»" : ""}</span></h3>${Object.entries(BANNERS).map(([k, x]) => { const m = manual.get(k);
       const how = x.how === "free" ? "бесплатный" : x.how === "beta" ? "за значок «Бета-тестер»" : "за достижение";
       const st = m ? "выдан " + fmtD(m.at) + (m.by ? " · " + esc(m.by) : "") : own.has(k) ? "открыт" : "закрыт";
-      const btn = BDG && x.how !== "free" && !(x.how === "beta" && own.has(k) && !m) ? `<button class="btn ${m ? "g" : "a"}" onclick="bnSet('${a.id}','${k}',${m ? 0 : 1},'${u.uid}')">${m ? "Забрать" : "Выдать"}</button>` : "";
+      const btn = BDG && x.how !== "free" && !(x.how === "beta" && own.has(k) && !m) ? `<button class="btn ${m ? "g" : "a"}" data-v="${m ? 0 : 1}" data-how="${how}" data-own="${own.has(k) && !m ? 1 : 0}" onclick="bnSet(this,'${a.id}','${k}')">${m ? "Забрать" : "Выдать"}</button>` : "";
       return `<div class="ft"><span><b>${esc(x.t)}</b> <span class="s">${how} · ${st}</span></span>${btn}</div>`; }).join("")}</div>`;
   }
   const html = `${head}${vm}<div class="dcols"><div>${kv}${bdHtml}${actv}${banHtml}${HW ? pc : ""}${PII ? net : ""}</div><div>${mHtml}${lgHtml}${fHtml}${FB ? fbHtml : ""}${hist}</div></div>`;
@@ -3867,7 +3875,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 badge-wprism";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 adm-inplace";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

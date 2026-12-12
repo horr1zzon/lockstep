@@ -423,6 +423,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         // правка профиля: кисточка и места значков, затем окна выбора
         g_pfEdit = true; g_bdLoaded = true; g_bdL[1] = {L"dev", L"beta", L"bee"}; g_bdSelS[1] = L"dev";
         InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(800); shotWnd(g_pfWnd, L"look_profile_edit");
+        g_frHotAct = PFA_BANNER; g_frHotArg = L""; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_edit_hot"); g_frHotAct = 0;
         pkShow(1); shotPump(600); if (g_pkWnd) shotWnd(g_pkWnd, L"look_pick_badge");
         if (g_pkWnd) DestroyWindow(g_pkWnd);
         {
