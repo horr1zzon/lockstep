@@ -1706,7 +1706,7 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
     drawTextIn(g, r->nick.c_str(), &fh, P.text, RectF(c.X + FS(80), c.Y + FS(16), w - FS(92), FS(22)));
     {  // значки после ника
         REAL bx = c.X + FS(80) + min(w - FS(120), frMeasure(r->nick, &fh)) + FS(6);
-        for (auto& k : bdList(r->bd)) { RectF br(bx, c.Y + FS(15), FS(22), FS(22)); bdShadow(g, br); bdDraw(g, k, br); bx += FS(28); }  // на баннере - с тенью
+        for (auto& k : bdList(r->bd)) { RectF br(bx, c.Y + FS(15), FS(22), FS(22)); bdShadow(g, br, true); bdDraw(g, k, br); bx += FS(28); }  // на баннере - с тенью
     }
     fillCircle(g, sc, c.X + FS(84), c.Y + FS(46), FS(3.3f));
     drawTextIn(g, frStText(*r).c_str(), &fs, sc, RectF(c.X + FS(92), c.Y + FS(38), w - FS(104), FS(16)));

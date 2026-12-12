@@ -742,7 +742,7 @@ static void pfLayout(Graphics* g) {
                         }
                     }
                 } else frHit(r, FA_BADGE, x.k);
-                if (g && !x.k.empty()) { if (!edit) bdShadow(*g, r); bdDraw(*g, x.k, r); }  // мягкая тень - значок виден на любом баннере
+                if (g && !x.k.empty()) { if (!edit) bdShadow(*g, r, !hdrBn.empty()); bdDraw(*g, x.k, r); }  // мягкая тень - значок виден на любом баннере
                 bx += bdS + bdG;
             }
         }
