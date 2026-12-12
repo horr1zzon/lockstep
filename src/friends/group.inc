@@ -669,9 +669,12 @@ static RectF g_gInvRect;
 static HWND g_gInvEd = nullptr;          // поиск по нику
 static std::map<std::wstring, ULONGLONG> g_gInvSent, g_gInvUnsent;  // свои действия до ответа сервера
 static const ULONGLONG G_FLIP_MS = 560;
+static std::map<std::wstring, ULONGLONG> g_gInvPop;  // когда нажали «+» (анимация: кнопка пружинит, круг расходится, галочка прорисовывается)
+static ULONGLONG g_gPopUntil = 0;
+static const ULONGLONG G_POP_MS = 520;
 static double gInvPhase() {  // 0 - участники, 1 - список друзей; плавный переворот
     double t = g_gInvT ? (double)(GetTickCount64() - g_gInvT) / G_FLIP_MS : 1.0;
-    if (t < 1.0) g_btnAnimAt = GetTickCount64();  // пока крутится - окно перерисовывается
+    if (t < 1.0 && g_gw) SetTimer(g_gw, 3, 15, nullptr);  // пока крутится - перерисовывается только окно группы, своим таймером (раньше - все окна программы, отсюда рывки)
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     double e = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2;
     return g_gInvOpen ? e : 1 - e;
@@ -762,11 +765,32 @@ static void gInvPanelPaint(Graphics& g, const Pal& P, const RectF& side, const G
                     gGlyph(g, L"✕", pb, tc, FS(12));
                     tip = T(L"отменить приглашение");
                 } else {
-                    fillRound(g, Color(26, 61, 220, 132), pb, FS(8));
-                    strokeRound(g, Color(100, 61, 220, 132), 1.0f, pb, FS(8));
+                    REAL pt = 1;  // 0..1 - анимация после нажатия «+»
+                    auto pi = g_gInvPop.find(f->id);
+                    if (pi != g_gInvPop.end()) { ULONGLONG el = GetTickCount64() - pi->second; pt = el >= G_POP_MS ? 1 : (REAL)el / G_POP_MS; }
+                    RectF bb = pb;
+                    if (pt < 1) {
+                        // круг расходится и гаснет
+                        REAL rr = pb.Width * (0.5f + 0.9f * pt);
+                        Pen ring(Color((BYTE)(170 * (1 - pt)), 61, 220, 132), FS(2) * (1 - pt) + 0.5f);
+                        g.DrawEllipse(&ring, pb.X + pb.Width / 2 - rr, pb.Y + pb.Height / 2 - rr, rr * 2, rr * 2);
+                        // кнопка пружинит: сжалась при нажатии, чуть больше, затем на место
+                        REAL k;
+                        if (pt < 0.25f) k = 1 - 0.18f * (pt / 0.25f); else { REAL q = (pt - 0.25f) / 0.75f; k = 0.82f + 0.18f * q + 0.14f * sinf(q * 3.14159f); }
+                        bb = RectF(pb.X + pb.Width * (1 - k) / 2, pb.Y + pb.Height * (1 - k) / 2, pb.Width * k, pb.Height * k);
+                    }
+                    fillRound(g, Color((BYTE)(26 + 60 * (1 - pt)), 61, 220, 132), bb, FS(8));
+                    strokeRound(g, Color(100, 61, 220, 132), 1.0f, bb, FS(8));
                     Pen ck(Color(255, 61, 220, 132), FS(2)); ck.SetStartCap(LineCapRound); ck.SetEndCap(LineCapRound); ck.SetLineJoin(LineJoinRound);
-                    PointF pts[3] = {PointF(pb.X + FS(8), pb.Y + FS(14.5f)), PointF(pb.X + FS(12), pb.Y + FS(18.5f)), PointF(pb.X + FS(20), pb.Y + FS(10))};
-                    g.DrawLines(&ck, pts, 3);
+                    REAL sx = bb.Width / pb.Width;
+                    PointF p0(bb.X + FS(8) * sx, bb.Y + FS(14.5f) * sx), p1(bb.X + FS(12) * sx, bb.Y + FS(18.5f) * sx), p2(bb.X + FS(20) * sx, bb.Y + FS(10) * sx);
+                    REAL cpt = pt < 0.3f ? 0 : min(1.0f, (pt - 0.3f) / 0.5f);  // галочка прорисовывается после нажатия
+                    if (cpt >= 1) { PointF pts[3] = {p0, p1, p2}; g.DrawLines(&ck, pts, 3); }
+                    else if (cpt > 0) {
+                        REAL l1 = 0.35f;  // доля первого отрезка
+                        if (cpt <= l1) { REAL q = cpt / l1; g.DrawLine(&ck, p0, PointF(p0.X + (p1.X - p0.X) * q, p0.Y + (p1.Y - p0.Y) * q)); }
+                        else { REAL q = (cpt - l1) / (1 - l1); g.DrawLine(&ck, p0, p1); g.DrawLine(&ck, p1, PointF(p1.X + (p2.X - p1.X) * q, p1.Y + (p2.Y - p1.Y) * q)); }
+                    }
                     if (rowHot) tip = sc.k == 1 ? T(L"ждёт в чате") : T(L"отправлено");
                 }
             } else {
@@ -1248,6 +1272,8 @@ static void gAct(const GHit& h) {
     case GA_INVCLOSE: gInvToggle(false); return;
     case GA_INVADD:
         g_gInvSent[h.arg] = GetTickCount64(); g_gInvUnsent.erase(h.arg);
+        g_gInvPop[h.arg] = GetTickCount64(); g_gPopUntil = GetTickCount64() + G_POP_MS + 40;
+        if (g_gw) SetTimer(g_gw, 3, 15, nullptr);
         grpCall("{\"a\":\"invite\",\"to\":\"" + u8(h.arg) + "\"}", T(L"Приглашение отправлено"));
         break;
     case GA_INVUN:
@@ -1297,6 +1323,11 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_APP + 71: gCdEditEnd(wp != 0); return 0;
     case WM_TIMER: if (wp == 2) { cdFlush(); return 0; }
+    if (wp == 3) {  // переворот «Участники» <-> «Пригласить друга»
+        if ((!g_gInvT || GetTickCount64() - g_gInvT >= G_FLIP_MS + 20) && GetTickCount64() > g_gPopUntil) KillTimer(w, 3);
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
     {  // группа распалась или меня исключили: показать уведомление и закрыть окно через 3 с
         static ULONGLONG gone = 0;
         bool in; accLock(); in = g_grp.in; accUnlock();

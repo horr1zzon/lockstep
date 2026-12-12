@@ -35,6 +35,11 @@ static bool ntInvAlive(const NToast* t) {  // приглашение ещё де
     return alive;
 }
 static void ntClose(NToast* t) { if (t->w && !t->closeT) t->closeT = GetTickCount64(); }
+// кнопки приглашения в группу: 0 - «Принять», 1 - «Отклонить» (в пикселях окна карточки)
+static RectF ntInvBtn(const NToast* t, int i) {
+    REAL k = g_ntK, W = NT_W * k, H = t->h * k, bw = (W - 70 * k - 16 * k - 8 * k) / 2, by = H - 14 * k - 30 * k;
+    return RectF(70 * k + i * (bw + 8 * k), by, bw, 30 * k);
+}
 static void ntPaint(NToast* t, Graphics& g) {
     REAL k = g_ntK, W = NT_W * k, H = t->h * k;
     g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -89,6 +94,14 @@ static void ntPaint(NToast* t, Graphics& g) {
         Pen xp(Color(t->hot == 1 ? 255 : 150, 200, 208, 222), 1.4f * k);
         REAL c = x.X + x.Width / 2, m = x.Y + x.Height / 2, d = 4.5f * k;
         g.DrawLine(&xp, c - d, m - d, c + d, m + d); g.DrawLine(&xp, c - d, m + d, c + d, m - d);
+    }
+    if (t->kind == NT_INVITE) {  // [Принять] [Отклонить]
+        Font fb(g_ffSemi, 12.5f * k, g_semiStyle, UnitPixel);
+        for (int i = 0; i < 2; ++i) {
+            RectF b = ntInvBtn(t, i);
+            Color tc = goldBtnClassic(g, b, 7 * k, i == 0 ? 1 : 2, t->hot == 2 + i ? 1.0f : 0.0f);
+            drawTextIn(g, i == 0 ? T(L"Принять") : T(L"Отклонить"), &fb, tc, b, 1);
+        }
     }
     if (t->kind == NT_INVITE) {  // полоса: сколько осталось до конца приглашения (5 мин)
         double left = t->inv.exp - (double)GetTickCount64();
@@ -154,13 +167,26 @@ static LRESULT CALLBACK ntProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (!t) return 0;
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp), k = g_ntK;
         int h = (x >= NT_W * k - 30 * k && y <= 30 * k) ? 1 : 0;
+        if (t->kind == NT_INVITE) for (int i = 0; i < 2; ++i) if (ntInvBtn(t, i).Contains(x, y)) h = 2 + i;
         if (h != t->hot) { t->hot = h; InvalidateRect(w, nullptr, FALSE); }
         TRACKMOUSEEVENT tm = {sizeof(tm), TME_LEAVE, w, 0}; TrackMouseEvent(&tm);
         return 0;
     }
     case WM_SETCURSOR: SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE;
     case WM_MOUSELEAVE: if (t) { t->hot = -1; InvalidateRect(w, nullptr, FALSE); } return 0;
-    case WM_LBUTTONUP: if (t) { if (t->hot == 1) ntClose(t); else ntOpen(t); } return 0;
+    case WM_LBUTTONUP:
+        if (!t) return 0;
+        if (t->hot == 1) ntClose(t);
+        else if (t->kind == NT_INVITE && (t->hot == 2 || t->hot == 3)) {  // ответ прямо с карточки
+            GInv v = t->inv;
+            bool ok = t->hot == 2, alive = ntInvAlive(t), in;
+            ntClose(t);
+            accLock(); in = g_grp.in; accUnlock();
+            if (!alive) showFriends();
+            else if (ok && in) grpShowInvite(v);  // уже в группе: окно приглашения спросит про выход из текущей
+            else { if (ok) g_gOpenOnJoin = true; grpCall("{\"a\":\"answer\",\"gid\":\"" + u8(v.gid) + "\",\"ok\":" + (ok ? "1" : "0") + "}"); }
+        } else ntOpen(t);
+        return 0;
     case WM_RBUTTONUP: if (t) ntClose(t); return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
@@ -263,8 +289,7 @@ static void ntInvite(const GInv& v) {
     n.title = T(L"Приглашение в группу");
     wchar_t b[200]; swprintf(b, 200, T(L"%ls приглашает тебя в группу «%ls»."), v.from.c_str(), v.name.c_str());
     n.text = b;
-    n.hint = T(L"Нажми, чтобы ответить.");
-    n.h = 104;
+    n.h = 128;  // кнопки «Принять» и «Отклонить» внизу карточки
     n.life = (ULONGLONG)max(5000.0, min(60000.0, v.exp - (double)GetTickCount64()));
     ntPush(n);
 }
