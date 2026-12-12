@@ -417,7 +417,9 @@ static void frMiniFetch(const std::wstring& id) {
         ProfData d = frParseProfile(code, out);
         accLock();
         g_miniCache[id] = {GetTickCount64(), d};
+        if (!d.bnUrl.empty()) g_avExtra.push_back(d.bnUrl);
         accUnlock();
+        if (!d.bnUrl.empty()) avFetchMissing();  // баннер в мини-профиле - сразу
         accNotify();
     });
 }
@@ -1662,7 +1664,7 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
     accUnlock();
     Font fh(g_ffSemi, FS(15), g_semiStyle, UnitPixel), fs(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel),
         fv(g_ffSemi, FS(15), g_semiStyle, UnitPixel);
-    REAL w = FS(260), h = FS(150);
+    REAL w = FS(300), h = FS(156);
     REAL x = g_miniR.GetRight() + FS(10), y = g_miniR.Y - FS(8);
     if (x + w > W0 - FS(8)) x = W0 - FS(8) - w;
     if (y + h > FS(FR_H) - FS(10)) y = FS(FR_H) - FS(10) - h;
@@ -1670,6 +1672,20 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
     fillRound(g, Color(110, 0, 0, 0), RectF(c.X, c.Y + FS(4), c.Width, c.Height), FS(14));
     fillRound(g, P.card, c, FS(14));
     glassCard(g, P, c, FS(14), 250);
+    if (Bitmap* bb = d.bnUrl.empty() ? nullptr : avGet(d.bnUrl)) {  // баннер друга: верх карточки, к низу уходит в фон
+        RectF br(c.X, c.Y, c.Width, FS(82));
+        GraphicsPath cp; roundPath(cp, c.X, c.Y, c.Width, c.Height, FS(14));
+        g.SetClip(&cp);
+        REAL iw = (REAL)bb->GetWidth(), ih = (REAL)bb->GetHeight(), k = max(br.Width / iw, br.Height / ih);
+        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        g.DrawImage(bb, RectF(br.GetRight() - iw * k, br.Y + (br.Height - ih * k) / 2, iw * k, ih * k));
+        LinearGradientBrush lg(PointF(br.X - 1, 0), PointF(br.GetRight() + 1, 0), Color(190, 12, 13, 16), Color(30, 12, 13, 16));
+        g.FillRectangle(&lg, br);
+        Color cb = P.card;
+        LinearGradientBrush bg(PointF(0, br.Y + br.Height * 0.4f), PointF(0, br.GetBottom() + 1), Color(0, cb.GetR(), cb.GetG(), cb.GetB()), Color(255, cb.GetR(), cb.GetG(), cb.GetB()));
+        g.FillRectangle(&bg, RectF(br.X, br.Y + br.Height * 0.4f, br.Width, br.Height * 0.6f + 1));
+        g.ResetClip();
+    }
     Color sc = r->st ? frRowColor(P, *r) : withA(P.muted, 190);
     frAvatar(g, P, r->av, r->nick, RectF(c.X + FS(14), c.Y + FS(14), FS(54), FS(54)), r->st ? &sc : nullptr, !r->st);
     drawTextIn(g, r->nick.c_str(), &fh, P.text, RectF(c.X + FS(80), c.Y + FS(16), w - FS(92), FS(22)));

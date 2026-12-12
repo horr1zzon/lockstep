@@ -524,7 +524,7 @@ static std::vector<FrHit> g_pfHits;
 static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 static int g_pfScroll = 0, g_pfContentH = 0;
-enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER };
+enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT };
 
 static std::wstring countryName(const std::wstring& cc) {
     if (cc.size() != 2) return L"";
@@ -674,10 +674,7 @@ static void pfLayout(Graphics* g) {
         }
         // кнопки внизу шапки
         RectF br(hc.X + FS(24), hc.GetBottom() - FS(24) - FS(38), hc.Width - FS(48), FS(38));
-        if (me) {
-            frBtn(g, P, RectF(br.X, br.Y, FS(210), br.Height), L"Редактировать профиль", PFA_ABOUT, L"", 3, &fbtn);
-            frBtn(g, P, RectF(br.X + FS(220), br.Y, FS(120), br.Height), L"Баннер", PFA_BANNER, L"", 3, &fbtn);
-        }
+        if (me) frBtn(g, P, RectF(br.X, br.Y, FS(210), br.Height), L"Редактировать профиль", PFA_EDIT, L"", 3, &fbtn);
         else if (stranger) {
             RectF b1(br.X, br.Y, FS(200), br.Height);
             if (d.rel == 0) frBtn(g, P, b1, L"Отправить запрос", FA_PADD, g_frProfId, 3, &fbtn);
@@ -1010,6 +1007,46 @@ static void pfBannerMenu() {
     if (r < 0 || r >= (int)keys.size() || keys[r] == L"-" || keys[r] == sel) return;
     pfBannerSet(keys[r]);
 }
+// ---- значок у ника: один, выбирает сам (сервер /a/badge)
+static std::vector<std::wstring> g_bdOwn;
+static std::wstring g_bdSel;
+static void pfBadgeAsk() {
+    accPush([]() {
+        std::string out;
+        int code = apiCall(L"POST", L"/a/badge", "{\"a\":\"list\"}", &out);
+        JV j;
+        if (code != 200 || !jParseUtf8(out, j)) { accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : L"Не удалось загрузить значки", true); return; }
+        accLock();
+        g_bdOwn.clear();
+        for (auto& x : j[L"list"].a) if (bdKnown(x.str())) g_bdOwn.push_back(x.str());
+        g_bdSel = j[L"sel"].str();
+        accUnlock();
+        if (g_pfWnd) PostMessageW(g_pfWnd, WM_PF_BNMENU, 1, 0);
+    });
+}
+static void pfBadgeMenu() {
+    std::vector<std::wstring> own; std::wstring sel;
+    accLock(); own = g_bdOwn; sel = g_bdSel; accUnlock();
+    std::vector<PopItem> it;
+    std::vector<std::wstring> keys;
+    { PopItem p; p.text = std::wstring(sel == L"-" ? L"\u2713  " : L"     ") + T(L"Без значка"); it.push_back(p); keys.push_back(L"-"); }
+    { PopItem p; p.sep = true; it.push_back(p); keys.push_back(L""); }
+    if (own.empty()) { PopItem p; p.text = std::wstring(L"     ") + T(L"Значков пока нет"); p.disabled = true; it.push_back(p); keys.push_back(L""); }
+    for (auto& k : own) { PopItem p; p.text = std::wstring(k == sel ? L"\u2713  " : L"     ") + bdTitle(k); it.push_back(p); keys.push_back(k); }
+    int r = appMenu(g_pfWnd, it);
+    if (r < 0 || r >= (int)keys.size() || keys[r].empty() || keys[r] == sel) return;
+    std::wstring k = keys[r];
+    accPush([k]() {
+        std::string out;
+        int code = apiCall(L"POST", L"/a/badge", "{\"a\":\"set\",\"k\":\"" + u8(k) + "\"}", &out);
+        JV j;
+        if (code == 200 && jParseUtf8(out, j) && j[L"ok"].t) {
+            accLock(); g_accBd = k == L"-" ? L"" : k; accUnlock();  // у своего ника - сразу; друзья увидят со своим следующим сигналом
+        } else accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : L"Не удалось сохранить", true);
+        accNotify();
+        if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
+    });
+}
 static LRESULT CALLBACK pfAboutProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { pfAboutEnd(); return 0; }
     if (msg == WM_KEYDOWN && wp == VK_RETURN && (GetKeyState(VK_CONTROL) & 0x8000)) { pfAboutSave(); return 0; }
@@ -1070,6 +1107,15 @@ static void pfClick(int act, const std::wstring& arg) {
     case FA_NICK: showProfileDialog(g_pfWnd); break;
     case PFA_ABOUT: pfAboutStart(); return;
     case PFA_BANNER: pfBannerAsk(); return;
+    case PFA_EDIT: {  // что поменять: «О себе», баннер, значок у ника
+        std::vector<PopItem> it(3);
+        it[0].text = T(L"О себе"); it[1].text = T(L"Баннер"); it[2].text = T(L"Значок у ника");
+        int r = appMenu(g_pfWnd, it);
+        if (r == 0) pfAboutStart();
+        else if (r == 1) pfBannerAsk();
+        else if (r == 2) pfBadgeAsk();
+        return;
+    }
     case PFA_ABOUT_SAVE: pfAboutSave(); return;
     case PFA_ABOUT_CANCEL: pfAboutEnd(); return;
     case FA_COPYNICK: frCopyText(arg); break;
@@ -1085,7 +1131,7 @@ static void pfClick(int act, const std::wstring& arg) {
 
 static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-    case WM_PF_BNMENU: pfBannerMenu(); return 0;
+    case WM_PF_BNMENU: if (wp == 1) pfBadgeMenu(); else pfBannerMenu(); return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(w, &ps);

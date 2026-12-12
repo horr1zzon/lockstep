@@ -1051,3 +1051,8 @@
 {L"Этот баннер ещё не открыт", L"Dieses Banner ist noch nicht freigeschaltet"},
 {L"Нет такого баннера", L"Dieses Banner gibt es nicht"},
 {L"Не удалось загрузить баннеры", L"Banner konnten nicht geladen werden"},
+{L"О себе", L"Über mich"},
+{L"Значок у ника", L"Abzeichen neben dem Namen"},
+{L"Без значка", L"Kein Abzeichen"},
+{L"Не удалось загрузить значки", L"Abzeichen konnten nicht geladen werden"},
+{L"Этого значка у вас нет", L"Du hast dieses Abzeichen nicht"},

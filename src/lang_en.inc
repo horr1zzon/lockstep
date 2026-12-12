@@ -1051,3 +1051,8 @@
 {L"Этот баннер ещё не открыт", L"This banner is not unlocked yet"},
 {L"Нет такого баннера", L"No such banner"},
 {L"Не удалось загрузить баннеры", L"Could not load banners"},
+{L"О себе", L"About me"},
+{L"Значок у ника", L"Badge next to nickname"},
+{L"Без значка", L"No badge"},
+{L"Не удалось загрузить значки", L"Could not load badges"},
+{L"Этого значка у вас нет", L"You don't have this badge"},
