@@ -219,7 +219,8 @@ static void frToggle(Graphics* g, const Pal& P, REAL x, REAL cy, bool on, int ac
 static const Color FR_GOLD(255, 255, 196, 46);
 static Color frStColor(const Pal& P, int st, int same) {
     if (same) return P.dark ? FR_GOLD : Color(255, 214, 150, 0);
-    return st == 2 ? P.go : st == 1 ? P.accent : withA(P.muted, 140);
+    // «в сети» - всегда синий: цвет статуса - смысл, а не тема (в палитре окон 12.12 акцент серый, и «в сети» стал серым)
+    return st == 2 ? P.go : st == 1 ? (P.dark ? PAL_DARK.accent : PAL_LIGHT.accent) : withA(P.muted, 140);
 }
 // цвет точки/статуса с учетом бездействия (приглушенный)
 static Color frRowColor(const Pal& P, const FrRow& r) {
