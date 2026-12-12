@@ -1,3 +1,4 @@
+static bool appConfirm(HWND owner, const std::wstring& title, const std::wstring& text, const std::wstring& ok, bool danger, const std::wstring& cancel, int hExtra);
 static void frRepaint();  // окно друзей (window.inc)
 static void panelRedraw();  // оверлей друзей (overlay.inc)
 static int themeMenu(HWND owner, int cur);  // список тем (window.inc)
@@ -979,7 +980,11 @@ static void settingsClick(HWND w, int id, POINT pt) {
         g_look[g_selEl].italic = !g_look[g_selEl].italic;
         lookChanged(true);
         break;
-    case W_ELRESET:
+    case W_ELRESET: {
+        wchar_t t[300];
+        swprintf(t, 300, T(L"Цвет, шрифт, размер и надпись элемента «%ls» вернутся к стандартным."), T(ELEM[g_selEl].name));
+        if (!appConfirm(w, T(L"Сбросить элемент?"), t, T(L"Да, сбросить"), true, T(L"Отмена"), 0)) break;
+    }
         lookReset(g_selEl);
         syncHsvFrom(lookColor(g_selEl).GetValue());
         refreshControls();
@@ -1105,6 +1110,8 @@ static void settingsClick(HWND w, int id, POINT pt) {
             for (int k = 0; k < 4; ++k) g_pend.nvol[k] = 100;
             previewVisual();
         } else if (g_page == PG_LOOK) {
+            if (!appConfirm(w, T(L"Сбросить внешний вид?"), T(L"Все цвета, шрифты и надписи оверлеев и списка друзей вернутся к стандартным, тема станет «Основная», новогоднее оформление включится. Изменения вступят в силу после «Применить»."),
+                            T(L"Да, сбросить"), true, T(L"Отмена"), 40)) break;
             for (int e = 0; e < E_COUNT; ++e) lookReset(e);
             g_pend.theme = 0;
             g_pend.winter = 1;

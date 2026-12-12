@@ -581,6 +581,8 @@ static void frLayout(Graphics* g) {
                 Color c(g_look[E_FL_BG].color);
                 P2.bg = Color(255, c.GetR(), c.GetG(), c.GetB());
                 drawAppBg(*g, crc.right, crc.bottom, P2);
+                // в тёмной теме фон - сияние темы: свой цвет ложится поверх (прозрачность цвета - насколько видно сияние)
+                if (P.dark) { SolidBrush tb(Color((BYTE)min(235, (int)c.GetA()), c.GetR(), c.GetG(), c.GetB())); g->FillRectangle(&tb, 0, 0, crc.right, crc.bottom); }
             } else drawAppBg(*g, crc.right, crc.bottom, P);
         }
         g_profDpi = g_frDpi;
@@ -681,8 +683,9 @@ static void frLayout(Graphics* g) {
                 if (sub.empty()) {  // свой статус: нажатие включает и выключает «Не беспокоить»
                     std::wstring stt = frStText(me);
                     if (frIsHot(FA_DND)) stt += std::wstring(L"  ·  ") + T(g_dnd ? L"выключить «Не беспокоить»" : L"включить «Не беспокоить»");
-                    fillCircle(*g, sc, tx + FS(4), FS(38) + FS(17) / 2, FS(3.6f));
-                    drawTextIn(*g, stt.c_str(), &fs, frIsHot(FA_DND) ? P.text : sc, RectF(tx + FS(13), FS(38), FS(300), FS(17)));
+                    Color hsc = lStatOwn ? Color(g_look[E_FL_STAT].color) : sc;  // свой цвет статуса из «Внешнего вида» - и у точки
+                    fillCircle(*g, hsc, tx + FS(4), FS(38) + FS(17) / 2, FS(3.6f));
+                    drawTextIn(*g, stt.c_str(), &fs, frIsHot(FA_DND) ? P.text : hsc, RectF(tx + FS(13), FS(38), FS(300), FS(17)));
                 } else drawTextIn(*g, sub.c_str(), &fs, P.bad, RectF(tx, FS(38), FS(330), FS(17)));
             }
         } else if (g) {
@@ -968,8 +971,9 @@ static void frLayout(Graphics* g) {
                 drawTextFit(*g, r.nick.c_str(), &fln, r.st ? lNick : withA(lNick, 150), RectF(nx, rr.Y + FS(6), nickW, FS(21)), 0);
                 if (r.idle) drawZzz(*g, ax + bw, rr.Y + FS(17), FS(14), withA(P.muted, 200));
                 Color tc = r.st ? sc : withA(P.muted, 190);
-                fillCircle(*g, tc, nx + FS(3.5f), rr.Y + FS(27) + FS(17) / 2, FS(3.3f));
-                drawTextIn(*g, frStText(r).c_str(), &fls, lStatOwn && r.st && !r.same ? Color(g_look[E_FL_STAT].color) : tc,
+                Color stc = lStatOwn && r.st && !r.same ? Color(g_look[E_FL_STAT].color) : tc;  // свой цвет статуса - и у точки
+                fillCircle(*g, stc, nx + FS(3.5f), rr.Y + FS(27) + FS(17) / 2, FS(3.3f));
+                drawTextIn(*g, frStText(r).c_str(), &fls, stc,
                            RectF(nx + FS(12), rr.Y + FS(27), W - FS(110), FS(17)));
                 DUnread du;
                 accLock(); { auto it = g_dmU.find(r.id); if (it != g_dmU.end()) du = it->second; } accUnlock();

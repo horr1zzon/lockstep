@@ -29,9 +29,49 @@ static void CALLBACK waTick(HWND w, UINT, UINT_PTR, DWORD) {
     SetLayeredWindowAttributes(w, 0, (BYTE)lround(255 * e), LWA_ALPHA);
     SetWindowPos(w, nullptr, it->second.base.x, it->second.base.y + (int)lround(it->second.dy * (1 - e)), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
+// ---- место окон (12.12): каждое окно открывается там, где его оставили (config.ini [windows], ключ - класс окна).
+// Окна, которые тянут за края (профиль), помнят и размер. Окно вне экранов (монитор отключили) - подвигается в видимую область.
+static bool waSizable(HWND w) { wchar_t k[96]; GetClassNameW(w, k, 96); return !wcscmp(k, L"ArcSyncUserProfile_horr1zzon"); }
+static void waPosSave(HWND w) {
+    if (!w || !IsWindow(w) || IsIconic(w)) return;
+    RECT r; GetWindowRect(w, &r);
+    auto it = g_waIn.find(w);
+    if (it != g_waIn.end()) OffsetRect(&r, it->second.base.x - r.left, it->second.base.y - r.top);
+    MONITORINFO mi = {sizeof(mi)};
+    if (GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi) && EqualRect(&r, &mi.rcWork)) return;  // развёрнуто во весь экран - не запоминаем
+    wchar_t k[96], v[64];
+    GetClassNameW(w, k, 96);
+    swprintf(v, 64, L"%ld,%ld,%ld,%ld", r.left, r.top, r.right - r.left, r.bottom - r.top);
+    WritePrivateProfileStringW(L"windows", k, v, g_cfgPath);
+}
+static void waPosLoad(HWND w) {
+    wchar_t k[96], v[64];
+    GetClassNameW(w, k, 96);
+    GetPrivateProfileStringW(L"windows", k, L"", v, 64, g_cfgPath);
+    int x, y, cw, ch;
+    if (!v[0] || swscanf(v, L"%d,%d,%d,%d", &x, &y, &cw, &ch) != 4) return;
+    RECT cur; GetWindowRect(w, &cur);
+    int ww = cur.right - cur.left, hh = cur.bottom - cur.top;
+    if (waSizable(w) && cw >= 200 && ch >= 150) { ww = cw; hh = ch; }
+    RECT r = {x, y, x + ww, y + hh};
+    MONITORINFO mi = {sizeof(mi)};
+    GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi);
+    RECT wa = mi.rcWork;
+    ww = min(ww, (int)(wa.right - wa.left)); hh = min(hh, (int)(wa.bottom - wa.top));
+    x = max((int)wa.left, min(x, (int)wa.right - ww));
+    y = max((int)wa.top, min(y, (int)wa.bottom - hh));
+    SetWindowPos(w, nullptr, x, y, ww, hh, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+static LRESULT CALLBACK waSub(HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+    if (m == WM_EXITSIZEMOVE) waPosSave(w);
+    if (m == WM_DESTROY) { waPosSave(w); RemoveWindowSubclass(w, waSub, id); }
+    return DefSubclassProc(w, m, wp, lp);
+}
 // вызывать сразу перед первым ShowWindow нового окна
 static void waIn(HWND w) {
     if (!w || IsWindowVisible(w) || g_waIn.count(w)) return;
+    waPosLoad(w);
+    SetWindowSubclass(w, waSub, 0x7A12, 0);
     LONG_PTR ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
     WaIn a;
     a.hadLayered = (ex & WS_EX_LAYERED) != 0;

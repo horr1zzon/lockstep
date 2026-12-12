@@ -729,7 +729,7 @@ static void pageLook(UI& u) {
         drawTextIn(g, t, sCap, P.muted, RectF(x0 + SF(16), y, SF(300), SF(16)));
     };
     // ТЕКСТ: надпись, шрифт с жирным/курсивом, размер
-    secCap(L"ТЕКСТ", SF(118));
+    secCap(isTextEl(e) ? L"ТЕКСТ" : L"ОПИСАНИЕ", SF(118));
     if (isTextEl(e)) {
         if (ELEM[e].defText) {
             uiLabel(u, L"Надпись", RectF(x0 + SF(16), SF(140), SF(68), SF(30)), true);
