@@ -438,6 +438,11 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         if (g_pfWnd) DestroyWindow(g_pfWnd);
     }
 }
+static void CALLBACK shotTrayTimer(HWND, UINT, UINT_PTR id, DWORD) {
+    KillTimer(nullptr, id);
+    if (g_tm) { SetLayeredWindowAttributes(g_tm, 0, 255, LWA_ALPHA); g_tmAlpha = 255; InvalidateRect(g_tm, nullptr, TRUE); UpdateWindow(g_tm); shotWnd(g_tm, L"tray_menu"); tmClose(); }
+}
+static void shotTray() { SetTimer(nullptr, 0, 700, shotTrayTimer); showMenu(); }
 static void shotTut() {  // все шаги обучения
     g_shotSfx = L"_ru"; g_lang = cfg.lang = 0; makeOverlayFonts(); layout();
     openSettings(); shotPump(600);
@@ -503,6 +508,7 @@ static void siteShots() {
     if (wcsstr(GetCommandLineW(), L"--upd-only")) { shotUpd(); return; }
     if (wcsstr(GetCommandLineW(), L"--nt-only")) { shotNt(); return; }
     if (wcsstr(GetCommandLineW(), L"--tut-only")) { shotTut(); return; }
+    if (wcsstr(GetCommandLineW(), L"--tray-only")) { shotTray(); return; }
     if (wcsstr(GetCommandLineW(), L"--set-only")) { shotSet(); return; }
     if (wcsstr(GetCommandLineW(), L"--fradd-only")) { shotFrAdd(); return; }
     if (wcsstr(GetCommandLineW(), L"--grp-fix")) { shotUi(); return; }

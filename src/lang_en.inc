@@ -1121,3 +1121,4 @@
 {L"Секунда, на которую все договариваются нажать запуск рейда. На ней оверлей подаст сигнал: звуком, если включен звуковой отсчет, иначе вспышкой.", L"The second everyone agrees to press raid start on. On it the overlay gives a signal: a sound if the sound countdown is on, otherwise a flash."},
 {L"Набор готовых звуков для отсчета.", L"A set of ready-made sounds for the countdown."},
 {L"Громкость каждого звука отдельно: нок друга, сообщение, приглашение, обновление и награда. 0% выключает звук, \"Послушать\" проигрывает его.", L"Volume of each sound separately: friend down, message, invite, update and award. 0% turns the sound off, \"Listen\" plays it."},
+{L"Быстрые переключатели", L"Quick toggles"},

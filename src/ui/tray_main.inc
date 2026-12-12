@@ -112,7 +112,7 @@ static void moveToPosition(int k) {
 // --- меню значка в трее в стиле приложения ---
 // Свое всплывающее окно вместо системного меню: шапка с версией и точностью времени, иконки, переключатели,
 // секунда старта и позиция на экране - прямо в меню, без подменю. Переключатели меню не закрывают.
-enum { MK_ITEM, MK_TOGGLE, MK_SEP, MK_TARGET, MK_POS };
+enum { MK_ITEM, MK_TOGGLE, MK_SEP, MK_TARGET, MK_POS, MK_TILE, MK_LABEL };  // MK_TILE - плитка быстрого переключателя (идут подряд, сеткой по 3)
 struct MRow { int kind, cmd, act; const wchar_t* text; wchar_t icon; bool danger; };
 struct MHit { RectF r; int cmd; int row; };
 static HWND g_tm;
@@ -120,13 +120,32 @@ static bool g_tmDone = false, g_tmAuto = false;
 static int g_tmHot = -1, g_tmAlpha = 0, g_tmCmd = 0, g_tmRows = 0, g_tmHits = 0;
 static MRow g_tmRow[24];
 static MHit g_tmHit[40];
-static const REAL TM_W = 340, TM_HEAD = 58, TM_ROW = 36, TM_SEP = 9, TM_PAD = 6;
+static const REAL TM_W = 350, TM_HEAD = 58, TM_ROW = 36, TM_SEP = 9, TM_PAD = 8, TM_TILE = 78, TM_TGAP = 6, TM_LBL = 26;
 
-static REAL tmRowH(const MRow& r) { return r.kind == MK_SEP ? TM_SEP : r.kind == MK_POS ? 44 : TM_ROW; }
+static REAL tmRowH(const MRow& r) { return r.kind == MK_SEP ? TM_SEP : r.kind == MK_POS ? 44 : r.kind == MK_LABEL ? TM_LBL : r.kind == MK_TARGET ? 40 : TM_ROW; }
+static int tmTileRun(int i) { int n = 0; while (i + n < g_tmRows && g_tmRow[i + n].kind == MK_TILE) ++n; return n; }
+static REAL tmTilesH(int n) { int rows = (n + 2) / 3; return rows * TM_TILE + (rows - 1) * TM_TGAP + 4; }
 static REAL tmHeight() {
     REAL h = TM_HEAD + TM_PAD;
-    for (int i = 0; i < g_tmRows; ++i) h += tmRowH(g_tmRow[i]);
+    for (int i = 0; i < g_tmRows; ++i) {
+        if (g_tmRow[i].kind == MK_TILE) { int n = tmTileRun(i); h += tmTilesH(n); i += n - 1; continue; }
+        h += tmRowH(g_tmRow[i]);
+    }
     return h + TM_PAD;
+}
+// плитка в стиле «Плитки»: графит с тонкой рамкой, включённая - залита синим
+static void tileDraw(Graphics& g, const RectF& r, bool on, bool hot, REAL rad) {
+    if (on) {
+        fillRound(g, Color(60, 59, 130, 246), RectF(r.X, r.Y + PS(3), r.Width, r.Height), rad);  // мягкое свечение снизу
+        LinearGradientBrush b(PointF(r.X, r.Y - 1), PointF(r.GetRight(), r.GetBottom() + 1), Color(255, 64, 136, 248), Color(255, 40, 92, 192));
+        GraphicsPath p; roundPath(p, r.X, r.Y, r.Width, r.Height, rad); g.FillPath(&b, &p);
+        strokeRound(g, Color(hot ? 255 : 220, 96, 156, 255), 1.0f, r, rad);
+        Pen hl(Color(60, 255, 255, 255), 1.0f); g.DrawLine(&hl, r.X + rad, r.Y + 1, r.GetRight() - rad, r.Y + 1);
+    } else {
+        LinearGradientBrush b(PointF(0, r.Y - 1), PointF(0, r.GetBottom() + 1), hot ? Color(255, 36, 39, 46) : Color(255, 29, 31, 37), hot ? Color(255, 28, 30, 36) : Color(255, 24, 25, 30));
+        GraphicsPath p; roundPath(p, r.X, r.Y, r.Width, r.Height, rad); g.FillPath(&b, &p);
+        strokeRound(g, hot ? Color(255, 56, 60, 68) : Color(255, 40, 43, 50), 1.0f, r, rad);
+    }
 }
 static bool tmOn(int cmd) {
     switch (cmd) {
@@ -148,8 +167,8 @@ static void tmDrawIcon(Graphics& g, wchar_t ic, REAL x, REAL cy, const Color& c)
 }
 static void tmToggle(Graphics& g, const Pal& P, REAL x, REAL cy, bool on, bool hot) {
     RectF tr(x, cy - PS(9), PS(32), PS(18));
-    fillRound(g, on ? Color(0xF6, 0x04, 0x6A, 0x23) : (hot ? Color(0xF6, 0x6A, 0x12, 0x0C) : Color(0xF6, 0x47, 0x07, 0x02)), tr, PS(9));
-    SolidBrush kb(Color(255, 255, 255, 255));
+    fillRound(g, on ? Color(255, 59, 130, 246) : (hot ? Color(255, 52, 55, 63) : Color(255, 42, 44, 51)), tr, PS(9));
+    SolidBrush kb(on ? Color(255, 255, 255, 255) : Color(255, 123, 128, 138));
     REAL kd = PS(12), kx = on ? tr.GetRight() - PS(3) - kd : tr.X + PS(3);
     g.FillEllipse(&kb, kx, cy - kd / 2, kd, kd);
 }
@@ -162,7 +181,10 @@ static void tmLayout(Graphics* g) {
     if (g) {
         RECT rc;
         GetClientRect(g_tm, &rc);
-        drawAppBg(*g, rc.right, rc.bottom, P);  // меню трея - тот же фон "Стекло"
+        {  // фон «Плитки»: графит сверху светлее
+            LinearGradientBrush bgb(PointF(0, -1), PointF(0, (REAL)rc.bottom + 1), Color(255, 22, 24, 29), Color(255, 16, 17, 20));
+            g->FillRectangle(&bgb, 0, 0, rc.right, rc.bottom);
+        }
         LinearGradientBrush fb(PointF(0, -1), PointF(0, (REAL)rc.bottom + 1), P.dark ? Color(60, 255, 255, 255) : Color(50, 0, 0, 0),
                                P.dark ? Color(14, 255, 255, 255) : Color(20, 0, 0, 0));
         Pen bp(&fb, 1.0f);
@@ -185,6 +207,50 @@ static void tmLayout(Graphics* g) {
     for (int i = 0; i < g_tmRows; ++i) {
         const MRow& r = g_tmRow[i];
         REAL h = PS(tmRowH(r)), cy = y + h / 2;
+        if (r.kind == MK_LABEL) {  // подпись раздела мелкими заглавными
+            if (g) {
+                Font fl(g_ffSemi, PS(10.5f), g_semiStyle, UnitPixel);
+                std::wstring up = T(r.text);
+                for (auto& ch : up) ch = towupper(ch);
+                drawTextIn(*g, up.c_str(), &fl, Color(255, 108, 113, 123), RectF(x0 + PS(8), y + PS(8), x1 - x0, PS(16)));
+            }
+            y += h;
+            continue;
+        }
+        if (r.kind == MK_TILE) {  // сетка плиток по 3
+            int n = tmTileRun(i);
+            REAL tw = (x1 - x0 - PS(4) - 2 * PS(TM_TGAP)) / 3;
+            Font ft(g_ffUI, PS(12), FontStyleRegular, UnitPixel), fsm(g_ffUI, PS(10.5f), FontStyleRegular, UnitPixel);
+            for (int k = 0; k < n; ++k) {
+                const MRow& t = g_tmRow[i + k];
+                RectF tr(x0 + PS(2) + (k % 3) * (tw + PS(TM_TGAP)), y + (k / 3) * PS(TM_TILE + TM_TGAP), tw, PS(TM_TILE));
+                int hi = g_tmHits;
+                if (g_tmHits < 40) g_tmHit[g_tmHits++] = {tr, t.cmd, i + k};
+                if (!g) continue;
+                bool on = tmOn(t.cmd), hh = g_tmHot == hi;
+                tileDraw(*g, tr, on, hh, PS(10));
+                Color tc = on ? Color(255, 255, 255, 255) : P.text, sc = on ? Color(255, 212, 227, 255) : Color(255, 108, 113, 123);
+                if (g_ffIcon && t.icon) {
+                    Font fi2(g_ffIcon, PS(14), FontStyleRegular, UnitPixel);
+                    wchar_t ic2[2] = {t.icon, 0};
+                    drawTextIn(*g, ic2, &fi2, on ? tc : withA(P.text, 200), RectF(tr.X + PS(8), tr.Y + PS(6), PS(20), PS(18)), 0);
+                }
+                REAL bottomH = 0;
+                if (t.act >= 0 && g_act[t.act].vk) {
+                    wchar_t name[64];
+                    hotkeyName(g_act[t.act].mods, g_act[t.act].vk, name, 64);
+                    drawTextFit(*g, name, &fsm, sc, RectF(tr.X + PS(9), tr.GetBottom() - PS(17), tr.Width - PS(14), PS(14)), 0);
+                    bottomH = PS(15);
+                }
+                StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisWord);
+                SolidBrush tb(tc);
+                RectF txr(tr.X + PS(9), tr.Y + PS(27), tr.Width - PS(13), tr.Height - PS(29) - bottomH);
+                g->DrawString(T(t.text), -1, &ft, txr, &sf, &tb);
+            }
+            y += PS(tmTilesH(n));
+            i += n - 1;
+            continue;
+        }
         if (r.kind == MK_SEP) {
             if (g) {
                 SolidBrush lb(P.border);
@@ -217,23 +283,18 @@ static void tmLayout(Graphics* g) {
             REAL tx = x0 + (g_ffIcon ? PS(40) : PS(14));
             drawTextFit(*g, r.text, &fi, tc, RectF(tx, y, kr - tx - PS(4), h), 0);  // все место до переключателя/клавиш
         }
-        if (r.kind == MK_TARGET) {  // секунда старта: 4 кнопки
-            REAL cw = PS(38), gap = PS(4), cx = x1 - PS(6) - 4 * cw - 3 * gap;
-            if (g) {
-                tmDrawIcon(*g, r.icon, x0 + PS(8), cy, P.muted);
-                REAL tx = x0 + (g_ffIcon ? PS(40) : PS(14));
-                drawTextFit(*g, r.text, &fi, P.text, RectF(tx, y, cx - tx - PS(8), h), 0);
-            }
+        if (r.kind == MK_TARGET) {  // секунда старта: 4 плитки во всю ширину (подпись раздела - строкой выше)
+            REAL gap = PS(TM_TGAP), cw = (x1 - x0 - PS(4) - 3 * gap) / 4;
             for (int k = 0; k < 4; ++k) {
-                RectF cr(cx + k * (cw + gap), cy - PS(13), cw, PS(26));
+                RectF cr(x0 + PS(2) + k * (cw + gap), y + PS(2), cw, h - PS(6));
                 int hi = g_tmHits;
                 if (g_tmHits < 40) g_tmHit[g_tmHits++] = {cr, ID_TARGET + k * 15, i};
                 if (g) {
                     bool on = cfg.target == k * 15, hh = g_tmHot == hi;
-                    premiumBtn(*g, P, cr, PS(7), on ? 1 : 0, hh ? 1.0f : 0.0f);
+                    tileDraw(*g, cr, on, hh, PS(9));
                     wchar_t lbl[8];
                     swprintf(lbl, 8, L":%02d", k * 15);
-                    drawTextIn(*g, lbl, &fc, CARBON_TEXT, cr, 1);
+                    drawTextIn(*g, lbl, &fc, on ? Color(255, 255, 255, 255) : P.text, cr, 1);
                 }
             }
         }
@@ -403,20 +464,21 @@ static void showMenu() {
         add(MK_ITEM, ID_UPDATE, -1, updLabel, 0xE896);
         add(MK_SEP, 0, -1, nullptr, 0);
     }
-    add(MK_ITEM, ID_SETTINGS, A_SETTINGS, L"Настройки программы...", 0xE713);
-    add(MK_ITEM, ID_FRIENDS, -1, L"Друзья...", 0xE716);
-    add(MK_ITEM, ID_FEEDBACK, -1, L"Обратная связь...", 0xE8BD);
-    add(MK_SEP, 0, -1, nullptr, 0);
-    add(MK_TOGGLE, ID_LOCK, A_LOCK, L"Свободное перемещение", 0xE7C2);
-    add(MK_TOGGLE, ID_HIDE, A_HIDE, L"Скрыть все оверлеи", 0xED1A);
-    add(MK_TOGGLE, ID_HIDETIMER, A_HIDETIMER, L"Скрыть таймер", 0xE916);
-    add(MK_TOGGLE, ID_HIDEFR, A_FRIENDS, L"Скрыть друзей", 0xE716);
-    add(MK_TOGGLE, ID_DND, A_DND, L"Не беспокоить", 0xE708);
-    add(MK_TOGGLE, ID_SOUND, A_SOUND, L"Звуковой отсчет", 0xE767);
-    add(MK_ITEM, ID_RESYNC, A_RESYNC, L"Синхронизировать время", 0xE895);
+    add(MK_ITEM, ID_SETTINGS, A_SETTINGS, L"Настройки программы", 0xE713);
+    add(MK_ITEM, ID_FRIENDS, -1, L"Друзья", 0xE716);
+    add(MK_ITEM, ID_FEEDBACK, -1, L"Обратная связь", 0xE8BD);
+    add(MK_LABEL, 0, -1, L"Быстрые переключатели", 0);
+    add(MK_TILE, ID_LOCK, A_LOCK, L"Свободное перемещение", 0xE7C2);
+    add(MK_TILE, ID_HIDE, A_HIDE, L"Скрыть все оверлеи", 0xED1A);
+    add(MK_TILE, ID_HIDETIMER, A_HIDETIMER, L"Скрыть таймер", 0xE916);
+    add(MK_TILE, ID_HIDEFR, A_FRIENDS, L"Скрыть друзей", 0xE716);
+    add(MK_TILE, ID_DND, A_DND, L"Не беспокоить", 0xE708);
+    add(MK_TILE, ID_SOUND, A_SOUND, L"Звуковой отсчет", 0xE767);
+    add(MK_LABEL, 0, -1, L"Секунда старта", 0);
     add(MK_TARGET, 0, -1, L"Секунда старта", 0xE916);
     if (cfg.quickPos) add(MK_POS, 0, -1, L"Позиция на экране", 0xE7F4);
     add(MK_SEP, 0, -1, nullptr, 0);
+    add(MK_ITEM, ID_RESYNC, A_RESYNC, L"Синхронизировать время", 0xE895);
     add(MK_TOGGLE, ID_AUTOSTART, -1, L"Запускать вместе с Windows", 0xE7E8);
     add(MK_SEP, 0, -1, nullptr, 0);
     add(MK_ITEM, ID_QUIT, A_QUIT, L"Закрыть программу", 0xE8BB, true);
