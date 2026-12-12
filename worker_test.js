@@ -524,7 +524,7 @@ async function navCounts(db) {
 function page(title, body, opt = {}) {
   const adm = opt.adm, P = x => !adm || adm.perms.has(x);
   const nfb = opt.unread || 0, nb = opt.bans || 0;
-  const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
+  const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["load", "/stats/load", "▦", "Нагрузка", "Нагрузка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
     ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["ocr", "/stats/ocr", "▤", "Снимки кода", "Коды", 0, "ocr"], ["ocra", "/stats/ocr/arch", "▥", "Снимки кода (архив)", "Архив кодов", 0, "ocr"], ["hp", "/stats/hp", "♥", "Скрины ХП", "ХП", 0, "ocr"], ["hpa", "/stats/hp/arch", "♡", "Скрины ХП (архив)", "Архив ХП", 0, "ocr"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
@@ -647,7 +647,7 @@ async function admAuth(req, env) {
 const can = (req, p) => !!(req.adm && req.adm.perms.has(p));
 const authed = req => !!req.adm;
 // какая страница какое право требует
-const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
+const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"],
   ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
@@ -3605,6 +3605,7 @@ async function handleAccounts(req, env, url) {
   if (req.method === "POST" && p === "/a/logout") return aLogout(req, db);
   const acc = await authAcc(req, db);
   if (!acc) return J({ err: "auth" }, 401);
+  loadCount("", acc.id);  // кто сколько запросов делает (страница «Нагрузка»)
   if (req.method === "GET" && p === "/a/me") return aMe(acc, db);
   if (req.method === "POST" && p === "/a/nick") return aNick(req, acc, db);
   if (req.method === "POST" && p === "/a/unlink") return aUnlink(req, acc, db);
@@ -3637,7 +3638,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 d1-reads";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 load-page";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4120,13 +4121,86 @@ async function siteHandle(req, env, url, ctx) {
   return null;
 }
 
+// ---------- нагрузка: сколько запросов и от кого (12.12) ----------
+// Считаем в памяти экземпляра сервера и раз в 5 минут пишем одну строку в req_log: записей мало, лимит записи D1 не трогаем.
+// Экземпляров бывает несколько, каждый пишет свою строку; последние до 5 минут ещё не записаны.
+const LOAD = { at: Date.now(), n: 0, k: {}, a: {} };
+let loadReady = false;
+function loadCount(kind, acc) {
+  LOAD.n++;
+  if (kind) LOAD.k[kind] = (LOAD.k[kind] || 0) + 1;
+  if (acc) LOAD.a[acc] = (LOAD.a[acc] || 0) + 1;
+}
+function loadFlush(env, ctx) {
+  const now = Date.now();
+  if (now - LOAD.at < 300000 || !LOAD.n || !env.DB) return;
+  const row = JSON.stringify({ from: LOAD.at, k: LOAD.k, a: LOAD.a });
+  LOAD.at = now; LOAD.n = 0; LOAD.k = {}; LOAD.a = {};
+  const job = (async () => {
+    if (!loadReady) {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS req_log (at INTEGER, j TEXT)`).run();
+      await env.DB.prepare(`CREATE INDEX IF NOT EXISTS req_log_at ON req_log (at)`).run();
+      loadReady = true;
+    }
+    await env.DB.prepare(`INSERT INTO req_log (at, j) VALUES (?1, ?2)`).bind(now, row).run();
+  })().catch(e => console.log("load", e && e.message));
+  if (ctx && ctx.waitUntil) ctx.waitUntil(job);
+}
+const loadKind = p => p.startsWith("/a/") ? p.split("/")[2] || "a" : p === "/stats" || p.startsWith("/stats/") ? "admin" : /^\/(lockstep|download)/.test(p) ? "site-api" : "site";
+const LOAD_RU = { hb: "сигнал программы", ocr: "снимки кода", shot: "скрины ХП", grp: "группы", dm: "личный чат", profile: "профиль", me: "свой аккаунт", friends: "друзья", search: "поиск", suggest: "подсказки друзей",
+  admin: "админка", "site-api": "сайт: обновления и загрузки", site: "сайт" };
+async function handleLoadPage(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db, now = Date.now(), days = Math.max(1, Math.min(7, parseInt(new URL(req.url).searchParams.get("d")) || 1));
+  let rows = [];
+  try { rows = (await db.prepare(`SELECT at, j FROM req_log WHERE at > ?1`).bind(now - days * DAY).all()).results || []; } catch (e) {}
+  const k = {}, a = {};
+  let total = 0, from = now;
+  for (const r of rows) {
+    let j; try { j = JSON.parse(r.j); } catch (e) { continue; }
+    from = Math.min(from, j.from || r.at);
+    for (const [x, n] of Object.entries(j.k || {})) { k[x] = (k[x] || 0) + n; total += n; }
+    for (const [x, n] of Object.entries(j.a || {})) a[x] = (a[x] || 0) + n;
+  }
+  const accs = Object.entries(a).sort((x, y) => y[1] - x[1]);
+  const hours = Math.max(1, (now - from) / 3600000), perDay = total * 24 / hours;
+  const accN = accs.length, accReq = accs.reduce((s, x) => s + x[1], 0), perAcc = accN ? accReq * 24 / hours / accN : 0;
+  const nick = {};
+  if (accs.length) {
+    const ids = accs.slice(0, 40).map(x => x[0]);
+    const rs = (await db.prepare(`SELECT id, nick, num FROM acc WHERE id IN (${ids.map((_, i) => "?" + (i + 1)).join(",")})`).bind(...ids).all()).results || [];
+    for (const r of rs) nick[r.id] = r;
+  }
+  const fmtN = n => Math.round(n).toLocaleString("ru-RU");
+  const cap = perAcc > 0 ? Math.floor(10e6 / 30 / perAcc) : 0;
+  const kinds = Object.entries(k).sort((x, y) => y[1] - x[1]).map(([x, n]) => `<tr><td>${esc(LOAD_RU[x] || x)}</td><td data-v="${n}">${fmtN(n)}</td><td>${total ? (n * 100 / total).toFixed(1) : 0}%</td></tr>`).join("");
+  const top = accs.slice(0, 40).map(([id, n]) => { const r = nick[id] || {}; return `<tr><td><b>${esc(r.nick || id.slice(0, 8))}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}</td><td data-v="${n}">${fmtN(n)}</td><td>${fmtN(n * 24 / hours)}</td><td>${accReq ? (n * 100 / accReq).toFixed(1) : 0}%</td></tr>`; }).join("");
+  return page("Lockstep - нагрузка", `<div class="hd"><h1>Нагрузка на сервер</h1><span class="s">запросы за ${days === 1 ? "сутки" : days + " дн."} · данные с ${new Date(from).toLocaleString("ru-RU")} · последние до 5 минут ещё не записаны</span></div>
+<div class="p" style="display:flex;gap:8px;margin-bottom:12px">${[1, 3, 7].map(d => `<a class="btn" href="/stats/load?d=${d}"${d === days ? ' style="border-color:var(--acc,#888)"' : ""}>${d === 1 ? "Сутки" : d + " дн."}</a>`).join("")}</div>
+<div class="p"><table><tbody>
+<tr><td>Запросов всего</td><td><b>${fmtN(total)}</b></td></tr>
+<tr><td>В пересчёте на сутки</td><td><b>${fmtN(perDay)}</b> <span class="s">бесплатный план: 100 000 в сутки</span></td></tr>
+<tr><td>Аккаунтов с запросами</td><td><b>${accN}</b></td></tr>
+<tr><td>На один аккаунт в сутки</td><td><b>${fmtN(perAcc)}</b></td></tr>
+<tr><td>Хватит 10 млн запросов в месяц ($5)</td><td><b>примерно на ${fmtN(cap)} таких аккаунтов</b></td></tr>
+</tbody></table></div>
+<div class="p"><h3>По видам</h3><table class="srt"><thead><tr><th>Что</th><th>Запросов</th><th>Доля</th></tr></thead><tbody>${kinds || '<tr><td colspan="3" class="s">Пока пусто: первые данные через 5 минут</td></tr>'}</tbody></table></div>
+<div class="p"><h3>Больше всего запросов</h3><table class="srt"><thead><tr><th>Аккаунт</th><th>Запросов</th><th>В сутки</th><th>Доля</th></tr></thead><tbody>${top || '<tr><td colspan="4" class="s">Пока пусто</td></tr>'}</tbody></table></div>`, { ...c.nav, tab: "load" });
+}
+async function loadSweep(db, now) {
+  try { await db.prepare(`DELETE FROM req_log WHERE at < ?1`).bind(now - 8 * DAY).run(); } catch (e) {}
+}
+
 export default {
   async scheduled(ev, env, ctx) {  // cron раз в 5 минут (wrangler.toml)
     ctx.waitUntil(grpSweep(env.DB, Date.now()).catch(e => console.log("sweep", e && e.message)));
     ctx.waitUntil(ocrSweep(env.DB, env, Date.now()).catch(e => console.log("ocr sweep", e && e.message)));
+    ctx.waitUntil(loadSweep(env.DB, Date.now()));
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    loadCount(loadKind(url.pathname));
+    loadFlush(env, ctx);
     try {
       if (SITE_HOSTS.includes(url.hostname.toLowerCase()) || /^\/(lockstep|download|favicon\.(svg|ico)|img\/)/.test(url.pathname)) {
         const r = await siteHandle(req, env, url, ctx);
@@ -4168,6 +4242,7 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/admins") return await handleAdminsPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/admins") return await handleAdminsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/load") return await handleLoadPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr") return await handleOcrPage(req, env, 0);
       if (req.method === "GET" && url.pathname === "/stats/ocr/arch") return await handleOcrPage(req, env, 1);
       if (req.method === "GET" && url.pathname === "/stats/hp") return await handleOcrPage(req, env, 0, "hp");

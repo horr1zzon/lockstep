@@ -281,7 +281,7 @@ static void gNotifSync() {  // число на кнопке друзей у та
 }
 static void grpCall(const std::string& body, const std::wstring& okMsg = L"");
 static void grpCall(const std::string& body, const std::wstring& okMsg) {
-    g_grpFastUntil = GetTickCount64() + 15000;  // свое действие - ответ и изменения у всех видны сразу
+    g_grpFastUntil = GetTickCount64() + 5000;  // свое действие - ответ и изменения видны сразу (12.12: было 15 с)
     g_grpForceFull = true;
     accPush([body, okMsg]() {
         std::string r;
