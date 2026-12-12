@@ -3,6 +3,12 @@
 static const wchar_t* const FB_CATS[] = {L"Предложение по улучшению", L"Ошибка в работе программы", L"Вопрос",
                                          L"Внешний вид и интерфейс", L"Звуки и уведомления", L"Другое"};
 static const int FB_NCATS = 6;
+// жалоба на игрока (12.12): то же окно, другие подписи и причины, отправка в /a/report от имени аккаунта
+static const wchar_t* const REP_CATS[] = {L"Оскорбления или травля", L"Читы или нечестная игра", L"Спам или реклама",
+                                          L"Обман или мошенничество", L"Неприемлемый ник, аватар или баннер", L"Другое"};
+static bool g_fbRep = false;
+static std::wstring g_fbRepId, g_fbRepNick;
+static int apiCall(const wchar_t* method, const wchar_t* path, const std::string& body, std::string* out, bool auth);
 static HWND g_fb, g_fbNick, g_fbCat, g_fbSubj, g_fbText, g_fbContact;
 static bool g_fbDone = false, g_fbSending = false;
 static const wchar_t* g_fbErr[5];
@@ -801,7 +807,7 @@ static void fontChanged(int i) {
     else { wcsncpy(l.font, g_fontNames[i - 1], 63); l.font[63] = 0; }
     lookChanged(true);
 }
-static const wchar_t* fbCatLabel(int i) { return T(FB_CATS[i]); }
+static const wchar_t* fbCatLabel(int i) { return T(g_fbRep ? REP_CATS[i] : FB_CATS[i]); }
 static void fbCatChanged(int) {
     if (g_fb) SendMessageW(g_fb, WM_COMMAND, MAKEWPARAM(0, CBN_SELCHANGE), (LPARAM)g_fbCat);
 }
@@ -814,8 +820,8 @@ static void fbValidate() {
     wchar_t k[64], subj[128];
     GetWindowTextW(g_fbNick, k, 64);
     profileClean(k);
-    g_fbErr[0] = checkNick(k);
-    g_fbErr[1] = (g_fbDrop.sel + 1) <= 0 ? T(L"Выберите категорию") : nullptr;
+    g_fbErr[0] = g_fbRep ? nullptr : checkNick(k);
+    g_fbErr[1] = (g_fbDrop.sel + 1) <= 0 ? T(g_fbRep ? L"Выберите причину" : L"Выберите категорию") : nullptr;
     GetWindowTextW(g_fbSubj, subj, 128);
     profileClean(subj);
     int ns = (int)wcslen(subj);
@@ -832,11 +838,11 @@ static void fbValidate() {
     GetWindowTextW(g_fbContact, ct, 128);
     profileClean(ct);
     int nc = (int)wcslen(ct);
-    g_fbErr[4] = nc > 0 && nc < 3 ? T(L"Контакт: минимум 3 символа") : nullptr;  // поле необязательное
+    g_fbErr[4] = nc > 0 && nc < 3 ? T(g_fbRep ? L"Ссылка: минимум 3 символа" : L"Контакт: минимум 3 символа") : nullptr;  // поле необязательное
 }
 static bool fbValid() { return !g_fbErr[0] && !g_fbErr[1] && !g_fbErr[2] && !g_fbErr[3] && !g_fbErr[4]; }
 
-struct FbJob { std::string body; HWND w; std::vector<std::pair<std::wstring, std::string>> files; };
+struct FbJob { std::string body; HWND w; std::vector<std::pair<std::wstring, std::string>> files; bool rep = false; };
 static DWORD WINAPI fbSendThread(LPVOID p) {
     FbJob* j = (FbJob*)p;
     wchar_t full[1200];
@@ -860,9 +866,15 @@ static DWORD WINAPI fbSendThread(LPVOID p) {
     }
     if (code == 200) {
         PostMessageW(j->w, WM_FB_PROG, 0, 0);
-        swprintf(full, 1200, L"%ls/fb", g_statsUrl);
-        code = httpPost(full, j->body + (ids.empty() ? "" : ",\"f\":[" + ids + "]") + "}", nullptr, 8000);
-        logLine(L"обратная связь: отправка -> %d", code);
+        if (j->rep) {  // жалоба: от имени аккаунта
+            std::string out;
+            code = apiCall(L"POST", L"/a/report", j->body + (ids.empty() ? "" : ",\"f\":[" + ids + "]") + "}", &out, true);
+            logLine(L"жалоба: отправка -> %d", code);
+        } else {
+            swprintf(full, 1200, L"%ls/fb", g_statsUrl);
+            code = httpPost(full, j->body + (ids.empty() ? "" : ",\"f\":[" + ids + "]") + "}", nullptr, 8000);
+            logLine(L"обратная связь: отправка -> %d", code);
+        }
     }
     PostMessageW(j->w, WM_FB_SENT, (WPARAM)code, 0);
     delete j;
@@ -928,6 +940,11 @@ static void fbSend() {
     job->body = "{\"id\":\"" + j8(g_statsId) + "\",\"d\":\"" + j8(g_deviceId) + "\",\"k\":\"" + j8(nick) + "\",\"n\":\"" + j8(g_profName) +
                 "\",\"c\":" + std::to_string(cat) + ",\"s\":\"" + j8(sb) + "\",\"t\":\"" + j8(get(g_fbText)) + "\",\"m\":\"" + j8(ct) + "\",\"v\":\"" + ver +
                 "\",\"l\":\"" + (cfg.lang == 2 ? "de" : cfg.lang ? "en" : "ru") + "\"" + (g_banAppeal ? ",\"ap\":1" : "") + fpJson();  // "}" и список вложений - в потоке
+    if (g_fbRep) {
+        job->rep = true;
+        job->body = "{\"to\":\"" + j8(g_fbRepId) + "\",\"c\":" + std::to_string(cat) + ",\"s\":\"" + j8(sb) + "\",\"t\":\"" + j8(get(g_fbText)) +
+                    "\",\"m\":\"" + j8(ct) + "\",\"id\":\"" + j8(g_statsId) + "\",\"d\":\"" + j8(g_deviceId) + "\"";
+    }
     for (auto& a : g_fbAtt) job->files.push_back({a.name, a.data});
     g_fbSending = true;
     wcscpy(g_fbStatus, T(job->files.empty() ? L"Отправка..." : L"Загрузка вложений..."));
@@ -957,10 +974,12 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 fe(g_ffUI, PS(12.5f), FontStyleRegular, UnitPixel);
             dlgChrome(g, P, FB_W, FB_H, true, g_fbHover == 3);
             drawLogo(g, PS(24), PS(22), PS(36));
-            drawTextIn(g, T(L"Обратная связь"), &fh, P.text, RectF(PS(72), PS(20), PS(400), PS(26)));
-            drawTextWrap(g, T(L"Идеи, ошибки, вопросы - автор прочитает каждое сообщение. Поля со звездочкой обязательны."), &fb, P.muted,
+            drawTextIn(g, T(g_fbRep ? L"Жалоба на игрока" : L"Обратная связь"), &fh, P.text, RectF(PS(72), PS(20), PS(400), PS(26)));
+            drawTextWrap(g, T(g_fbRep ? L"Жалобу увидит только администрация, игрок не узнает, кто её отправил. Можно приложить снимки экрана."
+                                      : L"Идеи, ошибки, вопросы - автор прочитает каждое сообщение. Поля со звездочкой обязательны."), &fb, P.muted,
                          RectF(PS(72), PS(46), PS(FB_W - 96), PS(44)));
             const wchar_t* labs[5] = {L"Никнейм (из аккаунта)", L"Категория *", L"Тема *", L"Текст *", L"Связь с вами (необязательно)"};
+            if (g_fbRep) { labs[0] = L"На кого"; labs[1] = L"Причина *"; labs[4] = L"Ссылка на видео (необязательно)"; }
             HWND eds[5] = {g_fbNick, g_fbCat, g_fbSubj, g_fbText, g_fbContact};
             for (int i = 0; i < 5; ++i) {
                 RectF box = fbBox(i);
@@ -1048,12 +1067,14 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g_fbLastSent = GetTickCount64();
             dropClose(&g_fbDrop);
             ShowWindow(w, SW_HIDE);
-            appMessage(nullptr, T(L"Обращение зарегистрировано"),
+            if (g_fbRep) appMessage(nullptr, T(L"Жалоба отправлена"), T(L"Спасибо. Администрация рассмотрит жалобу."), 5);
+            else appMessage(nullptr, T(L"Обращение зарегистрировано"),
                        L"Ваше сообщение получено.\n\nСпасибо, что помогаете улучшать Lockstep.\nМы рассмотрим его и при необходимости свяжемся с вами.", 5);
             g_fbDone = true;
             DestroyWindow(w);
             return 0;
         }
+        if (g_fbRep && wp == 429) { wcscpy(g_fbStatus, T(L"Жалоба на этого игрока уже отправлена недавно, или их слишком много за сутки")); g_fbStatusBad = true; InvalidateRect(w, nullptr, FALSE); return 0; }
         wcscpy(g_fbStatus, wp == 429 ? T(g_fbAtt.empty() ? L"Слишком много сообщений - попробуйте завтра" : L"Слишком много вложений за час - попробуйте позже или отправьте без них")
                            : wp == 413 ? T(L"Вложения слишком большие: до 8 МБ каждое и до 20 МБ вместе")
                            : wp == 415 ? T(L"Сервер не принял один из файлов: такой тип прикреплять нельзя")
@@ -1138,12 +1159,19 @@ static LRESULT CALLBACK fbEditProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_
     return DefSubclassProc(e, msg, wp, lp);
 }
 
+static void showFeedbackDialog(HWND owner);
+static void showReportDialog(HWND owner, const std::wstring& id, const std::wstring& nick) {
+    if (g_fb) { SetForegroundWindow(g_fb); return; }
+    g_fbRep = true; g_fbRepId = id; g_fbRepNick = nick;
+    showFeedbackDialog(owner);
+    g_fbRep = false;
+}
 static void showFeedbackDialog(HWND owner) {
     if (g_fb) {
         SetForegroundWindow(g_fb);
         return;
     }
-    if (g_banFb && !g_banAppeal) {
+    if (g_banFb && !g_banAppeal && !g_fbRep) {
         static wchar_t m[512];
         swprintf(m, 512, T(L"Отправка сообщений для вашего компьютера ограничена автором.\nПричина: %ls"),
                  g_banReason[0] ? g_banReason : T(L"не указана"));
@@ -1201,13 +1229,13 @@ static void showFeedbackDialog(HWND owner) {
         if (multi) SetWindowTheme(ed, P.dark ? L"DarkMode_Explorer" : nullptr, nullptr);
         return ed;
     };
-    g_fbNick = mkEdit(0, ES_AUTOHSCROLL | ES_READONLY, g_profNick, 20);  // ник - из аккаунта, здесь не меняется
+    g_fbNick = mkEdit(0, ES_AUTOHSCROLL | ES_READONLY, g_fbRep ? g_fbRepNick.c_str() : g_profNick, 32);  // ник - из аккаунта, здесь не меняется
     SetWindowLongPtrW(g_fbNick, GWL_STYLE, GetWindowLongPtrW(g_fbNick, GWL_STYLE) & ~WS_TABSTOP);
     g_fbDrop = DropCtl{};
     g_fbDrop.count = FB_NCATS;
     g_fbDrop.sel = -1;
     g_fbDrop.label = fbCatLabel;
-    g_fbDrop.placeholder = T(L"Выберите категорию...");
+    g_fbDrop.placeholder = T(g_fbRep ? L"Выберите причину..." : L"Выберите категорию...");
     g_fbDrop.onChange = fbCatChanged;
     g_fbDrop.itemH = 36;
     g_fbDrop.maxVisible = 10;
@@ -1215,8 +1243,8 @@ static void showFeedbackDialog(HWND owner) {
     SetWindowSubclass(g_fbCat, fbEditProc, 2, 0);
     g_fbSubj = mkEdit(2, ES_AUTOHSCROLL, L"", 80);
     g_fbText = mkEdit(3, ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL, L"", 2000);
-    g_fbContact = mkEdit(4, ES_AUTOHSCROLL, L"", 100);
-    SendMessageW(g_fbContact, EM_SETCUEBANNER, FALSE, (LPARAM)T(L"Telegram, Discord или e-mail"));
+    g_fbContact = mkEdit(4, ES_AUTOHSCROLL, L"", g_fbRep ? 300 : 100);
+    SendMessageW(g_fbContact, EM_SETCUEBANNER, FALSE, (LPARAM)T(g_fbRep ? L"YouTube, Twitch или облако" : L"Telegram, Discord или e-mail"));
     g_fbStatus[0] = 0;
     g_fbSending = false;
     g_fbHover = 0;

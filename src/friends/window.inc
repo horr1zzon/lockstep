@@ -296,6 +296,7 @@ struct ProfData {
     int raids = 0, raidMin = 0, sperMin = 0, together = -1, togetherMin = 0;
     int week[7] = {};
     int rel = 3;  // 3 - друг (или свой), 0 - не друг, 1 - я отправил запрос, 2 - он мне
+    bool blk = false;  // я его заблокировал
     // из Steam: страна, во что играет сейчас, часы в ARC Raiders (arcOk: 1 есть, -1 скрыто, 2 нет игры, 0 еще не загружено)
     bool stLinked = false;
     std::wstring cc, loc, game, gid;  // loc - место как в профиле Steam: "Astana, Kazakhstan"
@@ -326,6 +327,7 @@ static ProfData frParseProfile(int code, const std::string& out) {
         d.since = j[L"since"].n;
         d.me = j[L"me"].num() != 0;
         if (j[L"rel"].t) d.rel = j[L"rel"].num();
+        d.blk = j[L"blk"].num() == 1;
         if (j[L"steam"].t) {
             const JV& sj = j[L"steam"];
             d.stLinked = true;
@@ -535,6 +537,8 @@ static void frCancelBtn(Graphics& g, const Pal& P, const RectF& r, bool hot, Fon
 static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, REAL W0);
 static void frFriendMenu(const std::wstring& id);
 static void frRemoveFriend(const std::wstring& id, const std::wstring& nick);
+static void frBlockUser(HWND owner, const std::wstring& id, const std::wstring& nick, bool block);
+static void showReportDialog(HWND owner, const std::wstring& id, const std::wstring& nick);
 
 // панель «Добавить друга»: список друзей переворачивается (как «Пригласить друзей» в окне группы) и становится поиском игроков
 struct Pal;
@@ -1597,8 +1601,13 @@ static void frFriendMenu(const std::wstring& id) {
     accUnlock();
     if (!found) return;
     // меню друга: только то, чего нет в профиле (профиль - нажатием на друга; Steam - в профиле, в разделе привязок)
-    enum { M_OPEN = 0, M_FAV, M_COPY, M_SEP, M_REMOVE, M_PROF = 100, M_STEAM = 101 };
-    std::vector<PopItem> items(5);
+    enum { M_OPEN = 0, M_FAV, M_COPY, M_SEP, M_REMOVE, M_REPORT, M_BLOCK, M_PROF = 100, M_STEAM = 101 };
+    std::vector<PopItem> items(7);
+    items[M_REPORT].text = T(L"Пожаловаться");
+    items[M_REPORT].icon = 0xE7BA;
+    items[M_BLOCK].text = T(L"Заблокировать");
+    items[M_BLOCK].icon = 0xF140;
+    items[M_BLOCK].danger = true;
     items[M_OPEN].text = T(L"Открыть профиль");
     items[M_OPEN].icon = 0xE77B;
     bool fav = frIsFav(r.id);
@@ -1644,6 +1653,10 @@ static void frFriendMenu(const std::wstring& id) {
         }
     } else if (c == M_REMOVE) {
         frRemoveFriend(r.id, r.nick);
+    } else if (c == M_REPORT) {
+        showReportDialog(g_frWnd, r.id, r.nick);
+    } else if (c == M_BLOCK) {
+        frBlockUser(g_frWnd, r.id, r.nick, true);
     }
     frRepaint();
 }
@@ -1660,6 +1673,30 @@ static void frRemoveFriend(const std::wstring& id, const std::wstring& nick) {
     }
 }
 
+static void showReportDialog(HWND owner, const std::wstring& id, const std::wstring& nick);
+// блокировка игрока (12.12): пропадает из друзей, не может добавить, написать и позвать в группу
+static void frBlockUser(HWND owner, const std::wstring& id, const std::wstring& nick, bool block) {
+    if (block) {
+        wchar_t t[128], q[400];
+        swprintf(t, 128, T(L"Заблокировать %ls?"), nick.c_str());
+        swprintf(q, 400, T(L"%ls пропадёт из друзей и не сможет добавить вас, написать вам или позвать в группу. Разблокировать можно в его профиле."), nick.c_str());
+        if (!appConfirm(owner, t, q, T(L"Заблокировать"), true, L"", 20)) return;
+    }
+    std::wstring fid = id;
+    accPush([fid, block]() {
+        std::string out;
+        int code = apiCall(L"POST", L"/a/block", "{\"to\":\"" + u8(fid) + "\",\"v\":" + (block ? "1" : "0") + "}", &out);
+        JV j; bool p = jParseUtf8(out, j);
+        if (code == 200 && p && j[L"ok"].num() == 1) {
+            accLock();
+            if (g_frProfId == fid) { g_pf.blk = block; if (block) g_pf.rel = 0; }
+            accUnlock();
+            accSetMsg(block ? L"Игрок заблокирован" : L"Игрок разблокирован", false);
+        } else { std::wstring em = p && !j[L"err"].str().empty() ? std::wstring(srvT(j[L"err"].str())) : std::wstring(T(L"Нет связи с сервером")); accSetMsg(em.c_str(), true); }
+        accHeartbeat();
+        accNotify();
+    });
+}
 static void frCopyText(const std::wstring& t) {
     if (!OpenClipboard(g_frWnd)) return;
     EmptyClipboard();

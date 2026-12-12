@@ -442,6 +442,12 @@ static void CALLBACK shotTrayTimer(HWND, UINT, UINT_PTR id, DWORD) {
     KillTimer(nullptr, id);
     if (g_tm) { SetLayeredWindowAttributes(g_tm, 0, 255, LWA_ALPHA); g_tmAlpha = 255; InvalidateRect(g_tm, nullptr, TRUE); UpdateWindow(g_tm); shotWnd(g_tm, L"tray_menu"); tmClose(); }
 }
+static void CALLBACK shotRepTimer(HWND, UINT, UINT_PTR id, DWORD) {
+    KillTimer(nullptr, id);
+    if (g_fb) { SetWindowTextW(g_fbSubj, L"Оскорбления в чате группы"); SetWindowTextW(g_fbText, L"Весь рейд писал оскорбления в чат группы, снимки приложил.");
+        g_fbDrop.sel = 0; fbValidate(); InvalidateRect(g_fb, nullptr, TRUE); UpdateWindow(g_fb); shotWnd(g_fb, L"report"); g_fbDone = true; DestroyWindow(g_fb); }
+}
+static void shotRep() { SetTimer(nullptr, 0, 900, shotRepTimer); showReportDialog(nullptr, L"x", L"user_3"); }
 static void shotTray() { SetTimer(nullptr, 0, 700, shotTrayTimer); showMenu(); }
 static void shotTut() {  // все шаги обучения
     g_shotSfx = L"_ru"; g_lang = cfg.lang = 0; makeOverlayFonts(); layout();
@@ -509,6 +515,7 @@ static void siteShots() {
     if (wcsstr(GetCommandLineW(), L"--nt-only")) { shotNt(); return; }
     if (wcsstr(GetCommandLineW(), L"--tut-only")) { shotTut(); return; }
     if (wcsstr(GetCommandLineW(), L"--tray-only")) { shotTray(); return; }
+    if (wcsstr(GetCommandLineW(), L"--rep-only")) { shotRep(); return; }
     if (wcsstr(GetCommandLineW(), L"--set-only")) { shotSet(); return; }
     if (wcsstr(GetCommandLineW(), L"--fradd-only")) { shotFrAdd(); return; }
     if (wcsstr(GetCommandLineW(), L"--grp-fix")) { shotUi(); return; }

@@ -530,13 +530,16 @@ async function meAct(a,o){const r=await fetch("/stats/me",{method:"POST",headers
 async function navCounts(db) {
   const r = (await db.prepare(`SELECT (SELECT COUNT(*) FROM feedback WHERE status = 0 AND deleted_at IS NULL) n,
     (SELECT COUNT(DISTINCT COALESCE(device, uid)) FROM bans WHERE until IS NULL OR until > ?1) b`).bind(Date.now()).first()) || {};
-  return { n: r.n || 0, b: r.b || 0 };
+  let reps = 0;
+  try { reps = ((await db.prepare(`SELECT COUNT(*) n FROM reports WHERE status = 0`).first()) || {}).n || 0; } catch (e) {}  // таблицы может ещё не быть
+  return { n: r.n || 0, b: r.b || 0, r: reps };
 }
 function page(title, body, opt = {}) {
   const adm = opt.adm, P = x => !adm || adm.perms.has(x);
   const nfb = opt.unread || 0, nb = opt.bans || 0;
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["load", "/stats/load", "▦", "Нагрузка", "Нагрузка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
+    ["reports", "/stats/reports", "⚠", "Жалобы", "Жалобы", opt.reps || 0, "rep"], ["ublocks", "/stats/ublocks", "⊘", "Блокировки игроков", "Блок. игроков", 0, "rep"],
     ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["shots", "/stats/ocr", "▤", "Скрины (ТЕСТ)", "Скрины", 0, "ocr", [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"]]], ["shotsa", "/stats/ocr/arch", "▥", "Скрины (АРХИВ)", "Архив скринов", 0, "ocr", [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]]], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
@@ -593,10 +596,10 @@ const ADM_PERMS = [
   ["dash", "Сводка"], ["users", "Пользователи и карточки"], ["pii", "Личные данные: IP, город, провайдер, ID ПК, Steam/Discord"],
   ["hw", "Железо и настройки программы"], ["raids", "Рейды и функции"], ["acc", "Аккаунты"], ["fb", "Обратная связь: читать"],
   ["fb_act", "Обратная связь: статусы, заметки, удаление"], ["bans", "Блокировки: смотреть"], ["ban", "Блокировать и снимать блокировки"],
-  ["csv", "Выгрузка CSV"], ["log", "Журнал панели"], ["admins", "Админы и роли"], ["badge", "Выдавать и забирать значки"], ["test", "Тестовая версия: тестеры и выпуск"], ["ocr", "Снимки кода лобби"]];
+  ["csv", "Выгрузка CSV"], ["log", "Журнал панели"], ["admins", "Админы и роли"], ["badge", "Выдавать и забирать значки"], ["test", "Тестовая версия: тестеры и выпуск"], ["ocr", "Снимки кода лобби"], ["rep", "Жалобы и блокировки игроков"]];
 const ADM_ROLES0 = {
   owner: ["Владелец", ADM_PERMS.map(p => p[0])],
-  moderator: ["Модератор", ["dash", "users", "hw", "raids", "acc", "fb", "fb_act", "bans", "ban"]],
+  moderator: ["Модератор", ["dash", "users", "hw", "raids", "acc", "fb", "fb_act", "bans", "ban", "rep"]],
   viewer: ["Наблюдатель", ["dash", "users", "raids", "acc", "fb", "bans"]],
 };
 const ADM_IDLE = 12 * 3600000, ADM_MAX = 7 * DAY, ADM_FAILS = 5, ADM_FAIL_WIN = 15 * 60000;
@@ -661,7 +664,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/shots", "ocr"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/shots", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -1036,7 +1039,7 @@ ${rows || `<tr><td colspan="11" class="s">пока нет данных</td></tr>
 async function adminCtxLite(req, env) {
   const db = env.DB, nc = await navCounts(db);
   await alog(db, req, "view", new URL(req.url).pathname, "", 60000);
-  return { db, now: Date.now(), k: "", adm: req.adm, nav: { adm: req.adm, unread: nc.n, bans: nc.b } };
+  return { db, now: Date.now(), k: "", adm: req.adm, nav: { adm: req.adm, unread: nc.n, bans: nc.b, reps: nc.r } };
 }
 async function adminCtx(req, env) {
   const url = new URL(req.url), key = "";
@@ -1050,7 +1053,7 @@ async function adminCtx(req, env) {
   for (const u of users) { u.acc = accFor(u, idx); u.st = ustat(u, u.acc, now); }
   await alog(db, req, "view", url.pathname, viewDetail(url), 60000);
   const nc = await navCounts(db);
-  return { url, key, k: encodeURIComponent(key), db, now, rows, users, bans, accs, idx, R: verRank(users, await latestVer().catch(() => null)), adm, nav: { adm, unread: nc.n, bans: nc.b } };
+  return { url, key, k: encodeURIComponent(key), db, now, rows, users, bans, accs, idx, R: verRank(users, await latestVer().catch(() => null)), adm, nav: { adm, unread: nc.n, bans: nc.b, reps: nc.r } };
 }
 const svgLines = (days, series, h = 200) => {
   const W = 1000, max = Math.max(1, ...series.flatMap(s => s.d)), n = days.length, px = i => n < 2 ? W / 2 : 30 + (W - 40) * i / (n - 1), py = v => 10 + (h - 34) * (1 - v / max);
@@ -2806,6 +2809,135 @@ async function aSearch(req, acc, db) {
   return J({ users });
 }
 
+// ---------- блокировка игроков и жалобы (12.12) ----------
+// acc_blocks: acc заблокировал who (друг друга не видят в заявках, нельзя дружить, звать в группу, писать).
+// reports: жалобы игроков друг на друга, смотрит администрация (/stats/reports)
+const REP_CATS = ["Оскорбления или травля", "Читы или нечестная игра", "Спам или реклама", "Обман или мошенничество", "Неприемлемый ник, аватар или баннер", "Другое"];
+let blkReady = false;
+async function ensureBlk(db) {
+  if (blkReady) return;
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS acc_blocks (acc TEXT, who TEXT, at INTEGER, PRIMARY KEY (acc, who))`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS acc_blocks_who ON acc_blocks (who)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, frm TEXT, to_acc TEXT, cat INTEGER, subj TEXT, body TEXT, link TEXT, files TEXT, status INTEGER DEFAULT 0, note TEXT, by TEXT)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS reports_to ON reports (to_acc, at)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS reports_frm ON reports (frm, at)`)]);
+  blkReady = true;
+}
+async function blkBetween(db, a, b) {
+  await ensureBlk(db);
+  return !!(await db.prepare(`SELECT 1 FROM acc_blocks WHERE (acc = ?1 AND who = ?2) OR (acc = ?2 AND who = ?1)`).bind(a, b).first());
+}
+async function aBlock(req, acc, db) {
+  const b = await readJson(req);
+  await ensureBlk(db);
+  if (b.a === "list") {
+    const rows = (await db.prepare(`SELECT b.who id, b.at, a.nick, a.avatar FROM acc_blocks b JOIN acc a ON a.id = b.who WHERE b.acc = ?1 ORDER BY b.at DESC LIMIT 200`).bind(acc.id).all()).results || [];
+    return J({ list: rows.map(r => ({ id: r.id, nick: r.nick, av: r.avatar || "", at: r.at })) });
+  }
+  const to = String(b.to || "");
+  if (!/^[0-9a-f]{32}$/.test(to) || to === acc.id) return J({ err: "bad id" }, 400);
+  const t = await db.prepare(`SELECT id, nick FROM acc WHERE id = ?1`).bind(to).first();
+  if (!t) return J({ err: "Игрок не найден" }, 404);
+  const now = Date.now();
+  if (b.v) {
+    await ensureGrp(db);
+    const n = (await db.prepare(`SELECT COUNT(*) n FROM acc_blocks WHERE acc = ?1`).bind(acc.id).first()) || {};
+    if ((n.n || 0) >= 500) return J({ err: "Слишком много заблокированных" });
+    await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO acc_blocks (acc, who, at) VALUES (?1, ?2, ?3)`).bind(acc.id, to, now),
+      db.prepare(`DELETE FROM acc_friends WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)`).bind(acc.id, to),
+      db.prepare(`DELETE FROM grp_inv WHERE (to_acc = ?1 AND from_acc = ?2) OR (to_acc = ?2 AND from_acc = ?1)`).bind(acc.id, to)]);
+    return J({ ok: 1, msg: `${t.nick} заблокирован` });
+  }
+  await db.prepare(`DELETE FROM acc_blocks WHERE acc = ?1 AND who = ?2`).bind(acc.id, to).run();
+  return J({ ok: 1, msg: `${t.nick} разблокирован` });
+}
+async function aReport(req, acc, db) {
+  const b = await readJson(req);
+  await ensureBlk(db);
+  const to = String(b.to || "");
+  if (!/^[0-9a-f]{32}$/.test(to) || to === acc.id) return J({ err: "bad id" }, 400);
+  if (!(await db.prepare(`SELECT 1 FROM acc WHERE id = ?1`).bind(to).first())) return J({ err: "Игрок не найден" }, 404);
+  const cl = (x, n) => String(x || "").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trim().slice(0, n);
+  const cat = Number.isInteger(b.c) && b.c >= 0 && b.c < REP_CATS.length ? b.c : -1;
+  const subj = cl(b.s, 80), body = cl(b.t, 2000), link = cl(b.m, 300);
+  if (cat < 0 || subj.length < 5 || body.length < 20) return J({ err: "Заполните причину, тему и текст" }, 400);
+  const now = Date.now();
+  const day = (await db.prepare(`SELECT COUNT(*) n FROM reports WHERE frm = ?1 AND at > ?2`).bind(acc.id, now - DAY).first()) || {};
+  if ((day.n || 0) >= 10) return J({ err: "Не больше 10 жалоб в сутки" }, 429);
+  if (await db.prepare(`SELECT 1 FROM reports WHERE frm = ?1 AND to_acc = ?2 AND at > ?3`).bind(acc.id, to, now - 600000).first())
+    return J({ err: "Жалоба на этого игрока уже отправлена, подождите 10 минут" }, 429);
+  // вложения: загружены тем же способом, что и в обратной связи (/fb/up), принадлежат этому ПК и ещё нигде не использованы
+  const dev = HEX.test(String(b.d || "")) ? String(b.d) : "", sid = HEX.test(String(b.id || "")) ? String(b.id) : "", uid = dev || sid;
+  let fids = Array.isArray(b.f) ? [...new Set(b.f.map(String).filter(x => /^[0-9a-f]{32}$/.test(x)))].slice(0, FB_FILES_N) : [];
+  if (fids.length) {
+    if (!uid) fids = [];
+    else {
+      await ensureFbFiles(db);
+      const fr = ((await db.prepare(`SELECT fid FROM fb_files WHERE uid = ?1 AND fb IS NULL AND fid IN (${fids.map((_, k) => "?" + (k + 2)).join(",")})`).bind(uid, ...fids).all()).results) || [];
+      fids = fr.map(r => r.fid);
+    }
+  }
+  const ins = await db.prepare(`INSERT INTO reports (at, frm, to_acc, cat, subj, body, link, files) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`)
+    .bind(now, acc.id, to, cat, subj, body, link || null, JSON.stringify(fids)).run();
+  if (fids.length) await db.batch(fids.map(f => db.prepare(`UPDATE fb_files SET fb = ?1 WHERE fid = ?2`).bind(-ins.meta.last_row_id, f)));  // минус - это жалоба, а не обратная связь
+  return J({ ok: 1, msg: "Жалоба отправлена" });
+}
+// админка: жалобы и блокировки игроков
+const accLink = (a, id) => a ? lnkU(a.device || a.uid || "", "", esc(a.nick || "-")) + ` <span class="s">#${a.num || "?"}</span>` : `<span class="s">${esc(String(id || "").slice(0, 8))}</span>`;
+async function accMap(db, ids) {
+  const m = {};
+  const u = [...new Set(ids.filter(Boolean))];
+  for (let i = 0; i < u.length; i += 80) {
+    const part = u.slice(i, i + 80);
+    for (const r of ((await db.prepare(`SELECT id, nick, num, device, uid FROM acc WHERE id IN (${part.map((_, k) => "?" + (k + 1)).join(",")})`).bind(...part).all()).results) || []) m[r.id] = r;
+  }
+  return m;
+}
+async function handleReportsPage(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db; await ensureBlk(db);
+  const url = new URL(req.url), st = url.searchParams.get("s") === "1" ? 1 : 0;
+  const rows = (await db.prepare(`SELECT * FROM reports WHERE status = ?1 ORDER BY id DESC LIMIT 300`).bind(st).all()).results || [];
+  const cnt = (await db.prepare(`SELECT SUM(status = 0) n, SUM(status = 1) d FROM reports`).first()) || {};
+  const m = await accMap(db, rows.flatMap(r => [r.frm, r.to_acc]));
+  const per = {}; for (const r of rows) per[r.to_acc] = (per[r.to_acc] || 0) + 1;
+  const tr = rows.map(r => {
+    let fl = []; try { fl = JSON.parse(r.files || "[]"); } catch {}
+    return `<div class="p rep" id="r${r.id}" style="margin-bottom:10px"><div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b>${accLink(m[r.frm], r.frm)}</b><span class="s">пожаловался на</span><b>${accLink(m[r.to_acc], r.to_acc)}</b>${per[r.to_acc] > 1 ? ` <span class="chip ban">жалоб: ${per[r.to_acc]}</span>` : ""}<span class="s" style="margin-left:auto">${fmt(r.at)}</span></div>
+<div style="margin-top:6px"><span class="chip">${esc(REP_CATS[r.cat] || "?")}</span> <b>${esc(r.subj)}</b></div><div style="white-space:pre-wrap;margin-top:6px">${esc(r.body)}</div>
+${r.link ? `<div class="s" style="margin-top:6px">Доказательство: <a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.link)}</a></div>` : ""}${fl.length ? `<div style="margin-top:6px">${fl.map((f, i) => `<a class="btn" href="/stats/file?f=${f}" target="_blank">вложение ${i + 1}</a>`).join(" ")}</div>` : ""}
+${r.note ? `<div class="s" style="margin-top:6px">Заметка: ${esc(r.note)}${r.by ? " · " + esc(r.by) : ""}</div>` : ""}
+<div style="margin-top:8px;display:flex;gap:6px"><button class="btn ${st ? "" : "g"}" onclick="repAct(${r.id},'${st ? "open" : "done"}',this)">${st ? "Вернуть в новые" : "Рассмотрено"}</button><button class="btn" onclick="repAct(${r.id},'note',this)">Заметка</button></div></div>`;
+  }).join("");
+  const js = `<script>async function repAct(id,a,btn){let note="";if(a==="note"){const f=await uiModal({title:"Заметка к жалобе",ok:"Сохранить",fields:[{id:"n",type:"textarea",label:"Заметка"}]});if(!f)return;note=f.n}
+btn.disabled=true;try{const r=await fetch("/stats/reports",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,a,note})});const j=await r.json();if(j.err)throw new Error(j.err);toast(j.msg||"Готово");if(a!=="note")document.getElementById("r"+id).remove();else location.reload()}catch(e){toast("Ошибка: "+e.message)}btn.disabled=false}</script>`;
+  return page("Lockstep - жалобы", `<div class="hd"><h1>Жалобы</h1><span class="s">новых: ${cnt.n || 0} · рассмотрено: ${cnt.d || 0}</span></div>
+<div class="seg" style="margin-bottom:12px"><a class="btn ${st ? "" : "on"}" href="/stats/reports">Новые</a> <a class="btn ${st ? "on" : ""}" href="/stats/reports?s=1">Рассмотренные</a></div>
+${tr || '<div class="p empty">жалоб нет</div>'}${js}`, { ...c.nav, tab: "reports" });
+}
+async function handleReportsPost(req, env) {
+  const db = env.DB; await ensureBlk(db);
+  const b = await req.json().catch(() => ({}));
+  const id = parseInt(b.id) || 0, who = (req.adm && req.adm.login) || "";
+  if (b.a === "done" || b.a === "open") await db.prepare(`UPDATE reports SET status = ?1, by = ?2 WHERE id = ?3`).bind(b.a === "done" ? 1 : 0, who, id).run();
+  else if (b.a === "note") await db.prepare(`UPDATE reports SET note = ?1, by = ?2 WHERE id = ?3`).bind(String(b.note || "").slice(0, 500), who, id).run();
+  else return J({ err: "bad act" }, 400);
+  await alog(db, req, "report", String(id), b.a);
+  return J({ ok: 1, msg: b.a === "done" ? "Отмечено как рассмотренное" : b.a === "open" ? "Возвращено в новые" : "Заметка сохранена" });
+}
+async function handleUBlocksPage(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db; await ensureBlk(db);
+  const rows = (await db.prepare(`SELECT acc, who, at FROM acc_blocks ORDER BY at DESC LIMIT 500`).all()).results || [];
+  const m = await accMap(db, rows.flatMap(r => [r.acc, r.who]));
+  const top = Object.entries(rows.reduce((o, r) => (o[r.who] = (o[r.who] || 0) + 1, o), {})).sort((a, b) => b[1] - a[1]).filter(x => x[1] > 1).slice(0, 20);
+  const tr = rows.map(r => `<tr><td>${accLink(m[r.acc], r.acc)}</td><td class="s">заблокировал</td><td>${accLink(m[r.who], r.who)}</td><td data-v="${r.at}">${fmt(r.at)}</td></tr>`).join("");
+  return page("Lockstep - блокировки игроков", `<div class="hd"><h1>Блокировки игроков</h1><span class="s">всего: ${rows.length}</span></div>
+${top.length ? `<div class="p"><h3>Чаще всего блокируют</h3>${top.map(([id, n]) => `<div class="ft"><span>${accLink(m[id], id)}</span><span class="chip ban">${n}</span></div>`).join("")}</div>` : ""}
+<div class="p"><h3>Кто кого заблокировал</h3><div style="overflow-x:auto"><table class="srt"><tr><th>Кто</th><th></th><th>Кого</th><th>Когда</th></tr>${tr || '<tr><td colspan="4" class="empty">пока никто никого не блокировал</td></tr>'}</table></div></div>`, { ...c.nav, tab: "ublocks" });
+}
 async function aFriends(req, acc, db) {
   const b = await readJson(req);
   const now = Date.now();
@@ -2818,6 +2950,7 @@ async function aFriends(req, acc, db) {
                    : await db.prepare(`SELECT id, nick FROM acc WHERE nick_lc = ?1 AND banned = 0`).bind(n).first();
     if (!t) return J({ err: "Игрок с таким никнеймом не найден" });
     if (t.id === acc.id) return J({ err: "Это ваш никнейм" });
+    if (await blkBetween(db, acc.id, t.id)) return J({ err: "Нельзя добавить этого игрока" });
     const ex = await db.prepare(`SELECT a, b, status FROM acc_friends WHERE (a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1)`).bind(acc.id, t.id).first();
     if (ex && ex.status === 1) return J({ err: `${t.nick} уже у вас в друзьях` });
     if (ex && ex.a === acc.id) return J({ err: "Запрос уже отправлен" });
@@ -2941,6 +3074,7 @@ async function aProfile(req, acc, db, env) {
     out.lastTogether = lt && lt.t ? lt.t : 0;
     out.togetherMin = t ? Math.round((t.ms || 0) / 60000) : 0;
   }
+  if (id !== acc.id) { await ensureBlk(db); if (await db.prepare(`SELECT 1 FROM acc_blocks WHERE acc = ?1 AND who = ?2`).bind(acc.id, id).first()) out.blk = 1; }
   return J(out);
 }
 
@@ -3157,6 +3291,7 @@ async function gInviteBlock(db, g, from, to, now) {
   if (now - (to.seen || 0) >= A_ONLINE_MS) return "Не в сети";
   if (await db.prepare(`SELECT 1 FROM grp_mem WHERE acc = ?1 AND gid = ?2`).bind(to.id, g.id).first()) return "Уже в этой группе";
   if (to.banned) return "Заблокирован";
+  if (await blkBetween(db, from.id, to.id)) return "Нельзя пригласить";
   if (to.dnd) return "Не беспокоить";
   if (to.device || to.uid) { const bn = await findBan(db, to.uid || "", to.device || "", { u: null, m: null, v: null }, ""); if (bn && bn.full) return "Заблокирован"; }
   if (await db.prepare(`SELECT 1 FROM acc_noinv WHERE acc = ?1 AND who = ?2`).bind(to.id, from.id).first()) return "Запретил приглашать себя";
@@ -3852,6 +3987,8 @@ async function handleAccounts(req, env, url) {
   if (req.method === "POST" && p === "/a/badge") return aBadgeSel(req, acc, db);
   if (req.method === "POST" && p === "/a/grp") return aGroup(req, acc, db);
   if (req.method === "POST" && p === "/a/dm") return aDm(req, acc, db);
+  if (req.method === "POST" && p === "/a/block") return aBlock(req, acc, db);
+  if (req.method === "POST" && p === "/a/report") return aReport(req, acc, db);
   if (req.method === "POST" && p === "/a/ocr") return aOcr(req, acc, db, env);
   if (req.method === "POST" && p === "/a/shot") return aShot(req, acc, db, env);
   if (req.method === "POST" && p === "/a/mshot") return aMapShot(req, acc, db, env);
@@ -3874,7 +4011,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 adm-inplace";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 reports-blocks";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4477,6 +4614,9 @@ export default {
       if (req.method === "POST" && url.pathname === "/stats/banner") return await handleBannerAdm(req, env);
       if (req.method === "GET" && url.pathname === "/stats/acc") return await handleAccAdmin(req, env, url);
       if (req.method === "GET" && url.pathname === "/stats/bans") return await handleBansPage(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/reports") return await handleReportsPage(req, env);
+      if (req.method === "POST" && url.pathname === "/stats/reports") return await handleReportsPost(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/ublocks") return await handleUBlocksPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/admins") return await handleAdminsPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/admins") return await handleAdminsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);

@@ -785,22 +785,22 @@ static void pfLayout(Graphics* g) {
             frBtn(g, P, RectF(br.X + FS(266), br.Y, FS(110), br.Height), L"О себе", PFA_ABOUT, L"", 0, &fbtn);
             if (g && br.Width > FS(620)) drawTextFit(*g, T(L"Нажми на кисточку или на значок у ника, чтобы сменить"), &fs, P.muted, RectF(br.X + FS(390), br.Y, br.Width - FS(390), br.Height), 0);
         }
-        else if (stranger) {
+        else if (stranger && !d.blk) {
             RectF b1(br.X, br.Y, FS(200), br.Height);
             if (d.rel == 0) frBtn(g, P, b1, L"Отправить запрос", FA_PADD, g_frProfId, 3, &fbtn);
             else if (d.rel == 2) frBtn(g, P, b1, L"Принять запрос", FA_PACCEPT, g_frProfId, 1, &fbtn);
             else { frHit(b1, FA_PCANCEL, g_frProfId); if (g) frCancelBtn(*g, P, b1, frIsHot(FA_PCANCEL, g_frProfId), &fbtn); }
-        } else {
-            REAL mw = FS(40), bw = (br.Width - mw - FS(16)) / 2;
-            frBtn(g, P, RectF(br.X, br.Y, bw, br.Height), L"Написать", PFA_DM, nick, 1, &fbtn);
-            bool shortInv = bw < FS(g_lang == 0 ? 190 : 170);  // узкое окно - короткая подпись
-            frBtn(g, P, RectF(br.X + bw + FS(8), br.Y, bw, br.Height), shortInv ? L"В группу" : L"Пригласить в группу", PFA_INVITE, L"", 0, &fbtn);
+        }
+        if (!me) {  // чужой профиль: справа внизу баннера «Написать» (только другу) и «...» (ник, удалить, пожаловаться, заблокировать)
+            REAL mw = FS(40);
             RectF mb(br.GetRight() - mw, br.Y, mw, br.Height);
+            if (!stranger && !d.blk) frBtn(g, P, RectF(mb.X - FS(8) - FS(160), br.Y, FS(160), br.Height), L"Написать", PFA_DM, nick, 1, &fbtn);
             frHit(mb, PFA_MORE);
             if (g) {
-                glassCard(*g, P, mb, FS(9), (BYTE)((P.dark ? 120 : 200) + (frIsHot(PFA_MORE) ? 60 : 0)));
+                glassCard(*g, P, mb, FS(9), (BYTE)((P.dark ? 140 : 200) + (frIsHot(PFA_MORE) ? 60 : 0)));
                 for (int k = 0; k < 3; ++k) fillCircle(*g, P.text, mb.X + mb.Width / 2 - FS(6) + k * FS(6), mb.Y + mb.Height / 2, FS(1.8f));
             }
+            if (g && d.blk) drawTextFit(*g, T(L"Вы заблокировали этого игрока"), &fs, P.bad, RectF(br.X, br.Y, br.Width - mw - FS(16), br.Height), 0);
         }
         // плитка 3: часы в ARC Raiders (данные из Steam, саму площадку не называем - решение 11.12)
         RectF t3(colX(2), y, cw, r1h);
@@ -1349,19 +1349,28 @@ static void pfClick(int act, const std::wstring& arg) {
         if (found) grpFriendMenuDo(fr, InterlockedCompareExchange(&g_grpIn, 0, 0) ? 1 : 2);
         return;
     }
-    case PFA_MORE: {
-        std::vector<PopItem> items(1);
-        items[0].text = T(L"Удалить из друзей");
-        items[0].icon = 0xE74D;
-        items[0].danger = true;
+    case PFA_MORE: {  // «...»: скопировать ник, удалить из друзей, пожаловаться, заблокировать
+        std::wstring nick;
+        bool friendOf, blk;
+        accLock();
+        nick = g_pf.nick; friendOf = g_pf.rel == 3; blk = g_pf.blk;
+        accUnlock();
+        std::vector<PopItem> items;
+        std::vector<int> codes;
+        auto add = [&](const wchar_t* t, wchar_t ic, bool danger, int code) { PopItem it; it.text = T(t); it.icon = ic; it.danger = danger; items.push_back(it); codes.push_back(code); };
+        add(L"Скопировать ник", 0xE8C8, false, 1);
+        if (friendOf) add(L"Удалить из друзей", 0xE74D, false, 2);
+        { PopItem sp; sp.sep = true; items.push_back(sp); codes.push_back(0); }
+        add(L"Пожаловаться", 0xE7BA, false, 3);
+        if (blk) add(L"Разблокировать", 0xE785, false, 5); else add(L"Заблокировать", 0xF140, true, 4);
         g_pfHotAct = 0;
-        if (appMenu(g_pfWnd, items) == 0) {
-            std::wstring nick;
-            accLock();
-            nick = g_pf.nick;
-            accUnlock();
-            frRemoveFriend(g_frProfId, nick);
-        }
+        int c = appMenu(g_pfWnd, items);
+        int code = c >= 0 && c < (int)codes.size() ? codes[c] : 0;
+        std::wstring pid = g_frProfId;
+        if (code == 1) frCopyText(nick);
+        else if (code == 2) frRemoveFriend(pid, nick);
+        else if (code == 3) showReportDialog(g_pfWnd, pid, nick);
+        else if (code == 4 || code == 5) frBlockUser(g_pfWnd, pid, nick, code == 4);
         break;
     }
     case FA_NICK: showProfileDialog(g_pfWnd); break;
