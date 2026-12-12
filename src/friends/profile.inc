@@ -544,16 +544,50 @@ static void pfPendReset() {
 static Bitmap* g_pfBgCache = nullptr;
 static std::wstring g_pfBgKey;
 static void pfDrawBg(Graphics& g, Bitmap* src, const std::wstring& url, int W, int H) {
+    // 13.12: фоны - широкие картинки (3:1). Растягивать их на всё окно - пиксели. Поэтому:
+    // сверху картинка во всю ширину окна (почти без увеличения, чёткая), к низу она растворяется
+    // в той же картинке, сильно размытой на всё окно (размытой увеличение не видно), сверху - затемнение.
     std::wstring key = url + L"|" + std::to_wstring(W) + L"x" + std::to_wstring(H);
     if (!g_pfBgCache || g_pfBgKey != key) {
         delete g_pfBgCache;
         g_pfBgCache = new Bitmap(max(1, W), max(1, H), PixelFormat32bppPARGB);
         Graphics cg(g_pfBgCache);
-        cg.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-        cg.SetPixelOffsetMode(PixelOffsetModeHighQuality);
-        REAL iw = (REAL)src->GetWidth(), ih = (REAL)src->GetHeight(), k = max(W / iw, H / ih);
-        cg.DrawImage(src, RectF((W - iw * k) / 2, 0, iw * k, ih * k));
-        LinearGradientBrush ov(PointF(0, -1), PointF(0, (REAL)H + 1), Color(90, 10, 11, 14), Color(225, 10, 11, 14));
+        REAL iw = (REAL)src->GetWidth(), ih = (REAL)src->GetHeight();
+        {   // 1) размытое на всё окно: уменьшить до крошечного и растянуть сглаженно
+            int sw = max(8, (int)(iw / 24)), sh = max(4, (int)(ih / 24));
+            Bitmap tiny(sw, sh, PixelFormat32bppPARGB);
+            { Graphics tg(&tiny); tg.SetInterpolationMode(InterpolationModeHighQualityBicubic); tg.DrawImage(src, RectF(0, 0, (REAL)sw, (REAL)sh)); }
+            REAL k = max(W / (REAL)sw, H / (REAL)sh);
+            cg.SetInterpolationMode(InterpolationModeHighQualityBilinear);
+            cg.SetPixelOffsetMode(PixelOffsetModeHighQuality);
+            ImageAttributes ia; ia.SetWrapMode(WrapModeTileFlipXY);  // края без тёмной каймы
+            REAL dw = sw * k, dh = sh * k;
+            cg.DrawImage(&tiny, RectF((W - dw) / 2, (H - dh) / 2, dw, dh), 0, 0, (REAL)sw, (REAL)sh, UnitPixel, &ia);
+        }
+        {   // 2) чёткая полоса сверху во всю ширину, низ полосы плавно уходит в размытое
+            int bw = W, bh = max(1, (int)(W * ih / iw));
+            Bitmap band(bw, bh, PixelFormat32bppPARGB);
+            {
+                Graphics bg(&band);
+                bg.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+                bg.SetPixelOffsetMode(PixelOffsetModeHighQuality);
+                bg.DrawImage(src, RectF(0, 0, (REAL)bw, (REAL)bh));
+            }
+            BitmapData bd;
+            Rect lr(0, 0, bw, bh);
+            if (band.LockBits(&lr, ImageLockModeRead | ImageLockModeWrite, PixelFormat32bppPARGB, &bd) == Ok) {
+                int f0 = (int)(bh * 0.45f);  // с середины полосы - растворение (premultiplied: умножаем все 4 канала)
+                for (int y = f0; y < bh; ++y) {
+                    double t = (double)(y - f0) / max(1, bh - f0), m = 1 - t * t * (3 - 2 * t);
+                    unsigned k8 = (unsigned)lround(m * 256);
+                    BYTE* row = (BYTE*)bd.Scan0 + (size_t)y * bd.Stride;
+                    for (int x = 0; x < bw * 4; ++x) row[x] = (BYTE)((row[x] * k8) >> 8);
+                }
+                band.UnlockBits(&bd);
+            }
+            cg.DrawImage(&band, 0, 0, bw, bh);
+        }
+        LinearGradientBrush ov(PointF(0, -1), PointF(0, (REAL)H + 1), Color(70, 10, 11, 14), Color(215, 10, 11, 14));
         cg.FillRectangle(&ov, 0, 0, W, H);
         g_pfBgKey = key;
     }
