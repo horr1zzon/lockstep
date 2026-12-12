@@ -393,7 +393,11 @@ static void cbShow(const RectF& btn) {  // btn - кисточка в коорд�
     SetForegroundWindow(g_cbWnd);
 }
 // значок закрепа (Tabler pin, 24x24): игла и шляпка, линии с закруглёнными концами
-static void dmPinIcon(Graphics& g, const RectF& r, const Color& c) {
+static void dmPinIcon(Graphics& g, const RectF& r, const Color& c, REAL rot = 0, REAL sc = 1) {
+    GraphicsState gs = g.Save();
+    REAL cxr = r.X + r.Width / 2, cyr = r.Y + r.Height / 2;
+    g.TranslateTransform(cxr, cyr); g.RotateTransform(rot); g.ScaleTransform(sc, sc); g.TranslateTransform(-cxr, -cyr);
+    struct Rst { Graphics& g; GraphicsState s; ~Rst() { g.Restore(s); } } rst{g, gs};
     REAL s = FS(16), k = s / 24, x0 = r.X + (r.Width - s) / 2, y0 = r.Y + (r.Height - s) / 2;
     auto P = [&](REAL x, REAL y) { return PointF(x0 + x * k, y0 + y * k); };
     Pen pn(c, FS(1.5f)); pn.SetStartCap(LineCapRound); pn.SetEndCap(LineCapRound); pn.SetLineJoin(LineJoinRound);
@@ -402,12 +406,30 @@ static void dmPinIcon(Graphics& g, const RectF& r, const Color& c) {
     g.DrawLine(&pn, P(9, 15), P(4.5f, 19.5f));
     g.DrawLine(&pn, P(14.5f, 4), P(20, 9.5f));
 }
-static void dmPinSet(bool on) {
+// анимация закрепа (13.12): прозрачность плавно 100% <-> 85% за 260 мс, булавка наклоняется и «втыкается», от кнопки расходится кольцо
+static ULONGLONG g_dmPinT0 = 0;
+static BYTE g_dmPinFrom = 255;
+static const int DM_PIN_MS = 260, DM_PIN_FX_MS = 480;
+static void dmPinTick() {
+    if (!g_dw) return;
+    double t = min(1.0, (double)(GetTickCount64() - g_dmPinT0) / DM_PIN_MS);
+    double e = 1 - pow(1 - t, 3);
+    BYTE to = g_dmPin ? DM_PIN_ALPHA : 255;
+    waSetAlpha(g_dw, (BYTE)lround(g_dmPinFrom + (to - g_dmPinFrom) * e));
+    InvalidateRect(g_dw, nullptr, FALSE);
+    if (GetTickCount64() - g_dmPinT0 >= (ULONGLONG)max(DM_PIN_MS, DM_PIN_FX_MS)) { KillTimer(g_dw, 7); waSetAlpha(g_dw, to); }
+}
+static void dmPinSet(bool on, bool anim = true) {
     g_dmPin = on;
     if (!g_dw) return;
     SetWindowPos(g_dw, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    waSetAlpha(g_dw, on ? DM_PIN_ALPHA : 255);
-    InvalidateRect(g_dw, nullptr, FALSE);
+    if (!anim) { g_dmPinT0 = 0; waSetAlpha(g_dw, on ? DM_PIN_ALPHA : 255); InvalidateRect(g_dw, nullptr, FALSE); return; }
+    BYTE cur = 255;
+    { BYTE a = 255; DWORD fl = 0; if ((GetWindowLongPtrW(g_dw, GWL_EXSTYLE) & WS_EX_LAYERED) && GetLayeredWindowAttributes(g_dw, nullptr, &a, &fl) && (fl & LWA_ALPHA)) cur = a; }
+    g_dmPinFrom = cur;  // повторное нажатие посреди анимации - от текущей прозрачности, без скачка
+    g_dmPinT0 = GetTickCount64();
+    SetTimer(g_dw, 7, 15, nullptr);
+    dmPinTick();
 }
 static void dwPaint(HWND w, Graphics& g) {
     const Pal& P = pal();
@@ -451,8 +473,18 @@ static void dwPaint(HWND w, Graphics& g) {
         RectF pr(bx, FS(18), FS(32), FS(32));
         gHit(g_dHits, pr, DA_PIN);
         bool hot = g_dHotH.act == DA_PIN;
+        REAL pt = g_dmPinT0 ? min(1.0f, (REAL)(GetTickCount64() - g_dmPinT0) / DM_PIN_FX_MS) : 1.0f;
+        if (g_dmPin && pt < 1) {  // кольцо расходится от кнопки
+            REAL rr = FS(16) + FS(14) * pt;
+            Pen rp(Color((BYTE)(170 * (1 - pt)), 104, 162, 255), FS(2) * (1 - pt) + FS(0.5f));
+            g.DrawEllipse(&rp, pr.X + pr.Width / 2 - rr, pr.Y + pr.Height / 2 - rr, rr * 2, rr * 2);
+        }
         Color tc = goldBtn(g, pr, FS(9), g_dmPin ? 1 : 6, hot ? 1.0f : 0.0f);
-        dmPinIcon(g, pr, g_dmPin ? Color(255, 255, 255, 255) : tc);
+        // булавка: закрепили - наклон -45° с пружинкой и «втыкание» (сжатие), открепили - обратно
+        REAL q = min(1.0f, pt / 0.75f), ease = 1 - (1 - q) * (1 - q) * (1 - q);
+        REAL rot = g_dmPin ? -45 * ease + 10 * sinf(q * 3.14159f) * (1 - q) : -45 * (1 - ease);
+        REAL sc = g_dmPin && pt < 1 ? 1 - 0.18f * sinf(min(1.0f, pt / 0.5f) * 3.14159f) : 1;
+        dmPinIcon(g, pr, g_dmPin ? Color(255, 255, 255, 255) : tc, rot, sc);
         bx -= FS(38);
     }
     gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"—", DA_MIN, 0, &fb);
@@ -538,21 +570,21 @@ static void dwPaint(HWND w, Graphics& g) {
             REAL by = y + (joined ? FS(1) : FS(5)), bh = h - (joined ? FS(3) : FS(8));
             RectF b(m.me ? view.GetRight() - it.w - FS(2) : view.X + FS(2), by, it.w, bh);
             if (m.me) {  // свои - акцентом, с лёгким градиентом
-                LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), cbOn ? Color(240, 84, 86, 94) : withA(P.accent, P.dark ? 150 : 210), cbOn ? Color(235, 70, 72, 80) : withA(P.accent, P.dark ? 110 : 170));
+                LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), cbOn ? Color(224, 84, 86, 94) : Color(158, 114, 114, 118), cbOn ? Color(219, 70, 72, 80) : Color(115, 114, 114, 118));  // как в макете (13.12)
                 GraphicsPath gp; roundPath(gp, b.X, b.Y, b.Width, b.Height, FS(12));
                 g.FillPath(&lg, &gp);
             } else {
-                fillRound(g, cbOn ? Color(215, 20, 22, 28) : P.dark ? withA(P.text, 18) : withA(P.text, 12), b, FS(12));  // на фоне - плотнее, текст читается
-                strokeRound(g, cbOn ? Color(34, 255, 255, 255) : withA(P.text, P.dark ? 22 : 18), 1.0f, b, FS(12));
+                fillRound(g, cbOn ? Color(199, 20, 22, 28) : Color(18, 255, 255, 255), b, FS(12));  // как в макете (13.12): на фоне - плотнее
+                strokeRound(g, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, b, FS(12));
             }
-            Color tc = m.me ? P.onAccent : P.text;
+            Color tc(255, 236, 238, 242);  // текст сообщений - светлый в обоих пузырях
             dwDraw(g, m.txt, RectF(b.X + tPad, b.Y + FS(7), b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view);
             std::wstring tm = m.id < 0 ? std::wstring(L"…") : gTime(m.at);
             REAL ckW = m.me ? FS(17) : 0;
-            drawTextIn(g, tm.c_str(), &ft, m.me ? withA(P.onAccent, 170) : P.muted, RectF(b.X + tPad, b.GetBottom() - FS(17), b.Width - tPad * 2 - ckW, FS(14)), 2);
+            drawTextIn(g, tm.c_str(), &ft, Color(178, 236, 238, 242), RectF(b.X + tPad, b.GetBottom() - FS(17), b.Width - tPad * 2 - ckW, FS(14)), 2);
             if (m.me && m.id > 0) {  // одна галочка - дошло до сервера, две - друг прочитал
                 bool rd = m.id <= readId;
-                Pen ck(rd ? Color(255, 120, 220, 255) : withA(P.onAccent, 190), FS(1.3f));
+                Pen ck(Color(200, 236, 238, 242), FS(1.3f));  // как в макете: прочитано - две галочки того же цвета
                 ck.SetStartCap(LineCapRound); ck.SetEndCap(LineCapRound); ck.SetLineJoin(LineJoinRound);
                 REAL cx = b.GetRight() - tPad - FS(13), cy = b.GetBottom() - FS(10);
                 auto tick = [&](REAL x) { PointF p[3] = {PointF(x, cy), PointF(x + FS(2.6f), cy + FS(2.6f)), PointF(x + FS(7), cy - FS(3))}; g.DrawLines(&ck, p, 3); };
@@ -649,8 +681,8 @@ static void dwPaint(HWND w, Graphics& g) {
         RectF sb(in.GetRight() + FS(8), iy + FS(2), FS(40), FS(40));  // круглая кнопка отправки со стрелкой
         bool hs = g_dHotH.act == DA_SEND;
         gHit(g_dHits, sb, DA_SEND);
-        fillCircle(g, hs ? P.accent : withA(P.accent, 220), sb.X + sb.Width / 2, sb.Y + sb.Height / 2, sb.Width / 2);
-        Pen ap(P.onAccent, FS(2));
+        fillCircle(g, hs ? Color(255, 128, 124, 130) : Color(255, 110, 106, 110), sb.X + sb.Width / 2, sb.Y + sb.Height / 2, sb.Width / 2);  // как в макете: серый круг, белая стрелка
+        Pen ap(Color(255, 255, 255, 255), FS(2));
         ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound); ap.SetLineJoin(LineJoinRound);
         REAL cx = sb.X + sb.Width / 2, cy = sb.Y + sb.Height / 2;
         g.DrawLine(&ap, cx, cy + FS(7), cx, cy - FS(7));
@@ -709,6 +741,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return (LRESULT)g_gBrush;
     }
     case WM_TIMER:
+        if (wp == 7) { dmPinTick(); return 0; }
         if (GetForegroundWindow() == w || (g_gEmo && g_emoOwner == w)) g_dmFastUntil = max((ULONGLONG)g_dmFastUntil, GetTickCount64() + 3000);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
