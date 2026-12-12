@@ -3011,10 +3011,17 @@ async function gDisband(db, g, why) {
     db.prepare(`DELETE FROM grp_mem WHERE gid = ?1`).bind(g.id), db.prepare(`DELETE FROM grp_inv WHERE gid = ?1`).bind(g.id),
     db.prepare(`DELETE FROM grp_msg WHERE gid = ?1`).bind(g.id), db.prepare(`DELETE FROM grp WHERE id = ?1`).bind(g.id)]);
 }
-// убрать человека из группы (выход/исключение); лидер ушел или остался 1 - расформировать
+// убрать человека из группы (выход/исключение/офлайн); остался 1 - расформировать.
+// Ушёл лидер - лидерство переходит дальше (12.12): сначала тем, кто в сети, среди них - кто дольше в группе
 async function gRemove(db, g, acc, sysTxt, noteTxt) {
-  if (g.leader === acc.id) return gDisband(db, g, `Группа «${g.name}» расформирована: лидер покинул группу`);
-  await db.batch([db.prepare(`DELETE FROM grp_mem WHERE acc = ?1`).bind(acc.id), gSys(db, g.id, sysTxt), gBump(db, g.id), ...(noteTxt ? [gNote(db, acc.id, noteTxt)] : [])]);
+  let newLead = null;
+  if (g.leader === acc.id) {
+    newLead = await db.prepare(`SELECT a.id, a.nick FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 AND m.acc <> ?2
+        ORDER BY (COALESCE(a.seen, 0) > ?3) DESC, m.joined LIMIT 1`).bind(g.id, acc.id, Date.now() - A_ONLINE_MS).first();
+    if (!newLead) return gDisband(db, g, `Группа «${g.name}» расформирована: в ней остался один человек`);
+  }
+  await db.batch([db.prepare(`DELETE FROM grp_mem WHERE acc = ?1`).bind(acc.id), gSys(db, g.id, sysTxt), gBump(db, g.id), ...(noteTxt ? [gNote(db, acc.id, noteTxt)] : []),
+    ...(newLead ? [db.prepare(`UPDATE grp SET leader = ?1 WHERE id = ?2`).bind(newLead.id, g.id), gSys(db, g.id, `Лидер теперь ${newLead.nick}`)] : [])]);
   if (await gCount(db, g.id) < 2) await gDisband(db, g, `Группа «${g.name}» расформирована: в ней остался один человек`);
 }
 // можно ли пригласить: возвращает текст причины или ""
@@ -3639,7 +3646,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 load-page";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 lead-pass";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

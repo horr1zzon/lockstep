@@ -858,6 +858,8 @@
 {L"Вы лидер группы «%ls».\nЕсли закрыть программу, группа будет расформирована.", L"You are the leader of «%ls».\nIf you close the app, the group will be disbanded."},
 {L"Вы в группе «%ls».\nЕсли закрыть программу, вы покинете группу.", L"You are in the group «%ls».\nIf you close the app, you will leave the group."},
 {L"Закрыть Lockstep?", L"Close Lockstep?"},
+{L"Вы лидер: лидером станет другой участник группы.\nВы действительно хотите покинуть группу?", L"You are the leader: another member will become the leader.\nDo you really want to leave the group?"},
+{L"Вы лидер группы «%ls».\nЕсли закрыть программу, вы покинете группу, а лидером станет другой участник.", L"You are the leader of «%ls».\nIf you close the app, you will leave the group and another member will become the leader."},
 {L"Расформировать и закрыть", L"Disband and close"},
 {L"Покинуть и закрыть", L"Leave and close"},
 {L"Друг в рейде: приглашение придёт ему в чат", L"Your friend is in a raid: the invite will wait in your chat"},

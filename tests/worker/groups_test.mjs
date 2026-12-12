@@ -57,7 +57,7 @@ r = await G('cc', { a: 'answer', gid: gi.gid, ok: 1 }); ok(r[1].need === 'leave'
 r = await G('cc', { a: 'answer', gid: gi.gid, ok: 1, leave: 1 }); hb = await HB('cc'); ok(hb.grp.name === 'Другая', 'перешёл в «Другая»');
 hb = await HB('aa'); ok(hb.grp && hb.grp.mem.length === 2 && hb.grp.msgs.some(m => m.txt === 'horr покинул(а) группу'), 'в «Трио #1» осталось 2, системное сообщение');
 r = await G('aa', { a: 'leave' }); hb = await HB('bb'); ok(!hb.grp && hb.gnote && hb.gnote[0].includes('остался один'), 'остался один — расформирована: ' + (hb.gnote || [])[0]);
-r = await G('dd', { a: 'leave' }); hb = await HB('cc'); ok(!hb.grp && hb.gnote[0].includes('лидер покинул'), 'лидер вышел — расформирована: ' + hb.gnote[0]);
+r = await G('dd', { a: 'leave' }); hb = await HB('cc'); ok(!hb.grp && hb.gnote[0].includes('остался один'), 'лидер вышел, остался один — расформирована: ' + hb.gnote[0]);
 r = await G('aa', { a: 'create', name: 'Код' }); const code = (await HB('aa')).grp.code; r = await G('dd', { a: 'join', code: code.toLowerCase() }); hb = await HB('aa'); ok(hb.grp.mem.length === 2, 'вход по коду ' + code);
 // облегченный сигнал
 { const HL = async (u, o) => (await (await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Bearer ' + tok[u], 'content-type': 'application/json' }, body: JSON.stringify({ game: 1, loc: 1, v: '2.7.5', gm: 0, gr: 0, ...o }) }), env)).json());
@@ -77,4 +77,18 @@ console.log('таблицы:', sq.prepare("select count(*) n from grp").get().n,
   r = await G('aa', { a: 'invite', to: H('dd') }); ok(r[0] === 409 && r[1].err === 'Не беспокоить', 'в «не беспокоить» пригласить нельзя: ' + r[1].err);
   await HBD('dd', 0);
   r = await G('aa', { a: 'invite', to: H('dd') }); ok(r[0] === 200, 'после выключения приглашение проходит');
+}
+{ // лидер вышел из группы на троих - лидерство переходит, группа остаётся (12.12)
+  for (const u of ['aa', 'bb', 'cc', 'dd']) await G(u, { a: 'leave' });
+  await G('aa', { a: 'create', name: 'Передача', inv: 1 });
+  for (const u of ['bb', 'dd']) {
+    await new Promise(r => setTimeout(r, 5100));
+    await G('aa', { a: 'invite', to: H(u) });
+    const h = await HB(u); await G(u, { a: 'answer', gid: h.ginv[0].gid, ok: 1, leave: 1 });
+  }
+  let h = await HB('bb'); ok(h.grp && h.grp.mem && h.grp.mem.length === 3, 'группа на троих: ' + (h.grp && h.grp.mem && h.grp.mem.length));
+  await G('aa', { a: 'leave' });
+  h = await HB('dd'); ok(h.grp && h.grp.lead === H('bb'), 'лидер вышел - лидером стал vxn (дольше в группе)');
+  ok(h.grp && h.grp.msgs.some(m => m.txt === 'Лидер теперь vxn'), 'в чате: «Лидер теперь vxn»');
+  await G('bb', { a: 'leave' }); h = await HB('dd'); ok(!h.grp && h.gnote && h.gnote.some(n => n.includes('остался один')), 'ушёл и новый лидер - остался один, расформирована');
 }
