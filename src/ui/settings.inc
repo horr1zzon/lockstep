@@ -1334,6 +1334,12 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             dragUpdate(pt);
             return 0;
         }
+        {   // та же точка (Windows присылает WM_MOUSEMOVE и без движения) - раскладку заново не считаем
+            static POINT lastPt = {-1, -1};
+            static ULONGLONG lastAt = 0;
+            if (pt.x == lastPt.x && pt.y == lastPt.y && GetTickCount64() - lastAt < 500) return 0;
+            lastPt = pt; lastAt = GetTickCount64();
+        }
         int id = settingsHit(w, pt);
         if (id != g_hover) {
             g_hover = id;

@@ -1277,7 +1277,9 @@ static void stripTick(ULONGLONG now) {
     if ((g_pnAnim.on || g_pnFlash > 0) && !g_pnDragging) g_pnForce = true;
     {  // анимации строк (блик, нокаут, подъем) - ~30 кадров в секунду
         static ULONGLONG fxLast = 0;
-        if ((g_rowFxBusy || winterOvOn()) && (!g_pnDragging || (winterOvOn() && !g_pnEdges)) && now - fxLast >= 33) { fxLast = now; g_pnForce = true; }  // и снег (новогоднее оформление)
+        // анимации строк - 30 к/с; только снег - 20 к/с и только когда панель видна
+        bool snowOnly = !g_rowFxBusy && winterOvOn() && g_frStrip && IsWindowVisible(g_frStrip);
+        if ((g_rowFxBusy && !g_pnDragging && now - fxLast >= 33) || (snowOnly && !g_pnEdges && now - fxLast >= 50)) { fxLast = now; g_pnForce = true; }  // и снег (новогоднее оформление)
     }
     // прикреплено: сразу следуем за таймером (его тащат или меняют размер), без ожидания 250 мс
     if (g_pnDock && !g_pnAnim.on && !g_pnDragging && g_frStrip && IsWindowVisible(g_frStrip)) {
@@ -1402,7 +1404,8 @@ static void stripTick(ULONGLONG now) {
 
     std::wstring sig;
     if (g_grpN) sig += L"grp" + std::to_wstring(g_grpN) + L";";
-    if (fxBusy || winterOvOn()) sig += L"fx" + std::to_wstring(now / 33) + L";";  // снег идёт - каждый кадр новый (иначе снег стоял и прыгал при смене строк)
+    if (fxBusy) sig += L"fx" + std::to_wstring(now / 33) + L";";
+    else if (winterOvOn()) sig += L"sn" + std::to_wstring(now / 50) + L";";  // снег идёт - каждый кадр новый (иначе снег стоял и прыгал при смене строк)
     for (auto& r : rows) sig += r.nick + L"|" + frStText(r) + (r.same && r.down ? L"!" : L"") + L"/" + std::to_wstring(r.hp) + L"." + std::to_wstring(r.ar) + L"." + std::to_wstring(r.an) + L";";
     {
         FrRow me = frMe();
@@ -1448,7 +1451,10 @@ static void stripTick(ULONGLONG now) {
         }
         ReleaseDC(nullptr, sdc);
     }
-    SetWindowPos(g_frStrip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    {   // поверх всех - раз в секунду (а не на каждом кадре снега/анимации: лишняя работа Windows и мигание чужих окон «поверх всех»)
+        static ULONGLONG topAt = 0;
+        if (now - topAt >= 1000 || !IsWindowVisible(g_frStrip)) { topAt = now; SetWindowPos(g_frStrip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+    }
     if (!IsWindowVisible(g_frStrip)) ShowWindow(g_frStrip, SW_SHOWNOACTIVATE);
 }
 

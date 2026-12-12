@@ -863,7 +863,7 @@ static void ocrShot(HWND gw, const BYTE* px, int w, int h, const std::wstring& t
     std::string body = "{\"img\":\"" + img + "\",\"txt\":\"" + u8(txt) + "\",\"why\":\"" + why + "\",\"raid\":\"" + raid + "\",\"v\":\"" + u8(APP_VERSION + 1) + "." + std::to_string(APP_BUILD) +
                        "\",\"w\":" + std::to_string(w) + ",\"h\":" + std::to_string(h) + ",\"gw\":" + std::to_string(rc.right) + ",\"gh\":" + std::to_string(rc.bottom) +
                        ",\"dpi\":" + std::to_string(dpi ? dpi * 100 / 96 : 0) + ",\"hud\":" + hud + "}";
-    accPush([body]() { std::string r; apiCall(L"POST", L"/a/ocr", body, &r); });
+    upPush([body]() { std::string r; apiCall(L"POST", L"/a/ocr", body, &r); });
 }
 static void saveSample(const BYTE* px, int w, int h, const wchar_t* tag) {
     static int saved = 0;
@@ -1276,7 +1276,7 @@ static void hpShot(HWND gw, const char* why, int hp, int arF, int arN, int hs) {
         else { char e[4]; snprintf(e, 4, "%%%02X", ch); q += e; }
     }
     std::wstring path = L"/a/shot?m=" + std::wstring(q.begin(), q.end());
-    accPush([path, png]() { std::string r; apiCall(L"POST", path.c_str(), png, &r); });
+    upPush([path, png]() { std::string r; apiCall(L"POST", path.c_str(), png, &r); });
     logLine(L"снимок ХП на сервер: %hs, ХП %d, броня %d/%d", why, hp, arF, arN);
 }
 
@@ -1354,7 +1354,7 @@ static void mapSend(HWND gw, const char* part, int idx, std::vector<BYTE> px, in
         else { char e[4]; snprintf(e, 4, "%%%02X", ch); q += e; }
     }
     std::wstring path = L"/a/mshot?m=" + std::wstring(q.begin(), q.end());
-    accPush([path, px = std::move(px), w, h, jpg]() {
+    upPush([path, px = std::move(px), w, h, jpg]() {
         std::string body = jpg ? jpgBytes(px.data(), w, h, 1280, 72, 1400 * 1024) : pngBytes(px.data(), w, h, 900 * 1024);
         if (body.empty()) return;
         std::string r; apiCall(L"POST", path.c_str(), body, &r);
@@ -1404,7 +1404,19 @@ static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
     if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;
     std::vector<BYTE>* fr = nullptr;
     if (!grabGameFrame(gw, rc.right, rc.bottom, fr) || !fr || fr->size() < (size_t)rc.right * rc.bottom * 4) { R.nextAt = now + 2000; return; }
-    mapSend(gw, "frame", 2 + R.sent, *fr, rc.right, rc.bottom, 0, 0, true);
+    {   // сразу уменьшить до 1280 по ширине: в очередь отправки уходит ~3,5 МБ, а не весь кадр
+        int sw = rc.right, sh = rc.bottom, dw = sw > 1280 ? 1280 : sw, dh = (int)((long long)sh * dw / sw);
+        std::vector<BYTE> small((size_t)dw * dh * 4);
+        {
+            Bitmap src(sw, sh, sw * 4, PixelFormat32bppRGB, fr->data());
+            Bitmap dst(dw, dh, dw * 4, PixelFormat32bppRGB, small.data());
+            Graphics g(&dst);
+            g.SetInterpolationMode(InterpolationModeHighQualityBilinear);
+            g.SetPixelOffsetMode(PixelOffsetModeHalf);
+            g.DrawImage(&src, 0, 0, dw, dh);
+        }
+        mapSend(gw, "frame", 2 + R.sent, std::move(small), dw, dh, 0, 0, true);
+    }
     R.sent++;
     R.nextAt = now + 5000;
 }
@@ -1794,7 +1806,7 @@ static DWORD WINAPI raidThread(LPVOID) {
             } else {
                 // меню игры: радужный логотип вверху слева. Увидели 2 проверки подряд - "в меню" до нового кода
                 // (новый код появляется уже на экране загрузки) или пока снова не виден компас.
-                if (now - lastCompass >= 450) {
+                if (now - lastCompass >= (g_inMenu ? 900u : 450u)) {  // в Сперанце - реже (кадр игры снимается целиком)
                     lastCompass = now;
                     static int menuHits = 0, compHits = 0;
                     static ULONGLONG compLogAt = 0;

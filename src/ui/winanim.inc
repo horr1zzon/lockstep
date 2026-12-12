@@ -32,8 +32,11 @@ static void CALLBACK waTick(HWND w, UINT, UINT_PTR, DWORD) {
 // ---- место окон (12.12): каждое окно открывается там, где его оставили (config.ini [windows], ключ - класс окна).
 // Окна, которые тянут за края (профиль), помнят и размер. Окно вне экранов (монитор отключили) - подвигается в видимую область.
 static bool waSizable(HWND w) { wchar_t k[96]; GetClassNameW(w, k, 96); return !wcscmp(k, L"ArcSyncUserProfile_horr1zzon"); }
+// окно, открытое над другим видимым окном («Мои стили», ввод названия, смена ника из настроек), встаёт по центру этого окна, место не запоминается
+static bool waOwned(HWND w) { HWND o = GetWindow(w, GW_OWNER); return o && o != g_hwnd && IsWindowVisible(o); }
+static int waDpi(HWND w) { UINT d = GetDpiForWindow(w); return d ? (int)d : 96; }
 static void waPosSave(HWND w) {
-    if (!w || !IsWindow(w) || IsIconic(w)) return;
+    if (!w || !IsWindow(w) || IsIconic(w) || waOwned(w)) return;
     RECT r; GetWindowRect(w, &r);
     auto it = g_waIn.find(w);
     if (it != g_waIn.end()) OffsetRect(&r, it->second.base.x - r.left, it->second.base.y - r.top);
@@ -41,10 +44,12 @@ static void waPosSave(HWND w) {
     if (GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi) && EqualRect(&r, &mi.rcWork)) return;  // развёрнуто во весь экран - не запоминаем
     wchar_t k[96], v[64];
     GetClassNameW(w, k, 96);
-    swprintf(v, 64, L"%ld,%ld,%ld,%ld", r.left, r.top, r.right - r.left, r.bottom - r.top);
+    int d = waDpi(w);  // размер - в пикселях при 96 DPI: при другом масштабе Windows окно не сожмётся ниже своего минимума
+    swprintf(v, 64, L"%ld,%ld,%d,%d", r.left, r.top, MulDiv(r.right - r.left, 96, d), MulDiv(r.bottom - r.top, 96, d));
     WritePrivateProfileStringW(L"windows", k, v, g_cfgPath);
 }
 static void waPosLoad(HWND w) {
+    if (waOwned(w)) return;
     wchar_t k[96], v[64];
     GetClassNameW(w, k, 96);
     GetPrivateProfileStringW(L"windows", k, L"", v, 64, g_cfgPath);
@@ -52,7 +57,7 @@ static void waPosLoad(HWND w) {
     if (!v[0] || swscanf(v, L"%d,%d,%d,%d", &x, &y, &cw, &ch) != 4) return;
     RECT cur; GetWindowRect(w, &cur);
     int ww = cur.right - cur.left, hh = cur.bottom - cur.top;
-    if (waSizable(w) && cw >= 200 && ch >= 150) { ww = cw; hh = ch; }
+    if (waSizable(w) && cw >= 200 && ch >= 150) { int d = waDpi(w); ww = MulDiv(cw, d, 96); hh = MulDiv(ch, d, 96); }  // сохранено при 96 DPI - пересчёт под текущий масштаб
     RECT r = {x, y, x + ww, y + hh};
     MONITORINFO mi = {sizeof(mi)};
     GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi);
@@ -122,11 +127,15 @@ static bool waOut(HWND w) {
 }
 // закрыть окно с анимацией; модальное окно сначала возвращает владельцу ввод - иначе Windows на миг
 // активирует другое окно и окно настроек мигает
+static std::vector<HWND> g_waClosing;  // окна, которые уже гаснут: повторное закрытие (пришло во время анимации) ничего не делает
 static void waClose(HWND w) {
     if (!w || !IsWindow(w)) return;
+    if (std::find(g_waClosing.begin(), g_waClosing.end(), w) != g_waClosing.end()) return;
+    g_waClosing.push_back(w);
     HWND owner = GetWindow(w, GW_OWNER);
     if (owner && !IsWindowEnabled(owner)) { EnableWindow(owner, TRUE); }
     waOut(w);
+    g_waClosing.erase(std::remove(g_waClosing.begin(), g_waClosing.end(), w), g_waClosing.end());
     if (IsWindow(w)) DestroyWindow(w);
 }
 // свернуть с анимацией; после сворачивания окно снова непрозрачное

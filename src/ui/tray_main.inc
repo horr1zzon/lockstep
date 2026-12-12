@@ -824,8 +824,8 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_lastSec = sec;
             raiseTopmost();
         }
-        static ULONGLONG snowAt = 0;  // снег на оверлее - около 30 кадров в секунду
-        bool snow = winterOvOn() && IsWindowVisible(hwnd) && GetTickCount64() - snowAt >= 33;  // скрытый таймер не рисуем
+        static ULONGLONG snowAt = 0;  // снег на оверлее - 20 кадров в секунду (глазу хватает, вдвое меньше работы, чем 30-40)
+        bool snow = winterOvOn() && IsWindowVisible(hwnd) && GetTickCount64() - snowAt >= 50;  // скрытый таймер не рисуем
         if (snow) snowAt = GetTickCount64();
         if (tenth != g_lastTenth || g_dirty || g_animActive || g_fadeStart || snow) {
             g_lastTenth = tenth;

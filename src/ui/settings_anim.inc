@@ -371,6 +371,11 @@ static void uiFieldBox(UI& u, const RectF& r, HWND ctl) {
     const Pal& P = spal();
     fillRound(*u.g, P.chip, r, SF(7));
     strokeRound(*u.g, ctl && GetFocus() == ctl ? P.accent : P.chipEdge, 1.0f, r, SF(7));
+    if (ctl && !IsWindowVisible(ctl) && g_uiClipB > 0) {  // поле спрятано (вкладку пролистали к краю) - текст рисуем сами, чтобы рамка не была пустой
+        wchar_t t[128] = L"";
+        GetWindowTextW(ctl, t, 128);
+        if (t[0]) drawTextFit(*u.g, t, sBody, P.text, RectF(r.X + SF(10), r.Y, r.Width - SF(20), r.Height), 0);
+    }
 }
 
 // прямоугольники нативных контролов на вкладке "Внешний вид"
@@ -661,7 +666,19 @@ static void pageLook(UI& u) {
     }
 
     // список элементов: раскрывающиеся разделы - оверлей таймера, оверлей друзей, список друзей
-    RectF lc(SF(CX), SF(64), SF(220), SF(LOOK_CARD_H));
+    // левая карточка - по высоте списка (раньше тянулась до высоты редактора, внизу было пусто), но не ниже 508
+    REAL listH = SF(8 + 8);
+    for (int sec = 0; sec < LOOK_SECS; ++sec) {
+        listH += SF(32);
+        if (g_lookSec != sec) continue;
+        for (int pass = 0; pass < 2; ++pass) {
+            listH += SF(18 + 6);
+            for (int e = 0; e < E_COUNT; ++e)
+                if (!isLockedEl(e) && elSec(e) == sec && isTextEl(e) != (pass == 1) && !(e >= E_ST1 && e <= E_ST4)) listH += SF(24);
+        }
+        listH += SF(6);
+    }
+    RectF lc(SF(CX), SF(64), SF(220), max(SF(508), min(SF(LOOK_CARD_H), listH)));
     uiCard(u, lc, nullptr, 0, nullptr);
     static const wchar_t* secs[LOOK_SECS] = {L"Оверлей таймера", L"Оверлей друзей", L"Список друзей", L"Обратный отсчёт"};
     static const int secOrder[LOOK_SECS] = {0, 3, 1, 2};  // отсчёт - сразу под таймером (тот же оверлей)
@@ -742,6 +759,10 @@ static void pageLook(UI& u) {
         if (u.mode == UI_PAINT) {
             RectF fb = rcFontBox();
             fillRound(g, P.chip, fb, SF(7));
+            if (g_cbFont && !IsWindowVisible(g_cbFont)) {  // список шрифтов спрятан прокруткой - название пишем сами
+                const wchar_t* t = g_fontDrop.label && g_fontDrop.sel >= 0 ? g_fontDrop.label(g_fontDrop.sel) : L"";
+                if (t && t[0]) drawTextFit(g, t, sBody, P.text, RectF(fb.X + SF(10), fb.Y, fb.Width - SF(20), fb.Height), 0);
+            }
         }
         uiButton(u, W_BOLD, RectF(x0 + SF(324), SF(178), SF(32), SF(30)), L"Ж", 3, 0, g_look[e].bold != 0);
         uiButton(u, W_ITALIC, RectF(x0 + SF(360), SF(178), SF(32), SF(30)), L"К", 3, 0, g_look[e].italic != 0);

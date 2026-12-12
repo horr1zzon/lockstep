@@ -298,6 +298,38 @@ static void accPush(std::function<void()> f) {
     accUnlock();
     if (g_accEvt) SetEvent(g_accEvt);
 }
+// отправка снимков (код, ХП, карты) - своей очередью в своём потоке (12.12): большие запросы больше не задерживают
+// сигнал и статус друзей. Очередь не больше 6 заданий: если сеть не успевает, новые снимки просто пропускаются
+static CRITICAL_SECTION g_upCs;
+static HANDLE g_upEvt = nullptr;
+static std::deque<std::function<void()>> g_upJobs;
+static DWORD WINAPI upThread(LPVOID) {
+    for (;;) {
+        WaitForSingleObject(g_upEvt, INFINITE);
+        for (;;) {
+            std::function<void()> f;
+            EnterCriticalSection(&g_upCs);
+            if (!g_upJobs.empty()) { f = std::move(g_upJobs.front()); g_upJobs.pop_front(); }
+            LeaveCriticalSection(&g_upCs);
+            if (!f) break;
+            f();
+        }
+    }
+}
+static void upPush(std::function<void()> f) {
+    static bool init = false;
+    if (!init) {
+        init = true;
+        InitializeCriticalSection(&g_upCs);
+        g_upEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        CloseHandle(CreateThread(nullptr, 0, upThread, nullptr, 0, nullptr));
+    }
+    EnterCriticalSection(&g_upCs);
+    bool ok = g_upJobs.size() < 6;
+    if (ok) g_upJobs.push_back(std::move(f));
+    LeaveCriticalSection(&g_upCs);
+    if (ok) SetEvent(g_upEvt);
+}
 
 static void accClearLocal() {
     g_accTok[0] = 0;
@@ -781,6 +813,27 @@ static void avPath(const std::wstring& url, wchar_t* p) {
     for (wchar_t c : url) h = (h ^ c) * 1099511628211ULL;
     swprintf(p, MAX_PATH, L"%ls\\avatars\\%016llx.img", g_cfgDir, h);
 }
+// большие картинки (баннеры) в памяти не копятся (12.12): держим не больше 6, давно не показанные уходят.
+// Удаляются не сразу, а через 15 с - картинку в этот момент может рисовать окно
+static std::map<std::wstring, ULONGLONG> g_avUsed;
+static std::vector<std::pair<ULONGLONG, Bitmap*>> g_avGrave;
+static void avTrimBanners() {  // под accLock
+    ULONGLONG now = GetTickCount64();
+    for (auto it = g_avGrave.begin(); it != g_avGrave.end();) {
+        if (now - it->first > 15000) { delete it->second; it = g_avGrave.erase(it); } else ++it;
+    }
+    std::vector<std::pair<ULONGLONG, std::wstring>> bn;
+    for (auto& kv : g_av) if (kv.second && avIsBanner(kv.first)) { auto u = g_avUsed.find(kv.first); bn.push_back({u == g_avUsed.end() ? 0 : u->second, kv.first}); }
+    if (bn.size() <= 6) return;
+    std::sort(bn.begin(), bn.end());
+    for (size_t i = 0; i + 6 < bn.size(); ++i) {
+        if (now - bn[i].first < 60000) continue;  // недавно показывали - оставляем
+        auto it = g_av.find(bn[i].second);
+        g_avGrave.push_back({now, it->second});
+        g_av.erase(it);
+        g_avUsed.erase(bn[i].second);
+    }
+}
 // поток аккаунта: догрузить недостающие аватарки
 static void avFetchMissing() {
     std::vector<std::wstring> want;
@@ -828,7 +881,7 @@ static void avFetchMissing() {
         }
         accLock();
         g_av[u] = b;
-        if (b) g_avRetry.erase(u);
+        if (b) { g_avRetry.erase(u); if (avIsBanner(u)) { g_avUsed[u] = GetTickCount64(); avTrimBanners(); } }
         else {
             static const DWORD steps[6] = {30000, 120000, 600000, 1800000, 3600000, 3600000};
             AvRetry& r = g_avRetry[u];
@@ -845,6 +898,7 @@ static Bitmap* avGet(const std::wstring& u) {
     accLock();
     auto it = g_av.find(u);
     Bitmap* b = it == g_av.end() ? nullptr : it->second;
+    if (b && avIsBanner(u)) g_avUsed[u] = GetTickCount64();
     accUnlock();
     return b;
 }

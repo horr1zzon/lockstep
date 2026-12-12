@@ -717,14 +717,18 @@ static void pfLayout(Graphics* g) {
             } else for (auto& x : shown) sl.push_back({bdSlot(x), x});
             REAL bdS = FS(30), bdG = FS(8), bw = sl.empty() ? 0 : sl.size() * (bdS + bdG) + FS(4);
             REAL nw = 0;
-            {
-                RectF lay(0, 0, FS(2000), FS(60)), bb;
-                HDC mdc = g ? nullptr : GetDC(nullptr);
-                Graphics* mg = g ? g : new Graphics(mdc);
-                mg->MeasureString(nick.c_str(), -1, &fNick, lay, nullptr, &bb);
-                if (!g) delete mg;
-                if (mdc) ReleaseDC(nullptr, mdc);
-                nw = min(bb.Width, max(FS(40), tw - bw));
+            {   // ширина ника - только при смене ника или масштаба (раскладка считается на каждое движение мыши)
+                static std::wstring mNick; static REAL mSize = 0, mW = 0;
+                if (mNick != nick || mSize != FS(26)) {
+                    RectF lay(0, 0, FS(2000), FS(60)), bb;
+                    HDC mdc = g ? nullptr : GetDC(nullptr);
+                    Graphics* mg = g ? g : new Graphics(mdc);
+                    mg->MeasureString(nick.c_str(), -1, &fNick, lay, nullptr, &bb);
+                    if (!g) delete mg;
+                    if (mdc) ReleaseDC(nullptr, mdc);
+                    mNick = nick; mSize = FS(26); mW = bb.Width;
+                }
+                nw = min(mW, max(FS(40), tw - bw));
             }
             if (g) drawTextFit(*g, nick.c_str(), &fNick, P.text, RectF(tx, avr.Y + FS(4), nw + FS(2), FS(34)), 0);
             REAL bx = tx + nw + FS(8), by = avr.Y + FS(4) + FS(17) - bdS / 2;
@@ -1017,6 +1021,7 @@ static void pfLayout(Graphics* g) {
             drawTextIn(*g, m.c_str(), &fs, mc, RectF(bx.X + FS(14), bx.Y, bx.Width - FS(28), bx.Height));
         }
     }
+    if (g) frBadgeTip(*g, P, W0);  // подсказка над значком у ника (название и описание)
 }
 
 static int pfHitAt(REAL x, REAL y) {
@@ -1157,7 +1162,7 @@ static void pkPick(int i) {
     PkIt it = g_pkItems[i];
     if (!it.own) return;
     int mode = g_pkMode;
-    if (g_pkWnd) DestroyWindow(g_pkWnd);
+    if (g_pkWnd) waClose(g_pkWnd);
     if (mode == 0) {
         g_pfPBn = true; g_pfPBnK = it.k; g_pfPBnUrl = it.url;
         if (!it.url.empty()) { std::wstring u = it.url; accPush([u]() { accLock(); g_avExtra.push_back(u); accUnlock(); avFetchMissing(); accNotify(); }); }
@@ -1240,7 +1245,7 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         for (size_t i = 0; i < g_pkRects.size(); ++i) if (g_pkRects[i].Contains((REAL)p.x, (REAL)p.y)) { pkPick((int)i); return 0; }
         return 0;
     }
-    case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
+    case WM_KEYDOWN: if (wp == VK_ESCAPE) waClose(w); return 0;
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) PostMessageW(w, WM_CLOSE, 0, 0); return 0;
     case WM_DESTROY: if (g_pkWnd == w) g_pkWnd = nullptr; return 0;
     }
@@ -1291,6 +1296,7 @@ static void pkShow(int mode) {
     g_pkWnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"LockstepPicker", L"", WS_POPUP, x, y, W, H, g_pfWnd, nullptr, g_inst, nullptr);
     if (!g_pkWnd) return;
     if (mode == 0) SetTimer(g_pkWnd, 1, 300, nullptr);
+    waIn(g_pkWnd);
     ShowWindow(g_pkWnd, SW_SHOW);
     SetForegroundWindow(g_pkWnd);
 }
