@@ -87,6 +87,7 @@ static void paintOverlay(Graphics& g) {
         g.FillPath(&pg, &gp);
         g.SetClip(&old);
     }
+    ovSnow(g, &card, (REAL)W, (REAL)H, X(1), 11);  // новогоднее оформление: снег под цифрами
 
     ULONGLONG nowT = GetTickCount64();
     g_animActive = false;

@@ -212,3 +212,24 @@ static void wxTick(HWND w) {  // шаг анимации: снег падает,
     st.bits.erase(std::remove_if(st.bits.begin(), st.bits.end(), [&](const WxBit& b) { return b.a < 0.03f || b.y > st.h + 8; }), st.bits.end());
     InvalidateRect(w, nullptr, FALSE);
 }
+
+// ---- снег на оверлеях (таймер, отсчёт, друзья), если включено новогоднее оформление (12.12).
+// Снежинки без состояния: место считается от времени, поэтому неважно, как часто рисуется оверлей.
+// Падают внутри карточки (clip), под текстом. k - масштаб, seed - чтобы у разных оверлеев снег был разный.
+static void ovSnow(Graphics& g, GraphicsPath* clip, REAL w, REAL h, REAL k, unsigned seed) {
+    if (!winterOn() || w < 10 || h < 10) return;
+    Region old; g.GetClip(&old);
+    if (clip) g.SetClip(clip, CombineModeIntersect);
+    double t = GetTickCount64() / 1000.0;
+    unsigned rs = seed * 2654435761u + 1;
+    int n = max(8, min(60, (int)(w * h / (2200 * k * k))));
+    for (int i = 0; i < n; ++i) {
+        float x0 = wxRnd(rs), y0 = wxRnd(rs), v = (10 + wxRnd(rs) * 18) * k, r = (0.6f + wxRnd(rs) * 1.2f) * k, ph = wxRnd(rs) * 6.28f, a = 0.35f + wxRnd(rs) * 0.4f;
+        float span = h + 8 * k;
+        float y = (float)fmod(y0 * span + v * t, (double)span) - 4 * k;
+        float x = x0 * w + sinf((float)t * (0.5f + 0.3f * x0) + ph) * 3 * k;
+        SolidBrush b(Color((BYTE)(a * 255), 255, 255, 255));
+        g.FillEllipse(&b, x - r, y - r, r * 2, r * 2);
+    }
+    g.SetClip(&old);
+}
