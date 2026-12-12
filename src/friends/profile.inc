@@ -525,8 +525,12 @@ static std::vector<FrHit> g_pfHits;
 static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 static int g_pfScroll = 0, g_pfContentH = 0;
-enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK };
+enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL };
 static bool g_pfEdit = false;  // свой профиль в режиме правки: кисточка у баннера, значки у ника нажимаются
+// выбранное в режиме правки - только показывается, на сервер уходит по «Применить» (12.12)
+static bool g_pfPBn = false, g_pfPBd[3] = {};
+static std::wstring g_pfPBnK, g_pfPBnUrl, g_pfPBdK[3];
+static void pfPendReset() { g_pfPBn = false; g_pfPBnK.clear(); g_pfPBnUrl.clear(); for (int i = 0; i < 3; ++i) { g_pfPBd[i] = false; g_pfPBdK[i].clear(); } }
 
 static std::wstring countryName(const std::wstring& cc) {
     if (cc.size() != 2) return L"";
@@ -679,8 +683,9 @@ static void pfLayout(Graphics* g) {
     {
         RectF hc(colX(0), y, spanW(2), r1h);
         tile(hc);
-        if (g && !d.bnUrl.empty()) {  // баннер: картинка по ширине шапки, слева затемнение под аватар и ник
-            if (Bitmap* bb = avGet(d.bnUrl)) {
+        std::wstring hdrBn = edit && g_pfPBn ? g_pfPBnUrl : d.bnUrl;  // в правке - выбранный, ещё не применённый
+        if (g && !hdrBn.empty()) {  // баннер: картинка по ширине шапки, слева затемнение под аватар и ник
+            if (Bitmap* bb = avGet(hdrBn)) {
                 GraphicsPath cp; roundPath(cp, hc.X, hc.Y, hc.Width, hc.Height, FS(18));
                 g->SetClip(&cp);
                 REAL iw = (REAL)bb->GetWidth(), ih = (REAL)bb->GetHeight(), k = max(hc.Width / iw, hc.Height / ih);
@@ -706,6 +711,7 @@ static void pfLayout(Graphics* g) {
                     if (g_bdL[s2].empty()) continue;
                     std::wstring k;
                     for (auto& x : shown) if (bdSlot(x) == s2) k = x;
+                    if (g_pfPBd[s2]) k = g_pfPBdK[s2] == L"-" ? L"" : g_pfPBdK[s2];  // выбрано, ещё не применено
                     sl.push_back({s2, k});
                 }
             } else for (auto& x : shown) sl.push_back({bdSlot(x), x});
@@ -769,9 +775,15 @@ static void pfLayout(Graphics* g) {
         RectF br(hc.X + FS(24), hc.GetBottom() - FS(24) - FS(38), hc.Width - FS(48), FS(38));
         if (me && !edit) frBtn(g, P, RectF(br.X, br.Y, FS(210), br.Height), L"Редактировать профиль", PFA_EDIT, L"", 3, &fbtn);
         else if (me) {  // правка: «Готово» и «О себе»; баннер - кисточкой, значки - нажатием у ника
-            frBtn(g, P, RectF(br.X, br.Y, FS(140), br.Height), L"Готово", PFA_EDIT, L"", 1, &fbtn);
-            frBtn(g, P, RectF(br.X + FS(150), br.Y, FS(140), br.Height), L"О себе", PFA_ABOUT, L"", 0, &fbtn);
-            if (g && br.Width > FS(560)) drawTextFit(*g, T(L"Нажми на кисточку или на значок у ника, чтобы сменить"), &fs, P.muted, RectF(br.X + FS(304), br.Y, br.Width - FS(304), br.Height), 0);
+            RectF ab(br.X, br.Y, FS(140), br.Height);  // «Применить» - зелёная, как «Сохранить» в настройках
+            frHit(ab, PFA_EDIT);
+            if (g) {
+                premiumBtn(*g, P, ab, FS(9), 1, frIsHot(PFA_EDIT) ? 1.0f : 0.0f, Color(0xF6, 0x51, 0xE1, 0x5D));
+                drawTextIn(*g, T(L"Применить"), &fbtn, CARBON_TEXT, ab, 1);
+            }
+            frBtn(g, P, RectF(br.X + FS(148), br.Y, FS(110), br.Height), L"Отмена", PFA_EDCANCEL, L"", 0, &fbtn);
+            frBtn(g, P, RectF(br.X + FS(266), br.Y, FS(110), br.Height), L"О себе", PFA_ABOUT, L"", 0, &fbtn);
+            if (g && br.Width > FS(620)) drawTextFit(*g, T(L"Нажми на кисточку или на значок у ника, чтобы сменить"), &fs, P.muted, RectF(br.X + FS(390), br.Y, br.Width - FS(390), br.Height), 0);
         }
         else if (stranger) {
             RectF b1(br.X, br.Y, FS(200), br.Height);
@@ -1146,8 +1158,11 @@ static void pkPick(int i) {
     if (!it.own) return;
     int mode = g_pkMode;
     if (g_pkWnd) DestroyWindow(g_pkWnd);
-    if (it.sel) return;
-    if (mode == 0) pfBannerSet(it.k); else pfBadgeSet(it.k, mode);
+    if (mode == 0) {
+        g_pfPBn = true; g_pfPBnK = it.k; g_pfPBnUrl = it.url;
+        if (!it.url.empty()) { std::wstring u = it.url; accPush([u]() { accLock(); g_avExtra.push_back(u); accUnlock(); avFetchMissing(); accNotify(); }); }
+    } else { g_pfPBd[mode] = true; g_pfPBdK[mode] = it.k; }
+    if (g_pfWnd) InvalidateRect(g_pfWnd, nullptr, FALSE);
 }
 static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
@@ -1238,17 +1253,19 @@ static void pkShow(int mode) {
     g_pkItems.clear();
     accLock();
     if (mode == 0) {
-        PkIt none; none.k = L""; none.title = T(L"Без баннера"); none.sel = g_bnSel.empty(); none.url = L"";
+        std::wstring bsel = g_pfPBn ? g_pfPBnK : g_bnSel;
+        PkIt none; none.k = L""; none.title = T(L"Без баннера"); none.sel = bsel.empty(); none.url = L"";
         g_pkItems.push_back(none);
         for (auto& b : g_bnList) {
-            PkIt it; it.k = b.k; it.title = bnTitle(b.k); it.url = b.url; it.own = b.own; it.sel = b.k == g_bnSel;
+            PkIt it; it.k = b.k; it.title = bnTitle(b.k); it.url = b.url; it.own = b.own; it.sel = b.k == bsel;
             if (!b.own) it.sub = b.how == L"beta" ? T(L"для бета-тестеров") : T(L"за достижение");
             g_pkItems.push_back(it);
         }
     } else {
-        PkIt none; none.k = L"-"; none.title = T(L"Без значка"); none.sel = g_bdSelS[mode] == L"-";
+        std::wstring dsel = g_pfPBd[mode] ? g_pfPBdK[mode] : g_bdSelS[mode];
+        PkIt none; none.k = L"-"; none.title = T(L"Без значка"); none.sel = dsel == L"-";
         g_pkItems.push_back(none);
-        for (auto& k : g_bdL[mode]) { PkIt it; it.k = k; it.title = bdTitle(k); it.sel = k == g_bdSelS[mode]; g_pkItems.push_back(it); }
+        for (auto& k : g_bdL[mode]) { PkIt it; it.k = k; it.title = bdTitle(k); it.sel = k == dsel; g_pkItems.push_back(it); }
     }
     accUnlock();
     int cols; REAL cw, ch, pad, top;
@@ -1307,7 +1324,7 @@ static void pfAboutStart() {
 }
 static void pfClick(int act, const std::wstring& arg) {
     switch (act) {
-    case PFA_CLOSE: g_pfEdit = false; waClose(g_pfWnd); return;
+    case PFA_CLOSE: g_pfEdit = false; pfPendReset(); waClose(g_pfWnd); return;
     case PFA_MAX: pfToggleMax(); return;
     case PFA_DM: if (!g_frProfId.empty() && g_frProfId != L"me") dmOpen(g_frProfId, arg); return;
     case PFA_INVITE: {
@@ -1337,9 +1354,16 @@ static void pfClick(int act, const std::wstring& arg) {
     case FA_NICK: showProfileDialog(g_pfWnd); break;
     case PFA_ABOUT: pfAboutStart(); return;
     case PFA_BANNER: pfBannerAsk(); return;
-    case PFA_EDIT:  // режим правки: кисточка у баннера, значки у ника нажимаются
-        g_pfEdit = !g_pfEdit;
-        if (g_pfEdit) pfBadgeLoad(0);
+    case PFA_EDIT:  // войти в правку; в правке - «Применить»: выбранное уходит на сервер
+        if (!g_pfEdit) { pfPendReset(); g_pfEdit = true; pfBadgeLoad(0); break; }
+        if (g_pfPBn && g_pfPBnK != g_bnSel) pfBannerSet(g_pfPBnK);
+        for (int s2 = 1; s2 <= 2; ++s2) if (g_pfPBd[s2] && g_pfPBdK[s2] != g_bdSelS[s2]) pfBadgeSet(g_pfPBdK[s2], s2);
+        pfPendReset();
+        g_pfEdit = false;
+        break;
+    case PFA_EDCANCEL:  // выйти без изменений
+        pfPendReset();
+        g_pfEdit = false;
         break;
     case PFA_BDPICK: {
         int slot = arg == L"2" ? 2 : 1;
@@ -1526,6 +1550,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE: waClose(w); return 0;
     case WM_DESTROY:
         g_pfWnd = nullptr;
+        g_pfEdit = false; pfPendReset();
         g_pfAboutEd = nullptr;
         SetRectEmpty(&g_pfRestore);
         g_frProfId.clear();
