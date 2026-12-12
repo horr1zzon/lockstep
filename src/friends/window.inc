@@ -407,24 +407,29 @@ static void pfReloadMe() {
 static std::map<std::wstring, std::pair<ULONGLONG, ProfData>> g_miniCache;
 static std::wstring g_miniId;
 static RectF g_miniR;
-static void frMiniFetch(const std::wstring& id) {
+static int g_frPrefetchN = 0;  // сколько мини-профилей предзагружено с открытия окна
+// prefetch: тихая предзагрузка (видимые друзья при открытии окна) - в конец очереди; наведение - в начало.
+// Старые данные показываются, пока идёт обновление (не мигает «…»); обновляются раз в 2 мин
+static void frMiniFetch(const std::wstring& id, bool prefetch = false) {
     accLock();
     auto it = g_miniCache.find(id);
-    bool need = it == g_miniCache.end() || GetTickCount64() - it->second.first > 60000;
-    if (need) g_miniCache[id] = {GetTickCount64(), ProfData()};  // помечаем "грузится", чтобы не дергать сервер на каждое движение мыши
+    bool have = it != g_miniCache.end();
+    bool need = !have || GetTickCount64() - it->second.first > 120000;
+    if (need) { if (have) it->second.first = GetTickCount64(); else g_miniCache[id] = {GetTickCount64(), ProfData()}; }  // метка «грузится»: не дёргать сервер на каждое движение мыши
     accUnlock();
     if (!need) return;
-    accPush([id]() {
+    miPush([id]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/profile", "{\"id\":\"" + u8(id) + "\"}", &out);
         ProfData d = frParseProfile(code, out);
         accLock();
-        g_miniCache[id] = {GetTickCount64(), d};
+        auto it2 = g_miniCache.find(id);
+        if (d.loaded || it2 == g_miniCache.end() || !it2->second.second.loaded) g_miniCache[id] = {GetTickCount64(), d};  // ошибка сети - старое не стираем
         if (!d.bnUrl.empty()) g_avExtra.push_back(bnThumb(d.bnUrl, 3));
         accUnlock();
-        if (!d.bnUrl.empty()) avFetchMissing();  // баннер в мини-профиле - сразу
-        accNotify();
-    });
+        accNotify();  // данные - сразу, баннер следом
+        if (!d.bnUrl.empty()) { avFetchMissing(); accNotify(); }
+    }, !prefetch);
 }
 
 static std::wstring frDate(double ms) {
@@ -935,6 +940,8 @@ static void frLayout(Graphics* g) {
             frHit(clipHit(mb), FA_MENU, r.id);  // всегда в списке - номера не сдвигаются, обводка не дергается
             frHit(clipHit(avr), FA_AVATAR, r.id);
             bool dragged = g_frDragging && g_frDragId == r.id;
+            if (g && hot && !frIsHot(FA_AVATAR, r.id)) frMiniFetch(r.id);  // мышь на строке - данные загружаются заранее
+            if (g && r.st && g_frPrefetchN < 12) { ++g_frPrefetchN; frMiniFetch(r.id, true); }  // видимые друзья в сети - тихо, в фоне
             if (frIsHot(FA_AVATAR, r.id) && !g_frDragging) {
                 g_miniId = r.id;
                 g_miniR = avr;
@@ -2156,6 +2163,7 @@ static void showFriends() {
     FR_H = min(FR_H, (int)((wa.bottom - wa.top) * 96.0 / g_frDpi));
     int ww = (int)FS(FR_W), wh = (int)FS(FR_H);
     // обычное окно (не поверх других программ, 11.12)
+    g_frPrefetchN = 0;
     g_frWnd = CreateWindowExW(WS_EX_APPWINDOW, L"ArcSyncFriends_horr1zzon", T(L"Lockstep - друзья"), WS_POPUP | WS_MINIMIZEBOX,
                               wa.left + (wa.right - wa.left - ww) / 2, wa.top + (wa.bottom - wa.top - wh) / 2, ww, wh, nullptr, nullptr, g_inst,
                               nullptr);

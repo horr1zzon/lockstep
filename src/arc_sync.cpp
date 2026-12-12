@@ -54,7 +54,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.8.4";
-static const int APP_BUILD = 38;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 39;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 static const wchar_t* appVer() { static wchar_t b[32]; if (!b[0]) swprintf(b, 32, L"%ls.%d", APP_VERSION, APP_BUILD); return b; }  // для показа: версия полностью, с номером сборки (v2.8.4.35)
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
 static const wchar_t* updVerShow(const wchar_t* v, int b) { static wchar_t o[48]; if (b > 0) swprintf(o, 48, L"%ls.%d", v, b); else swprintf(o, 48, L"%ls", v); return o; }

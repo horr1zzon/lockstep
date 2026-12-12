@@ -852,7 +852,50 @@ static void avTrimBanners() {  // под accLock
     }
 }
 // поток аккаунта: догрузить недостающие аватарки
+// загрузка картинок может идти из двух потоков (общая очередь и очередь мини-профиля) - по одному за раз
+static CRITICAL_SECTION g_avFetchCs;
+static volatile LONG g_avFetchCsOn = 0;
+static void avFetchMissing0();
 static void avFetchMissing() {
+    if (!g_avFetchCsOn) { avFetchMissing0(); return; }
+    EnterCriticalSection(&g_avFetchCs);
+    avFetchMissing0();
+    LeaveCriticalSection(&g_avFetchCs);
+}
+// очередь мини-профиля (12.12): свой поток, чтобы данные и баннер при наведении не ждали сигнала и остальных запросов
+static CRITICAL_SECTION g_miCs;
+static HANDLE g_miEvt = nullptr;
+static std::deque<std::function<void()>> g_miJobs;
+static DWORD WINAPI miThread(LPVOID) {
+    for (;;) {
+        WaitForSingleObject(g_miEvt, INFINITE);
+        for (;;) {
+            std::function<void()> f;
+            EnterCriticalSection(&g_miCs);
+            if (!g_miJobs.empty()) { f = std::move(g_miJobs.front()); g_miJobs.pop_front(); }
+            LeaveCriticalSection(&g_miCs);
+            if (!f) break;
+            f();
+        }
+    }
+}
+static void miPush(std::function<void()> f, bool front) {  // front - наведение мышью: вперёд очереди предзагрузки
+    static bool init = false;
+    if (!init) {  // только из потока окна
+        init = true;
+        InitializeCriticalSection(&g_avFetchCs);
+        InterlockedExchange(&g_avFetchCsOn, 1);
+        InitializeCriticalSection(&g_miCs);
+        g_miEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        CloseHandle(CreateThread(nullptr, 0, miThread, nullptr, 0, nullptr));
+    }
+    EnterCriticalSection(&g_miCs);
+    if (front) g_miJobs.push_front(std::move(f));
+    else if (g_miJobs.size() < 40) g_miJobs.push_back(std::move(f));
+    LeaveCriticalSection(&g_miCs);
+    SetEvent(g_miEvt);
+}
+static void avFetchMissing0() {
     std::vector<std::wstring> want;
     accLock();
     ULONGLONG now = GetTickCount64();
