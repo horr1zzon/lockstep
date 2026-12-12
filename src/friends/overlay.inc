@@ -1389,7 +1389,7 @@ static void stripTick(ULONGLONG now) {
 
     std::wstring sig;
     if (g_grpN) sig += L"grp" + std::to_wstring(g_grpN) + L";";
-    if (fxBusy) sig += L"fx" + std::to_wstring(now / 33) + L";";
+    if (fxBusy || winterOvOn()) sig += L"fx" + std::to_wstring(now / 33) + L";";  // снег идёт - каждый кадр новый (иначе снег стоял и прыгал при смене строк)
     for (auto& r : rows) sig += r.nick + L"|" + frStText(r) + (r.same && r.down ? L"!" : L"") + L"/" + std::to_wstring(r.hp) + L"." + std::to_wstring(r.ar) + L"." + std::to_wstring(r.an) + L";";
     {
         FrRow me = frMe();
