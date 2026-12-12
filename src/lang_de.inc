@@ -1074,3 +1074,4 @@
 {L"Без значка", L"Kein Abzeichen"},
 {L"Не удалось загрузить значки", L"Abzeichen konnten nicht geladen werden"},
 {L"Этого значка у вас нет", L"Du hast dieses Abzeichen nicht"},
+{L"Новогоднее оформление", L"Neujahrsdekoration"},

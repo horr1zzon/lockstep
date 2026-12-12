@@ -1,3 +1,4 @@
+static void frRepaint();  // окно друзей (window.inc)
 static int themeMenu(HWND owner, int cur);  // список тем (window.inc)
 // --- пошаговое обучение ---
 // Затемняем окно, оставляя "окно" на объясняемом пункте; карточка с текстом и кнопками Назад/Далее.
@@ -605,6 +606,7 @@ static void pendFromCurrent(Pending& p) {
     p.sound = cfg.sound;
     p.autostart = autostartEnabled();
     p.theme = cfg.theme;
+    p.winter = cfg.winter;
     p.scale = cfg.scale;
     p.opacity = cfg.opacity;
     p.soundStyle = cfg.soundStyle;
@@ -638,6 +640,7 @@ static void endCapture() {
 static void previewVisual() {
     bool themeChanged = cfg.theme != g_pend.theme;
     cfg.theme = g_pend.theme;
+    if (cfg.winter != g_pend.winter) { cfg.winter = g_pend.winter; frRepaint(); }  // окно друзей - сразу со снегом или без
     cfg.opacity = g_pend.opacity;
     if (cfg.compact != g_pend.compact) {
         int cx = cfg.x + W / 2;
@@ -659,6 +662,7 @@ static void previewVisual() {
 
 static void revertVisual() {
     g_pend.theme = g_snap.theme;
+    g_pend.winter = g_snap.winter;
     g_pend.opacity = g_snap.opacity;
     g_pend.scale = g_snap.scale;
     g_pend.compact = g_snap.compact;
@@ -880,6 +884,11 @@ static void settingsClick(HWND w, int id, POINT pt) {
         g_pend.compact = !g_pend.compact;
         previewVisual();
         break;
+    case W_THEME1:  // новогоднее оформление окон
+        g_pend.winter = !g_pend.winter;
+        previewVisual();
+        InvalidateRect(w, nullptr, FALSE);
+        break;
     case W_SNDSTYLE0: case W_SNDSTYLE0 + 1: case W_SNDSTYLE0 + 2: case W_SNDSTYLE0 + 3: case W_SNDSTYLE0 + 4:
     case W_SNDSTYLE0 + 5: case W_SNDSTYLE0 + 6: case W_SNDSTYLE0 + 7: case W_SNDSTYLE0 + 8:
         g_pend.soundStyle = id - W_SNDSTYLE0;
@@ -1062,6 +1071,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
         } else if (g_page == PG_LOOK) {
             for (int e = 0; e < E_COUNT; ++e) lookReset(e);
             g_pend.theme = 0;
+            g_pend.winter = 1;
             previewVisual();
             syncHsvFrom(lookColor(g_selEl).GetValue());
             refreshControls();
@@ -1292,6 +1302,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
         POINT pt = {(short)LOWORD(lp), (short)HIWORD(lp)};
         int id = settingsHit(w, pt);
+        if (id != W_NONE && id != W_TUTBLOCK && id != W_SCALE && id != W_OPAC && id != W_ELSIZE && id != W_WHEEL && id != W_VAL && id != W_ALPHA && id != W_VOLUME) wxBurstAt(w, pt, nullptr);  // снег с кнопки (не с ползунков и круга цвета)
         if (id == W_NONE || id == W_TUTBLOCK) {
             // пустое место - тянем окно, как за заголовок
             endCapture();

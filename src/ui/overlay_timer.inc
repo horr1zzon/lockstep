@@ -830,7 +830,7 @@ struct Pending {
     UINT mods[A_COUNT], vk[A_COUNT];
     int target, sound, autostart, theme, scale, opacity;
     int soundStyle, volume, flashGo, gameOnly, compact, quickPos;
-    int lang, splash;
+    int lang, splash, winter;
     int nvol[5];  // громкость звуков уведомлений, %
 };
 

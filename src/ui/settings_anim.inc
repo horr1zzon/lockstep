@@ -75,6 +75,7 @@ static Color mixC(const Color& a, const Color& b, REAL t) {
 
 static bool uiRegion(UI& u, int id, const RectF& r) {
     if (u.mode == UI_HIT && r.Contains((REAL)u.pt.x, (REAL)u.pt.y)) u.hit = id;
+    if (u.mode == UI_PAINT) wxBtn(r);  // новогоднее оформление: с этого места при нажатии осыпается снег
     return g_hover == id;
 }
 
@@ -631,6 +632,9 @@ static void pageLook(UI& u) {
     uiButton(u, W_THEME0, RectF(SF(CX + CWID - 300), SF(18), SF(210), SF(34)), THEMES[g_pend.theme >= 0 && g_pend.theme < THEME_N ? g_pend.theme : 0].name, 0, 0xE790);
     uiLabel(u, L"Тема", RectF(SF(CX + CWID - 380), SF(18), SF(50), SF(34)));
     uiHelp(u, W_HELPTHEME, SF(CX + CWID - 322), SF(35), HELP_THEME);
+    // новогоднее оформление (снег, сугробы, сосульки) - на любой теме, под карточками
+    uiToggle(u, W_THEME1, RectF(SF(CX + 4), SF(586), SF(44), SF(22)), g_pend.winter != 0);
+    uiLabel(u, L"Новогоднее оформление", RectF(SF(CX + 58), SF(580), SF(260), SF(34)));
 
     // список элементов: раскрывающиеся разделы - оверлей таймера, оверлей друзей, список друзей
     RectF lc(SF(CX), SF(64), SF(220), SF(508));

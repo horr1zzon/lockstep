@@ -53,7 +53,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.8.4";
-static const int APP_BUILD = 16;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 19;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -282,6 +282,7 @@ struct Config {
     int flashGo = 1;    // вспышка на секунде старта
     int gameOnly = 0;   // показывать только поверх Arc Raiders
     int compact = 0;    // компактный режим
+    int winter = 1;     // новогоднее оформление окон (12.12): снег, сугробы, сосульки; у обновившихся включено
     int quickPos = 0;   // быстрые позиции в меню трея
     int lang = 0;       // 0 русский, 1 English
     int splash = 1;     // заставка при запуске
@@ -604,6 +605,7 @@ static void cfgLoad() {
     cfg.flashGo = readInt(L"overlay", L"flashGo", 1) ? 1 : 0;
     cfg.gameOnly = readInt(L"overlay", L"gameOnly", 0) ? 1 : 0;
     cfg.compact = readInt(L"overlay", L"compact", 0) ? 1 : 0;
+    cfg.winter = readInt(L"overlay", L"winter", 1) ? 1 : 0;
     g_timerHidden = readInt(L"overlay", L"timerhidden", 0) != 0;  // скрытый таймер остаётся скрытым после перезапуска и обновления (12.12)
     cfg.quickPos = readInt(L"overlay", L"quickPos", 0) ? 1 : 0;
     {
@@ -652,6 +654,7 @@ static void cfgSave() {
     writeInt(L"flashGo", cfg.flashGo);
     writeInt(L"gameOnly", cfg.gameOnly);
     writeInt(L"compact", cfg.compact);
+    writeInt(L"winter", cfg.winter);
     writeInt(L"quickPos", cfg.quickPos);
     writeInt(L"lang", cfg.lang);
     writeInt(L"splash", cfg.splash);

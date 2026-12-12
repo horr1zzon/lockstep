@@ -2044,6 +2044,11 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONDOWN: {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        {   // новогоднее оформление: снег с нажатой кнопки или строки
+            const RectF* best = nullptr;
+            for (auto& h : g_frHits) if (h.r.Contains(x, y) && (!best || h.r.Width * h.r.Height < best->Width * best->Height)) best = &h.r;
+            if (best) wxBurstAt(w, POINT{(LONG)x, (LONG)y}, best);
+        }
         if (int e = frEdgesAt(POINT{(LONG)x, (LONG)y})) {
             g_frSizing = e;
             GetCursorPos(&g_frSizePt);

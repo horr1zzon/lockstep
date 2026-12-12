@@ -199,7 +199,7 @@ static void shotDm() {
     InterlockedExchange(&g_notifN, 0);
 }
 
-static void shotPump(int ms) { MSG m; ULONGLONG t0 = GetTickCount64(); while (GetTickCount64() - t0 < (ULONGLONG)ms) { while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(15); } }
+static void shotPump(int ms) { MSG m; ULONGLONG t0 = GetTickCount64(); while (GetTickCount64() - t0 < (ULONGLONG)ms) { while (GetTickCount64() - t0 < (ULONGLONG)ms && PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); } Sleep(15); } }  // снег перерисовывает окна постоянно - не застревать
 static void shotWnd(HWND w, const wchar_t* name) {
     if (!w) return;
     SetWindowPos(w, HWND_TOP, 40, 40, 0, 0, SWP_NOSIZE);
@@ -420,6 +420,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
     }
 }
 static void siteShots() {
+    cfg.winter = wcsstr(GetCommandLineW(), L"--winter") ? 1 : 0;  // снимки без новогоднего оформления, если не просили
     GetModuleFileNameW(nullptr, g_shotDir, MAX_PATH);
     *wcsrchr(g_shotDir, L'\\') = 0;
     {   // заготовленные аватарки (docs/shot_avatars, кладутся в папку av рядом с exe): user_1..user_12 и me

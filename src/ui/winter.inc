@@ -3,14 +3,14 @@
 // фон (drawAuroraBg) сам дорисовывает падающий снег, панели зовут wxDrift. Анимация - таймер WX_TIMER (40 мс).
 static const UINT_PTR WX_TIMER = 31;
 struct WxFlake { float x, y, r, v, ph, a; };
-struct WxBit { float x, y, vx, vy, g, r, rot, vr, a; int delay; };
+struct WxBit { float x, y, vx, vy, g, r, rot, vr, a; int delay; int kind = 0; float split = 0; };  // kind: 0 ком, 1 снежная пыль, 2 облачко
 struct WxDrift { RectF r; unsigned seed; };
-struct WxState { std::vector<WxFlake> fl; std::vector<WxBit> bits; std::vector<WxDrift> drifts; std::map<unsigned, ULONGLONG> next; int w = 0, h = 0; bool timer = false; };
+struct WxState { std::vector<WxFlake> fl; std::vector<WxBit> bits; std::vector<WxDrift> drifts; std::vector<RectF> btns; std::map<unsigned, ULONGLONG> next; int w = 0, h = 0; bool timer = false; };
 static std::map<HWND, WxState> g_wx;
 static HWND g_wxCur = nullptr;
 static float g_wxS = 1;
 static int g_wxCardN = 0;
-static bool winterOn() { return THEMES[thIdx()].snow; }
+static bool winterOn() { return cfg.winter != 0; }  // переключатель «Новогоднее оформление» во «Внешнем виде», на любой теме
 static float wxRnd(unsigned& s) { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.0f; }
 static void wxBegin(HWND w, float s) {
     WxState& st = g_wx[w];
@@ -22,6 +22,49 @@ static void wxBegin(HWND w, float s) {
     if (!st.timer) { SetTimer(w, WX_TIMER, 40, nullptr); st.timer = true; }
     g_wxCur = w; g_wxS = s; g_wxCardN = 0;
     st.drifts.clear();
+    st.btns.clear();
+}
+static void wxBtn(const RectF& r) { if (g_wxCur && r.Width > 4 && r.Height > 4) g_wx[g_wxCur].btns.push_back(r); }  // место, которое можно нажать
+// нажали кнопку: с её нижнего края срывается снег - несколько комьев (крупные иногда разбиваются в полёте), снежная пыль и облачко.
+// r - место нажатия (окно друзей), иначе ищется среди мест, отмеченных при рисовании (wxBtn)
+static void wxBurstAt(HWND w, POINT pt, const RectF* r) {
+    if (!winterOn()) return;
+    auto it = g_wx.find(w);
+    if (it == g_wx.end()) return;
+    WxState& st = it->second;
+    RectF br;
+    if (r) br = *r;
+    else {
+        const RectF* best = nullptr;
+        for (auto& b : st.btns) if (b.Contains((REAL)pt.x, (REAL)pt.y) && (!best || b.Width * b.Height < best->Width * best->Height)) best = &b;
+        if (!best) return;
+        br = *best;
+    }
+    const float s = g_wxS > 0 ? g_wxS : 1;
+    static unsigned rs = 9001u;
+    rs ^= (unsigned)GetTickCount64();
+    float bottom = br.GetBottom(), cx = (REAL)pt.x;
+    auto clampX = [&](float x, float m) { return max(br.X + m, min(br.GetRight() - m, x)); };
+    int nC = 2 + (int)(wxRnd(rs) * 7), nD = 8 + (int)(wxRnd(rs) * 22);
+    for (int i = 0; i < nC; ++i) {
+        bool big = wxRnd(rs) < 0.3f;
+        WxBit b{clampX(cx + (wxRnd(rs) - 0.5f) * br.Width * 0.8f, 4 * s), bottom - 1 * s + wxRnd(rs) * 2 * s, (wxRnd(rs) - 0.5f) * 0.6f * s, wxRnd(rs) * 0.4f * s,
+                (0.07f + wxRnd(rs) * 0.05f) * s, (big ? 2.6f + wxRnd(rs) * 1.6f : 1.1f + wxRnd(rs) * 1.4f) * s, wxRnd(rs) * 6, (wxRnd(rs) - 0.5f) * 0.15f, 1, (int)(wxRnd(rs) * 4)};
+        if (big && wxRnd(rs) < 0.6f) b.split = bottom + (40 + wxRnd(rs) * 90) * s;
+        st.bits.push_back(b);
+    }
+    for (int i = 0; i < nD; ++i) {
+        WxBit b{clampX(cx + (wxRnd(rs) - 0.5f) * br.Width, 0), bottom - 2 * s + wxRnd(rs) * 3 * s, (wxRnd(rs) - 0.5f) * 1.1f * s, -wxRnd(rs) * 0.5f * s,
+                (0.012f + wxRnd(rs) * 0.02f) * s, (0.45f + wxRnd(rs) * 0.8f) * s, wxRnd(rs) * 6, 0, 0.9f, (int)(wxRnd(rs) * 5)};
+        b.kind = 1;
+        st.bits.push_back(b);
+    }
+    for (int i = 0; i < 2; ++i) {
+        WxBit b{cx + (wxRnd(rs) - 0.5f) * br.Width * 0.4f, bottom + 3 * s, 0, 0.25f * s, 0, 4 * s, 0, (0.9f + wxRnd(rs) * 0.5f) * s, 1, i * 2};
+        b.kind = 2;
+        st.bits.push_back(b);
+    }
+    if (!st.timer) { SetTimer(w, WX_TIMER, 40, nullptr); st.timer = true; }
 }
 static void wxBg(Graphics& g, int w, int h) {  // падающий снег по фону (под стеклом панелей)
     if (!g_wxCur) return;
@@ -99,10 +142,25 @@ static void wxEnd(Graphics& g, int w, int h) {  // сосульки по вер�
     }
     for (auto& b : st.bits) {
         if (b.delay > 0) continue;
+        if (b.kind == 2) {  // облачко снежной пыли: расплывается и тает
+            GraphicsPath cp; cp.AddEllipse(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+            PathGradientBrush pg(&cp); Color c0((BYTE)(90 * b.a), 235, 242, 255), c1(0, 235, 242, 255); int n = 1;
+            pg.SetCenterColor(c0); pg.SetSurroundColors(&c1, &n);
+            g.FillPath(&pg, &cp);
+            continue;
+        }
         GraphicsState gs = g.Save();
         g.TranslateTransform(b.x, b.y); g.RotateTransform(b.rot * 57.3f);
-        SolidBrush br(Color((BYTE)(b.a * 245), 246, 249, 255));
+        if (b.kind == 0) {  // ком: тень, тело, затенённый низ
+            SolidBrush sh(Color((BYTE)(b.a * 70), 120, 150, 190));
+            g.FillEllipse(&sh, -b.r - 0.4f * s, -b.r * 0.75f + 0.6f * s, b.r * 2 + 0.8f * s, b.r * 1.5f);
+        }
+        SolidBrush br(Color((BYTE)(b.a * (b.kind == 1 ? 230 : 245)), 246, 249, 255));
         g.FillEllipse(&br, -b.r, -b.r * 0.75f, b.r * 2, b.r * 1.5f);
+        if (b.kind == 0 && b.r > 1.6f * s) {
+            SolidBrush lo(Color((BYTE)(b.a * 120), 201, 216, 236));
+            g.FillEllipse(&lo, -b.r * 0.35f, -b.r * 0.1f, b.r * 1.2f, b.r * 0.8f);
+        }
         g.Restore(gs);
     }
     g_wxCur = nullptr;
@@ -131,12 +189,26 @@ static void wxTick(HWND w) {  // шаг анимации: снег падает,
             st.bits.push_back({x + (wxRnd(rs) - 0.5f) * (big ? 12 : 6) * s, y + (wxRnd(rs) - 0.5f) * 2 * s, (wxRnd(rs) - 0.5f) * 0.6f * s, 0, (0.08f + wxRnd(rs) * 0.06f) * s,
                                (big ? 1.5f : 1.0f) * (1 + wxRnd(rs) * 1.8f) * s, wxRnd(rs) * 6, (wxRnd(rs) - 0.5f) * 0.12f, 1, i * (1 + (int)(wxRnd(rs) * 4))});
     }
+    std::vector<WxBit> born;
     for (auto& b : st.bits) {
         if (b.delay > 0) { --b.delay; continue; }
-        b.vy = min(b.vy + b.g, 4.2f * s); b.vx += sinf(b.y * 0.05f / s + b.rot) * 0.025f * s;
+        if (b.kind == 2) { b.r += b.vr; b.a *= 0.9f; b.y += b.vy; continue; }
+        if (b.kind == 1) {  // пыль: лёгкая, медленно оседает, её покачивает, тает
+            b.vy = min(b.vy + b.g, 1.0f * s); b.vx = b.vx * 0.96f + sinf(b.y * 0.08f / s + b.rot) * 0.04f * s;
+            b.x += b.vx; b.y += b.vy; b.a *= 0.975f;
+            continue;
+        }
+        b.vy = min(b.vy + b.g, 4.2f * s); b.vx = b.vx * 0.995f + sinf(b.y * 0.05f / s + b.rot) * 0.025f * s;
         b.x += b.vx; b.y += b.vy; b.rot += b.vr;
+        if (b.split > 0 && b.y > b.split) {  // крупный ком разбился в полёте
+            b.split = 0; b.a = 0;
+            int n = 3 + (int)(wxRnd(rs) * 3);
+            for (int i = 0; i < n; ++i)
+                born.push_back({b.x, b.y, b.vx + (wxRnd(rs) - 0.5f) * 1.2f * s, b.vy * 0.6f, (0.08f + wxRnd(rs) * 0.05f) * s, b.r * (0.35f + wxRnd(rs) * 0.3f), wxRnd(rs) * 6, (wxRnd(rs) - 0.5f) * 0.2f, 1, 0});
+        }
         if (b.y > st.h * 0.72f) b.a *= 0.93f;
     }
+    st.bits.insert(st.bits.end(), born.begin(), born.end());
     st.bits.erase(std::remove_if(st.bits.begin(), st.bits.end(), [&](const WxBit& b) { return b.a < 0.03f || b.y > st.h + 8; }), st.bits.end());
     InvalidateRect(w, nullptr, FALSE);
 }

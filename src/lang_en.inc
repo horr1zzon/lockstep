@@ -1074,3 +1074,4 @@
 {L"Без значка", L"No badge"},
 {L"Не удалось загрузить значки", L"Could not load badges"},
 {L"Этого значка у вас нет", L"You don't have this badge"},
+{L"Новогоднее оформление", L"New Year decorations"},
