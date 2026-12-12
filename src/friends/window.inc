@@ -409,6 +409,8 @@ static void pfReloadMe() {
 static std::map<std::wstring, std::pair<ULONGLONG, ProfData>> g_miniCache;
 static std::wstring g_miniId;
 static RectF g_miniR;
+static bool g_frMovePress = false;  // нажали на пустое место окна друзей, ждём сдвига мыши
+static POINT g_frMovePt;
 static int g_frPrefetchN = 0;  // сколько мини-профилей предзагружено с открытия окна
 // prefetch: тихая предзагрузка (видимые друзья при открытии окна) - в конец очереди; наведение - в начало.
 // Старые данные показываются, пока идёт обновление (не мигает «…»); обновляются раз в 2 мин
@@ -1977,6 +1979,15 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEMOVE: {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        if (g_frMovePress) {
+            POINT c; GetCursorPos(&c);
+            if (abs(c.x - g_frMovePt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_frMovePt.y) > GetSystemMetrics(SM_CYDRAG)) {
+                g_frMovePress = false;
+                ReleaseCapture();
+                SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+            }
+            return 0;
+        }
         if (g_frSizing) {  // меняем размер окна
             POINT c;
             GetCursorPos(&c);
@@ -2033,6 +2044,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE;  // курсор ставим сами в WM_MOUSEMOVE (в поле ввода - свой)
         break;
     case WM_LBUTTONUP: {
+        if (g_frMovePress) { g_frMovePress = false; ReleaseCapture(); return 0; }
         if (g_frSizing) { ReleaseCapture(); return 0; }
         int pa = g_frPressAct;
         std::wstring pg = g_frPressArg;
@@ -2071,6 +2083,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CAPTURECHANGED:
+        g_frMovePress = false;
         if (g_frSizing) { g_frSizing = 0; frCfgSave(); }
         if (!g_frDragId.empty()) { g_frDragId.clear(); g_frDragging = false; frRepaint(); }
         return 0;
@@ -2134,9 +2147,10 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             SetCapture(w);  // действие - при отпускании (WM_LBUTTONUP)
             return 0;
         } else {
-            SetFocus(w);
-            ReleaseCapture();
-            SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            SetFocus(w);  // перемещение окна - системой только после сдвига мыши: нажатие без движения не замораживает снег
+            GetCursorPos(&g_frMovePt);
+            g_frMovePress = true;
+            SetCapture(w);
         }
         return 0;
     }
