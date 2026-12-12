@@ -1791,6 +1791,7 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
         RectF br(c.X, c.Y, c.Width, FS(82));
         GraphicsPath cp; roundPath(cp, c.X, c.Y, c.Width, c.Height, FS(14));
         g.SetClip(&cp);
+        g.SetClip(br, CombineModeIntersect);  // только верхняя полоса: под плитками статистики баннера нет
         REAL iw = (REAL)bb->GetWidth(), ih = (REAL)bb->GetHeight(), k = max(br.Width / iw, br.Height / ih);
         g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
         g.DrawImage(bb, RectF(br.GetRight() - iw * k, br.Y + (br.Height - ih * k) / 2, iw * k, ih * k));

@@ -354,6 +354,12 @@ static void shotUi() {
     g_dToast.clear();
     shotWnd(g_dw, L"ui_dm");
     dmPinSet(true); shotPump(300); shotWnd(g_dw, L"ui_dm_pin"); dmPinSet(false);
+    g_cbKey = L"town"; g_cbDim = 0; InvalidateRect(g_dw, nullptr, FALSE); shotPump(300); shotWnd(g_dw, L"ui_dm_bg");
+    {   // окошко выбора фона
+        RectF br(FS(DW_W) - FS(18) - FS(32) - FS(38) * 3, FS(18), FS(32), FS(32));
+        g_cbClosedAt = 0; cbShow(br); shotPump(400); if (g_cbWnd) { shotWnd(g_cbWnd, L"ui_dm_bgpick"); DestroyWindow(g_cbWnd); }
+    }
+    g_cbKey = L"robot"; g_cbDim = 30; InvalidateRect(g_dw, nullptr, FALSE); shotPump(300); shotWnd(g_dw, L"ui_dm_bg2"); g_cbKey.clear();
     if (g_dw) DestroyWindow(g_dw);
 }
 // окно настроек: вкладки «Звуки» и «Управление»

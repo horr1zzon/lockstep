@@ -109,8 +109,8 @@
 1 24 "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 2,8,4,50
-PRODUCTVERSION 2,8,4,50
+FILEVERSION 2,8,4,51
+PRODUCTVERSION 2,8,4,51
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -120,7 +120,7 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Cadenta Studio"
       VALUE "FileDescription", "Lockstep"
-      VALUE "FileVersion", "2.8.4.50"
+      VALUE "FileVersion", "2.8.4.51"
       VALUE "InternalName", "Lockstep"
       VALUE "OriginalFilename", "Lockstep.exe"
       VALUE "ProductName", "Lockstep | by horr1zzon"
@@ -133,3 +133,16 @@ BEGIN
     VALUE "Translation", 0x0409, 1200
   END
 END
+// фоны личного чата (13.12)
+600 RCDATA "chatbg/town.jpg"
+601 RCDATA "chatbg/dam.jpg"
+602 RCDATA "chatbg/overpass.jpg"
+603 RCDATA "chatbg/observatory.jpg"
+604 RCDATA "chatbg/flood.jpg"
+605 RCDATA "chatbg/robot.jpg"
+606 RCDATA "chatbg/radar.jpg"
+607 RCDATA "chatbg/bunker.jpg"
+608 RCDATA "chatbg/desert.jpg"
+609 RCDATA "chatbg/tower.jpg"
+610 RCDATA "chatbg/aurora.jpg"
+611 RCDATA "chatbg/topography.jpg"

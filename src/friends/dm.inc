@@ -4,9 +4,9 @@
 // Приглашение в группу, пришедшее во время рейда, показывается карточкой с кнопкой «Вступить».
 
 static const int DW_W = 460, DW_H = 640;
-enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN };
+enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG };
 static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
-static const BYTE DM_PIN_ALPHA = 179;
+static const BYTE DM_PIN_ALPHA = 217;  // 85%: прозрачнее на 15% (решение 13.12)
 static HWND g_dw, g_dwEd;
 static std::wstring g_dmNick;
 static bool g_dmLoading = false, g_dmMore = false, g_dmMoreBusy = false;
@@ -158,6 +158,240 @@ static void dmJoinCall(const std::string& body) {
     });
 }
 
+// ---------- фон чата (13.12): у каждого чата свой, только у себя (config.ini [chatbg] id_друга = код,затемнение) ----------
+struct CbDef { const wchar_t* k; const wchar_t* t; int res; };
+static const CbDef CB_DEF[] = {{L"town", L"Город", 600}, {L"dam", L"Плотина", 601}, {L"overpass", L"Эстакада", 602}, {L"observatory", L"Обсерватория", 603},
+    {L"flood", L"Наводнение", 604}, {L"robot", L"Робот", 605}, {L"radar", L"Радары", 606}, {L"bunker", L"Бункер", 607},
+    {L"desert", L"Пустыня", 608}, {L"tower", L"Вышка", 609}, {L"aurora", L"Сияние", 610}, {L"topography", L"Топография", 611}};
+static const int CB_N = (int)(sizeof(CB_DEF) / sizeof(CB_DEF[0]));
+static Bitmap* g_cbSrc[16] = {};
+static std::wstring g_cbKey;  // фон открытого чата ("" - без фона)
+static int g_cbDim = 0;       // затемнение 0..80 %
+static HWND g_cbWnd = nullptr;
+static ULONGLONG g_cbClosedAt = 0;
+static int cbIdx(const std::wstring& k) { for (int i = 0; i < CB_N; ++i) if (k == CB_DEF[i].k) return i; return -1; }
+static Bitmap* cbSrc(int i) {
+    if (i < 0 || i >= CB_N) return nullptr;
+    if (!g_cbSrc[i]) {
+        HRSRC r = FindResourceW(g_inst, MAKEINTRESOURCEW(CB_DEF[i].res), (LPCWSTR)RT_RCDATA);
+        HGLOBAL gl = r ? LoadResource(g_inst, r) : nullptr;
+        if (!gl) return nullptr;
+        IStream* st = SHCreateMemStream((const BYTE*)LockResource(gl), SizeofResource(g_inst, r));
+        if (!st) return nullptr;
+        Bitmap* b = Bitmap::FromStream(st);
+        st->Release();
+        if (!b || b->GetLastStatus() != Ok) { delete b; return nullptr; }
+        g_cbSrc[i] = b;
+    }
+    return g_cbSrc[i];
+}
+static void cbLoad(const std::wstring& peer) {
+    g_cbKey.clear(); g_cbDim = 0;
+    if (peer.empty()) return;
+    wchar_t v[64] = {};
+    GetPrivateProfileStringW(L"chatbg", peer.c_str(), L"", v, 64, g_cfgPath);
+    std::wstring s = v;
+    size_t c = s.find(L',');
+    std::wstring k = c == std::wstring::npos ? s : s.substr(0, c);
+    if (cbIdx(k) < 0) return;
+    g_cbKey = k;
+    if (c != std::wstring::npos) g_cbDim = max(0, min(80, _wtoi(s.c_str() + c + 1)));
+}
+static void cbSave(const std::wstring& peer) {
+    if (peer.empty()) return;
+    if (g_cbKey.empty()) { WritePrivateProfileStringW(L"chatbg", peer.c_str(), nullptr, g_cfgPath); return; }
+    wchar_t v[64]; swprintf(v, 64, L"%ls,%d", g_cbKey.c_str(), g_cbDim);
+    WritePrivateProfileStringW(L"chatbg", peer.c_str(), v, g_cfgPath);
+}
+// готовый кадр под размер панели: картинка «по размеру» и затемнение - один раз, дальше только копия (без лагов при перерисовке)
+static Bitmap* g_cbFrame = nullptr;
+static std::wstring g_cbFrameKey;
+static Bitmap* cbFrame(int w, int h) {
+    int i = cbIdx(g_cbKey);
+    if (i < 0 || w < 8 || h < 8) return nullptr;
+    wchar_t kb[96]; swprintf(kb, 96, L"%ls|%d|%d|%d", g_cbKey.c_str(), w, h, g_cbDim);
+    if (g_cbFrame && g_cbFrameKey == kb) return g_cbFrame;
+    Bitmap* src = cbSrc(i);
+    if (!src) return nullptr;
+    delete g_cbFrame;
+    g_cbFrame = new Bitmap(w, h, PixelFormat32bppPARGB);
+    {
+        Graphics cg(g_cbFrame);
+        cg.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        cg.SetPixelOffsetMode(PixelOffsetModeHighQuality);
+        REAL iw = (REAL)src->GetWidth(), ih = (REAL)src->GetHeight(), k = max(w / iw, h / ih);
+        cg.DrawImage(src, RectF((w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k));
+        if (g_cbDim > 0) { SolidBrush d(Color((BYTE)(g_cbDim * 255 / 100), 9, 10, 13)); cg.FillRectangle(&d, 0, 0, w, h); }
+    }
+    g_cbFrameKey = kb;
+    return g_cbFrame;
+}
+// окошко выбора фона: под кисточкой, выбор не закрывает его; закрывается кликом мимо, Esc или кисточкой
+static int g_cbHot = -2;  // -1 - «без фона», 0.. - фон, -3 - ползунок
+static bool g_cbDrag = false;
+static Bitmap* g_cbThumb[16] = {};
+static const int CB_COLS = 4;
+static void cbGeom(REAL& pad, REAL& top, REAL& tw, REAL& th, REAL& gap, REAL& lab) { pad = FS(14); top = FS(58); tw = FS(74); th = FS(92); gap = FS(8); lab = FS(20); }
+static RectF cbTile(int n) {  // n: 0 - «без фона», 1.. - фоны
+    REAL pad, top, tw, th, gap, lab; cbGeom(pad, top, tw, th, gap, lab);
+    return RectF(pad + (n % CB_COLS) * (tw + gap), top + (n / CB_COLS) * (th + lab + gap), tw, th + lab);
+}
+static RectF cbSlider(REAL W) {
+    REAL pad, top, tw, th, gap, lab; cbGeom(pad, top, tw, th, gap, lab);
+    int rows = (CB_N + 1 + CB_COLS - 1) / CB_COLS;
+    return RectF(pad, top + rows * (th + lab + gap) + FS(4), W - pad * 2, FS(34));
+}
+static void cbSetDim(REAL x, REAL W) {
+    RectF s = cbSlider(W);
+    REAL tx = s.X + FS(118), tw = s.Width - FS(118) - FS(44);
+    int v = (int)lround(max(0.0f, min(1.0f, (x - tx) / tw)) * 80);
+    if (v != g_cbDim) { g_cbDim = v; if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); if (g_cbWnd) InvalidateRect(g_cbWnd, nullptr, FALSE); }
+}
+static Bitmap* cbThumb(int i) {
+    if (i < 0 || i >= CB_N) return nullptr;
+    if (!g_cbThumb[i]) {
+        Bitmap* src = cbSrc(i);
+        if (!src) return nullptr;
+        int w = (int)FS(74), h = (int)FS(92);
+        g_cbThumb[i] = new Bitmap(w, h, PixelFormat32bppPARGB);
+        Graphics cg(g_cbThumb[i]);
+        cg.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        REAL iw = (REAL)src->GetWidth(), ih = (REAL)src->GetHeight(), k = max(w / iw, h / ih);
+        cg.DrawImage(src, RectF((w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k));
+    }
+    return g_cbThumb[i];
+}
+static LRESULT CALLBACK cbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps); RECT rc; GetClientRect(w, &rc);
+        HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
+        {
+            Graphics g(mdc);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            const Pal& P = pal();
+            REAL W = (REAL)rc.right, H = (REAL)rc.bottom;
+            SolidBrush bgb(Color(255, 21, 22, 27)); g.FillRectangle(&bgb, 0, 0, (INT)W, (INT)H);
+            strokeRound(g, Color(255, 46, 49, 57), 1.0f, RectF(0.5f, 0.5f, W - 1, H - 1), FS(12));
+            Font ft(g_ffSemi, FS(15), g_semiStyle, UnitPixel), fs(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel), fn(g_ffUI, FS(11), FontStyleRegular, UnitPixel);
+            drawTextIn(g, T(L"Фон чата"), &ft, P.text, RectF(FS(14), FS(12), W - FS(28), FS(22)));
+            drawTextFit(g, T(L"Только для этого чата и только у тебя"), &fs, P.muted, RectF(FS(14), FS(34), W - FS(28), FS(16)), 0);
+            for (int n = 0; n <= CB_N; ++n) {
+                RectF r = cbTile(n);
+                int i = n - 1;
+                bool sel = i < 0 ? g_cbKey.empty() : g_cbKey == CB_DEF[i].k, hot = g_cbHot == i;
+                RectF im(r.X, r.Y, r.Width, r.Height - FS(20));
+                GraphicsPath cp; roundPath(cp, im.X, im.Y, im.Width, im.Height, FS(8));
+                if (i < 0) {
+                    SolidBrush hb(Color(255, 28, 30, 36)); g.FillPath(&hb, &cp);
+                    drawTextIn(g, T(L"без фона"), &fn, P.muted, im, 1);
+                } else if (Bitmap* tb = cbThumb(i)) {
+                    g.SetClip(&cp); g.DrawImage(tb, RectF(im.X, im.Y, im.Width, im.Height)); g.ResetClip();
+                }
+                if (sel) strokeRound(g, Color(255, 59, 130, 246), FS(2), RectF(im.X + FS(1), im.Y + FS(1), im.Width - FS(2), im.Height - FS(2)), FS(7));
+                else strokeRound(g, hot ? Color(255, 90, 96, 108) : Color(255, 42, 45, 52), 1.0f, im, FS(8));
+                if (sel) {  // галочка в синем круге
+                    REAL cx = im.GetRight() - FS(11), cy = im.Y + FS(11);
+                    fillCircle(g, Color(255, 59, 130, 246), cx, cy, FS(8));
+                    Pen ck(Color(255, 255, 255, 255), FS(1.6f)); ck.SetStartCap(LineCapRound); ck.SetEndCap(LineCapRound); ck.SetLineJoin(LineJoinRound);
+                    PointF pp[3] = {PointF(cx - FS(3.5f), cy), PointF(cx - FS(1), cy + FS(2.5f)), PointF(cx + FS(3.8f), cy - FS(2.6f))};
+                    g.DrawLines(&ck, pp, 3);
+                }
+                drawTextFit(g, i < 0 ? T(L"Без фона") : T(CB_DEF[i].t), &fn, sel || hot ? P.text : withA(P.text, 200), RectF(r.X, im.GetBottom() + FS(3), r.Width, FS(16)), 1);
+            }
+            RectF s = cbSlider(W);  // ползунок затемнения
+            drawTextIn(g, T(L"Затемнение"), &fs, g_cbKey.empty() ? withA(P.muted, 140) : P.text, RectF(s.X, s.Y, FS(112), s.Height));
+            REAL tx = s.X + FS(118), tw = s.Width - FS(118) - FS(44), cy = s.Y + s.Height / 2, k = g_cbDim / 80.0f;
+            fillRound(g, Color(255, 42, 44, 51), RectF(tx, cy - FS(2), tw, FS(4)), FS(2));
+            fillRound(g, Color(255, 59, 130, 246), RectF(tx, cy - FS(2), max(FS(4), tw * k), FS(4)), FS(2));
+            fillCircle(g, Color(255, 255, 255, 255), tx + tw * k, cy, g_cbHot == -3 || g_cbDrag ? FS(8) : FS(7));
+            wchar_t pv[16]; swprintf(pv, 16, L"%d%%", g_cbDim);
+            drawTextIn(g, pv, &fs, P.muted, RectF(s.GetRight() - FS(40), s.Y, FS(40), s.Height), 2);
+        }
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY); SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc); EndPaint(w, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND: return 1;
+    case WM_MOUSEMOVE: {
+        RECT rc; GetClientRect(w, &rc);
+        REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        if (g_cbDrag) { cbSetDim(x, (REAL)rc.right); return 0; }
+        int h = -2;
+        for (int n = 0; n <= CB_N; ++n) if (cbTile(n).Contains(x, y)) h = n - 1;
+        RectF s = cbSlider((REAL)rc.right);
+        if (h == -2 && !g_cbKey.empty() && RectF(s.X + FS(110), s.Y, s.Width - FS(110) - FS(36), s.Height).Contains(x, y)) h = -3;
+        if (h != g_cbHot) { g_cbHot = h; InvalidateRect(w, nullptr, FALSE); }
+        SetCursor(LoadCursorW(nullptr, h != -2 ? IDC_HAND : IDC_ARROW));
+        TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
+        return 0;
+    }
+    case WM_MOUSELEAVE: if (!g_cbDrag) { g_cbHot = -2; InvalidateRect(w, nullptr, FALSE); } return 0;
+    case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT) return TRUE; break;
+    case WM_LBUTTONDOWN: {
+        RECT rc; GetClientRect(w, &rc);
+        REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        if (g_cbHot == -3) { g_cbDrag = true; SetCapture(w); cbSetDim(x, (REAL)rc.right); return 0; }
+        for (int n = 0; n <= CB_N; ++n) if (cbTile(n).Contains(x, y)) {
+            std::wstring k = n == 0 ? std::wstring() : std::wstring(CB_DEF[n - 1].k);
+            if (k != g_cbKey) {
+                g_cbKey = k;
+                std::wstring peer; accLock(); peer = g_dmPeer; accUnlock();
+                cbSave(peer);
+                if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
+                InvalidateRect(w, nullptr, FALSE);
+            }
+            return 0;
+        }
+        return 0;
+    }
+    case WM_LBUTTONUP:
+        if (g_cbDrag) {
+            g_cbDrag = false; ReleaseCapture();
+            std::wstring peer; accLock(); peer = g_dmPeer; accUnlock();
+            cbSave(peer);
+            InvalidateRect(w, nullptr, FALSE);
+        }
+        return 0;
+    case WM_CAPTURECHANGED: g_cbDrag = false; return 0;
+    case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) PostMessageW(w, WM_CLOSE, 0, 0); return 0;
+    case WM_CLOSE: DestroyWindow(w); return 0;
+    case WM_DESTROY:
+        if (g_cbWnd == w) { g_cbWnd = nullptr; g_cbClosedAt = GetTickCount64(); }
+        if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
+        return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static void cbShow(const RectF& btn) {  // btn - кисточка в координатах окна чата
+    if (g_cbWnd) { DestroyWindow(g_cbWnd); return; }
+    if (!g_dw || GetTickCount64() - g_cbClosedAt < 250) return;  // нажатие на кисточку при открытом окошке: оно уже закрылось от потери фокуса
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSW wc = {}; wc.lpfnWndProc = cbProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepChatBg";
+        wc.style = CS_DROPSHADOW;
+        RegisterClassW(&wc); reg = true;
+    }
+    REAL pad, top, tw, th, gap, lab; cbGeom(pad, top, tw, th, gap, lab);
+    int W = (int)(pad * 2 + CB_COLS * tw + (CB_COLS - 1) * gap);
+    RectF s = cbSlider((REAL)W);
+    int H = (int)(s.GetBottom() + FS(12));
+    POINT p = {(LONG)(btn.X + btn.Width / 2), (LONG)btn.GetBottom()};
+    ClientToScreen(g_dw, &p);
+    MONITORINFO mi = {sizeof(mi)};
+    GetMonitorInfoW(MonitorFromWindow(g_dw, MONITOR_DEFAULTTONEAREST), &mi);
+    int x = p.x - W / 2, y = p.y + (int)FS(8);
+    x = max((int)mi.rcWork.left + 4, min(x, (int)mi.rcWork.right - W - 4));
+    if (y + H > mi.rcWork.bottom - 4) y = max((int)mi.rcWork.top + 4, (int)mi.rcWork.bottom - H - 4);
+    g_cbHot = -2; g_cbDrag = false;
+    g_cbWnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"LockstepChatBg", L"", WS_POPUP, x, y, W, H, g_dw, nullptr, g_inst, nullptr);
+    if (!g_cbWnd) return;
+    HRGN rg = CreateRoundRectRgn(0, 0, W + 1, H + 1, (int)FS(24), (int)FS(24));
+    SetWindowRgn(g_cbWnd, rg, FALSE);
+    ShowWindow(g_cbWnd, SW_SHOW);
+    SetForegroundWindow(g_cbWnd);
+}
 // значок закрепа (Tabler pin, 24x24): игла и шляпка, линии с закруглёнными концами
 static void dmPinIcon(Graphics& g, const RectF& r, const Color& c) {
     REAL s = FS(16), k = s / 24, x0 = r.X + (r.Width - s) / 2, y0 = r.Y + (r.Height - s) / 2;
@@ -201,7 +435,7 @@ static void dwPaint(HWND w, Graphics& g) {
         frAvatar(g, P, haveRow ? fr.av : L"", g_dmNick, avr, on ? &sc : nullptr, !on);
         gHit(g_dHits, avr, DA_PROFILE);
         REAL nx = avr.GetRight() + FS(12);
-        REAL nwMax = W0 - nx - FS(146) - FS(44);  // справа три кнопки окна, значки после ника не наезжают на них
+        REAL nwMax = W0 - nx - FS(184) - FS(44);  // справа четыре кнопки окна, значки после ника не наезжают на них
         drawTextFit(g, g_dmNick.c_str(), &fh, P.text, RectF(nx, FS(16), nwMax, FS(22)), 0);
         if (haveRow) {  // значки после ника
             REAL bx2 = nx + min(nwMax, textW(g, g_dmNick.c_str(), &fh)) + FS(6);
@@ -209,7 +443,7 @@ static void dwPaint(HWND w, Graphics& g) {
         }
         std::wstring st = haveRow ? frStText(fr) : std::wstring(T(L"Не в друзьях"));
         fillCircle(g, on ? sc : withA(P.muted, 190), nx + FS(3.5f), FS(46), FS(3.2f));
-        drawTextFit(g, st.c_str(), &fs, on ? sc : withA(P.muted, 220), RectF(nx + FS(12), FS(37), W0 - nx - FS(12) - FS(146), FS(18)), 0);
+        drawTextFit(g, st.c_str(), &fs, on ? sc : withA(P.muted, 220), RectF(nx + FS(12), FS(37), W0 - nx - FS(12) - FS(184), FS(18)), 0);
     }
     REAL bx = W0 - pad - FS(32);
     gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"✕", DA_CLOSE, 0, &fb); bx -= FS(38);
@@ -222,10 +456,27 @@ static void dwPaint(HWND w, Graphics& g) {
         bx -= FS(38);
     }
     gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"—", DA_MIN, 0, &fb);
+    bx -= FS(38);
+    {   // кисточка: фон этого чата (открыто окошко выбора - синяя)
+        RectF br(bx, FS(18), FS(32), FS(32));
+        gHit(g_dHits, br, DA_BG);
+        bool hot = g_dHotH.act == DA_BG, open = g_cbWnd != nullptr;
+        Color tc = goldBtn(g, br, FS(9), open ? 1 : 6, hot ? 1.0f : 0.0f);
+        GraphicsPath bp; REAL s16 = FS(16), k = s16 / 24; pfBrushPath(bp, br.X + (br.Width - s16) / 2, br.Y + (br.Height - s16) / 2, k);
+        Pen bpn(open ? Color(255, 255, 255, 255) : tc, FS(1.5f)); bpn.SetLineJoin(LineJoinRound); bpn.SetStartCap(LineCapRound); bpn.SetEndCap(LineCapRound);
+        g.DrawPath(&bpn, &bp);
+    }
     // переписка
     REAL top = FS(72), inH = FS(44);
     RectF chat(pad, top, W0 - pad * 2, H0 - pad - top);
-    fillRound(g, withA(P.card, 230), chat, FS(12));
+    Bitmap* cbf = cbFrame((int)chat.Width, (int)chat.Height);
+    bool cbOn = cbf != nullptr;
+    if (cbOn) {  // фон чата: готовый кадр, скруглённый по панели
+        GraphicsPath cp; roundPath(cp, chat.X, chat.Y, (REAL)(int)chat.Width, (REAL)(int)chat.Height, FS(12));
+        g.SetClip(&cp);
+        g.DrawImage(cbf, RectF(chat.X, chat.Y, (REAL)cbf->GetWidth(), (REAL)cbf->GetHeight()));
+        g.ResetClip();
+    } else fillRound(g, withA(P.card, 230), chat, FS(12));
     RectF view(chat.X + FS(12), chat.Y + FS(10), chat.Width - FS(24), chat.Height - FS(20) - inH - FS(10));
     g_dViewH = view.Height;
     REAL bubMax = view.Width * 0.78f, tPx = FS(13.5f), tPad = FS(11);
@@ -269,8 +520,8 @@ static void dwPaint(HWND w, Graphics& g) {
             std::wstring t = T(L"Переписка хранится 7 дней");
             REAL w = textW(g, t.c_str(), &ft) + FS(24);
             RectF r(view.X + (view.Width - w) / 2, y + FS(6), w, FS(22));
-            fillRound(g, withA(P.text, 14), r, FS(11));
-            drawTextIn(g, t.c_str(), &ft, P.muted, r, 1);
+            fillRound(g, cbOn ? Color(185, 12, 13, 17) : withA(P.text, 14), r, FS(11));
+            drawTextIn(g, t.c_str(), &ft, cbOn ? withA(P.text, 200) : P.muted, r, 1);
         } else if (it.kind == 1) {
             RectF r(view.X + (view.Width - FS(170)) / 2, y + FS(4), FS(170), FS(28));
             gBtn(g, P, g_dHits, g_dHotH, r, g_dmMoreBusy ? T(L"Загрузка…") : T(L"Показать раньше"), DA_MORE, 0, &fs);
@@ -279,19 +530,20 @@ static void dwPaint(HWND w, Graphics& g) {
             Pen lp(withA(P.text, 22), 1.0f);
             g.DrawLine(&lp, view.X + FS(8), cy, view.X + (view.Width - w) / 2 - FS(6), cy);
             g.DrawLine(&lp, view.X + (view.Width + w) / 2 + FS(6), cy, view.GetRight() - FS(8), cy);
-            drawTextIn(g, it.day.c_str(), &fd, P.muted, RectF(view.X + (view.Width - w) / 2, y, w, h), 1);
+            if (cbOn) fillRound(g, Color(185, 12, 13, 17), RectF(view.X + (view.Width - w) / 2, cy - FS(10), w, FS(20)), FS(10));  // на фоне - подложка под дату
+            drawTextIn(g, it.day.c_str(), &fd, cbOn ? withA(P.text, 210) : P.muted, RectF(view.X + (view.Width - w) / 2, y, w, h), 1);
         } else if (it.kind == 3) {
             auto& m = msgs[it.mi];
             bool joined = !it.day.empty();
             REAL by = y + (joined ? FS(1) : FS(5)), bh = h - (joined ? FS(3) : FS(8));
             RectF b(m.me ? view.GetRight() - it.w - FS(2) : view.X + FS(2), by, it.w, bh);
             if (m.me) {  // свои - акцентом, с лёгким градиентом
-                LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), withA(P.accent, P.dark ? 150 : 210), withA(P.accent, P.dark ? 110 : 170));
+                LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), cbOn ? Color(240, 84, 86, 94) : withA(P.accent, P.dark ? 150 : 210), cbOn ? Color(235, 70, 72, 80) : withA(P.accent, P.dark ? 110 : 170));
                 GraphicsPath gp; roundPath(gp, b.X, b.Y, b.Width, b.Height, FS(12));
                 g.FillPath(&lg, &gp);
             } else {
-                fillRound(g, P.dark ? withA(P.text, 18) : withA(P.text, 12), b, FS(12));
-                strokeRound(g, withA(P.text, P.dark ? 22 : 18), 1.0f, b, FS(12));
+                fillRound(g, cbOn ? Color(215, 20, 22, 28) : P.dark ? withA(P.text, 18) : withA(P.text, 12), b, FS(12));  // на фоне - плотнее, текст читается
+                strokeRound(g, cbOn ? Color(34, 255, 255, 255) : withA(P.text, P.dark ? 22 : 18), 1.0f, b, FS(12));
             }
             Color tc = m.me ? P.onAccent : P.text;
             dwDraw(g, m.txt, RectF(b.X + tPad, b.Y + FS(7), b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view);
@@ -352,17 +604,20 @@ static void dwPaint(HWND w, Graphics& g) {
             }
         } else if (it.kind == 6) {  // строка от программы: приглашение устарело / отозвано
             auto& m = msgs[it.mi];
+            if (cbOn) fillRound(g, Color(185, 12, 13, 17), RectF(view.X + FS(22), y + FS(1), view.Width - FS(44), h - FS(2)), FS(10));
             dwDraw(g, m.txt, RectF(view.X + FS(30), y + FS(4), view.Width - FS(60), h - FS(6)), FS(12), Color(255, 255, 138, 138), true, 1, false, &view);
         } else if (it.kind == 5) {  // моё приглашение, пока друг был в рейде
             auto& m = msgs[it.mi];
             wchar_t t[240];
             if (m.txt == L"r") swprintf(t, 240, T(L"Вы пригласили в группу «%ls». Друг был в рейде, приглашение ждёт его здесь. %ls"), m.gn.c_str(), gTime(m.at).c_str());
             else swprintf(t, 240, T(L"Вы пригласили в группу «%ls». Друг не ответил за 5 минут. %ls"), m.gn.c_str(), gTime(m.at).c_str());
-            dwDraw(g, t, RectF(view.X + FS(30), y + FS(6), view.Width - FS(60), h - FS(8)), FS(12), P.muted, true, 1, false, &view);
+            if (cbOn) fillRound(g, Color(185, 12, 13, 17), RectF(view.X + FS(22), y + FS(2), view.Width - FS(44), h - FS(2)), FS(10));
+            dwDraw(g, t, RectF(view.X + FS(30), y + FS(6), view.Width - FS(60), h - FS(8)), FS(12), cbOn ? withA(P.text, 200) : P.muted, true, 1, false, &view);
         }
         y += h;
     }
     g.ResetClip();
+    if (cbOn && msgs.empty() && !loading) fillRound(g, Color(185, 12, 13, 17), RectF(view.X + FS(30), view.Y + view.Height / 2 - FS(2), view.Width - FS(60), FS(36)), FS(12));
     if (loading && msgs.empty()) drawTextIn(g, T(L"Загрузка…"), &fs, P.muted, view, 1);
     else if (msgs.empty()) drawTextIn(g, T(L"Сообщений пока нет. Напишите первым."), &fs, P.muted, RectF(view.X, view.Y + FS(30), view.Width, view.Height - FS(30)), 1);
     // всплывающее сообщение
@@ -374,7 +629,7 @@ static void dwPaint(HWND w, Graphics& g) {
     // поле ввода: смайлики, отправить, счётчик
     REAL iy = chat.GetBottom() - FS(10) - inH;
     RectF in(chat.X + FS(12), iy, chat.Width - FS(24) - FS(52), inH);
-    fillRound(g, P.chip, in, FS(12));
+    fillRound(g, cbOn ? Color(255, P.chip.GetR(), P.chip.GetG(), P.chip.GetB()) : P.chip, in, FS(12));  // на фоне - плотное, как само поле ввода
     bool canWrite = haveRow;
     if (g_dwEd) {
         ShowWindow(g_dwEd, canWrite ? SW_SHOW : SW_HIDE);
@@ -418,6 +673,7 @@ static void dAct(const GHit& h) {
     case DA_CLOSE: waClose(g_dw); return;
     case DA_MIN: waMin(g_dw); return;
     case DA_PIN: dmPinSet(!g_dmPin); return;
+    case DA_BG: cbShow(h.r); InvalidateRect(g_dw, nullptr, FALSE); return;
     case DA_SEND: dmSend(); return;
     case DA_EMOJI: gEmojiPanel(h.r, g_dw, g_dwEd); return;
     case DA_MORE: {
@@ -518,7 +774,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     g_dmNick = nick;
     dmSyncTotals();
     g_dmFastUntil = GetTickCount64() + 20000;
-    if (!same) { g_dmLoading = true; g_dmMoreBusy = false; g_dScroll = 0; g_dToast.clear(); dmLoad(id, 0); }
+    if (!same) { g_dmLoading = true; g_dmMoreBusy = false; g_dScroll = 0; g_dToast.clear(); dmLoad(id, 0); if (g_cbWnd) DestroyWindow(g_cbWnd); cbLoad(id); }
     if (g_dw) {
         wchar_t t[120]; swprintf(t, 120, L"Lockstep - %ls", nick.c_str());
         SetWindowTextW(g_dw, t);
