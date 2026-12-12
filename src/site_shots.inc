@@ -353,6 +353,7 @@ static void shotUi() {
     accUnlock();
     g_dToast.clear();
     shotWnd(g_dw, L"ui_dm");
+    dmPinSet(true); shotPump(300); shotWnd(g_dw, L"ui_dm_pin"); dmPinSet(false);
     if (g_dw) DestroyWindow(g_dw);
 }
 // окно настроек: вкладки «Звуки» и «Управление»

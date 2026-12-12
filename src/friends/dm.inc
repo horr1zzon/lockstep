@@ -4,7 +4,9 @@
 // Приглашение в группу, пришедшее во время рейда, показывается карточкой с кнопкой «Вступить».
 
 static const int DW_W = 460, DW_H = 640;
-enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP };
+enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN };
+static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
+static const BYTE DM_PIN_ALPHA = 179;
 static HWND g_dw, g_dwEd;
 static std::wstring g_dmNick;
 static bool g_dmLoading = false, g_dmMore = false, g_dmMoreBusy = false;
@@ -156,6 +158,23 @@ static void dmJoinCall(const std::string& body) {
     });
 }
 
+// значок закрепа (Tabler pin, 24x24): игла и шляпка, линии с закруглёнными концами
+static void dmPinIcon(Graphics& g, const RectF& r, const Color& c) {
+    REAL s = FS(16), k = s / 24, x0 = r.X + (r.Width - s) / 2, y0 = r.Y + (r.Height - s) / 2;
+    auto P = [&](REAL x, REAL y) { return PointF(x0 + x * k, y0 + y * k); };
+    Pen pn(c, FS(1.5f)); pn.SetStartCap(LineCapRound); pn.SetEndCap(LineCapRound); pn.SetLineJoin(LineJoinRound);
+    PointF body[] = {P(15, 4.5f), P(11, 8.5f), P(7, 10), P(5.5f, 11.5f), P(12.5f, 18.5f), P(14, 17), P(15.5f, 13), P(19.5f, 9)};
+    g.DrawLines(&pn, body, 8);
+    g.DrawLine(&pn, P(9, 15), P(4.5f, 19.5f));
+    g.DrawLine(&pn, P(14.5f, 4), P(20, 9.5f));
+}
+static void dmPinSet(bool on) {
+    g_dmPin = on;
+    if (!g_dw) return;
+    SetWindowPos(g_dw, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    waSetAlpha(g_dw, on ? DM_PIN_ALPHA : 255);
+    InvalidateRect(g_dw, nullptr, FALSE);
+}
 static void dwPaint(HWND w, Graphics& g) {
     const Pal& P = pal();
     g_dHits.clear();
@@ -182,17 +201,26 @@ static void dwPaint(HWND w, Graphics& g) {
         frAvatar(g, P, haveRow ? fr.av : L"", g_dmNick, avr, on ? &sc : nullptr, !on);
         gHit(g_dHits, avr, DA_PROFILE);
         REAL nx = avr.GetRight() + FS(12);
-        drawTextFit(g, g_dmNick.c_str(), &fh, P.text, RectF(nx, FS(16), W0 - nx - FS(100), FS(22)), 0);
+        REAL nwMax = W0 - nx - FS(146) - FS(44);  // справа три кнопки окна, значки после ника не наезжают на них
+        drawTextFit(g, g_dmNick.c_str(), &fh, P.text, RectF(nx, FS(16), nwMax, FS(22)), 0);
         if (haveRow) {  // значки после ника
-            REAL bx2 = nx + min(W0 - nx - FS(100), textW(g, g_dmNick.c_str(), &fh)) + FS(6);
+            REAL bx2 = nx + min(nwMax, textW(g, g_dmNick.c_str(), &fh)) + FS(6);
             for (auto& k : bdList(fr.bd)) { bdDraw(g, k, RectF(bx2, FS(18.5f), FS(17), FS(17))); bx2 += FS(21); }
         }
         std::wstring st = haveRow ? frStText(fr) : std::wstring(T(L"Не в друзьях"));
         fillCircle(g, on ? sc : withA(P.muted, 190), nx + FS(3.5f), FS(46), FS(3.2f));
-        drawTextIn(g, st.c_str(), &fs, on ? sc : withA(P.muted, 220), RectF(nx + FS(12), FS(37), W0 - nx - FS(110), FS(18)), 0);
+        drawTextFit(g, st.c_str(), &fs, on ? sc : withA(P.muted, 220), RectF(nx + FS(12), FS(37), W0 - nx - FS(12) - FS(146), FS(18)), 0);
     }
     REAL bx = W0 - pad - FS(32);
     gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"✕", DA_CLOSE, 0, &fb); bx -= FS(38);
+    {   // закреп: поверх всех окон и прозрачнее; включён - синяя плитка
+        RectF pr(bx, FS(18), FS(32), FS(32));
+        gHit(g_dHits, pr, DA_PIN);
+        bool hot = g_dHotH.act == DA_PIN;
+        Color tc = goldBtn(g, pr, FS(9), g_dmPin ? 1 : 6, hot ? 1.0f : 0.0f);
+        dmPinIcon(g, pr, g_dmPin ? Color(255, 255, 255, 255) : tc);
+        bx -= FS(38);
+    }
     gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"—", DA_MIN, 0, &fb);
     // переписка
     REAL top = FS(72), inH = FS(44);
@@ -389,6 +417,7 @@ static void dAct(const GHit& h) {
     switch (h.act) {
     case DA_CLOSE: waClose(g_dw); return;
     case DA_MIN: waMin(g_dw); return;
+    case DA_PIN: dmPinSet(!g_dmPin); return;
     case DA_SEND: dmSend(); return;
     case DA_EMOJI: gEmojiPanel(h.r, g_dw, g_dwEd); return;
     case DA_MORE: {
@@ -471,6 +500,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DESTROY:
         if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
         g_dw = g_dwEd = nullptr;
+        g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)
         accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmReadId = 0; accUnlock();
         g_dmFastUntil = 0;
         return 0;
@@ -493,8 +523,8 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
         wchar_t t[120]; swprintf(t, 120, L"Lockstep - %ls", nick.c_str());
         SetWindowTextW(g_dw, t);
         if (!same && g_dwEd) SetWindowTextW(g_dwEd, L"");
-        ShowWindow(g_dw, SW_SHOWNORMAL);
-        SetForegroundWindow(g_dw);
+        if (IsIconic(g_dw)) ShowWindow(g_dw, SW_RESTORE); else ShowWindow(g_dw, SW_SHOWNORMAL);
+        SetForegroundWindow(g_dw);  // закреплённое окно остаётся поверх всех и прозрачным
         InvalidateRect(g_dw, nullptr, FALSE);
         return;
     }

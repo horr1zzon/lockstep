@@ -6,6 +6,10 @@
 struct WaIn { ULONGLONG t0; POINT base; bool hadLayered; int dy; };
 static std::map<HWND, WaIn> g_waIn;
 static const UINT_PTR WA_TIMER = 0x7A11;
+// своя прозрачность окна (13.12, закреп чата): анимации гаснут и появляются от неё, а не от полной непрозрачности
+struct WaAlpha { BYTE a; bool added; };
+static std::map<HWND, WaAlpha> g_waAlpha;
+static BYTE waBase(HWND w) { auto it = g_waAlpha.find(w); return it == g_waAlpha.end() ? 255 : it->second.a; }
 static int waDy(HWND w, int px) { UINT d = GetDpiForWindow(w); return MulDiv(px, d ? d : 96, 96); }
 static void waEnd(HWND w, bool keepAlpha0 = false) {
     auto it = g_waIn.find(w);
@@ -14,8 +18,9 @@ static void waEnd(HWND w, bool keepAlpha0 = false) {
     if (IsWindow(w)) {
         SetWindowPos(w, nullptr, it->second.base.x, it->second.base.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if (!keepAlpha0) {
-            SetLayeredWindowAttributes(w, 0, 255, LWA_ALPHA);
-            if (!it->second.hadLayered) SetWindowLongPtrW(w, GWL_EXSTYLE, GetWindowLongPtrW(w, GWL_EXSTYLE) & ~(LONG_PTR)WS_EX_LAYERED);
+            BYTE b = waBase(w);
+            SetLayeredWindowAttributes(w, 0, b, LWA_ALPHA);
+            if (b == 255 && !it->second.hadLayered) SetWindowLongPtrW(w, GWL_EXSTYLE, GetWindowLongPtrW(w, GWL_EXSTYLE) & ~(LONG_PTR)WS_EX_LAYERED);
         }
     }
     g_waIn.erase(it);
@@ -26,7 +31,7 @@ static void CALLBACK waTick(HWND w, UINT, UINT_PTR, DWORD) {
     double t = (double)(GetTickCount64() - it->second.t0) / 200.0;
     if (t >= 1) { waEnd(w); return; }
     double e = 1 - pow(1 - t, 3);  // easeOutCubic
-    SetLayeredWindowAttributes(w, 0, (BYTE)lround(255 * e), LWA_ALPHA);
+    SetLayeredWindowAttributes(w, 0, (BYTE)lround(waBase(w) * e), LWA_ALPHA);
     SetWindowPos(w, nullptr, it->second.base.x, it->second.base.y + (int)lround(it->second.dy * (1 - e)), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 // ---- место окон (12.12): каждое окно открывается там, где его оставили (config.ini [windows], ключ - класс окна).
@@ -69,7 +74,7 @@ static void waPosLoad(HWND w) {
 }
 static LRESULT CALLBACK waSub(HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
     if (m == WM_EXITSIZEMOVE) waPosSave(w);
-    if (m == WM_DESTROY) { waPosSave(w); RemoveWindowSubclass(w, waSub, id); }
+    if (m == WM_DESTROY) { waPosSave(w); g_waAlpha.erase(w); RemoveWindowSubclass(w, waSub, id); }
     return DefSubclassProc(w, m, wp, lp);
 }
 // вызывать сразу перед первым ShowWindow нового окна
@@ -97,7 +102,8 @@ static bool waOut(HWND w) {
     waEnd(w);
     g_waOutBusy = true;
     LONG_PTR ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
-    if (!(ex & WS_EX_LAYERED)) { SetWindowLongPtrW(w, GWL_EXSTYLE, ex | WS_EX_LAYERED); SetLayeredWindowAttributes(w, 0, 255, LWA_ALPHA); }
+    BYTE b0 = waBase(w);
+    if (!(ex & WS_EX_LAYERED)) { SetWindowLongPtrW(w, GWL_EXSTYLE, ex | WS_EX_LAYERED); SetLayeredWindowAttributes(w, 0, b0, LWA_ALPHA); }
     RECT r; GetWindowRect(w, &r);
     int dy = waDy(w, 8);
     ULONGLONG t0 = GetTickCount64();
@@ -106,7 +112,7 @@ static bool waOut(HWND w) {
         double t = (double)(GetTickCount64() - t0) / 140.0;
         if (t > 1) t = 1;
         double e = t * t * (3 - 2 * t);
-        SetLayeredWindowAttributes(w, 0, (BYTE)lround(255 * (1 - e)), LWA_ALPHA);
+        SetLayeredWindowAttributes(w, 0, (BYTE)lround(b0 * (1 - e)), LWA_ALPHA);
         SetWindowPos(w, nullptr, r.left, r.top + (int)lround(dy * e), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if (t >= 1) break;
         MSG m;
@@ -145,7 +151,20 @@ static void waMin(HWND w) {
     bool done = waOut(w);
     ShowWindow(w, SW_MINIMIZE);
     if (done && IsWindow(w)) {
-        SetLayeredWindowAttributes(w, 0, 255, LWA_ALPHA);
-        if (!had) SetWindowLongPtrW(w, GWL_EXSTYLE, GetWindowLongPtrW(w, GWL_EXSTYLE) & ~(LONG_PTR)WS_EX_LAYERED);
+        BYTE b = waBase(w);
+        SetLayeredWindowAttributes(w, 0, b, LWA_ALPHA);
+        if (!had && b == 255) SetWindowLongPtrW(w, GWL_EXSTYLE, GetWindowLongPtrW(w, GWL_EXSTYLE) & ~(LONG_PTR)WS_EX_LAYERED);
     }
+}
+// задать окну постоянную прозрачность (255 - непрозрачное); во время анимации появления - применится в её конце
+static void waSetAlpha(HWND w, BYTE a) {
+    if (!w || !IsWindow(w)) return;
+    LONG_PTR ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
+    auto it = g_waAlpha.find(w);
+    bool added = it != g_waAlpha.end() ? it->second.added : !(ex & WS_EX_LAYERED);
+    if (a == 255) g_waAlpha.erase(w); else g_waAlpha[w] = {a, added};
+    if (g_waIn.count(w) || g_waOutBusy) return;  // идёт анимация - она сама закончит на новой прозрачности
+    if (!(ex & WS_EX_LAYERED)) SetWindowLongPtrW(w, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+    SetLayeredWindowAttributes(w, 0, a, LWA_ALPHA);
+    if (a == 255 && added) SetWindowLongPtrW(w, GWL_EXSTYLE, GetWindowLongPtrW(w, GWL_EXSTYLE) & ~(LONG_PTR)WS_EX_LAYERED);
 }

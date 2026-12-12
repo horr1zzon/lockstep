@@ -2,6 +2,7 @@
 static void bringFront(HWND w) {
     if (!w) return;
     if (IsIconic(w)) ShowWindow(w, SW_RESTORE); else ShowWindow(w, SW_SHOWNORMAL);
+    if (GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_TOPMOST) { SetForegroundWindow(w); return; }  // закреплено поверх всех - не снимать
     if (!SetForegroundWindow(w) || GetForegroundWindow() != w) {
         SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
