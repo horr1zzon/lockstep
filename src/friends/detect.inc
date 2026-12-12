@@ -706,6 +706,7 @@ static void raidRestore(HWND gw) {
     logLine(L"рейд: продолжаю после перезапуска программы (%ls, %llu мин)", c, (now - st) / 60000);
     if (g_accEvt) SetEvent(g_accEvt);
 }
+static void mapArm();
 static void setRaidCode(const std::wstring& code, bool manual) {
     std::wstring c = code;
     for (auto& ch : c) ch = (wchar_t)towlower(ch);
@@ -741,6 +742,7 @@ static void setRaidCode(const std::wstring& code, bool manual) {
         bool menuNow = g_menuSeenAt && GetTickCount64() - g_menuSeenAt < 4000;
         InterlockedExchange(&g_inMenu, menuNow ? 1 : 0);
         logLine(L"рейд: код %ls%ls", c.c_str(), manual ? L" (вручную)" : L"");
+        if (!manual) mapArm();
         if (g_accEvt) SetEvent(g_accEvt);  // сразу отправить на сервер
     }
 }
@@ -1276,6 +1278,135 @@ static void hpShot(HWND gw, const char* why, int hp, int arF, int arN, int hs) {
     logLine(L"снимок ХП на сервер: %hs, ХП %d, броня %d/%d", why, hp, arF, arN);
 }
 
+// ---- карты (12.12, сбор снимков для распознавания, только если сервер включил: g_mapShots) ----
+// В Сперанце раз в 4 с держим в памяти последний снимок правой панели «Места назначения» и нижней строки поиска
+// (две небольшие области кадра игры, без кодирования). Новый код рейда - отчёт взведён; когда компас подтвердил рейд,
+// шлём эти два снимка (PNG), а через 2 мин - 5 кадров игры раз в 5 с (уменьшены до 1280 по ширине, JPEG).
+// Кодирование и отправка - в фоновом потоке запросов. Не больше 12 отчётов в сутки (сервер), язык игры любой: текст пока не читаем.
+struct MapCrop { std::vector<BYTE> px; int w = 0, h = 0; ULONGLONG at = 0; int cx = 0, cy = 0; };
+static MapCrop g_mapPanel, g_mapBar;
+struct MapRep { char rid[17] = {}; ULONGLONG armed = 0, raidAt = 0; int sent = 0; ULONGLONG nextAt = 0; };
+static MapRep g_mapRep;
+static bool jpgClsid(CLSID* c) {
+    UINT n = 0, sz = 0;
+    GetImageEncodersSize(&n, &sz);
+    if (!sz) return false;
+    std::vector<BYTE> buf(sz);
+    ImageCodecInfo* ici = (ImageCodecInfo*)buf.data();
+    GetImageEncoders(n, sz, ici);
+    for (UINT i = 0; i < n; ++i)
+        if (!wcscmp(ici[i].MimeType, L"image/jpeg")) { *c = ici[i].Clsid; return true; }
+    return false;
+}
+// BGRA -> JPEG с уменьшением до maxW по ширине (GDI+, в фоновом потоке)
+static std::string jpgBytes(const BYTE* px, int w, int h, int maxW, int q, size_t max) {
+    std::string out;
+    CLSID c;
+    if (!jpgClsid(&c)) return out;
+    int dw = w > maxW ? maxW : w, dh = (int)((long long)h * dw / w);
+    IStream* st = nullptr;
+    if (CreateStreamOnHGlobal(nullptr, TRUE, &st) != S_OK) return out;
+    {
+        Bitmap src(w, h, w * 4, PixelFormat32bppRGB, (BYTE*)px);
+        Bitmap dst(dw, dh, PixelFormat24bppRGB);
+        {
+            Graphics g(&dst);
+            g.SetInterpolationMode(InterpolationModeHighQualityBilinear);
+            g.SetPixelOffsetMode(PixelOffsetModeHalf);
+            g.DrawImage(&src, 0, 0, dw, dh);
+        }
+        EncoderParameters ep;
+        ep.Count = 1;
+        ep.Parameter[0].Guid = EncoderQuality;
+        ep.Parameter[0].Type = EncoderParameterValueTypeLong;
+        ep.Parameter[0].NumberOfValues = 1;
+        ULONG qv = (ULONG)q;
+        ep.Parameter[0].Value = &qv;
+        if (dst.Save(st, &c, &ep) == Ok) {
+            HGLOBAL hg = nullptr;
+            if (GetHGlobalFromStream(st, &hg) == S_OK) {
+                STATSTG ss = {}; st->Stat(&ss, STATFLAG_NONAME);
+                size_t n = (size_t)ss.cbSize.QuadPart;
+                BYTE* p = (BYTE*)GlobalLock(hg);
+                if (p && n && n <= max) out.assign((const char*)p, n);
+                if (p) GlobalUnlock(hg);
+            }
+        }
+    }
+    st->Release();
+    return out;
+}
+static void mapSend(HWND gw, const char* part, int idx, std::vector<BYTE> px, int w, int h, int cx, int cy, bool jpg) {
+    RECT rc = {};
+    GetClientRect(gw, &rc);
+    UINT dpi = GetDpiForWindow(gw);
+    char raid[65]; accLock(); strcpy(raid, g_raidHash); accUnlock();
+    int t = g_mapRep.raidAt ? (int)((GetTickCount64() - g_mapRep.raidAt) / 1000) : 0;
+    char m[512];
+    snprintf(m, sizeof(m), "{\"rid\":\"%s\",\"part\":\"%s\",\"idx\":%d,\"t\":%d,\"raid\":\"%s\",\"v\":\"%s.%d\",\"w\":%d,\"h\":%d,\"gw\":%ld,\"gh\":%ld,\"cx\":%d,\"cy\":%d,\"dpi\":%u,\"lang\":%u}",
+             g_mapRep.rid, part, idx, t, raid, u8(APP_VERSION + 1).c_str(), APP_BUILD, w, h, rc.right, rc.bottom, cx, cy, dpi ? dpi * 100 / 96 : 0, (unsigned)GetUserDefaultUILanguage());
+    std::string q;
+    for (const char* c = m; *c; ++c) {
+        unsigned char ch = (unsigned char)*c;
+        if (isalnum(ch) || ch == '.' || ch == '-' || ch == '_') q += (char)ch;
+        else { char e[4]; snprintf(e, 4, "%%%02X", ch); q += e; }
+    }
+    std::wstring path = L"/a/mshot?m=" + std::wstring(q.begin(), q.end());
+    accPush([path, px = std::move(px), w, h, jpg]() {
+        std::string body = jpg ? jpgBytes(px.data(), w, h, 1280, 72, 1400 * 1024) : pngBytes(px.data(), w, h, 900 * 1024);
+        if (body.empty()) return;
+        std::string r; apiCall(L"POST", path.c_str(), body, &r);
+    });
+    logLine(L"карта: снимок %hs %d", part, idx);
+}
+// в Сперанце: запомнить панель назначения и строку поиска (раз в 4 с)
+static void mapLobbyTick(HWND gw, ULONGLONG now) {
+    static ULONGLONG at = 0;
+    if (!g_mapShots || !accLoggedIn() || now - at < 4000) return;
+    at = now;
+    RECT rc = {};
+    if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;
+    // панель справа над кнопкой «Играть» (2560x1440: x 1995-2440, y 990-1040) с запасом; строка поиска - низ по центру
+    const double PX = 0.66, PY = 0.60, PW = 0.34, PH = 0.18, BX = 0.25, BY = 0.90, BW = 0.50, BH = 0.10;
+    MapCrop a, b;
+    if (grabPart(gw, PX, PY, PW, PH, 40, a.px, a.w, a.h)) { a.at = now; a.cx = (int)(PX * rc.right); a.cy = (int)(PY * rc.bottom); g_mapPanel = std::move(a); }
+    if (grabPart(gw, BX, BY, BW, BH, 30, b.px, b.w, b.h)) { b.at = now; b.cx = (int)(BX * rc.right); b.cy = (int)(BY * rc.bottom); g_mapBar = std::move(b); }
+}
+// новый код рейда: взвести отчёт
+static void mapArm() {
+    if (!g_mapShots) return;
+    ULONGLONG now = GetTickCount64();
+    snprintf(g_mapRep.rid, sizeof(g_mapRep.rid), "%08x%08x", (unsigned)(now * 2654435761u) ^ GetCurrentProcessId(), (unsigned)rand() << 16 ^ (unsigned)rand() ^ (unsigned)(now >> 7));
+    g_mapRep.armed = now; g_mapRep.raidAt = 0; g_mapRep.sent = 0; g_mapRep.nextAt = 0;
+}
+// каждый проход raidThread, когда игра на переднем плане
+static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
+    MapRep& R = g_mapRep;
+    if (!R.armed || !g_mapShots) return;
+    if (!R.raidAt) {
+        if (now - R.armed > 15 * 60000ULL) { R.armed = 0; return; }  // в рейд так и не зашли
+        if (g_inMenu || !g_compLast || g_compLast < R.armed || !front) return;
+        R.raidAt = now;  // компас: в рейде. Снимки из Сперанцы - если свежие (до 10 мин)
+        int idx = 0;
+        if (g_mapPanel.at && now - g_mapPanel.at < 600000) { mapSend(gw, "panel", idx++, g_mapPanel.px, g_mapPanel.w, g_mapPanel.h, g_mapPanel.cx, g_mapPanel.cy, false); }
+        if (g_mapBar.at && now - g_mapBar.at < 600000) { mapSend(gw, "bar", idx++, g_mapBar.px, g_mapBar.w, g_mapBar.h, g_mapBar.cx, g_mapBar.cy, false); }
+        g_mapPanel = MapCrop(); g_mapBar = MapCrop();
+        R.nextAt = now + 120000;
+        return;
+    }
+    if (R.sent >= 5) { R.armed = 0; return; }
+    if (now < R.nextAt) return;
+    if (now - R.raidAt > 6 * 60000ULL || g_inMenu) { R.armed = 0; return; }  // вышли или слишком поздно
+    if (!front) return;
+    RECT rc = {};
+    if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;
+    std::vector<BYTE>* fr = nullptr;
+    if (!grabGameFrame(gw, rc.right, rc.bottom, fr) || !fr || fr->size() < (size_t)rc.right * rc.bottom * 4) { R.nextAt = now + 2000; return; }
+    mapSend(gw, "frame", 2 + R.sent, *fr, rc.right, rc.bottom, 0, 0, true);
+    R.sent++;
+    R.nextAt = now + 5000;
+}
+
 // Нокнут: своя полоса здоровья внизу слева (самая нижняя строка отряда) без белого, мигает красным/пустым.
 // Координаты - от высоты окна (интерфейс игры привязан к левому нижнему углу и масштабируется по высоте).
 // Возвращает: -1 - интерфейса отряда не видно (карта, инвентарь, меню), 0 - здоровье есть, 1 - пусто, 2 - красное.
@@ -1674,7 +1805,8 @@ static DWORD WINAPI raidThread(LPVOID) {
                     bool stash = !logo && !comp && (stashVisible(gw) || playButtonVisible(gw));  // хранилище или кнопка "Играть" - тоже Сперанца
                     if (stash && !logo && g_raidHash[0] && !g_inMenu) logLine(L"рейд: вижу хранилище - Сперанца");
                     logo = logo || stash;
-                    if (logo) g_menuSeenAt = now;
+                    if (logo) { g_menuSeenAt = now; mapLobbyTick(gw, now); }
+                    else mapRaidTick(gw, now, true);
                     menuHits = logo ? menuHits + 1 : 0;
                     compHits = comp ? compHits + 1 : 0;
                     if (comp) compLast = now;

@@ -257,7 +257,8 @@ static char g_raidHash[65];              // SHA-256 последних двух 
 static ULONGLONG g_raidStartAt = 0;      // когда появился текущий код (начало рейда, экран загрузки)
 static ULONGLONG g_raidSeenAt = 0;       // когда код последний раз был виден
 // компас вверху экрана есть только в рейде: в меню код висит прежний, но "играет с тобой" не показываем
-static volatile LONG g_inMenu = 0;        // компас не виден >= 45 с, пока игра на переднем плане
+static volatile LONG g_inMenu = 0;
+static volatile LONG g_mapShots = 0;      // сервер включил сбор снимков карт (hb msh, 12.12)        // компас не виден >= 45 с, пока игра на переднем плане
 static bool g_compassEver = false;        // компас хоть раз нашелся (иначе проверку не применяем)
 static ULONGLONG g_compassMiss = 0;       // сколько мс подряд компаса нет (только пока игра на экране)
 static ULONGLONG g_compLast = 0;          // когда последний раз видели компас (0 - с запуска программы ни разу)
@@ -618,6 +619,7 @@ static void accHeartbeat() {
     if (j[L"av"].t == 3) g_accAvatar = j[L"av"].str();
     g_accSteamSt = j[L"ss"].num();
     if (j[L"bd"].t == 3) g_accBd = j[L"bd"].str();
+    InterlockedExchange(&g_mapShots, j[L"msh"].num() == 1 ? 1 : 0);
     bool awAny = false;
     for (auto& x : j[L"aw"].a) {  // награды: выдали или забрали значок, открылись баннеры
         AwNote a; a.kind = x[L"k"].str(); a.code = x[L"c"].str();
