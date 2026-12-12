@@ -1226,12 +1226,14 @@ static void popPaint(HWND w, Graphics& g) {
         SolidBrush tb(P.muted);
         StringFormat sf;
         g.DrawString(g_pop.text.c_str(), -1, &fb, tr, &sf, &tb);
-        REAL bw = FS(120), bh = FS(36), by = all.Height - FS(18) - bh;
-        RectF ok(all.Width - pad - bw, by, bw, bh), no(all.Width - pad - bw * 2 - FS(10), by, bw, bh);
+        const wchar_t* noT = g_pop.cancel.empty() ? T(L"Отмена") : g_pop.cancel.c_str();
+        REAL bh = FS(36), by = all.Height - FS(18) - bh;  // ширина кнопок по тексту, не меньше 120: длинная подпись не сжимается
+        REAL bwOk = max(FS(120), textW(g, g_pop.ok.c_str(), &fi) + FS(40)), bwNo = max(FS(120), textW(g, noT, &fi) + FS(40));
+        RectF ok(all.Width - pad - bwOk, by, bwOk, bh), no(ok.X - FS(10) - bwNo, by, bwNo, bh);
         g_pop.hits.push_back(no);
         g_pop.hits.push_back(ok);
         premiumBtn(g, P, no, FS(9), 0, g_pop.hot == 0 ? 1.0f : 0.0f);
-        drawTextIn(g, g_pop.cancel.empty() ? T(L"Отмена") : g_pop.cancel.c_str(), &fi, CARBON_TEXT, no, 1);
+        drawTextIn(g, noT, &fi, CARBON_TEXT, no, 1);
         premiumBtn(g, P, ok, FS(9), 1, g_pop.hot == 1 ? 1.0f : 0.0f, g_pop.danger ? P.bad : Color(0, 0, 0, 0));
         drawTextIn(g, g_pop.ok.c_str(), &fi, CARBON_TEXT, ok, 1);
     }
