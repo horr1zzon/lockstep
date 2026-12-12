@@ -307,6 +307,7 @@ struct ProfData {
     int vac = 0, gban = 0, banDays = 0, comm = 0;
     struct Bd { std::wstring k; double at = 0; };
     std::vector<Bd> badges;              // значки (выдает админ)
+    std::wstring bn, bnUrl;              // баннер шапки (код и картинка)
 };
 static ProfData g_pf;
 static float g_pfHover[8] = {};  // анимация наведения на привязки (0..1)
@@ -346,6 +347,8 @@ static ProfData frParseProfile(int code, const std::string& out) {
             }
         }
         d.about = j[L"about"].str();
+        d.bn = j[L"bn"].str();
+        d.bnUrl = j[L"bnUrl"].str();
         d.lastTogether = j[L"lastTogether"].n;
         for (auto& x : j[L"links"].a) d.links.push_back({x[L"p"].str(), x[L"name"].str(), x[L"url"].str()});
         for (auto& x : j[L"badges"].a) if (bdKnown(x[L"k"].str())) d.badges.push_back({x[L"k"].str(), x[L"at"].n});
@@ -375,7 +378,24 @@ static void frOpenProfile(const std::wstring& id) {
         ProfData d = frParseProfile(code, out);
         accLock();
         if ((g_frProfId == L"me" && sid.empty()) || g_frProfId == sid) g_pf = d;
+        if (!d.bnUrl.empty()) g_avExtra.push_back(d.bnUrl);
         accUnlock();
+        if (!d.bnUrl.empty()) avFetchMissing();  // картинка баннера - сразу, не ждём следующего сигнала
+        accNotify();
+    });
+}
+
+// свой профиль открыт: перечитать без мигания (после выдачи/забора награды, смены баннера)
+static void pfReloadMe() {
+    accPush([]() {
+        std::string out;
+        int code = apiCall(L"POST", L"/a/profile", "{\"id\":\"\"}", &out);
+        ProfData d = frParseProfile(code, out);
+        accLock();
+        if (g_frProfId == L"me" && d.err.empty()) g_pf = d;
+        if (!d.bnUrl.empty()) g_avExtra.push_back(d.bnUrl);
+        accUnlock();
+        if (!d.bnUrl.empty()) avFetchMissing();
         accNotify();
     });
 }
