@@ -437,6 +437,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         g_frProfId = shotId(2); accLock(); g_pf = d; accUnlock();
         pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile");
         g_pfScroll = 700; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_scroll"); g_pfScroll = 0;
+        { PfNav n; n.id = L"x"; g_pfBack.push_back(n); g_pfHotAct = PFA_BACK; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_nav"); g_pfBack.clear(); g_pfHotAct = 0; }
         {   // чужой профиль со скрытыми блоками
             ProfData h = d; h.hid[0] = h.hid[1] = h.hid[2] = true; h.rel = 0; accLock(); g_pf = h; accUnlock();
             g_pfScroll = 400; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_hidden"); g_pfScroll = 0;

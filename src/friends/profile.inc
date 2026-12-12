@@ -524,9 +524,9 @@ static RectF g_pfAboutR;
 static std::vector<FrHit> g_pfHits;
 static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
-static int g_pfScroll = 0, g_pfContentH = 0;
+// g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
-       PFA_PBG, PFA_CMADD, PFA_CMDEL, PFA_PV, PFA_OPENPF };
+       PFA_PBG, PFA_CMADD, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD };
 static bool g_pfEdit = false;  // свой профиль в режиме правки: кисточка у баннера, значки у ника нажимаются
 // выбранное в режиме правки - только показывается, на сервер уходит по «Применить» (12.12)
 static bool g_pfPBn = false, g_pfPBd[3] = {};
@@ -1217,6 +1217,11 @@ static void pfLayout(Graphics* g) {
         else KillTimer(g_pfWnd, 3);
     }
     g_pfContentH = (int)(y + FS(12) - so);
+    if (g && d.loaded && g_pfNavScroll >= 0) {  // назад/вперёд/обновить: вернуть прокрутку, когда страница загрузилась
+        g_pfScroll = max(0, min(g_pfNavScroll, g_pfContentH - (int)H0));
+        g_pfNavScroll = -1;
+        if (g_pfWnd) InvalidateRect(g_pfWnd, nullptr, FALSE);
+    }
     // полоса прокрутки
     if (g && g_pfContentH > H0) {
         REAL th = max(FS(40), H0 * H0 / g_pfContentH), ty = (H0 - th) * g_pfScroll / max(1.0f, (REAL)g_pfContentH - H0);
@@ -1228,6 +1233,22 @@ static void pfLayout(Graphics* g) {
         frHit(r, PFA_CLOSE);
         frHit(m, PFA_MAX);
         frHit(n, PFA_MIN);
+        if (!g_pfBack.empty() || !g_pfFwd.empty()) {  // назад / вперёд, как в браузере
+            for (int k = 0; k < 2; ++k) {
+                bool on = k == 0 ? !g_pfBack.empty() : !g_pfFwd.empty();
+                RectF b(W0 - FS(k == 0 ? 194 : 158), FS(14), FS(30), FS(30));
+                if (on) frHit(b, k == 0 ? PFA_BACK : PFA_FWD);
+                if (!g) continue;
+                bool bh = on && frIsHot(k == 0 ? PFA_BACK : PFA_FWD);
+                if (bh) fillRound(*g, withA(P.text, 30), b, FS(7));
+                Pen q(bh ? P.text : withA(P.muted, on ? 255 : 90), FS(1.6f));
+                q.SetStartCap(LineCapRound); q.SetEndCap(LineCapRound); q.SetLineJoin(LineJoinRound);
+                REAL cx = b.X + b.Width / 2, cy = b.Y + b.Height / 2, a = FS(5), dx = k == 0 ? -1.0f : 1.0f;
+                g->DrawLine(&q, cx - a * dx, cy, cx + a * dx, cy);
+                g->DrawLine(&q, cx + a * dx, cy, cx + (a - FS(4)) * dx, cy - FS(4));
+                g->DrawLine(&q, cx + a * dx, cy, cx + (a - FS(4)) * dx, cy + FS(4));
+            }
+        }
         if (g) {  // свернуть
             bool nh = frIsHot(PFA_MIN);
             if (nh) fillRound(*g, withA(P.text, 30), n, FS(7));
@@ -1678,11 +1699,76 @@ static void pfAboutStart() {
     SendMessageW(g_pfAboutEd, EM_SETSEL, w.size(), w.size());
     InvalidateRect(g_pfWnd, nullptr, FALSE);
 }
+// назад (dir -1) / вперёд (dir 1): страница из истории показывается сразу, свежие данные догружаются
+static void pfNav(int dir) {
+    auto& from = dir < 0 ? g_pfBack : g_pfFwd;
+    auto& to = dir < 0 ? g_pfFwd : g_pfBack;
+    if (from.empty() || !g_pfWnd) return;
+    if (g_pfAboutEd) pfAboutEnd();
+    g_pfEdit = false; pfPendReset();
+    PfNav cur; cur.id = g_frProfId; cur.scroll = g_pfScroll;
+    accLock(); cur.d = g_pf; accUnlock();
+    to.push_back(cur);
+    PfNav n = from.back();
+    from.pop_back();
+    g_frProfId = n.id;
+    accLock(); g_pf = n.d; accUnlock();
+    g_pfScroll = 0;
+    g_pfNavScroll = n.scroll;
+    g_pfHotAct = 0; g_pfHotArg.clear();
+    InvalidateRect(g_pfWnd, nullptr, FALSE);
+    pfReload();
+}
+// обновить страницу (F5, меню): данные заново с сервера, прокрутка остаётся
+static void pfRefresh() {
+    if (!g_pfWnd || g_frProfId.empty()) return;
+    if (g_pfEdit || g_pfAboutEd) { pfReload(); return; }  // в правке не сбрасываем выбранное
+    g_pfNavScroll = g_pfScroll;
+    accLock(); g_pf = ProfData(); accUnlock();
+    InvalidateRect(g_pfWnd, nullptr, FALSE);
+    pfReload();
+}
+static void pfContextMenu() {
+    std::wstring nick; bool me = g_frProfId == L"me", friendOf = false, loaded;
+    accLock(); nick = g_pf.nick; friendOf = g_pf.rel == 3; loaded = g_pf.loaded && g_pf.err.empty(); accUnlock();
+    std::vector<PopItem> items; std::vector<int> codes;
+    auto add = [&](const wchar_t* t, wchar_t ic, bool dis, int code) { PopItem it; it.text = T(t); it.icon = ic; it.disabled = dis; items.push_back(it); codes.push_back(code); };
+    auto sep = [&]() { PopItem sp; sp.sep = true; items.push_back(sp); codes.push_back(0); };
+    add(L"Назад", 0xE72B, g_pfBack.empty(), 1);
+    add(L"Вперёд", 0xE72A, g_pfFwd.empty(), 2);
+    add(L"Обновить", 0xE72C, false, 3);
+    sep();
+    add(L"Наверх", 0xE74A, g_pfScroll <= 0, 4);
+    if (!me) add(L"Мой профиль", 0xE80F, false, 5);
+    sep();
+    add(L"Скопировать ник", 0xE8C8, !loaded || nick.empty(), 6);
+    if (!me && friendOf) add(L"Написать", 0xE8BD, false, 7);
+    if (me && !g_pfEdit) add(L"Редактировать профиль", 0xE70F, !loaded, 8);
+    sep();
+    add(pfMaxed() ? L"Вернуть размер" : L"Развернуть", pfMaxed() ? 0xE73F : 0xE740, false, 9);
+    add(L"Закрыть", 0xE711, false, 10);
+    g_pfHotAct = 0;
+    int c = appMenu(g_pfWnd, items);
+    switch (c >= 0 && c < (int)codes.size() ? codes[c] : 0) {
+    case 1: pfNav(-1); break;
+    case 2: pfNav(1); break;
+    case 3: pfRefresh(); break;
+    case 4: g_pfScroll = 0; InvalidateRect(g_pfWnd, nullptr, FALSE); break;
+    case 5: g_pfEdit = false; pfPendReset(); frOpenProfile(L"me"); break;
+    case 6: frCopyText(nick); break;
+    case 7: dmOpen(g_frProfId, nick); break;
+    case 8: pfPendReset(); g_pfEdit = true; pfBadgeLoad(0); InvalidateRect(g_pfWnd, nullptr, FALSE); break;
+    case 9: pfToggleMax(); break;
+    case 10: g_pfEdit = false; pfPendReset(); waClose(g_pfWnd); break;
+    }
+}
 static void pfClick(int act, const std::wstring& arg) {
     switch (act) {
     case PFA_CLOSE: g_pfEdit = false; pfPendReset(); waClose(g_pfWnd); return;
     case PFA_MAX: pfToggleMax(); return;
     case PFA_MIN: waMin(g_pfWnd); return;
+    case PFA_BACK: pfNav(-1); return;
+    case PFA_FWD: pfNav(1); return;
     case PFA_DM: if (!g_frProfId.empty() && g_frProfId != L"me") dmOpen(g_frProfId, arg); return;
     case PFA_INVITE: {
         FrRow fr;
@@ -1723,7 +1809,7 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_PBG: pfPbgAsk(); return;
     case PFA_CMADD: pfCommentAdd(); return;
     case PFA_CMDEL: pfCommentDel(arg); return;
-    case PFA_OPENPF: if (!arg.empty()) { std::wstring id = arg == g_accId ? std::wstring(L"me") : arg; g_pfEdit = false; pfPendReset(); g_pfScroll = 0; frOpenProfile(id); } return;
+    case PFA_OPENPF: if (!arg.empty()) { std::wstring id = arg == g_accId ? std::wstring(L"me") : arg; g_pfEdit = false; pfPendReset(); frOpenProfile(id); } return;
     case PFA_PV: { int v = _wtoi(arg.c_str()); if (v / 10 >= 0 && v / 10 < 5) g_pfPPv[v / 10] = v % 10; break; }
     case PFA_EDIT:  // войти в правку; в правке - «Применить»: выбранное уходит на сервер
         if (!g_pfEdit) { pfPendReset(); g_pfEdit = true; pfBadgeLoad(0); break; }
@@ -1925,7 +2011,28 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) waClose(w);
+        else if (wp == VK_BACK || wp == VK_BROWSER_BACK) pfNav(-1);
+        else if (wp == VK_BROWSER_FORWARD) pfNav(1);
+        else if (wp == VK_F5 || wp == VK_BROWSER_REFRESH || (wp == 'R' && GetKeyState(VK_CONTROL) < 0)) pfRefresh();
+        else if (wp == VK_HOME) { g_pfScroll = 0; InvalidateRect(w, nullptr, FALSE); }
         return 0;
+    case WM_SYSKEYDOWN:  // Alt+стрелки - назад/вперёд
+        if (wp == VK_LEFT) { pfNav(-1); return 0; }
+        if (wp == VK_RIGHT) { pfNav(1); return 0; }
+        break;
+    case WM_XBUTTONUP:  // боковые кнопки мыши
+        pfNav(GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? -1 : 1);
+        return TRUE;
+    case WM_RBUTTONUP:
+        pfContextMenu();
+        return 0;
+    case WM_APPCOMMAND: {
+        int ac = GET_APPCOMMAND_LPARAM(lp);
+        if (ac == APPCOMMAND_BROWSER_BACKWARD) { pfNav(-1); return TRUE; }
+        if (ac == APPCOMMAND_BROWSER_FORWARD) { pfNav(1); return TRUE; }
+        if (ac == APPCOMMAND_BROWSER_REFRESH) { pfRefresh(); return TRUE; }
+        break;
+    }
     case WM_CLOSE: waClose(w); return 0;
     case WM_DESTROY:
         g_pfWnd = nullptr;
@@ -1933,6 +2040,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_pfAboutEd = nullptr;
         SetRectEmpty(&g_pfRestore);
         g_frProfId.clear();
+        g_pfBack.clear(); g_pfFwd.clear(); g_pfNavScroll = -1;
         frRepaint();
         return 0;
     }

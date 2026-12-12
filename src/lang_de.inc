@@ -1206,3 +1206,8 @@
 {L"Сияние", L"Polarlicht"},
 {L"Топография", L"Topografie"},
 {L"Наводнение", L"Flut"},
+{L"Вперёд", L"Vorwärts"},
+{L"Наверх", L"Nach oben"},
+{L"Мой профиль", L"Mein Profil"},
+{L"Вернуть размер", L"Wiederherstellen"},
+{L"Развернуть", L"Maximieren"},

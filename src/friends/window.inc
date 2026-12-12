@@ -417,7 +417,21 @@ static void pfReload() {
         accNotify();
     });
 }
+// история переходов в окне профиля, как в браузере: страница = id, место прокрутки и данные (назад - сразу, затем обновление)
+static int g_pfScroll = 0, g_pfContentH = 0;
+struct PfNav { std::wstring id; int scroll = 0; ProfData d; };
+static std::vector<PfNav> g_pfBack, g_pfFwd;
+static int g_pfNavScroll = -1;  // прокрутка, которую вернуть, когда данные загрузятся
 static void frOpenProfile(const std::wstring& id) {
+    if (!g_pfWnd) { g_pfBack.clear(); g_pfFwd.clear(); }
+    else if (!g_frProfId.empty() && g_frProfId != id) {
+        PfNav n; n.id = g_frProfId; n.scroll = g_pfScroll;
+        accLock(); n.d = g_pf; accUnlock();
+        g_pfBack.push_back(n);
+        if (g_pfBack.size() > 30) g_pfBack.erase(g_pfBack.begin());
+        g_pfFwd.clear();
+    }
+    g_pfNavScroll = -1;
     pfShow();
     g_frProfId = id;
     g_frScroll = 0;

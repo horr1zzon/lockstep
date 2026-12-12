@@ -1206,3 +1206,8 @@
 {L"Сияние", L"Aurora"},
 {L"Топография", L"Topography"},
 {L"Наводнение", L"Flood"},
+{L"Вперёд", L"Forward"},
+{L"Наверх", L"Back to top"},
+{L"Мой профиль", L"My profile"},
+{L"Вернуть размер", L"Restore size"},
+{L"Развернуть", L"Maximize"},
