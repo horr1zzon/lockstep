@@ -396,6 +396,22 @@ static Bitmap* bdBmp(int kind, int px) {  // наименьший размер �
     }
     return cache[i];
 }
+// мягкая тень под значком (12.12, профиль и мини-профиль на баннере): тёмный круг чуть шире значка, края размыты
+static void bdShadow(Graphics& g, const RectF& r) {
+    REAL ext = r.Width * 0.11f, blur = r.Width * 0.2f;  // для 36 px: на 4 px шире, размытие ~7 px
+    REAL R = r.Width / 2 + ext + blur, cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+    GraphicsPath p;
+    p.AddEllipse(cx - R, cy - R, R * 2, R * 2);
+    PathGradientBrush b(&p);
+    b.SetCenterColor(Color(185, 0, 0, 0));
+    Color edge(0, 0, 0, 0);
+    INT n = 1;
+    b.SetSurroundColors(&edge, &n);
+    REAL f = blur / R;  // от края до f - нарастание, дальше к центру - плотно
+    REAL fac[4] = {0.0f, 0.5f, 1.0f, 1.0f}, pos[4] = {0.0f, f * 0.5f, f, 1.0f};
+    b.SetBlend(fac, pos, 4);
+    g.FillPath(&b, &p);
+}
 static void bdDraw(Graphics& g, const std::wstring& k, const RectF& r, BYTE alpha = 255) {
     if (!bdKnown(k)) return;
     Bitmap* b = bdBmp(bdIdx(k), (int)(r.Width + 0.5f));

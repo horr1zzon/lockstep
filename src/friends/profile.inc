@@ -715,7 +715,7 @@ static void pfLayout(Graphics* g) {
                     sl.push_back({s2, k});
                 }
             } else for (auto& x : shown) sl.push_back({bdSlot(x), x});
-            REAL bdS = FS(30), bdG = FS(8), bw = sl.empty() ? 0 : sl.size() * (bdS + bdG) + FS(4);
+            REAL bdS = FS(36), bdG = FS(10), bw = sl.empty() ? 0 : sl.size() * (bdS + bdG) + FS(4);
             REAL nw = 0;
             {   // ширина ника - только при смене ника или масштаба (раскладка считается на каждое движение мыши)
                 static std::wstring mNick; static REAL mSize = 0, mW = 0;
@@ -748,7 +748,7 @@ static void pfLayout(Graphics* g) {
                         }
                     }
                 } else frHit(r, FA_BADGE, x.k);
-                if (g && !x.k.empty()) bdDraw(*g, x.k, r);
+                if (g && !x.k.empty()) { if (!edit) bdShadow(*g, r); bdDraw(*g, x.k, r); }  // мягкая тень - значок виден на любом баннере
                 bx += bdS + bdG;
             }
         }
