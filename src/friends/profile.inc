@@ -778,7 +778,7 @@ static void pfLayout(Graphics* g) {
             RectF ab(br.X, br.Y, FS(140), br.Height);  // «Применить» - зелёная, как «Сохранить» в настройках
             frHit(ab, PFA_EDIT);
             if (g) {
-                premiumBtn(*g, P, ab, FS(9), 1, frIsHot(PFA_EDIT) ? 1.0f : 0.0f, Color(0xF6, 0x51, 0xE1, 0x5D));
+                premiumBtn(*g, P, ab, FS(9), 1, frIsHot(PFA_EDIT) ? 1.0f : 0.0f);
                 drawTextIn(*g, T(L"Применить"), &fbtn, CARBON_TEXT, ab, 1);
             }
             frBtn(g, P, RectF(br.X + FS(148), br.Y, FS(110), br.Height), L"Отмена", PFA_EDCANCEL, L"", 0, &fbtn);

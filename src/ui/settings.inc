@@ -281,8 +281,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     static const wchar_t icons[PG_COUNT] = {0xE765, 0xE916, 0xE790, 0xE713, 0xE77B, 0xE767};
     if (u.mode == UI_PAINT) {  // выделение вкладки плавно переезжает
         RectF r(ix, SF(124) + g_tabA * SF(44), iw, SF(40));
-        fillRound(g, withA(P.accent, P.dark ? 50 : 36), r, SF(9));
-        fillRound(g, P.accent, RectF(r.X, r.Y + SF(10), SF(3), r.Height - SF(20)), SF(1.5f));
+        premiumBtn(g, P, r, SF(10), 4, 0);  // «Плитки»: выбранная вкладка залита синим
     }
     for (int k = 0; k < PG_COUNT; ++k) {
         int i = TAB_ORDER[k];
@@ -291,8 +290,8 @@ static void settingsUI(UI& u, int cw, int ch) {
         if (u.mode != UI_PAINT) continue;
         bool sel = g_page == i;
         if (!sel) hoverFill(g, W_TAB0 + i, r, SF(9), P.hover);
-        Color tc = sel ? P.text : (hot ? P.text : P.muted);
-        drawIcon(g, icons[i], L"•", sIconL, sSemi, sel ? P.accent : tc, RectF(r.X + SF(10), r.Y, SF(24), r.Height));
+        Color tc = sel ? Color(255, 255, 255, 255) : (hot ? P.text : P.muted);
+        drawIcon(g, icons[i], L"•", sIconL, sSemi, tc, RectF(r.X + SF(10), r.Y, SF(24), r.Height));
         drawTextIn(g, tabs[i], sel ? sSemi : sBody, tc, RectF(r.X + SF(42), r.Y, r.Width - SF(48), r.Height));
     }
 
@@ -322,8 +321,8 @@ static void settingsUI(UI& u, int cw, int ch) {
     RectF bc(right - SF(100), by, SF(100), bh);
     RectF ba(bc.X - SF(10) - SF(114), by, SF(114), bh);
     RectF bs(ba.X - SF(10) - SF(124), by, SF(124), bh);
-    uiColorButton(u, W_SAVE, bs, L"Сохранить", Color(0xF6, 0x51, 0xE1, 0x5D), Color(255, 10, 32, 14));
-    uiButton(u, W_APPLY, ba, L"Применить", 1);
+    uiButton(u, W_SAVE, bs, L"Сохранить", 1);  // «Плитки»: главная - синяя
+    uiButton(u, W_APPLY, ba, L"Применить", 0);
     uiColorButton(u, W_CANCEL, bc, L"Отмена", Color(0xF6, 0x9E, 0x16, 0x1C), Color(255, 255, 255, 255));
     if (u.mode == UI_PAINT && g_setMsg[0] && GetTickCount64() < g_setMsgUntil) {
         // уведомление - карточкой в боковом меню

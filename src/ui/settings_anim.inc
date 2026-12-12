@@ -178,13 +178,13 @@ static void uiToggle(UI& u, int id, const RectF& r, bool on) {
     if (g_onT[id] < 0) g_onA[id] = on ? 1.0f : 0.0f;  // первый показ - без анимации
     g_onT[id] = on ? 1 : 0;
     REAL a = g_onA[id];
-    // включен - зеленый #046A23, выключен - темно-красный #470702 (непрозрачность F6)
-    Color onC(0xF6, 0x04, 0x6A, 0x23), offC(0xF6, 0x47, 0x07, 0x02);
-    Color off = mixC(offC, Color(0xF6, 0x6A, 0x12, 0x0C), hovAmt(id) * 0.6f);
+    // стиль «Плитки»: выключен - графит, включён - синий (без красного)
+    Color onC(255, 59, 130, 246), offC(255, 42, 44, 51);
+    Color off = mixC(offC, Color(255, 56, 59, 67), hovAmt(id));
     fillRound(*u.g, mixC(off, onC, a), r, r.Height / 2);
     REAL kd = r.Height - SF(6);
     REAL kx = r.X + SF(3) + (r.Width - SF(6) - kd) * a;
-    fillCircle(*u.g, Color(255, 255, 255, 255), kx + kd / 2, r.Y + r.Height / 2, kd / 2);
+    fillCircle(*u.g, mixC(Color(255, 128, 133, 143), Color(255, 255, 255, 255), a), kx + kd / 2, r.Y + r.Height / 2, kd / 2);
 }
 
 static void uiSegmented(UI& u, int idBase, const RectF& r, const wchar_t* const* labels, int n, int sel,
@@ -269,10 +269,10 @@ static void uiSlider(UI& u, int id, const RectF& r, int val, int lo, int hi, Rec
     if (t < 0) t = 0;
     if (t > 1) t = 1;
     REAL kx = tr.X + tr.Width * t;
-    fillRound(*u.g, P.accent, RectF(tr.X, tr.Y, kx - tr.X, tr.Height), SF(2));
+    fillRound(*u.g, Color(255, 59, 130, 246), RectF(tr.X, tr.Y, kx - tr.X, tr.Height), SF(2));  // «Плитки»: синяя полоса
     REAL kr = hot ? SF(8.5f) : SF(7.5f);
     fillCircle(*u.g, Color(255, 255, 255, 255), kx, cy, kr);
-    Pen pen(P.accent, SF(2));
+    Pen pen(Color(255, 59, 130, 246), SF(2));
     u.g->DrawEllipse(&pen, kx - kr, cy - kr, kr * 2, kr * 2);
 }
 

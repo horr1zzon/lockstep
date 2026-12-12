@@ -310,42 +310,36 @@ static void premiumBtn(Graphics& g, const Pal& P, const RectF& r, REAL rad, int 
     PixelOffsetMode poOld = g.GetPixelOffsetMode();
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
-    // стиль "Прицел": плоская темная плашка, тонкая рамка, цветные уголки слева-сверху и справа-снизу.
-    // При наведении уголки разъезжаются в полную рамку, плашка чуть подкрашивается цветом кнопки.
-    REAL u = r.Height / 36.0f;
-    if (u < 0.6f) u = 0.6f;
+    // стиль «Плитки» (12.12, вариант 04): графитовая плитка с тонкой рамкой; главная/включённая - залита синим;
+    // свой цвет (custom), опасная и зелёная - графит с цветной рамкой и лёгким оттенком. При наведении светлее.
     (void)rad;
-    Color bc = kind == 5 ? Color(255, 0x2E, 0x35, 0x42)
-             : (kind == 0 && !custom.GetA()) ? Color(255, 0x6B, 0x75, 0x88) : carbonBar(P, kind, custom);
-    REAL fr = kind == 4 ? 1.0f : e;  // включенная - рамка собрана всегда
-    {
-        SolidBrush base(Color(255, 0x1A, 0x20, 0x2B));
-        g.FillRectangle(&base, r);
-        BYTE ta = (BYTE)(kind == 5 ? 0 : kind == 4 ? 46 + 20 * e : 31 * e);
-        if (ta) {
-            SolidBrush tint(withA(bc, ta));
-            g.FillRectangle(&tint, r);
+    REAL rr = min(r.Height * 0.26f, r.Width / 2);
+    GraphicsPath gp; roundPath(gp, r.X, r.Y, r.Width, r.Height, rr);
+    auto mixI = [](int a, int b, REAL t) { return (BYTE)(a + (b - a) * t); };
+    bool blue = (kind == 1 || kind == 4) && !custom.GetA();
+    if (blue) {
+        fillRound(g, Color((BYTE)(40 + 30 * e), 59, 130, 246), RectF(r.X, r.Y + 2, r.Width, r.Height), rr);  // мягкое свечение снизу
+        LinearGradientBrush b(PointF(r.X, r.Y - 1), PointF(r.GetRight(), r.GetBottom() + 1), Color(255, mixI(64, 86, e), mixI(136, 152, e), mixI(248, 255, e)),
+                              Color(255, mixI(40, 54, e), mixI(92, 108, e), mixI(192, 214, e)));
+        g.FillPath(&b, &gp);
+        Pen bp(Color(230, 104, 162, 255), 1.0f); g.DrawPath(&bp, &gp);
+        Pen hl(Color(64, 255, 255, 255), 1.0f); g.DrawLine(&hl, r.X + rr, r.Y + 1, r.GetRight() - rr, r.Y + 1);
+    } else {
+        bool off = kind == 5;
+        LinearGradientBrush b(PointF(0, r.Y - 1), PointF(0, r.GetBottom() + 1), off ? Color(255, 24, 25, 29) : Color(255, mixI(30, 38, e), mixI(32, 41, e), mixI(38, 48, e)),
+                              off ? Color(255, 20, 21, 25) : Color(255, mixI(25, 30, e), mixI(26, 32, e), mixI(31, 38, e)));
+        g.FillPath(&b, &gp);
+        Color edge = Color(255, mixI(40, 60, e), mixI(43, 64, e), mixI(50, 72, e));
+        Color tintC(0, 0, 0, 0);
+        if (custom.GetA()) tintC = Color(255, custom.GetR(), custom.GetG(), custom.GetB());
+        else if (kind == 2) tintC = P.bad;
+        else if (kind == 3) tintC = Color(255, 61, 220, 132);
+        if (tintC.GetA() && !off) {
+            SolidBrush tb(withA(tintC, (BYTE)(18 + 26 * e))); g.FillPath(&tb, &gp);
+            edge = withA(tintC, (BYTE)(120 + 100 * e));
         }
-        Pen kp(Color(255, 0x26, 0x2C, 0x38), 1.0f);
-        g.DrawRectangle(&kp, r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1);
-    }
-    {
-        REAL pw = max(1.5f, 2 * u);
-        Pen bp(bc, pw);
-        bp.SetLineJoin(LineJoinMiter);
-        bp.SetStartCap(LineCapFlat);
-        bp.SetEndCap(LineCapFlat);
-        REAL o = pw / 2, L0 = 7 * u;
-        REAL x0 = r.X + o, y0 = r.Y + o, x1 = r.GetRight() - o, y1 = r.GetBottom() - o;
-        REAL hl = L0 + (x1 - x0 - L0) * fr, vl = L0 + (y1 - y0 - L0) * fr;
-        if (fr >= 0.999f) {
-            g.DrawRectangle(&bp, x0, y0, x1 - x0, y1 - y0);
-        } else {
-            PointF tl[3] = {PointF(x0, y0 + vl), PointF(x0, y0), PointF(x0 + hl, y0)};
-            PointF brp[3] = {PointF(x1, y1 - vl), PointF(x1, y1), PointF(x1 - hl, y1)};
-            g.DrawLines(&bp, tl, 3);
-            g.DrawLines(&bp, brp, 3);
-        }
+        Pen bp(off ? Color(255, 34, 36, 42) : edge, 1.0f); g.DrawPath(&bp, &gp);
+        if (!off) { Pen hl(Color((BYTE)(10 + 14 * e), 255, 255, 255), 1.0f); g.DrawLine(&hl, r.X + rr, r.Y + 1, r.GetRight() - rr, r.Y + 1); }
     }
     g.SetSmoothingMode(smOld);
     g.SetPixelOffsetMode(poOld);

@@ -209,8 +209,8 @@ static void frToggle(Graphics* g, const Pal& P, REAL x, REAL cy, bool on, int ac
     if (!g) return;
     bool hot = frIsHot(act);
     // включен - зеленый #046A23, выключен - темно-красный #470702 (непрозрачность F6)
-    fillRound(*g, on ? Color(0xF6, 0x04, 0x6A, 0x23) : (hot ? Color(0xF6, 0x6A, 0x12, 0x0C) : Color(0xF6, 0x47, 0x07, 0x02)), tr, FS(10));
-    SolidBrush kb(Color(255, 255, 255, 255));
+    fillRound(*g, on ? Color(255, 59, 130, 246) : (hot ? Color(255, 56, 59, 67) : Color(255, 42, 44, 51)), tr, FS(10));
+    SolidBrush kb(on ? Color(255, 255, 255, 255) : Color(255, 128, 133, 143));
     REAL kd = FS(14), kx = on ? tr.GetRight() - FS(3) - kd : tr.X + FS(3);
     g->FillEllipse(&kb, kx, cy - kd / 2, kd, kd);
 }
