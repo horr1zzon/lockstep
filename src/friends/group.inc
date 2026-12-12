@@ -312,10 +312,10 @@ static bool grpQuitAsk() {
     std::wstring name; bool lead;
     accLock(); name = g_grp.name; lead = g_grp.lead == g_grp.me && !g_grp.me.empty(); accUnlock();
     wchar_t t[400];
-    if (lead) swprintf(t, 400, T(L"Вы лидер группы «%ls».\nЕсли закрыть программу, группа будет расформирована."), name.c_str());
+    if (lead) swprintf(t, 400, T(L"Вы лидер группы «%ls».\nЕсли закрыть программу, вы покинете группу, а лидером станет другой участник."), name.c_str());
     else swprintf(t, 400, T(L"Вы в группе «%ls».\nЕсли закрыть программу, вы покинете группу."), name.c_str());
     if (!appConfirm(g_gw && IsWindowVisible(g_gw) ? g_gw : nullptr, T(L"Закрыть Lockstep?"), t,
-                    lead ? T(L"Расформировать и закрыть") : T(L"Покинуть и закрыть"), true, T(L"Отмена"), 20)) return false;
+                    T(L"Покинуть и закрыть"), true, T(L"Отмена"), 20)) return false;
     HANDLE th = CreateThread(nullptr, 0, grpLeaveThread, nullptr, 0, nullptr);  // выйти из группы до закрытия, не дольше 3 с
     if (th) { WaitForSingleObject(th, 3000); CloseHandle(th); }
     InterlockedExchange(&g_grpIn, 0);
@@ -654,9 +654,9 @@ static void gMemberMenu(const std::wstring& id) {
 }
 static bool gConfirmLeave() {
     bool lead = gIsLead();
-    return appConfirm(g_gw, T(L"Покинуть группу"), lead ? T(L"Вы лидер: если выйти, группа будет расформирована, а чат удалён.\nВы действительно хотите покинуть группу?")
+    return appConfirm(g_gw, T(L"Покинуть группу"), lead ? T(L"Вы лидер: лидером станет другой участник группы.\nВы действительно хотите покинуть группу?")
                                                         : T(L"Вы действительно хотите покинуть группу?"),
-                      T(L"Покинуть группу"), true, T(L"Отмена"), lead ? 30 : 0);
+                      T(L"Покинуть группу"), true, T(L"Отмена"), 0);
 }
 
 // ---- панель «Пригласить друзей»: колонка участников переворачивается и становится списком друзей

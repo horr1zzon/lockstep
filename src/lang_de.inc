@@ -856,6 +856,8 @@
 {L"Вы лидер группы «%ls».\nЕсли закрыть программу, группа будет расформирована.", L"Du bist Leiter der Gruppe «%ls».\nWenn du das Programm schließt, wird die Gruppe aufgelöst."},
 {L"Вы в группе «%ls».\nЕсли закрыть программу, вы покинете группу.", L"Du bist in der Gruppe «%ls».\nWenn du das Programm schließt, verlässt du die Gruppe."},
 {L"Закрыть Lockstep?", L"Lockstep schließen?"},
+{L"Вы лидер: лидером станет другой участник группы.\nВы действительно хотите покинуть группу?", L"Du bist der Leiter: Ein anderes Mitglied wird Leiter.\nMöchtest du die Gruppe wirklich verlassen?"},
+{L"Вы лидер группы «%ls».\nЕсли закрыть программу, вы покинете группу, а лидером станет другой участник.", L"Du bist Leiter der Gruppe «%ls».\nWenn du das Programm schließt, verlässt du die Gruppe und ein anderes Mitglied wird Leiter."},
 {L"Расформировать и закрыть", L"Auflösen und schließen"},
 {L"Покинуть и закрыть", L"Verlassen und schließen"},
 {L"Друг в рейде: приглашение придёт ему в чат", L"Dein Freund ist im Raid: die Einladung wartet im Chat"},
