@@ -567,6 +567,7 @@ static int dmParseHb(const JV& j) {
     }
     return newMsgs;
 }
+static ULONGLONG g_hbPauseUntil = 0;  // пауза сигнала после ошибок сервера
 static void accHeartbeat() {
     if (!accLoggedIn()) return;
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
@@ -587,6 +588,15 @@ static void accHeartbeat() {
     std::string r;
     int code = apiCall(L"POST", L"/a/hb", body, &r);
     g_accOffline = code == 0;
+    // сервер не отвечает или отвечает ошибкой (лимит, сбой): не долбить его тем же темпом - пауза 5, 15, затем 60 с (12.12)
+    {
+        static int fails = 0;
+        if (code == 0 || code == 429 || code >= 500) {
+            ++fails;
+            g_hbPauseUntil = GetTickCount64() + (fails <= 1 ? 5000 : fails == 2 ? 15000 : 60000);
+            if (fails == 3) logLine(L"сервер: ошибка %d, сигнал реже (раз в минуту), пока не ответит", code);
+        } else { if (fails >= 3) logLine(L"сервер снова отвечает"); fails = 0; g_hbPauseUntil = 0; }
+    }
     if (!accCheckAuth(code) || code != 200) return;
     JV j;
     if (!jParseUtf8(r, j)) return;
@@ -989,8 +999,15 @@ static DWORD WINAPI accThread(LPVOID) {
         // приглашение ждет доставки до 3 минут, а 1 минута на ответ считается с момента, когда оно пришло
         // раз в секунду - только когда это видно: друг в одном рейде (ХП/броня), отсчет группы, переписка и свои действия;
         // иначе панель друзей или группа - раз в 5 с, окно друзей - 10 с, игра - 20 с, фон - 60 с
-        bool fast = (strip && g_frAnySame) || GetTickCount64() < g_grpFastUntil || GetTickCount64() < g_dmFastUntil || (grp && g_cdShow);
-        DWORD wait = fast ? 1000 : strip || grp ? 5000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
+        // экран отсчёта в группе: раз в секунду первые 3 минуты (ждём старта от лидера), дальше раз в 3 с;
+        // сам отсчёт и переключение экрана ускоряют опрос через g_grpFastUntil (12.12: раньше раз в секунду всё время)
+        static bool cdWas = false;
+        static ULONGLONG cdSince = 0;
+        if (g_cdShow && !cdWas) cdSince = GetTickCount64();
+        cdWas = g_cdShow;
+        bool cdView = grp && g_cdShow, cdFresh = cdView && GetTickCount64() - cdSince < 180000;
+        bool fast = (strip && g_frAnySame) || GetTickCount64() < g_grpFastUntil || GetTickCount64() < g_dmFastUntil || cdFresh;
+        DWORD wait = fast ? 1000 : cdView ? 3000 : strip || grp ? 5000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
         WaitForSingleObject(g_accEvt, wait);
         for (;;) {
             std::function<void()> job;
@@ -1000,7 +1017,7 @@ static DWORD WINAPI accThread(LPVOID) {
             if (!job) break;
             job();
         }
-        if (accLoggedIn() && GetTickCount64() - g_accLastHb > (strip || grp ? 900u : 4000u)) {
+        if (accLoggedIn() && GetTickCount64() - g_accLastHb > (strip || grp ? 900u : 4000u) && GetTickCount64() >= g_hbPauseUntil) {
             accHeartbeat();
             accNotify();
         }
