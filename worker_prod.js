@@ -452,7 +452,7 @@ let drwU="";
 async function uOpen(u,push=true){const d=document.getElementById("drw"),b=document.getElementById("drwb");if(!d)return;drwU=u;
  b.innerHTML='<div class="ld">Загрузка…</div>';d.classList.add("on");document.getElementById("dsh").classList.add("on");d.scrollTop=0;
  if(push&&location.hash!=="#u="+u)history.pushState({drw:u},"","#u="+u);
- try{const r=await fetch("/stats/u"+QK+"&frag=1&u="+u);b.innerHTML=await r.text()}catch(e){b.innerHTML='<div class="ld">Нет связи с сервером</div>'}}
+ try{const r=await fetch("/stats/u"+QK+"&frag=1&u="+u);b.innerHTML=await r.text();b.querySelectorAll("script").forEach(s=>{const n=document.createElement("script");n.textContent=s.textContent;s.replaceWith(n)})}catch(e){b.innerHTML='<div class="ld">Нет связи с сервером</div>'}}
 function drwHide(){document.getElementById("drw").classList.remove("on");document.getElementById("dsh").classList.remove("on");drwU=""}
 function drwClose(){if(location.hash.startsWith("#u="))history.back();else drwHide()}
 addEventListener("popstate",()=>{const m=location.hash.match(/^#u=([0-9a-f]{32})$/);if(m)uOpen(m[1],false);else drwHide()});
@@ -4166,7 +4166,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 banners-30";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 card-scripts";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
