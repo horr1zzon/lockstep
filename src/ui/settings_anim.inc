@@ -629,16 +629,21 @@ static void pageLook(UI& u) {
     Graphics& g = *u.g;
     // тема - справа от заголовка
     // тема окон - кнопка со списком из 16 тем (12.12, вместо тёмная/светлая)
-    uiButton(u, W_THEME0, RectF(SF(CX + CWID - 300), SF(18), SF(210), SF(34)), THEMES[g_pend.theme >= 0 && g_pend.theme < THEME_N ? g_pend.theme : 0].name, 0, 0xE790);
-    uiLabel(u, L"Тема", RectF(SF(CX + CWID - 380), SF(18), SF(50), SF(34)));
-    uiHelp(u, W_HELPTHEME, SF(CX + CWID - 322), SF(35), HELP_THEME);
-    // под карточками: тема на оверлеях; новогоднее оформление окон и оверлеев (на любой теме)
-    uiToggle(u, W_THEME3, RectF(SF(CX + 4), SF(584), SF(44), SF(22)), g_pend.themeOv != 0);
-    uiLabel(u, L"Тема и на оверлеях", RectF(SF(CX + 58), SF(578), SF(260), SF(34)));
-    uiToggle(u, W_THEME1, RectF(SF(CX + 4), SF(620), SF(44), SF(22)), g_pend.winter != 0);
-    uiLabel(u, L"Новогоднее оформление окон", RectF(SF(CX + 58), SF(614), SF(260), SF(34)));
-    uiToggle(u, W_THEME2, RectF(SF(CX + 330), SF(620), SF(44), SF(22)), g_pend.winterOv != 0);
-    uiLabel(u, L"Новогоднее оформление оверлеев", RectF(SF(CX + 384), SF(614), SF(270), SF(34)));
+    uiButton(u, W_THEME0, RectF(SF(CX + CWID - 300), SF(4), SF(210), SF(32)), THEMES[g_pend.theme >= 0 && g_pend.theme < THEME_N ? g_pend.theme : 0].name, 0, 0xE790);
+    uiLabel(u, L"Тема", RectF(SF(CX + CWID - 380), SF(3), SF(50), SF(34)));
+    uiHelp(u, W_HELPTHEME, SF(CX + CWID - 322), SF(20), HELP_THEME);
+    // под кнопкой темы: применить тему и к оверлеям
+    uiToggle(u, W_THEME3, RectF(SF(CX + CWID - 300), SF(41), SF(40), SF(20)), g_pend.themeOv != 0);
+    uiLabel(u, L"Применить к оверлеям", RectF(SF(CX + CWID - 252), SF(35), SF(250), SF(32)));
+    // под карточками: отдельный блок «Новогоднее оформление» (на любой теме)
+    {
+        RectF nc(SF(CX), SF(582), SF(CWID), SF(70));
+        uiCard(u, nc, L"НОВОГОДНЕЕ ОФОРМЛЕНИЕ", 0, nullptr);
+        uiToggle(u, W_THEME1, RectF(nc.X + SF(18), nc.Y + SF(38), SF(40), SF(20)), g_pend.winter != 0);
+        uiLabel(u, L"Применить к программе", RectF(nc.X + SF(68), nc.Y + SF(32), SF(240), SF(32)));
+        uiToggle(u, W_THEME2, RectF(nc.X + SF(320), nc.Y + SF(38), SF(40), SF(20)), g_pend.winterOv != 0);
+        uiLabel(u, L"Применить к оверлеям", RectF(nc.X + SF(370), nc.Y + SF(32), SF(260), SF(32)));
+    }
 
     // список элементов: раскрывающиеся разделы - оверлей таймера, оверлей друзей, список друзей
     RectF lc(SF(CX), SF(64), SF(220), SF(508));
