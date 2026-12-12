@@ -1140,7 +1140,7 @@ static void frLayout(Graphics* g) {
         std::wstring t = grpIn ? T(L"Открыть группу") : T(L"Создать группу");
         if (grpIn && g_grpUnread) t += L"  ·  " + std::to_wstring(g_grpUnread);
         bar(RectF(0, y, W0, FS(46)), FA_GROUP, 7, t, grpIn ? 0xE716 : 0xE8FA);
-        if (g) wxDrift(*g, RectF(FS(8), y, W0 - FS(16), FS(10)), 23);  // новогодняя тема: снег на нижней полосе
+        if (g) wxDrift(*g, RectF(FS(8), y0, W0 - FS(16), FS(10)), 23);  // новогодняя тема: снег по верху нижнего блока (не на кнопке «Войти по коду»)
     }
     // полоса прокрутки
     REAL viewH = listBot - listTop;
