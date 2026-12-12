@@ -311,6 +311,17 @@ struct ProfData {
     std::vector<Bd> badges;              // значки (выдает админ)
     std::wstring bn, bnUrl;              // баннер шапки (код и картинка)
     std::wstring bds;                    // значки у ника: "ручной,авто"
+    // 13.12: фон профиля, приватность, напарники, друзья, комментарии
+    std::wstring pbg, pbgUrl;
+    int pv[5] = {1, 1, 1, 0, 1};        // fr, ac, mt, cm, cw (кто пишет комментарии): 0 все, 1 друзья, 2 никто (только свой профиль)
+    bool hid[4] = {};                    // блок скрыт приватностью
+    struct Pm { std::wstring id, nick, av; int n = 0, st = 0; double seen = 0; };
+    std::vector<Pm> mates, fr;
+    int frN = 0;
+    struct Cm { long long id = 0; std::wstring frm, nick, av, t; double at = 0; bool del = false; };
+    std::vector<Cm> cm;
+    int cmN = 0;
+    bool cmCan = false, cmLoaded = false;
 };
 static ProfData g_pf;
 static float g_pfHover[8] = {};  // анимация наведения на привязки (0..1)
@@ -354,6 +365,20 @@ static ProfData frParseProfile(int code, const std::string& out) {
         d.bn = j[L"bn"].str();
         d.bnUrl = j[L"bnUrl"].str();
         d.bds = j[L"bds"].str();
+        d.pbg = j[L"pbg"].str();
+        d.pbgUrl = j[L"pbgUrl"].str();
+        static const wchar_t* pk[5] = {L"fr", L"ac", L"mt", L"cm", L"cw"};
+        for (int i = 0; i < 5; ++i) {
+            if (j[L"pv"][pk[i]].t) d.pv[i] = j[L"pv"][pk[i]].num();
+            if (i < 4) d.hid[i] = j[L"hid"][pk[i]].num() != 0;
+        }
+        for (auto& x : j[L"mates"].a) { ProfData::Pm m; m.id = x[L"id"].str(); m.nick = x[L"nick"].str(); m.av = x[L"av"].str(); m.n = x[L"n"].num(); d.mates.push_back(m); }
+        for (auto& x : j[L"fr"].a) { ProfData::Pm m; m.id = x[L"id"].str(); m.nick = x[L"nick"].str(); m.av = x[L"av"].str(); m.st = x[L"st"].num(); m.seen = x[L"seen"].n; d.fr.push_back(m); }
+        d.frN = j[L"frN"].num();
+        d.cmLoaded = j[L"cm"].t != 0;
+        for (auto& x : j[L"cm"].a) { ProfData::Cm c; c.id = (long long)x[L"id"].n; c.frm = x[L"frm"].str(); c.nick = x[L"nick"].str(); c.av = x[L"av"].str(); c.t = x[L"t"].str(); c.at = x[L"at"].n; c.del = x[L"del"].num() != 0; d.cm.push_back(c); }
+        d.cmN = j[L"cmN"].num();
+        d.cmCan = j[L"cmCan"].num() != 0;
         d.lastTogether = j[L"lastTogether"].n;
         for (auto& x : j[L"links"].a) d.links.push_back({x[L"p"].str(), x[L"name"].str(), x[L"url"].str()});
         for (auto& x : j[L"badges"].a) if (bdKnown(x[L"k"].str())) d.badges.push_back({x[L"k"].str(), x[L"at"].n});
@@ -369,6 +394,29 @@ static ProfData frParseProfile(int code, const std::string& out) {
     return d;
 }
 
+// картинки профиля в очередь загрузки (под accLock): баннер, фон, аватарки напарников, друзей, комментаторов
+static void pfWantImages(const ProfData& d) {
+    auto add = [](const std::wstring& u) { if (!u.empty() && g_avExtra.size() < 120) g_avExtra.push_back(u); };
+    add(d.bnUrl); add(d.pbgUrl);
+    for (auto& m : d.mates) add(m.av);
+    for (auto& m : d.fr) add(m.av);
+    for (auto& c : d.cm) add(c.av);
+}
+// перечитать открытый профиль без сброса (после комментария, правки)
+static void pfReload() {
+    std::wstring sid = g_frProfId == L"me" ? L"" : g_frProfId;
+    accPush([sid]() {
+        std::string out;
+        int code = apiCall(L"POST", L"/a/profile", "{\"id\":\"" + u8(sid) + "\"}", &out);
+        ProfData d = frParseProfile(code, out);
+        accLock();
+        if (d.err.empty() && ((g_frProfId == L"me" && sid.empty()) || g_frProfId == sid)) g_pf = d;
+        pfWantImages(d);
+        accUnlock();
+        avFetchMissing();
+        accNotify();
+    });
+}
 static void frOpenProfile(const std::wstring& id) {
     pfShow();
     g_frProfId = id;
@@ -383,9 +431,9 @@ static void frOpenProfile(const std::wstring& id) {
         ProfData d = frParseProfile(code, out);
         accLock();
         if ((g_frProfId == L"me" && sid.empty()) || g_frProfId == sid) g_pf = d;
-        if (!d.bnUrl.empty()) g_avExtra.push_back(d.bnUrl);
+        pfWantImages(d);
         accUnlock();
-        if (!d.bnUrl.empty()) avFetchMissing();  // картинка баннера - сразу, не ждём следующего сигнала
+        avFetchMissing();  // баннер, фон и аватарки - сразу, не ждём следующего сигнала
         accNotify();
     });
 }
@@ -398,9 +446,9 @@ static void pfReloadMe() {
         ProfData d = frParseProfile(code, out);
         accLock();
         if (g_frProfId == L"me" && d.err.empty()) g_pf = d;
-        if (!d.bnUrl.empty()) g_avExtra.push_back(d.bnUrl);
+        pfWantImages(d);
         accUnlock();
-        if (!d.bnUrl.empty()) avFetchMissing();
+        avFetchMissing();
         accNotify();
     });
 }

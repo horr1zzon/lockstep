@@ -421,8 +421,8 @@ static void tdSubmit() {
         InvalidateRect(g_td, nullptr, FALSE);
         return;
     }
-    if (t.empty()) { g_tdStatus = T(L"Введите название"); g_tdStatusBad = true; InvalidateRect(g_td, nullptr, FALSE); return; }
-    g_tdResult = t.substr(0, 30);
+    if (t.empty()) { g_tdStatus = T(g_tdMode == 2 ? L"Напишите комментарий" : L"Введите название"); g_tdStatusBad = true; InvalidateRect(g_td, nullptr, FALSE); return; }
+    g_tdResult = g_tdMode == 2 ? t.substr(0, 300) : t.substr(0, 30);  // 2 - комментарий в профиле
     g_tdOk = true;
     g_tdDone = true;
     waClose(g_td);

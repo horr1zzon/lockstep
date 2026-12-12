@@ -413,8 +413,28 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
             if (!data.empty()) { accLock(); g_av[d.bnUrl] = avDecode(data, true); accUnlock(); }
         }
         d.bds = L"beta";
+        {   // фон профиля (13.12): bg_sunset.jpg рядом с exe; напарники, друзья, комментарии
+            d.pbg = L"sunset"; d.pbgUrl = L"https://api.cadentastudio.com/lockstep/bn/sunset.jpg?v=1";
+            std::string data; if (FILE* f = _wfopen(L"bg_sunset.jpg", L"rb")) { char b[8192]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) data.append(b, n); fclose(f); }
+            if (!data.empty()) { accLock(); g_av[d.pbgUrl] = avDecode(data, true); accUnlock(); }
+            const wchar_t* mn[3] = {L"horr1zzon", L"user_2", L"user_3"}; int mc[3] = {48, 21, 9};
+            for (int i = 0; i < 3; i++) { ProfData::Pm m; m.id = shotId(i == 0 ? 1 : i + 2); m.nick = mn[i]; m.n = mc[i]; d.mates.push_back(m); }
+            const wchar_t* fnk[7] = {L"horr1zzon", L"user_2", L"user_3", L"user_4", L"user_5", L"user_6", L"user_7"}; int fst[7] = {2, 2, 1, 1, 3, 0, 0};
+            for (int i = 0; i < 7; i++) { ProfData::Pm m; m.id = shotId(i == 0 ? 1 : i + 2); m.nick = fnk[i]; m.st = fst[i]; m.seen = (sysNow() - 86400.0 * (i - 4)) * 1000.0; d.fr.push_back(m); }
+            d.frN = 37;
+            const wchar_t* cn[3] = {L"horr1zzon", L"user_2", L"user_3"};
+            const wchar_t* ct[3] = {L"Отличный напарник, всегда прикрывает. Играли вместе почти каждый вечер на прошлой неделе.", L"Спасибо за рейд на Плотине, вытащил меня из-под дрона.", L"Лучший лидер группы, отсчёт всегда вовремя."};
+            for (int i = 0; i < 3; i++) { ProfData::Cm c; c.id = 10 - i; c.frm = shotId(i == 0 ? 1 : i + 2); c.nick = cn[i]; c.t = ct[i]; c.at = (sysNow() - 3600.0 * 30 * (i + 1)) * 1000.0; c.del = i == 0; d.cm.push_back(c); }
+            d.cmN = 3; d.cmCan = true;
+        }
         g_frProfId = shotId(2); accLock(); g_pf = d; accUnlock();
         pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile");
+        g_pfScroll = 700; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_scroll"); g_pfScroll = 0;
+        {   // чужой профиль со скрытыми блоками
+            ProfData h = d; h.hid[0] = h.hid[1] = h.hid[2] = true; h.rel = 0; accLock(); g_pf = h; accUnlock();
+            g_pfScroll = 400; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_hidden"); g_pfScroll = 0;
+            accLock(); g_pf = d; accUnlock();
+        }
         SetWindowPos(g_pfWnd, nullptr, 0, 0, 1500, 900, SWP_NOMOVE | SWP_NOZORDER); shotPump(800); shotWnd(g_pfWnd, L"look_profile_max"); SetWindowPos(g_pfWnd, nullptr, 0, 0, 940, 600, SWP_NOMOVE | SWP_NOZORDER); shotPump(800); shotWnd(g_pfWnd, L"look_profile_min");
         if (g_pfWnd) DestroyWindow(g_pfWnd);
         d.nick = L"horr1zzon"; d.together = -1; g_frProfId = L"me"; accLock(); g_pf = d; accUnlock();
@@ -423,6 +443,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         // правка профиля: кисточка и места значков, затем окна выбора
         g_pfEdit = true; g_bdLoaded = true; g_bdL[1] = {L"dev", L"beta", L"bee"}; g_bdSelS[1] = L"dev";
         InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(800); shotWnd(g_pfWnd, L"look_profile_edit");
+        g_pfScroll = 400; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_edit_pv"); g_pfScroll = 0;
         g_frHotAct = PFA_BANNER; g_frHotArg = L""; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_edit_hot"); g_frHotAct = 0;
         pkShow(1); shotPump(600); if (g_pkWnd) shotWnd(g_pkWnd, L"look_pick_badge");
         if (g_pkWnd) DestroyWindow(g_pkWnd);
