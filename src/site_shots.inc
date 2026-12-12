@@ -421,6 +421,8 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
 }
 static void siteShots() {
     cfg.winter = wcsstr(GetCommandLineW(), L"--winter") ? 1 : 0;  // снимки без новогоднего оформления, если не просили
+    cfg.winterOv = cfg.winter;
+    if (const wchar_t* t = wcsstr(GetCommandLineW(), L"--themeov=")) { cfg.themeOv = 1; cfg.theme = _wtoi(t + 10); }  // тема на оверлеях (номер темы)
     GetModuleFileNameW(nullptr, g_shotDir, MAX_PATH);
     *wcsrchr(g_shotDir, L'\\') = 0;
     {   // заготовленные аватарки (docs/shot_avatars, кладутся в папку av рядом с exe): user_1..user_12 и me

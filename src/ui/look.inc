@@ -123,7 +123,7 @@ static bool lookIsDefault(int e) {
 static Color lookColor(int e);
 static Color lookDefault(int e) {
     if (elSec(e) == 3) { int t = elTwin(e); if (t >= 0) return lookColor(t); }  // обратный отсчёт: как у таймера
-    const Pal& P = elSec(e) == 2 ? pal() : PAL_DARK;  // оверлеи не зависят от темы, окно "Друзья" - зависит
+    const Pal& P = elSec(e) == 2 ? pal() : ovPal();  // оверлеи - своя палитра (тема только при «Тема на оверлеях»), окно "Друзья" - тема окон
     switch (e) {
     case E_TITLE: return P.text;
     case E_BY: return P.muted;
@@ -164,7 +164,13 @@ static Color lookDefault(int e) {
     return P.text;
 }
 
-static Color lookColor(int e) { return g_look[e].hasColor ? Color(g_look[e].color) : lookDefault(e); }
+// «Тема на оверлеях»: фон и рамка оверлеев берутся из темы, даже если свои заданы; свои не стираются и вернутся при выключении
+static bool ovThemed(int e) {
+    if (!cfg.themeOv) return false;
+    int b = elSec(e) == 3 && elTwin(e) >= 0 ? elTwin(e) : e;
+    return b == E_BG || b == E_BORDER || b == E_FR_BG || b == E_FR_BORDER;
+}
+static Color lookColor(int e) { return g_look[e].hasColor && !ovThemed(e) ? Color(g_look[e].color) : lookDefault(e); }
 static const wchar_t* lookText(int e) { return g_look[e].text[0] ? g_look[e].text : T(ELEM[e].defText); }
 
 // "#RRGGBB" или "#RRGGBBAA" (как в CSS)

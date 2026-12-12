@@ -230,8 +230,9 @@ static void wxTick(HWND w) {  // шаг анимации: снег падает,
 // ---- снег на оверлеях (таймер, отсчёт, друзья), если включено новогоднее оформление (12.12).
 // Снежинки без состояния: место считается от времени, поэтому неважно, как часто рисуется оверлей.
 // Падают внутри карточки (clip), под текстом. k - масштаб, seed - чтобы у разных оверлеев снег был разный.
+static bool winterOvOn() { return cfg.winterOv != 0; }  // «Новогоднее оформление оверлеев»
 static void ovSnow(Graphics& g, GraphicsPath* clip, REAL w, REAL h, REAL k, unsigned seed) {
-    if (!winterOn() || w < 10 || h < 10) return;
+    if (!winterOvOn() || w < 10 || h < 10) return;
     Region old; g.GetClip(&old);
     if (clip) g.SetClip(clip, CombineModeIntersect);
     double t = GetTickCount64() / 1000.0;
@@ -250,7 +251,7 @@ static void ovSnow(Graphics& g, GraphicsPath* clip, REAL w, REAL h, REAL k, unsi
 // льдинки по верхнему краю карточки оверлея (между скруглениями): иней тонкой полосой и несколько сосулек разной длины.
 // Места - от seed, поэтому не прыгают между кадрами.
 static void ovIce(Graphics& g, REAL w, REAL rad, REAL k, unsigned seed) {
-    if (!winterOn() || w < rad * 2 + 20 * k) return;
+    if (!winterOvOn() || w < rad * 2 + 20 * k) return;
     REAL x0 = rad * 0.8f, x1 = w - rad * 0.8f;
     {   // иней у края
         LinearGradientBrush fr(PointF(0, 0.5f), PointF(0, 3.5f * k), Color(150, 235, 245, 255), Color(0, 235, 245, 255));

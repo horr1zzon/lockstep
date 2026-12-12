@@ -1075,3 +1075,6 @@
 {L"Не удалось загрузить значки", L"Abzeichen konnten nicht geladen werden"},
 {L"Этого значка у вас нет", L"Du hast dieses Abzeichen nicht"},
 {L"Новогоднее оформление", L"Neujahrsdekoration"},
+{L"Тема и на оверлеях", L"Design auch für Overlays"},
+{L"Новогоднее оформление окон", L"Neujahrsdeko in Fenstern"},
+{L"Новогоднее оформление оверлеев", L"Neujahrsdeko auf Overlays"},

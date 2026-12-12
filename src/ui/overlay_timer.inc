@@ -87,6 +87,7 @@ static void paintOverlay(Graphics& g) {
         g.FillPath(&pg, &gp);
         g.SetClip(&old);
     }
+    ovThemeAur(g, &card, (REAL)W, (REAL)H);       // «Тема на оверлеях»: сияния темы
     ovSnow(g, &card, (REAL)W, (REAL)H, X(1), 11);  // новогоднее оформление: снег под цифрами
 
     ULONGLONG nowT = GetTickCount64();
@@ -810,7 +811,7 @@ enum {
     W_STEPM = 310, W_STEPP,
     W_SOUND = 320, W_AUTO,
     W_SCALE = 330, W_OPAC,
-    W_THEME0 = 340, W_THEME1,
+    W_THEME0 = 340, W_THEME1, W_THEME2, W_THEME3,  // тема; новогоднее: окна (1), оверлеи (2); тема на оверлеях (3)
     W_DEF = 350, W_CANCEL, W_APPLY, W_SAVE,
     W_OPENDIR = 360,
     W_SNDSTYLE0 = 370,
@@ -832,7 +833,7 @@ struct Pending {
     UINT mods[A_COUNT], vk[A_COUNT];
     int target, sound, autostart, theme, scale, opacity;
     int soundStyle, volume, flashGo, gameOnly, compact, quickPos;
-    int lang, splash, winter;
+    int lang, splash, winter, winterOv, themeOv;
     int nvol[5];  // громкость звуков уведомлений, %
 };
 

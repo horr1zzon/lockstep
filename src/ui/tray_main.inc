@@ -823,7 +823,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             raiseTopmost();
         }
         static ULONGLONG snowAt = 0;  // снег на оверлее - около 30 кадров в секунду
-        bool snow = winterOn() && GetTickCount64() - snowAt >= 33;
+        bool snow = winterOvOn() && GetTickCount64() - snowAt >= 33;
         if (snow) snowAt = GetTickCount64();
         if (tenth != g_lastTenth || g_dirty || g_animActive || g_fadeStart || snow) {
             g_lastTenth = tenth;

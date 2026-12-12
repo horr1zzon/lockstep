@@ -8,6 +8,7 @@ static int g_stW, g_stH;
 static std::wstring g_stSig;
 static bool g_pnDragging = false;
 static bool g_pnForce = false;     // перерисовать сразу, без паузы 250 мс
+static void panelRedraw() { g_pnForce = true; }
 static int g_pnEdges = 0;          // тянем за край - меняем размер
 static POINT g_pnStartPt;
 static RECT g_pnStartRc;
@@ -894,6 +895,7 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
             LinearGradientBrush lg(PointF(0, 0), PointF(0, (REAL)h + 1), mix(bc, P.dark ? 12 : 4, 235), mix(bc, P.dark ? -2 : -6, 240));
             g.FillPath(&lg, &cp);
         }
+        ovThemeAur(g, &cp, (REAL)w, (REAL)h);  // «Тема на оверлеях»: сияния темы
         ovSnow(g, &cp, (REAL)w, (REAL)h, k, 29);  // новогоднее оформление: снег под строками
         Region old;
         g.GetClip(&old);
@@ -1262,7 +1264,7 @@ static void stripTick(ULONGLONG now) {
     if ((g_pnAnim.on || g_pnFlash > 0) && !g_pnDragging) g_pnForce = true;
     {  // анимации строк (блик, нокаут, подъем) - ~30 кадров в секунду
         static ULONGLONG fxLast = 0;
-        if ((g_rowFxBusy || winterOn()) && !g_pnDragging && now - fxLast >= 33) { fxLast = now; g_pnForce = true; }  // и снег (новогоднее оформление)
+        if ((g_rowFxBusy || winterOvOn()) && !g_pnDragging && now - fxLast >= 33) { fxLast = now; g_pnForce = true; }  // и снег (новогоднее оформление)
     }
     // прикреплено: сразу следуем за таймером (его тащат или меняют размер), без ожидания 250 мс
     if (g_pnDock && !g_pnAnim.on && !g_pnDragging && g_frStrip && IsWindowVisible(g_frStrip)) {

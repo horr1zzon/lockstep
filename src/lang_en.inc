@@ -1075,3 +1075,6 @@
 {L"Не удалось загрузить значки", L"Could not load badges"},
 {L"Этого значка у вас нет", L"You don't have this badge"},
 {L"Новогоднее оформление", L"New Year decorations"},
+{L"Тема и на оверлеях", L"Theme on overlays too"},
+{L"Новогоднее оформление окон", L"New Year decor in windows"},
+{L"Новогоднее оформление оверлеев", L"New Year decor on overlays"},

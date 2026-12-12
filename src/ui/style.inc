@@ -51,6 +51,38 @@ static const Pal& palWin() {  // палитра окон: PAL_WIN с акцен�
     }
     return p[thIdx()];
 }  // стекло: белая дымка и рамка (0..255)
+// оверлеи: при «Тема на оверлеях» - фон и подписи из темы, акцент и цвета состояний прежние (полоса, «готовься», «жми»)
+static const Pal& ovPal() {
+    if (!cfg.themeOv) return PAL_DARK;
+    static Pal p[THEME_N]; static bool ready = false;
+    if (!ready) {
+        for (int i = 0; i < THEME_N; ++i) {
+            p[i] = PAL_DARK;
+            const ThemeDef& t = THEMES[i];
+            p[i].bg = Color(255, t.a.base[0], t.a.base[1], t.a.base[2]);
+            p[i].muted = Color(255, t.mu[0], t.mu[1], t.mu[2]);
+        }
+        ready = true;
+    }
+    return p[thIdx()];
+}
+// сияния темы внутри карточки оверлея (как фон окон, но в размер карточки)
+static void ovThemeAur(Graphics& g, GraphicsPath* clip, REAL w, REAL h) {
+    if (!cfg.themeOv) return;
+    const AuroraCfg& A = AUR;
+    Region old; g.GetClip(&old);
+    if (clip) g.SetClip(clip, CombineModeIntersect);
+    REAL k = max(w, h * 1.6f) / 880.0f;
+    auto blob = [&](float cx, float cy, float rx, float ry, const BYTE* c) {
+        GraphicsPath gp; gp.AddEllipse(w * cx - rx * k, h * cy - ry * k, rx * k * 2, ry * k * 2);
+        PathGradientBrush pb(&gp); Color c0(200, c[0], c[1], c[2]), c1(0, c[0], c[1], c[2]); int n = 1;
+        pb.SetCenterColor(c0); pb.SetSurroundColors(&c1, &n);
+        g.FillPath(&pb, &gp);
+    };
+    blob(A.x1, A.y1, A.rx1, A.ry1, A.c1);
+    blob(A.x2, A.y2, A.rx2, A.ry2, A.c2);
+    g.SetClip(&old);
+}
 static void wxBg(Graphics& g, int w, int h);
 struct AurCache { Bitmap* bmp; int w, h; ULONGLONG used; int th; };
 static AurCache g_aur[4] = {};

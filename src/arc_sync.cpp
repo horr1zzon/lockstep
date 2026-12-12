@@ -283,6 +283,8 @@ struct Config {
     int gameOnly = 0;   // показывать только поверх Arc Raiders
     int compact = 0;    // компактный режим
     int winter = 1;     // новогоднее оформление окон (12.12): снег, сугробы, сосульки; у обновившихся включено
+    int winterOv = 1;   // новогоднее оформление оверлеев: снег и льдинки на таймере, отсчёте, друзьях
+    int themeOv = 0;    // тема окон и на оверлеях (фон, рамка, подписи); свой дизайн оверлея не трогается и вернётся при выключении
     int quickPos = 0;   // быстрые позиции в меню трея
     int lang = 0;       // 0 русский, 1 English
     int splash = 1;     // заставка при запуске
@@ -313,7 +315,8 @@ static int baseH() { return cfg.compact ? COMPACT_H : BASE_H + (hintShown() ? OV
 static int g_ovPal = 0;
 struct OvPal { OvPal() { ++g_ovPal; } ~OvPal() { --g_ovPal; } };
 static const Pal& palWin();
-static const Pal& pal() { return g_ovPal ? PAL_DARK : palWin(); }  // светлой темы больше нет (12.12)
+static const Pal& ovPal();  // оверлеи: PAL_DARK или с темой окон (cfg.themeOv)
+static const Pal& pal() { return g_ovPal ? ovPal() : palWin(); }  // светлой темы больше нет (12.12)
 
 static HINSTANCE g_inst;
 static HWND g_hwnd, g_set, g_ovTip;
@@ -606,6 +609,8 @@ static void cfgLoad() {
     cfg.gameOnly = readInt(L"overlay", L"gameOnly", 0) ? 1 : 0;
     cfg.compact = readInt(L"overlay", L"compact", 0) ? 1 : 0;
     cfg.winter = readInt(L"overlay", L"winter", 1) ? 1 : 0;
+    cfg.winterOv = readInt(L"overlay", L"winterov", 1) ? 1 : 0;
+    cfg.themeOv = readInt(L"overlay", L"themeov", 0) ? 1 : 0;
     g_timerHidden = readInt(L"overlay", L"timerhidden", 0) != 0;  // скрытый таймер остаётся скрытым после перезапуска и обновления (12.12)
     cfg.quickPos = readInt(L"overlay", L"quickPos", 0) ? 1 : 0;
     {
@@ -655,6 +660,8 @@ static void cfgSave() {
     writeInt(L"gameOnly", cfg.gameOnly);
     writeInt(L"compact", cfg.compact);
     writeInt(L"winter", cfg.winter);
+    writeInt(L"winterov", cfg.winterOv);
+    writeInt(L"themeov", cfg.themeOv);
     writeInt(L"quickPos", cfg.quickPos);
     writeInt(L"lang", cfg.lang);
     writeInt(L"splash", cfg.splash);

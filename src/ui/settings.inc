@@ -1,4 +1,5 @@
 static void frRepaint();  // окно друзей (window.inc)
+static void panelRedraw();  // оверлей друзей (overlay.inc)
 static int themeMenu(HWND owner, int cur);  // список тем (window.inc)
 // --- пошаговое обучение ---
 // Затемняем окно, оставляя "окно" на объясняемом пункте; карточка с текстом и кнопками Назад/Далее.
@@ -607,6 +608,8 @@ static void pendFromCurrent(Pending& p) {
     p.autostart = autostartEnabled();
     p.theme = cfg.theme;
     p.winter = cfg.winter;
+    p.winterOv = cfg.winterOv;
+    p.themeOv = cfg.themeOv;
     p.scale = cfg.scale;
     p.opacity = cfg.opacity;
     p.soundStyle = cfg.soundStyle;
@@ -641,6 +644,10 @@ static void previewVisual() {
     bool themeChanged = cfg.theme != g_pend.theme;
     cfg.theme = g_pend.theme;
     if (cfg.winter != g_pend.winter) { cfg.winter = g_pend.winter; frRepaint(); }  // окно друзей - сразу со снегом или без
+    if (cfg.winterOv != g_pend.winterOv || cfg.themeOv != g_pend.themeOv) {  // оверлеи - сразу (таймер, отсчёт, друзья)
+        cfg.winterOv = g_pend.winterOv; cfg.themeOv = g_pend.themeOv;
+        g_dirty = true; panelRedraw();
+    }
     cfg.opacity = g_pend.opacity;
     if (cfg.compact != g_pend.compact) {
         int cx = cfg.x + W / 2;
@@ -663,6 +670,8 @@ static void previewVisual() {
 static void revertVisual() {
     g_pend.theme = g_snap.theme;
     g_pend.winter = g_snap.winter;
+    g_pend.winterOv = g_snap.winterOv;
+    g_pend.themeOv = g_snap.themeOv;
     g_pend.opacity = g_snap.opacity;
     g_pend.scale = g_snap.scale;
     g_pend.compact = g_snap.compact;
@@ -896,6 +905,14 @@ static void settingsClick(HWND w, int id, POINT pt) {
         previewVisual();
         InvalidateRect(w, nullptr, FALSE);
         break;
+    case W_THEME2:  // новогоднее оформление оверлеев
+        g_pend.winterOv = !g_pend.winterOv;
+        previewVisual();
+        break;
+    case W_THEME3:  // тема и на оверлеях
+        g_pend.themeOv = !g_pend.themeOv;
+        previewVisual();
+        break;
     case W_SNDSTYLE0: case W_SNDSTYLE0 + 1: case W_SNDSTYLE0 + 2: case W_SNDSTYLE0 + 3: case W_SNDSTYLE0 + 4:
     case W_SNDSTYLE0 + 5: case W_SNDSTYLE0 + 6: case W_SNDSTYLE0 + 7: case W_SNDSTYLE0 + 8:
         g_pend.soundStyle = id - W_SNDSTYLE0;
@@ -1079,6 +1096,8 @@ static void settingsClick(HWND w, int id, POINT pt) {
             for (int e = 0; e < E_COUNT; ++e) lookReset(e);
             g_pend.theme = 0;
             g_pend.winter = 1;
+            g_pend.winterOv = 1;
+            g_pend.themeOv = 0;
             previewVisual();
             syncHsvFrom(lookColor(g_selEl).GetValue());
             refreshControls();
