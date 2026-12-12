@@ -7,6 +7,8 @@ static void* g_stBits;
 static int g_stW, g_stH;
 static std::wstring g_stSig;
 static bool g_pnDragging = false;
+static bool g_pnPress = false;  // нажали на панель, ждём сдвига мыши
+static POINT g_pnPressPt;
 static bool g_pnForce = false;     // перерисовать сразу, без паузы 250 мс
 static void panelRedraw() { g_pnForce = true; }
 static int g_pnEdges = 0;          // тянем за край - меняем размер
@@ -1047,7 +1049,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (cfg.locked) return HTTRANSPARENT;
         if (g_pnDock) return HTCLIENT;  // прикреплена: перетаскиваем сами - вместе с таймером
         POINT sp = {(short)LOWORD(lp), (short)HIWORD(lp)};
-        return (g_pnEdges || panelHitEdges(w, sp)) ? HTCLIENT : HTCAPTION;  // края - размер, остальное - перемещение
+        return HTCLIENT;  // края - размер, остальное - перемещение (начинается в WM_MOUSEMOVE после сдвига мыши)
     }
     case WM_SETCURSOR: {
         if (LOWORD(lp) != HTCLIENT) break;
@@ -1081,7 +1083,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         g_pnEdges = panelHitEdges(w, sp);
-        if (!g_pnEdges) return 0;
+        if (!g_pnEdges) { g_pnPress = true; g_pnPressPt = sp; SetCapture(w); return 0; }  // перемещение - после сдвига мыши
         g_pnStartPt = sp;
         GetWindowRect(w, &g_pnStartRc);
         g_pnStartScale = panelScale();
@@ -1108,6 +1110,15 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             TrackMouseEvent(&t);
             return 0;
         }
+        if (g_pnPress) {  // нажатие без движения не держит поток (снег и анимации не замирают); сдвинули - перемещение системой
+            POINT c; GetCursorPos(&c);
+            if (abs(c.x - g_pnPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_pnPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
+                g_pnPress = false;
+                ReleaseCapture();
+                SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+            }
+            return 0;
+        }
         if (!g_pnEdges) return 0;
         POINT c;
         GetCursorPos(&c);
@@ -1132,6 +1143,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONUP:
+        if (g_pnPress) { g_pnPress = false; ReleaseCapture(); return 0; }
         if (g_pnGrpDrag) {
             g_pnGrpDrag = false;
             ReleaseCapture();
@@ -1153,6 +1165,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_pnIconHot) { g_pnIconHot = false; g_pnForce = true; }
         return 0;
     case WM_CAPTURECHANGED:
+        g_pnPress = false;
         if (g_pnGrpDrag) { g_pnGrpDrag = false; cfgSave(); }
         g_pnIconPress = false;
         if (g_pnEdges) {
@@ -1264,7 +1277,7 @@ static void stripTick(ULONGLONG now) {
     if ((g_pnAnim.on || g_pnFlash > 0) && !g_pnDragging) g_pnForce = true;
     {  // анимации строк (блик, нокаут, подъем) - ~30 кадров в секунду
         static ULONGLONG fxLast = 0;
-        if ((g_rowFxBusy || winterOvOn()) && !g_pnDragging && now - fxLast >= 33) { fxLast = now; g_pnForce = true; }  // и снег (новогоднее оформление)
+        if ((g_rowFxBusy || winterOvOn()) && (!g_pnDragging || (winterOvOn() && !g_pnEdges)) && now - fxLast >= 33) { fxLast = now; g_pnForce = true; }  // и снег (новогоднее оформление)
     }
     // прикреплено: сразу следуем за таймером (его тащат или меняют размер), без ожидания 250 мс
     if (g_pnDock && !g_pnAnim.on && !g_pnDragging && g_frStrip && IsWindowVisible(g_frStrip)) {
@@ -1427,6 +1440,7 @@ static void stripTick(ULONGLONG now) {
                 panelPaint(gg, rows, total, w, h, k, !cfg.locked);
             }
             POINT src = {0, 0}, dst = {x, y};
+            if (g_pnDragging && !g_pnEdges) { RECT cr; GetWindowRect(g_frStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система
             SIZE sz = {w, h};
             BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_pnAlpha / 255.0), AC_SRC_ALPHA};
             UpdateLayeredWindow(g_frStrip, sdc, &dst, &sz, g_stDC, &src, 0, &bf, ULW_ALPHA);

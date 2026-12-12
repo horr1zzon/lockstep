@@ -664,6 +664,8 @@ static void updMaybeNotify() {
     logLine(L"обновления: уведомление о версии %ls", g_updVer);
 }
 
+static bool g_ovPress = false;  // нажали на таймер, ждём сдвига мыши, чтобы начать перемещение
+static POINT g_ovPressPt;
 static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_ACC_UPDATE) {  // поток аккаунта: обновились друзья/вход
         accOnUpdate(wp);
@@ -823,7 +825,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             raiseTopmost();
         }
         static ULONGLONG snowAt = 0;  // снег на оверлее - около 30 кадров в секунду
-        bool snow = winterOvOn() && GetTickCount64() - snowAt >= 33;
+        bool snow = winterOvOn() && IsWindowVisible(hwnd) && GetTickCount64() - snowAt >= 33;  // скрытый таймер не рисуем
         if (snow) snowAt = GetTickCount64();
         if (tenth != g_lastTenth || g_dirty || g_animActive || g_fadeStart || snow) {
             g_lastTenth = tenth;
@@ -857,12 +859,24 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 SetCapture(hwnd);
                 return 0;
             }
-            ReleaseCapture();
-            SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            // перемещение - только когда мышь сдвинулась: нажатие на заголовок без движения держит поток программы
+            // ~0,5-1 с (Windows ждёт, клик это или перетаскивание), и на это время замирали снег и анимации всех оверлеев
+            g_ovPress = true;
+            GetCursorPos(&g_ovPressPt);
+            SetCapture(hwnd);
         }
         return 0;
     }
     case WM_MOUSEMOVE: {
+        if (g_ovPress) {
+            POINT c; GetCursorPos(&c);
+            if (abs(c.x - g_ovPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_ovPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
+                g_ovPress = false;
+                ReleaseCapture();
+                SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+            }
+            return 0;
+        }
         if (!g_resizeEdges) return 0;
         POINT c;
         GetCursorPos(&c);
@@ -907,6 +921,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CAPTURECHANGED:
+        g_ovPress = false;
         if (g_resizeEdges) {
             g_resizeEdges = 0;
             cfgSave();
@@ -914,6 +929,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_gearDown = g_frBtnDown = g_cdBtnDown = false;
         return 0;
     case WM_LBUTTONUP: {
+        if (g_ovPress) { g_ovPress = false; ReleaseCapture(); return 0; }
         if (g_resizeEdges) {
             g_resizeEdges = 0;
             ReleaseCapture();

@@ -14,6 +14,13 @@ static int g_wxCardN = 0;
 static bool winterOn() { return cfg.winter != 0; }  // переключатель «Новогоднее оформление» во «Внешнем виде», на любой теме
 static float wxRnd(unsigned& s) { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.0f; }
 static void wxBegin(HWND w, float s) {
+    for (auto it = g_wx.begin(); it != g_wx.end();) {  // закрытые окна: освободить DC и картинку слоя (окно настроек открывают много раз)
+        if (it->first != w && !IsWindow(it->first)) {
+            if (it->second.lbmp) DeleteObject(it->second.lbmp);
+            if (it->second.ldc) DeleteDC(it->second.ldc);
+            it = g_wx.erase(it);
+        } else ++it;
+    }
     WxState& st = g_wx[w];
     if (!winterOn()) {
         if (st.timer) { KillTimer(w, WX_TIMER); st.timer = false; st.bits.clear(); }

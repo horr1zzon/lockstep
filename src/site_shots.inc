@@ -301,7 +301,7 @@ static void shotUi() {
         ProfData d; d.loaded = true; d.since = 1796515200000.0; d.together = 48; d.togetherMin = 21 * 60; d.raids = 214;
         d.bn = L"speranza"; d.bnUrl = L"https://api.cadentastudio.com/lockstep/bn/speranza.jpg?v=1";
         std::string data; if (FILE* f = _wfopen(L"bn_speranza.jpg", L"rb")) { char b[8192]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) data.append(b, n); fclose(f); }
-        accLock(); if (!data.empty()) g_av[d.bnUrl] = avDecode(data, true); g_miniCache[shotId(2)] = {GetTickCount64(), d}; accUnlock();
+        accLock(); if (!data.empty()) g_av[bnThumb(d.bnUrl, 3)] = avDecode(data, 3); g_miniCache[shotId(2)] = {GetTickCount64(), d}; accUnlock();
         g_frHotAct = FA_AVATAR; g_frHotArg = shotId(2);  // как будто мышь на аватарке
         InvalidateRect(g_frWnd, nullptr, FALSE); shotPump(600);
         shotWnd(g_frWnd, L"ui_friends_mini");
@@ -411,12 +411,29 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
             std::string data; if (FILE* f = _wfopen(L"bn_speranza.jpg", L"rb")) { char b[8192]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) data.append(b, n); fclose(f); }
             if (!data.empty()) { accLock(); g_av[d.bnUrl] = avDecode(data, true); accUnlock(); }
         }
+        d.bds = L"beta";
         g_frProfId = shotId(2); accLock(); g_pf = d; accUnlock();
         pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile");
         SetWindowPos(g_pfWnd, nullptr, 0, 0, 1500, 900, SWP_NOMOVE | SWP_NOZORDER); shotPump(800); shotWnd(g_pfWnd, L"look_profile_max"); SetWindowPos(g_pfWnd, nullptr, 0, 0, 940, 600, SWP_NOMOVE | SWP_NOZORDER); shotPump(800); shotWnd(g_pfWnd, L"look_profile_min");
         if (g_pfWnd) DestroyWindow(g_pfWnd);
         d.nick = L"horr1zzon"; d.together = -1; g_frProfId = L"me"; accLock(); g_pf = d; accUnlock();
-        pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile_me"); if (g_pfWnd) DestroyWindow(g_pfWnd);
+        accLock(); g_accBd = L"dev"; accUnlock();
+        pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile_me");
+        // правка профиля: кисточка и места значков, затем окна выбора
+        g_pfEdit = true; g_bdLoaded = true; g_bdL[1] = {L"dev", L"beta", L"bee"}; g_bdSelS[1] = L"dev";
+        InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(800); shotWnd(g_pfWnd, L"look_profile_edit");
+        pkShow(1); shotPump(600); if (g_pkWnd) shotWnd(g_pkWnd, L"look_pick_badge");
+        if (g_pkWnd) DestroyWindow(g_pkWnd);
+        {
+            g_bnList.clear(); g_bnSel = L"speranza";
+            const wchar_t* ks[] = {L"dam", L"radar", L"giant", L"observ", L"speranza", L"sphere", L"sunset", L"overpass", L"launch", L"works"};
+            for (auto k : ks) { BnItem b; b.k = k; b.url = std::wstring(L"https://api.cadentastudio.com/lockstep/bn/") + k + L".jpg?v=1"; b.own = wcscmp(k, L"sunset") && wcscmp(k, L"launch"); b.how = b.own ? L"free" : L"ach"; g_bnList.push_back(b); }
+            accLock(); g_av[bnThumb(g_bnList[4].url, 2)] = g_av[d.bnUrl]; accUnlock();
+        }
+        pkShow(0); shotPump(600); if (g_pkWnd) shotWnd(g_pkWnd, L"look_pick_banner");
+        if (g_pkWnd) { KillTimer(g_pkWnd, 1); DestroyWindow(g_pkWnd); }
+        g_pfEdit = false;
+        if (g_pfWnd) DestroyWindow(g_pfWnd);
     }
 }
 static void siteShots() {

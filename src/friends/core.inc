@@ -310,7 +310,12 @@ static void accClearLocal() {
 
 // ---- значки (выдает админ). Картинки - заранее нарисованные PNG (ресурсы 400.. по размерам, src/badges)
 static const int BD_SIZES[] = {16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 56, 64, 72, 96, 128};
-static int bdIdx(const std::wstring& k) { return k == L"beta" ? 0 : k == L"bee" ? 1 : -1; }  // картинки: beta - ресурсы 400.., bee - 430..
+// код, первый ресурс картинок, выдаёт админ (1) или автоматически (0). Новый значок: строка здесь + PNG в rc + BADGES на сервере
+struct BdDef { const wchar_t* k; int res; int man; };
+static const BdDef BD_DEF[] = {{L"beta", 400, 1}, {L"bee", 430, 1}, {L"dev", 470, 1}};
+static const int BD_N = sizeof(BD_DEF) / sizeof(BD_DEF[0]);
+static int bdIdx(const std::wstring& k) { for (int i = 0; i < BD_N; ++i) if (k == BD_DEF[i].k) return i; return -1; }
+static int bdSlot(const std::wstring& k) { int i = bdIdx(k); return i >= 0 && !BD_DEF[i].man ? 2 : 1; }  // 1 - выданный вручную, 2 - автоматический
 static bool bdKnown(const std::wstring& k) { return bdIdx(k) >= 0; }
 static std::vector<std::wstring> bdList(const std::wstring& s) {
     std::vector<std::wstring> o;
@@ -324,7 +329,7 @@ static std::vector<std::wstring> bdList(const std::wstring& s) {
     }
     return o;
 }
-static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : k == L"bee" ? T(L"Пчёлка") : L""; }
+static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : k == L"bee" ? T(L"Пчёлка") : k == L"dev" ? T(L"Разработчик") : L""; }
 // баннеры шапки профиля (сервер BANNERS): код -> название
 static const wchar_t* bnTitle(const std::wstring& k) {
     static const wchar_t* t[][2] = {{L"dam", L"Плотина"}, {L"radar", L"Радары в снегу"}, {L"giant", L"Упавший гигант"}, {L"observ", L"Обсерватория"},
@@ -337,14 +342,15 @@ static const wchar_t* bnTitle(const std::wstring& k) {
 struct AwNote { std::wstring kind, code; std::vector<std::wstring> bn; };
 static std::vector<AwNote> g_awQ;
 enum { WM_AWARD = WM_APP + 90, WM_PF_BNMENU = WM_APP + 91 };
-static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"Особый значок Lockstep") : L""; }
+static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"Особый значок Lockstep") : k == L"dev" ? T(L"Создатель Lockstep") : L""; }
 static Bitmap* bdBmp(int kind, int px) {  // наименьший размер не меньше нужного (уменьшаем качественно)
-    static Bitmap* cacheAll[2][16] = {};
+    static Bitmap* cacheAll[16][16] = {};
+    if (kind < 0 || kind >= BD_N || kind >= 16) return nullptr;
     Bitmap** cache = cacheAll[kind];
     int i = 0;
     while (i < 15 && BD_SIZES[i] < px) ++i;
     if (!cache[i]) {
-        HRSRC r = FindResourceW(g_inst, MAKEINTRESOURCEW((kind == 1 ? 430 : 400) + i), (LPCWSTR)RT_RCDATA);
+        HRSRC r = FindResourceW(g_inst, MAKEINTRESOURCEW(BD_DEF[kind].res + i), (LPCWSTR)RT_RCDATA);
         HGLOBAL gl = r ? LoadResource(g_inst, r) : nullptr;
         if (!gl) return nullptr;
         IStream* st = SHCreateMemStream((const BYTE*)LockResource(gl), SizeofResource(g_inst, r));
@@ -747,7 +753,11 @@ static bool httpGetAbs(const std::wstring& url, std::string& out) {
     return ok;
 }
 static bool avIsBanner(const std::wstring& u) { return u.find(L"/lockstep/bn/") != std::wstring::npos; }
-static Bitmap* avDecode(const std::string& data, bool big = false) {
+// уменьшенные баннеры (12.12): тот же файл, но в памяти меньше - выбор баннера 480, мини-профиль 640 по ширине (полный 1920 - 4,9 МБ)
+static std::wstring bnThumb(const std::wstring& u, int kind) { return u.empty() ? u : u + (kind == 2 ? L"&th=2" : L"&th=3"); }
+static int avBigKind(const std::wstring& u) { return !avIsBanner(u) ? 0 : u.find(L"&th=2") != std::wstring::npos ? 2 : u.find(L"&th=3") != std::wstring::npos ? 3 : 1; }
+static std::wstring avBase(const std::wstring& u) { size_t p = u.find(L"&th="); return p == std::wstring::npos ? u : u.substr(0, p); }
+static Bitmap* avDecode(const std::string& data, int big = 0) {
     IStream* s = SHCreateMemStream((const BYTE*)data.data(), (UINT)data.size());
     if (!s) return nullptr;
     Bitmap* out = nullptr;
@@ -755,7 +765,7 @@ static Bitmap* avDecode(const std::string& data, bool big = false) {
         Bitmap src(s);
         if (src.GetLastStatus() == Ok && src.GetWidth() > 0) {
             int w = 64, h = 64;
-            if (big) { w = (int)min(1920u, src.GetWidth()); h = (int)((double)src.GetHeight() * w / src.GetWidth()); }
+            if (big) { w = (int)min(big == 2 ? 480u : big == 3 ? 640u : 1920u, src.GetWidth()); h = (int)((double)src.GetHeight() * w / src.GetWidth()); }
             out = new Bitmap(w, h, PixelFormat32bppPARGB);
             Graphics g(out);
             g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
@@ -800,7 +810,7 @@ static void avFetchMissing() {
     bool any = false;
     for (auto& u : want) {
         wchar_t p[MAX_PATH];
-        avPath(u, p);
+        avPath(avBase(u), p);  // уменьшенный баннер - из того же файла
         std::string data;
         if (FILE* f = _wfopen(p, L"rb")) {  // уже скачивали
             char buf[8192];
@@ -808,12 +818,12 @@ static void avFetchMissing() {
             while ((n = fread(buf, 1, sizeof(buf), f)) > 0) data.append(buf, n);
             fclose(f);
         }
-        bool big = avIsBanner(u);
+        int big = avBigKind(u);
         Bitmap* b = data.empty() ? nullptr : avDecode(data, big);
         if (!b) {  // в кэше нет или файл битый - качаем заново
             if (!data.empty()) DeleteFileW(p);
             data.clear();
-            if (httpGetAbs(u, data) && (b = avDecode(data, big)) != nullptr)
+            if (httpGetAbs(avBase(u), data) && (b = avDecode(data, big)) != nullptr)
                 if (FILE* f = _wfopen(p, L"wb")) { fwrite(data.data(), 1, data.size(), f); fclose(f); }
         }
         accLock();

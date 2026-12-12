@@ -524,7 +524,8 @@ static std::vector<FrHit> g_pfHits;
 static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 static int g_pfScroll = 0, g_pfContentH = 0;
-enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT };
+enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK };
+static bool g_pfEdit = false;  // свой профиль в режиме правки: кисточка у баннера, значки у ника нажимаются
 
 static std::wstring countryName(const std::wstring& cc) {
     if (cc.size() != 2) return L"";
@@ -589,6 +590,38 @@ static void pfToggleMax() {
 }
 struct FrRow;
 static void grpFriendMenuDo(const FrRow& r, int code);
+static std::vector<std::wstring> g_bdL[3];  // свои значки по видам: [1] выданные вручную, [2] автоматические
+static bool g_bdLoaded = false;
+// кисточка (кнопка «Баннер» в режиме правки): ручка, обжим, ворс с краской
+static void pfBrushIcon(Graphics& g, REAL cx, REAL cy, REAL s, const Color& paint) {
+    // кисть по диагонали: тонкая длинная ручка снизу справа, металлический обжим, ворс сужается к кончику с краской сверху слева
+    GraphicsState gs = g.Save();
+    g.TranslateTransform(cx, cy);
+    g.RotateTransform(45);
+    {   // ручка
+        GraphicsPath p; roundPath(p, -s * 0.06f, s * 0.02f, s * 0.12f, s * 0.46f, s * 0.06f);
+        LinearGradientBrush hb(PointF(-s * 0.06f, 0), PointF(s * 0.06f, 0), Color(255, 214, 160, 104), Color(255, 132, 82, 44));
+        g.FillPath(&hb, &p);
+    }
+    {   // обжим
+        LinearGradientBrush fb(PointF(-s * 0.08f, 0), PointF(s * 0.08f, 0), Color(255, 236, 240, 246), Color(255, 120, 126, 136));
+        g.FillRectangle(&fb, RectF(-s * 0.08f, -s * 0.12f, s * 0.16f, s * 0.15f));
+        Pen ln(Color(120, 60, 64, 72), s * 0.015f);
+        g.DrawLine(&ln, -s * 0.08f, -s * 0.05f, s * 0.08f, -s * 0.05f);
+    }
+    {   // ворс: от обжима сужается к кончику
+        GraphicsPath tip;
+        PointF pts[] = {PointF(-s * 0.08f, -s * 0.12f), PointF(-s * 0.09f, -s * 0.25f), PointF(-s * 0.03f, -s * 0.4f), PointF(0, -s * 0.47f), PointF(s * 0.03f, -s * 0.4f), PointF(s * 0.09f, -s * 0.25f), PointF(s * 0.08f, -s * 0.12f)};
+        tip.AddCurve(pts, 7, 0.4f);
+        tip.CloseFigure();
+        LinearGradientBrush tb(PointF(0, -s * 0.47f), PointF(0, -s * 0.12f), paint, Color(255, 70, 52, 44));
+        g.FillPath(&tb, &tip);
+        Pen hl(Color(110, 255, 255, 255), s * 0.02f);
+        g.DrawLine(&hl, -s * 0.03f, -s * 0.15f, -s * 0.02f, -s * 0.33f);
+    }
+    g.Restore(gs);
+}
+static void pfBadgeLoad(int openSlot);
 static void pfLayout(Graphics* g) {
     const Pal& P = pal();
     struct Swap {
@@ -609,9 +642,11 @@ static void pfLayout(Graphics* g) {
     accLock();
     ProfData d = g_pf;
     std::vector<FrRow> fr = g_fr;
-    std::wstring myAv = g_accAvatar, myNick = g_accNick;
+    std::wstring myAv = g_accAvatar, myNick = g_accNick, myBd = g_accBd;
     accUnlock();
     bool me = g_frProfId == L"me";
+    if (!me) g_pfEdit = false;
+    bool edit = me && g_pfEdit;
     FrRow st;
     std::wstring nick = d.loaded && !d.nick.empty() ? d.nick : (me ? myNick : L"");
     std::wstring av = d.loaded ? d.av : (me ? myAv : L"");
@@ -661,8 +696,63 @@ static void pfLayout(Graphics* g) {
         RectF avr(hc.X + FS(24), hc.Y + FS(24), avS, avS);
         if (g) frAvatar(*g, P, av, nick, avr, (st.st && !stranger) ? &sc : nullptr, false);
         REAL tx = avr.GetRight() + FS(20), tw = hc.GetRight() - tx - FS(20);
+        {   // ник и справа два значка: выданный вручную и автоматический (в режиме правки - места, на которые жмут)
+            struct Sl { int slot; std::wstring k; };
+            std::vector<Sl> sl;
+            std::vector<std::wstring> shown = bdList(me ? myBd : d.bds);
+            if (edit) {
+                for (int s2 = 1; s2 <= 2; ++s2) {
+                    if (g_bdL[s2].empty()) continue;
+                    std::wstring k;
+                    for (auto& x : shown) if (bdSlot(x) == s2) k = x;
+                    sl.push_back({s2, k});
+                }
+            } else for (auto& x : shown) sl.push_back({bdSlot(x), x});
+            REAL bdS = FS(30), bdG = FS(8), bw = sl.empty() ? 0 : sl.size() * (bdS + bdG) + FS(4);
+            REAL nw = 0;
+            {
+                RectF lay(0, 0, FS(2000), FS(60)), bb;
+                HDC mdc = g ? nullptr : GetDC(nullptr);
+                Graphics* mg = g ? g : new Graphics(mdc);
+                mg->MeasureString(nick.c_str(), -1, &fNick, lay, nullptr, &bb);
+                if (!g) delete mg;
+                if (mdc) ReleaseDC(nullptr, mdc);
+                nw = min(bb.Width, max(FS(40), tw - bw));
+            }
+            if (g) drawTextFit(*g, nick.c_str(), &fNick, P.text, RectF(tx, avr.Y + FS(4), nw + FS(2), FS(34)), 0);
+            REAL bx = tx + nw + FS(8), by = avr.Y + FS(4) + FS(17) - bdS / 2;
+            for (auto& x : sl) {
+                RectF r(bx, by, bdS, bdS);
+                if (edit) {
+                    RectF hr(r.X - FS(4), r.Y - FS(4), r.Width + FS(8), r.Height + FS(8));
+                    frHit(hr, PFA_BDPICK, std::to_wstring(x.slot));
+                    if (g) {
+                        bool hot = frIsHot(PFA_BDPICK, std::to_wstring(x.slot));
+                        fillRound(*g, withA(P.text, hot ? 34 : 14), hr, FS(9));
+                        strokeRound(*g, withA(P.text, hot ? 230 : 140), FS(1.3f), hr, FS(9), true);
+                        if (x.k.empty()) {
+                            Pen pl(withA(P.text, 200), FS(1.8f)); pl.SetStartCap(LineCapRound); pl.SetEndCap(LineCapRound);
+                            REAL cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, c = FS(6);
+                            g->DrawLine(&pl, cx - c, cy, cx + c, cy); g->DrawLine(&pl, cx, cy - c, cx, cy + c);
+                        }
+                    }
+                } else frHit(r, FA_BADGE, x.k);
+                if (g && !x.k.empty()) bdDraw(*g, x.k, r);
+                bx += bdS + bdG;
+            }
+        }
+        if (edit) {  // кисточка справа вверху баннера: выбрать баннер
+            RectF bb(hc.GetRight() - FS(54), hc.Y + FS(14), FS(40), FS(40));
+            frHit(bb, PFA_BANNER);
+            if (g) {
+                bool hot = frIsHot(PFA_BANNER);
+                fillRound(*g, Color(hot ? 200 : 160, 10, 11, 14), bb, FS(12));
+                glassCard(*g, P, bb, FS(12), (BYTE)((P.dark ? 150 : 210) + (hot ? 70 : 0)));
+                strokeRound(*g, withA(P.accent, hot ? 255 : 150), FS(1.2f), bb, FS(12));
+                pfBrushIcon(*g, bb.X + bb.Width / 2 + FS(1), bb.Y + bb.Height / 2 + FS(1), FS(34), Color(255, 232, 90, 70));
+            }
+        }
         if (g) {
-            drawTextFit(*g, nick.c_str(), &fNick, P.text, RectF(tx, avr.Y + FS(4), tw, FS(34)), 0);
             if (stranger) {
                 const wchar_t* t = d.rel == 1 ? T(L"запрос отправлен") : d.rel == 2 ? T(L"хочет добавить вас в друзья") : T(L"не в друзьях");
                 drawTextIn(*g, t, &fb, d.rel == 2 ? P.go : d.rel == 1 ? P.accent : P.muted, RectF(tx, avr.Y + FS(44), tw, FS(20)));
@@ -676,7 +766,12 @@ static void pfLayout(Graphics* g) {
         }
         // кнопки внизу шапки
         RectF br(hc.X + FS(24), hc.GetBottom() - FS(24) - FS(38), hc.Width - FS(48), FS(38));
-        if (me) frBtn(g, P, RectF(br.X, br.Y, FS(210), br.Height), L"Редактировать профиль", PFA_EDIT, L"", 3, &fbtn);
+        if (me && !edit) frBtn(g, P, RectF(br.X, br.Y, FS(210), br.Height), L"Редактировать профиль", PFA_EDIT, L"", 3, &fbtn);
+        else if (me) {  // правка: «Готово» и «О себе»; баннер - кисточкой, значки - нажатием у ника
+            frBtn(g, P, RectF(br.X, br.Y, FS(140), br.Height), L"Готово", PFA_EDIT, L"", 1, &fbtn);
+            frBtn(g, P, RectF(br.X + FS(150), br.Y, FS(140), br.Height), L"О себе", PFA_ABOUT, L"", 0, &fbtn);
+            if (g && br.Width > FS(560)) drawTextFit(*g, T(L"Нажми на кисточку или на значок у ника, чтобы сменить"), &fs, P.muted, RectF(br.X + FS(304), br.Y, br.Width - FS(304), br.Height), 0);
+        }
         else if (stranger) {
             RectF b1(br.X, br.Y, FS(200), br.Height);
             if (d.rel == 0) frBtn(g, P, b1, L"Отправить запрос", FA_PADD, g_frProfId, 3, &fbtn);
@@ -958,7 +1053,7 @@ static void pfAboutSave() {
     });
 }
 // ---- баннер шапки: список с сервера, меню, выбор
-struct BnItem { std::wstring k, how; bool own = false; };
+struct BnItem { std::wstring k, how, url; bool own = false; };
 static std::vector<BnItem> g_bnList;
 static std::wstring g_bnSel;
 static void pfBannerAsk() {  // сначала свежий список (что открыто - решает сервер)
@@ -969,9 +1064,13 @@ static void pfBannerAsk() {  // сначала свежий список (что
         if (code != 200 || !jParseUtf8(out, j)) { accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : L"Не удалось загрузить баннеры", true); return; }
         accLock();
         g_bnList.clear();
-        for (auto& x : j[L"list"].a) { BnItem b; b.k = x[L"k"].str(); b.how = x[L"how"].str(); b.own = x[L"own"].num() != 0; if (*bnTitle(b.k)) g_bnList.push_back(b); }
+        for (auto& x : j[L"list"].a) {
+            BnItem b; b.k = x[L"k"].str(); b.how = x[L"how"].str(); b.url = x[L"url"].str(); b.own = x[L"own"].num() != 0;
+            if (*bnTitle(b.k)) { g_bnList.push_back(b); if (!b.url.empty()) g_avExtra.push_back(bnThumb(b.url, 2)); }
+        }
         g_bnSel = j[L"sel"].str();
         accUnlock();
+        avFetchMissing();  // уменьшенные картинки для выбора
         if (g_pfWnd) PostMessageW(g_pfWnd, WM_PF_BNMENU, 0, 0);
     });
 }
@@ -992,62 +1091,190 @@ static void pfBannerSet(const std::wstring& k) {
         if (g_pfWnd) PostMessageW(g_pfWnd, WM_ACC_UPDATE, 0, 0);
     });
 }
-static void pfBannerMenu() {
-    std::vector<BnItem> list; std::wstring sel;
-    accLock(); list = g_bnList; sel = g_bnSel; accUnlock();
-    std::vector<PopItem> it;
-    std::vector<std::wstring> keys;
-    { PopItem p; p.text = std::wstring(sel.empty() ? L"\u2713  " : L"     ") + T(L"Без баннера"); it.push_back(p); keys.push_back(L""); }
-    { PopItem p; p.sep = true; it.push_back(p); keys.push_back(L"-"); }
-    for (auto& b : list) {
-        PopItem p;
-        p.text = std::wstring(b.k == sel ? L"\u2713  " : L"     ") + bnTitle(b.k);
-        if (!b.own) { p.disabled = true; p.text += std::wstring(L"  \u00b7  ") + (b.how == L"beta" ? T(L"для бета-тестеров") : T(L"за достижение")); }
-        it.push_back(p); keys.push_back(b.k);
-    }
-    int r = appMenu(g_pfWnd, it);
-    if (r < 0 || r >= (int)keys.size() || keys[r] == L"-" || keys[r] == sel) return;
-    pfBannerSet(keys[r]);
-}
-// ---- значок у ника: один, выбирает сам (сервер /a/badge)
-static std::vector<std::wstring> g_bdOwn;
-static std::wstring g_bdSel;
-static void pfBadgeAsk() {
-    accPush([]() {
+// ---- значки у ника (12.12): два места - выданные вручную и автоматические, в каждом свой список (сервер /a/badge)
+static std::wstring g_bdSelS[3];
+static void pfBadgeLoad(int openSlot) {  // openSlot: 1/2 - после загрузки открыть выбор этого места, 0 - только список
+    accPush([openSlot]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/badge", "{\"a\":\"list\"}", &out);
         JV j;
-        if (code != 200 || !jParseUtf8(out, j)) { accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : L"Не удалось загрузить значки", true); return; }
+        if (code != 200 || !jParseUtf8(out, j)) { if (openSlot) accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : L"Не удалось загрузить значки", true); return; }
         accLock();
-        g_bdOwn.clear();
-        for (auto& x : j[L"list"].a) if (bdKnown(x.str())) g_bdOwn.push_back(x.str());
-        g_bdSel = j[L"sel"].str();
+        for (int s2 = 1; s2 <= 2; ++s2) {
+            g_bdL[s2].clear();
+            for (auto& x : j[s2 == 1 ? L"l1" : L"l2"].a) if (bdKnown(x.str())) g_bdL[s2].push_back(x.str());
+            g_bdSelS[s2] = j[s2 == 1 ? L"sel1" : L"sel2"].str();
+        }
+        if (j[L"l1"].t == 0)  // старый сервер: только общий список
+            for (auto& x : j[L"list"].a) if (bdKnown(x.str())) g_bdL[bdSlot(x.str())].push_back(x.str());
+        g_bdLoaded = true;
         accUnlock();
-        if (g_pfWnd) PostMessageW(g_pfWnd, WM_PF_BNMENU, 1, 0);
+        if (g_pfWnd) PostMessageW(g_pfWnd, WM_PF_BNMENU, openSlot ? openSlot : 9, 0);
     });
 }
-static void pfBadgeMenu() {
-    std::vector<std::wstring> own; std::wstring sel;
-    accLock(); own = g_bdOwn; sel = g_bdSel; accUnlock();
-    std::vector<PopItem> it;
-    std::vector<std::wstring> keys;
-    { PopItem p; p.text = std::wstring(sel == L"-" ? L"\u2713  " : L"     ") + T(L"Без значка"); it.push_back(p); keys.push_back(L"-"); }
-    { PopItem p; p.sep = true; it.push_back(p); keys.push_back(L""); }
-    if (own.empty()) { PopItem p; p.text = std::wstring(L"     ") + T(L"Значков пока нет"); p.disabled = true; it.push_back(p); keys.push_back(L""); }
-    for (auto& k : own) { PopItem p; p.text = std::wstring(k == sel ? L"\u2713  " : L"     ") + bdTitle(k); it.push_back(p); keys.push_back(k); }
-    int r = appMenu(g_pfWnd, it);
-    if (r < 0 || r >= (int)keys.size() || keys[r].empty() || keys[r] == sel) return;
-    std::wstring k = keys[r];
-    accPush([k]() {
+static void pfBadgeSet(const std::wstring& k, int slot) {
+    accPush([k, slot]() {
         std::string out;
-        int code = apiCall(L"POST", L"/a/badge", "{\"a\":\"set\",\"k\":\"" + u8(k) + "\"}", &out);
+        int code = apiCall(L"POST", L"/a/badge", "{\"a\":\"set\",\"k\":\"" + u8(k) + "\",\"s\":" + std::to_string(slot) + "}", &out);
         JV j;
         if (code == 200 && jParseUtf8(out, j) && j[L"ok"].t) {
-            accLock(); g_accBd = k == L"-" ? L"" : k; accUnlock();  // у своего ника - сразу; друзья увидят со своим следующим сигналом
+            accLock();
+            if (j[L"bd"].t == 3) g_accBd = j[L"bd"].str();  // у своего ника - сразу; друзья увидят со своим следующим сигналом
+            g_bdSelS[slot] = k;
+            accUnlock();
         } else accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : L"Не удалось сохранить", true);
         accNotify();
         if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
+        if (g_pfWnd) PostMessageW(g_pfWnd, WM_PF_BNMENU, 9, 0);
     });
+}
+// ---- окно выбора с картинками: баннеры (mode 0) или значки места 1/2
+struct PkIt { std::wstring k, title, sub, url; bool own = true, sel = false; };
+static HWND g_pkWnd = nullptr;
+static int g_pkMode = 0, g_pkHot = -1;
+static std::vector<PkIt> g_pkItems;
+static std::vector<RectF> g_pkRects;
+static void pkLayout(int& cols, REAL& cw, REAL& ch, REAL& pad, REAL& top) {
+    pad = FS(18); top = FS(52);
+    if (g_pkMode == 0) { cols = 3; cw = FS(236); ch = FS(79) + FS(30); }
+    else { cols = 4; cw = FS(118); ch = FS(118); }
+}
+static void pkPick(int i) {
+    if (i < 0 || i >= (int)g_pkItems.size()) return;
+    PkIt it = g_pkItems[i];
+    if (!it.own) return;
+    int mode = g_pkMode;
+    if (g_pkWnd) DestroyWindow(g_pkWnd);
+    if (it.sel) return;
+    if (mode == 0) pfBannerSet(it.k); else pfBadgeSet(it.k, mode);
+}
+static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(w, &ps);
+        RECT rc; GetClientRect(w, &rc);
+        HDC mdc = CreateCompatibleDC(hdc);
+        HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+        HGDIOBJ old = SelectObject(mdc, bmp);
+        {
+            Graphics g(mdc);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            const Pal& P = pal();
+            drawAppBg(g, rc.right, rc.bottom, P);
+            strokeRound(g, withA(P.text, 40), 1.0f, RectF(0.5f, 0.5f, rc.right - 1.0f, rc.bottom - 1.0f), FS(12));
+            Font ft(g_ffSemi, FS(15), g_semiStyle, UnitPixel), fn(g_ffUI, FS(12), FontStyleRegular, UnitPixel), fs(g_ffUI, FS(11), FontStyleRegular, UnitPixel);
+            int cols; REAL cw, ch, pad, top;
+            pkLayout(cols, cw, ch, pad, top);
+            drawTextIn(g, g_pkMode == 0 ? T(L"Баннер профиля") : g_pkMode == 1 ? T(L"Значок у ника: выданные") : T(L"Значок у ника: за достижения"), &ft, P.text, RectF(pad, FS(14), rc.right - pad * 2, FS(24)));
+            for (size_t i = 0; i < g_pkItems.size() && i < g_pkRects.size(); ++i) {
+                const PkIt& it = g_pkItems[i];
+                RectF r = g_pkRects[i];
+                bool hot = (int)i == g_pkHot && it.own;
+                glassCard(g, P, r, FS(12), (BYTE)((P.dark ? 120 : 200) + (hot ? 60 : 0)));
+                if (g_pkMode == 0) {
+                    RectF ir(r.X + FS(6), r.Y + FS(6), r.Width - FS(12), r.Width * 0.333f - FS(4));
+                    GraphicsPath cp; roundPath(cp, ir.X, ir.Y, ir.Width, ir.Height, FS(8));
+                    if (Bitmap* b = it.url.empty() ? nullptr : avGet(bnThumb(it.url, 2))) {
+                        g.SetClip(&cp);
+                        REAL iw = (REAL)b->GetWidth(), ih = (REAL)b->GetHeight(), k = max(ir.Width / iw, ir.Height / ih);
+                        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+                        g.DrawImage(b, RectF(ir.X + (ir.Width - iw * k) / 2, ir.Y + (ir.Height - ih * k) / 2, iw * k, ih * k));
+                        if (!it.own) { SolidBrush dk(Color(150, 8, 9, 12)); g.FillRectangle(&dk, ir); }
+                        g.ResetClip();
+                    } else {
+                        SolidBrush e(withA(P.text, 10)); g.FillPath(&e, &cp);
+                        if (!it.url.empty()) drawTextIn(g, T(L"загрузка"), &fs, P.muted, ir, 1);
+                        else drawTextIn(g, T(L"без картинки"), &fs, P.muted, ir, 1);
+                    }
+                    drawTextFit(g, it.title.c_str(), &fn, it.own ? P.text : P.muted, RectF(r.X + FS(8), ir.GetBottom() + FS(4), r.Width - FS(16), FS(18)), 0);
+                    if (!it.sub.empty()) drawTextFit(g, it.sub.c_str(), &fs, P.muted, RectF(ir.X + FS(6), ir.GetBottom() - FS(22), ir.Width - FS(12), FS(18)), 0);
+                } else {
+                    REAL s2 = FS(60);
+                    RectF ir(r.X + (r.Width - s2) / 2, r.Y + FS(12), s2, s2);
+                    if (it.k == L"-") {
+                        Pen pl(withA(P.text, 120), FS(1.4f)); pl.SetDashStyle(DashStyleDash);
+                        g.DrawEllipse(&pl, ir.X + FS(8), ir.Y + FS(8), ir.Width - FS(16), ir.Height - FS(16));
+                    } else bdDraw(g, it.k, ir);
+                    drawTextFit(g, it.title.c_str(), &fn, P.text, RectF(r.X + FS(6), ir.GetBottom() + FS(10), r.Width - FS(12), FS(18)), 1);
+                }
+                if (it.sel) strokeRound(g, P.accent, FS(2), RectF(r.X + FS(1), r.Y + FS(1), r.Width - FS(2), r.Height - FS(2)), FS(11));
+                else if (hot) strokeRound(g, withA(P.accent, 160), FS(1.2f), r, FS(12));
+            }
+        }
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
+        SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
+        EndPaint(w, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND: return 1;
+    case WM_TIMER: InvalidateRect(w, nullptr, FALSE); return 0;  // картинки баннеров догружаются
+    case WM_MOUSEMOVE: {
+        POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        int h = -1;
+        for (size_t i = 0; i < g_pkRects.size(); ++i) if (g_pkRects[i].Contains((REAL)p.x, (REAL)p.y)) h = (int)i;
+        if (h != g_pkHot) { g_pkHot = h; InvalidateRect(w, nullptr, FALSE); }
+        SetCursor(LoadCursorW(nullptr, h >= 0 && g_pkItems[h].own ? IDC_HAND : IDC_ARROW));
+        return 0;
+    }
+    case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT) return TRUE; break;
+    case WM_LBUTTONUP: {
+        POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        for (size_t i = 0; i < g_pkRects.size(); ++i) if (g_pkRects[i].Contains((REAL)p.x, (REAL)p.y)) { pkPick((int)i); return 0; }
+        return 0;
+    }
+    case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) PostMessageW(w, WM_CLOSE, 0, 0); return 0;
+    case WM_DESTROY: if (g_pkWnd == w) g_pkWnd = nullptr; return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static void pkShow(int mode) {
+    if (!g_pfWnd) return;
+    if (g_pkWnd) DestroyWindow(g_pkWnd);
+    g_pkMode = mode; g_pkHot = -1;
+    g_pkItems.clear();
+    accLock();
+    if (mode == 0) {
+        PkIt none; none.k = L""; none.title = T(L"Без баннера"); none.sel = g_bnSel.empty(); none.url = L"";
+        g_pkItems.push_back(none);
+        for (auto& b : g_bnList) {
+            PkIt it; it.k = b.k; it.title = bnTitle(b.k); it.url = b.url; it.own = b.own; it.sel = b.k == g_bnSel;
+            if (!b.own) it.sub = b.how == L"beta" ? T(L"для бета-тестеров") : T(L"за достижение");
+            g_pkItems.push_back(it);
+        }
+    } else {
+        PkIt none; none.k = L"-"; none.title = T(L"Без значка"); none.sel = g_bdSelS[mode] == L"-";
+        g_pkItems.push_back(none);
+        for (auto& k : g_bdL[mode]) { PkIt it; it.k = k; it.title = bdTitle(k); it.sel = k == g_bdSelS[mode]; g_pkItems.push_back(it); }
+    }
+    accUnlock();
+    int cols; REAL cw, ch, pad, top;
+    pkLayout(cols, cw, ch, pad, top);
+    REAL gap = FS(10);
+    g_pkRects.clear();
+    for (size_t i = 0; i < g_pkItems.size(); ++i)
+        g_pkRects.push_back(RectF(pad + (i % cols) * (cw + gap), top + (i / cols) * (ch + gap), cw, ch));
+    int rows = ((int)g_pkItems.size() + cols - 1) / cols;
+    int W = (int)(pad * 2 + cols * cw + (cols - 1) * gap), H = (int)(top + rows * ch + (rows - 1) * gap + pad);
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSW wc = {}; wc.lpfnWndProc = pkProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepPicker";
+        wc.style = CS_DROPSHADOW;
+        RegisterClassW(&wc); reg = true;
+    }
+    RECT pr; GetWindowRect(g_pfWnd, &pr);
+    MONITORINFO mi = {sizeof(mi)};
+    GetMonitorInfoW(MonitorFromWindow(g_pfWnd, MONITOR_DEFAULTTONEAREST), &mi);
+    int x = (pr.left + pr.right - W) / 2, y = pr.top + FS(70);
+    x = max((int)mi.rcWork.left, min(x, (int)mi.rcWork.right - W));
+    y = max((int)mi.rcWork.top, min(y, (int)mi.rcWork.bottom - H));
+    g_pkWnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"LockstepPicker", L"", WS_POPUP, x, y, W, H, g_pfWnd, nullptr, g_inst, nullptr);
+    if (!g_pkWnd) return;
+    if (mode == 0) SetTimer(g_pkWnd, 1, 300, nullptr);
+    ShowWindow(g_pkWnd, SW_SHOW);
+    SetForegroundWindow(g_pkWnd);
 }
 static LRESULT CALLBACK pfAboutProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { pfAboutEnd(); return 0; }
@@ -1079,7 +1306,7 @@ static void pfAboutStart() {
 }
 static void pfClick(int act, const std::wstring& arg) {
     switch (act) {
-    case PFA_CLOSE: DestroyWindow(g_pfWnd); return;
+    case PFA_CLOSE: g_pfEdit = false; DestroyWindow(g_pfWnd); return;
     case PFA_MAX: pfToggleMax(); return;
     case PFA_DM: if (!g_frProfId.empty() && g_frProfId != L"me") dmOpen(g_frProfId, arg); return;
     case PFA_INVITE: {
@@ -1109,13 +1336,13 @@ static void pfClick(int act, const std::wstring& arg) {
     case FA_NICK: showProfileDialog(g_pfWnd); break;
     case PFA_ABOUT: pfAboutStart(); return;
     case PFA_BANNER: pfBannerAsk(); return;
-    case PFA_EDIT: {  // что поменять: «О себе», баннер, значок у ника
-        std::vector<PopItem> it(3);
-        it[0].text = T(L"О себе"); it[1].text = T(L"Баннер"); it[2].text = T(L"Значок у ника");
-        int r = appMenu(g_pfWnd, it);
-        if (r == 0) pfAboutStart();
-        else if (r == 1) pfBannerAsk();
-        else if (r == 2) pfBadgeAsk();
+    case PFA_EDIT:  // режим правки: кисточка у баннера, значки у ника нажимаются
+        g_pfEdit = !g_pfEdit;
+        if (g_pfEdit) pfBadgeLoad(0);
+        break;
+    case PFA_BDPICK: {
+        int slot = arg == L"2" ? 2 : 1;
+        if (g_bdLoaded) pkShow(slot); else pfBadgeLoad(slot);
         return;
     }
     case PFA_ABOUT_SAVE: pfAboutSave(); return;
@@ -1133,7 +1360,7 @@ static void pfClick(int act, const std::wstring& arg) {
 
 static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-    case WM_PF_BNMENU: if (wp == 1) pfBadgeMenu(); else pfBannerMenu(); return 0;
+    case WM_PF_BNMENU: if (wp == 0) pkShow(0); else if (wp == 1 || wp == 2) pkShow((int)wp); else InvalidateRect(w, nullptr, FALSE); return 0;
     // как в Windows: окно дотащили курсором до верхнего края экрана и отпустили - развернуть
     case WM_ENTERSIZEMOVE: g_pfMoving = false; GetWindowRect(w, &g_pfMoveStart); break;
     case WM_MOVING: g_pfMoving = true; break;

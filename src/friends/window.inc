@@ -308,6 +308,7 @@ struct ProfData {
     struct Bd { std::wstring k; double at = 0; };
     std::vector<Bd> badges;              // значки (выдает админ)
     std::wstring bn, bnUrl;              // баннер шапки (код и картинка)
+    std::wstring bds;                    // значки у ника: "ручной,авто"
 };
 static ProfData g_pf;
 static float g_pfHover[8] = {};  // анимация наведения на привязки (0..1)
@@ -349,6 +350,7 @@ static ProfData frParseProfile(int code, const std::string& out) {
         d.about = j[L"about"].str();
         d.bn = j[L"bn"].str();
         d.bnUrl = j[L"bnUrl"].str();
+        d.bds = j[L"bds"].str();
         d.lastTogether = j[L"lastTogether"].n;
         for (auto& x : j[L"links"].a) d.links.push_back({x[L"p"].str(), x[L"name"].str(), x[L"url"].str()});
         for (auto& x : j[L"badges"].a) if (bdKnown(x[L"k"].str())) d.badges.push_back({x[L"k"].str(), x[L"at"].n});
@@ -417,7 +419,7 @@ static void frMiniFetch(const std::wstring& id) {
         ProfData d = frParseProfile(code, out);
         accLock();
         g_miniCache[id] = {GetTickCount64(), d};
-        if (!d.bnUrl.empty()) g_avExtra.push_back(d.bnUrl);
+        if (!d.bnUrl.empty()) g_avExtra.push_back(bnThumb(d.bnUrl, 3));
         accUnlock();
         if (!d.bnUrl.empty()) avFetchMissing();  // баннер в мини-профиле - сразу
         accNotify();
@@ -1680,7 +1682,7 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
     fillRound(g, Color(110, 0, 0, 0), RectF(c.X, c.Y + FS(4), c.Width, c.Height), FS(14));
     fillRound(g, P.card, c, FS(14));
     glassCard(g, P, c, FS(14), 250);
-    if (Bitmap* bb = d.bnUrl.empty() ? nullptr : avGet(d.bnUrl)) {  // баннер друга: верх карточки, к низу уходит в фон
+    if (Bitmap* bb = d.bnUrl.empty() ? nullptr : avGet(bnThumb(d.bnUrl, 3))) {  // баннер друга: верх карточки, к низу уходит в фон
         RectF br(c.X, c.Y, c.Width, FS(82));
         GraphicsPath cp; roundPath(cp, c.X, c.Y, c.Width, c.Height, FS(14));
         g.SetClip(&cp);
