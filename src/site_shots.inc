@@ -238,6 +238,15 @@ static void shotNt() {
         for (auto* t : g_nt) { if (t->w) DestroyWindow(t->w); delete t; }
         g_nt.clear(); for (auto* t : g_ntQ) delete t; g_ntQ.clear();
         shotPump(100);
+        {   // награды: значок с баннерами и отдельный баннер
+            AwNote a; a.kind = L"badge"; a.code = L"beta"; a.bn = {L"speranza", L"sphere"}; ntAward(a); keep();
+            AwNote b; b.kind = L"bn"; b.bn = {L"works"}; ntAward(b); keep();
+            shotPump(900);
+            for (size_t i = 0; i < g_nt.size(); ++i) { wchar_t n[32]; swprintf(n, 32, L"nt_aw_%d", (int)i); if (g_nt[i]->w) shotWnd(g_nt[i]->w, n); }
+            for (auto* t : g_nt) { if (t->w) DestroyWindow(t->w); delete t; }
+            g_nt.clear(); for (auto* t : g_ntQ) delete t; g_ntQ.clear();
+            shotPump(100);
+        }
     }
 }
 // окно друзей: панель «Поиск игроков» (переворот и результаты)
@@ -384,6 +393,11 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         d.stLinked = true; d.arcOk = 1; d.arcMin = 312 * 60; d.arc2w = 18 * 60;
         d.links = {{L"steam", L"user_1", L"https://steamcommunity.com"}, {L"discord", L"user_1", L""}};
         d.badges = {{L"beta", 0}, {L"bee", 0}};
+        {   // баннер: картинка из файла рядом с exe (bn_speranza.jpg), как будто уже скачана
+            d.bn = L"speranza"; d.bnUrl = L"https://api.cadentastudio.com/lockstep/bn/speranza.jpg?v=1";
+            std::string data; if (FILE* f = _wfopen(L"bn_speranza.jpg", L"rb")) { char b[8192]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) data.append(b, n); fclose(f); }
+            if (!data.empty()) { accLock(); g_av[d.bnUrl] = avDecode(data, true); accUnlock(); }
+        }
         g_frProfId = shotId(2); accLock(); g_pf = d; accUnlock();
         pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile");
         SetWindowPos(g_pfWnd, nullptr, 0, 0, 1500, 900, SWP_NOMOVE | SWP_NOZORDER); shotPump(800); shotWnd(g_pfWnd, L"look_profile_max"); SetWindowPos(g_pfWnd, nullptr, 0, 0, 940, 600, SWP_NOMOVE | SWP_NOZORDER); shotPump(800); shotWnd(g_pfWnd, L"look_profile_min");

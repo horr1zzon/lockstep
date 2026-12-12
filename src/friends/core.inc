@@ -323,6 +323,18 @@ static std::vector<std::wstring> bdList(const std::wstring& s) {
     return o;
 }
 static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : k == L"bee" ? T(L"Пчёлка") : L""; }
+// баннеры шапки профиля (сервер BANNERS): код -> название
+static const wchar_t* bnTitle(const std::wstring& k) {
+    static const wchar_t* t[][2] = {{L"dam", L"Плотина"}, {L"radar", L"Радары в снегу"}, {L"giant", L"Упавший гигант"}, {L"observ", L"Обсерватория"},
+        {L"sunset", L"Машина на закате"}, {L"overpass", L"Эстакада"}, {L"launch", L"Стартовая площадка"}, {L"works", L"Цех"},
+        {L"speranza", L"Сперанца"}, {L"sphere", L"Затопленный город"}};
+    for (auto& x : t) if (k == x[0]) return T(x[1]);
+    return L"";
+}
+// уведомления о наградах из сигнала (aw): значок, открытые баннеры; rev - только обновить профиль
+struct AwNote { std::wstring kind, code; std::vector<std::wstring> bn; };
+static std::vector<AwNote> g_awQ;
+enum { WM_AWARD = WM_APP + 90, WM_PF_BNMENU = WM_APP + 91 };
 static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"Особый значок Lockstep") : L""; }
 static Bitmap* bdBmp(int kind, int px) {  // наименьший размер не меньше нужного (уменьшаем качественно)
     static Bitmap* cacheAll[2][16] = {};
@@ -606,6 +618,14 @@ static void accHeartbeat() {
     if (j[L"av"].t == 3) g_accAvatar = j[L"av"].str();
     g_accSteamSt = j[L"ss"].num();
     if (j[L"bd"].t == 3) g_accBd = j[L"bd"].str();
+    bool awAny = false;
+    for (auto& x : j[L"aw"].a) {  // награды: выдали или забрали значок, открылись баннеры
+        AwNote a; a.kind = x[L"k"].str(); a.code = x[L"c"].str();
+        for (auto& b : x[L"bn"].a) a.bn.push_back(b[L"k"].str());
+        g_awQ.push_back(a);
+        awAny = true;
+    }
+    if (awAny && g_hwnd) PostMessageW(g_hwnd, WM_AWARD, 0, 0);
     parseRows(j[L"friends"], g_fr);
     { bool any = false; for (auto& f : g_fr) if (f.same) any = true; g_frAnySame = any; }
     parseRows(j[L"inc"], g_frIn);
@@ -681,7 +701,8 @@ static std::vector<std::wstring> g_avExtra;         // аватарки, кот�
 
 static bool avUrlOk(const std::wstring& u) {
     return u.size() < 300 && u.compare(0, 8, L"https://") == 0 &&
-           (u.find(L".steamstatic.com/") != std::wstring::npos || u.find(L"steamcdn-a.akamaihd.net/") != std::wstring::npos);
+           (u.find(L".steamstatic.com/") != std::wstring::npos || u.find(L"steamcdn-a.akamaihd.net/") != std::wstring::npos ||
+            u.compare(0, 42, L"https://api.cadentastudio.com/lockstep/bn/") == 0);  // баннеры профиля
 }
 static bool httpGetAbs(const std::wstring& url, std::string& out) {
     URL_COMPONENTS uc = {};
@@ -720,18 +741,21 @@ static bool httpGetAbs(const std::wstring& url, std::string& out) {
     WinHttpCloseHandle(ses);
     return ok;
 }
-static Bitmap* avDecode(const std::string& data) {
+static bool avIsBanner(const std::wstring& u) { return u.find(L"/lockstep/bn/") != std::wstring::npos; }
+static Bitmap* avDecode(const std::string& data, bool big = false) {
     IStream* s = SHCreateMemStream((const BYTE*)data.data(), (UINT)data.size());
     if (!s) return nullptr;
     Bitmap* out = nullptr;
     {
         Bitmap src(s);
         if (src.GetLastStatus() == Ok && src.GetWidth() > 0) {
-            out = new Bitmap(64, 64, PixelFormat32bppPARGB);
+            int w = 64, h = 64;
+            if (big) { w = (int)min(1920u, src.GetWidth()); h = (int)((double)src.GetHeight() * w / src.GetWidth()); }
+            out = new Bitmap(w, h, PixelFormat32bppPARGB);
             Graphics g(out);
             g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
             g.SetPixelOffsetMode(PixelOffsetModeHalf);
-            g.DrawImage(&src, Rect(0, 0, 64, 64));
+            g.DrawImage(&src, Rect(0, 0, w, h));
         }
     }
     s->Release();
@@ -779,11 +803,12 @@ static void avFetchMissing() {
             while ((n = fread(buf, 1, sizeof(buf), f)) > 0) data.append(buf, n);
             fclose(f);
         }
-        Bitmap* b = data.empty() ? nullptr : avDecode(data);
+        bool big = avIsBanner(u);
+        Bitmap* b = data.empty() ? nullptr : avDecode(data, big);
         if (!b) {  // в кэше нет или файл битый - качаем заново
             if (!data.empty()) DeleteFileW(p);
             data.clear();
-            if (httpGetAbs(u, data) && (b = avDecode(data)) != nullptr)
+            if (httpGetAbs(u, data) && (b = avDecode(data, big)) != nullptr)
                 if (FILE* f = _wfopen(p, L"wb")) { fwrite(data.data(), 1, data.size(), f); fclose(f); }
         }
         accLock();

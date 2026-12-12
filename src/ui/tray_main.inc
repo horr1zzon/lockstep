@@ -980,6 +980,14 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         updAvailSync();
         updMaybeNotify();
         return 0;
+    case WM_AWARD: {  // выдали/забрали значок или баннер: карточка и свежий профиль, если открыт свой
+        std::vector<AwNote> q;
+        accLock(); q.swap(g_awQ); accUnlock();
+        for (auto& a : q) if (a.kind != L"rev") ntAward(a);
+        if (g_pfWnd && g_frProfId == L"me") pfReloadMe();
+        if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
+        return 0;
+    }
     case WM_UPD_HB:  // сервер сообщил о новой версии - сразу (не ждем проверки раз в 20 минут)
         if (!wp) {  // сервер перестал предлагать тестовую версию
             if (g_updTest && g_updState == UPD_AVAILABLE && !g_updAsked) {

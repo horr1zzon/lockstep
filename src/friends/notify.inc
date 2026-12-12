@@ -5,7 +5,7 @@
 // В рейде карточки не появляются: ждут выхода. В режиме «Не беспокоить» не появляются совсем
 // (приглашение при этом всё равно видно в списке друзей и в чате).
 
-enum { NT_INVITE = 1, NT_DM, NT_FRIEND, NT_GROUP, NT_NOTE };
+enum { NT_INVITE = 1, NT_DM, NT_FRIEND, NT_GROUP, NT_NOTE, NT_AWARD };
 struct NToast {
     int kind = 0;
     std::wstring key, title, text, hint, av, nick, peer;  // peer - id друга (личка); hint - подчёркнутая строка под текстом
@@ -39,8 +39,8 @@ static void ntPaint(NToast* t, Graphics& g) {
     REAL k = g_ntK, W = NT_W * k, H = t->h * k;
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    bool gold = t->kind == NT_INVITE;
-    Color acc = gold ? Color(255, 255, 196, 46) : Color(255, 77, 163, 255);
+    bool gold = t->kind == NT_INVITE || t->kind == NT_AWARD;
+    Color acc = t->kind == NT_AWARD ? Color(255, 196, 120, 255) : gold ? Color(255, 255, 196, 46) : Color(255, 77, 163, 255);
     SolidBrush bg(Color(255, 15, 19, 27)); g.FillRectangle(&bg, 0.0f, 0.0f, W, H);
     {   // мягкое сияние слева сверху
         GraphicsPath gp; gp.AddEllipse(-W * 0.3f, -H * 0.9f, W * 0.9f, H * 1.6f);
@@ -51,7 +51,11 @@ static void ntPaint(NToast* t, Graphics& g) {
     Pen bp(Color(90, acc.GetR(), acc.GetG(), acc.GetB()), 1.0f); g.DrawRectangle(&bp, 0.5f, 0.5f, W - 1, H - 1);
     { SolidBrush sb(acc); g.FillRectangle(&sb, 0.0f, 0.0f, 3.5f * k, H); }
     RectF av(18 * k, 18 * k, 40 * k, 40 * k);
-    if (t->kind == NT_NOTE || (t->av.empty() && t->nick.empty())) {
+    if (t->kind == NT_AWARD) {  // значок (если есть картинка) или логотип
+        RectF ar(14 * k, 14 * k, 48 * k, 48 * k);
+        if (bdKnown(t->peer)) bdDraw(g, t->peer, ar);
+        else if (g_logo) g.DrawImage(g_logo, av, 0, 0, (REAL)LOGO_SRC, (REAL)LOGO_SRC, UnitPixel);
+    } else if (t->kind == NT_NOTE || (t->av.empty() && t->nick.empty())) {
         if (g_logo) g.DrawImage(g_logo, av, 0, 0, (REAL)LOGO_SRC, (REAL)LOGO_SRC, UnitPixel);
     } else drawAvatar(g, t->av, t->nick, av, 20 * k);
     Font ft(g_ffSemi, 14 * k, g_semiStyle, UnitPixel), fs(g_ffUI, 12.5f * k, FontStyleRegular, UnitPixel), fm(g_ffUI, 11 * k, FontStyleRegular, UnitPixel);
@@ -100,6 +104,7 @@ static void ntOpen(NToast* t) {  // нажатие на карточку
     case NT_INVITE: if (ntInvAlive(&c)) grpShowInvite(c.inv); else showFriends(); break;
     case NT_DM: dmOpen(c.peer, c.nick); break;
     case NT_FRIEND: showFriends(); break;
+    case NT_AWARD: frOpenProfile(L"me"); break;
     case NT_GROUP: case NT_NOTE: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else showFriends(); break; }
     }
 }
@@ -200,14 +205,17 @@ static void ntTick() {
         if (!t->w || (t->closeT && now - t->closeT > 230)) { if (t->w) DestroyWindow(t->w); delete t; g_nt.erase(g_nt.begin() + i); }
         else ++i;
     }
-    if (!ntInRaid() && !g_dnd) {
-        while (g_nt.size() < NT_MAX && !g_ntQ.empty()) {
-            NToast* t = g_ntQ.front();
-            g_ntQ.erase(g_ntQ.begin());
+    if (!ntInRaid()) {
+        // «Не беспокоить»: остальные карточки ждут, награда показывается (без звука - nSound молчит в этом режиме)
+        auto next = [&]() -> int { for (size_t q = 0; q < g_ntQ.size(); ++q) if (!g_dnd || g_ntQ[q]->kind == NT_AWARD) return (int)q; return -1; };
+        for (int q; g_nt.size() < NT_MAX && (q = next()) >= 0;) {
+            NToast* t = g_ntQ[q];
+            g_ntQ.erase(g_ntQ.begin() + q);
             g_nt.push_back(t);
             ntCreate(t);
             if (t->kind == NT_INVITE) nSound(SN_INVITE);  // звук - вместе с появлением карточки (после рейда тоже)
             else if (t->kind == NT_DM || t->kind == NT_GROUP || t->kind == NT_FRIEND) nSound(SN_MESSAGE);
+            else if (t->kind == NT_AWARD) nSound(SN_AWARD);
         }
     }
     bool anim = ntLayout();
@@ -267,6 +275,24 @@ static void ntFriendReq(const wchar_t* who) {
     wchar_t b[160]; swprintf(b, 160, T(L"%ls хочет добавить тебя в друзья."), who);
     n.text = b;
     n.life = 10000;
+    ntPush(n);
+}
+// награда: новый значок и/или открытые баннеры (peer - код значка для картинки)
+static void ntAward(const AwNote& a) {
+    NToast n; n.kind = NT_AWARD; n.key = L"aw|" + a.kind + L"|" + a.code + std::to_wstring(GetTickCount64()); n.life = 12000;
+    std::wstring bn;
+    for (auto& k : a.bn) { const wchar_t* t = bnTitle(k); if (!*t) continue; if (!bn.empty()) bn += L", "; bn += t; }
+    if (a.kind == L"badge" && bdKnown(a.code)) {
+        n.peer = a.code;
+        n.title = T(L"Новый значок");
+        n.text = bdTitle(a.code);
+        if (!bn.empty()) n.text += std::wstring(L". ") + (a.bn.size() > 1 ? T(L"Открыты баннеры: ") : T(L"Открыт баннер: ")) + bn;
+    } else if (!bn.empty()) {
+        n.title = a.bn.size() > 1 ? T(L"Новые баннеры") : T(L"Новый баннер");
+        n.text = (a.bn.size() > 1 ? std::wstring(T(L"Открыты баннеры: ")) : std::wstring(T(L"Открыт баннер: "))) + bn;
+    } else return;
+    n.hint = T(L"Нажми, чтобы открыть профиль.");
+    n.h = 104;
     ntPush(n);
 }
 static void ntNote(const std::wstring& text) {
