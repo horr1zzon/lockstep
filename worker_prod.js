@@ -654,7 +654,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/shots", "ocr"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -2001,7 +2001,7 @@ const ALOG_PAGES = { "/stats": "Сводка", "/stats/users": "Пользова
   "/stats/bans": "Блокировки", "/stats/test": "Тестовая версия", "/stats/ocr": "Снимки кода", "/stats/log": "Журнал", "/stats/u": "Карточка пользователя", "/stats/file": "Вложение", "/stats/me": "Профиль", "/stats/admins": "Админы и роли" };
 const ALOG_QS = { "f=online": "в сети", "f=old": "старые версии", "v=done": "Решено", "v=new": "Новые", "v=fav": "Избранное", "v=progress": "В работе", "v=trash": "Корзина", "v=inbox": "Входящие" };
 const ALOG_RU = { view: "открыл страницу", card: "открыл карточку", ban: "заблокировал", fbban: "заблокировал обратную связь", unban: "разблокировал",
-  unbanfb: "снял блокировку обратной связи", badge: "выдал значок", unbadge: "забрал значок", mapon: "включил сбор снимков карт", mapoff: "выключил сбор снимков карт", banner: "выдал баннер", unbanner: "забрал баннер", csv: "выгрузил CSV", file: "открыл вложение", badkey: "неверный ключ",
+  unbanfb: "снял блокировку обратной связи", badge: "выдал значок", unbadge: "забрал значок", mapon: "включил сбор снимков карт", mapoff: "выключил сбор снимков карт", shoton: "включил сбор снимков", shotoff: "выключил сбор снимков", banner: "выдал баннер", unbanner: "забрал баннер", csv: "выгрузил CSV", file: "открыл вложение", badkey: "неверный ключ",
   "fb:read": "ОС: прочитано", "fb:unread": "ОС: новое", "fb:progress": "ОС: в работу", "fb:done": "ОС: решено", "fb:fav": "ОС: в избранное", "fb:unfav": "ОС: из избранного",
   "fb:delete": "ОС: в корзину", "fb:restore": "ОС: восстановлено", "fb:note": "ОС: заметка", "fb:purge": "ОС: удалено навсегда", "fb:readall": "ОС: всё прочитано", "fb:emptytrash": "ОС: корзина очищена" };
 Object.assign(ALOG_RU, { login: "вошёл", logout: "вышел", loginfail: "неудачный вход", login2fa: "подключил код", denied: "нет доступа",
@@ -3071,7 +3071,7 @@ async function aHeartbeat(req, acc, db, env) {
   const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
   const dp = await dmHbPart(db, acc, now, b);
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...((await mapShotsOn(db)) ? { msh: 1 } : {}) });
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await shotFlagsGet(db); return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
 }
 
 // ================= Группы (docs/GROUPS.md) =================
@@ -3486,6 +3486,7 @@ async function ensureOcr(db) {
 async function aOcr(req, acc, db, env) {
   const b = await readJson(req), now = Date.now();
   if (!env.FILES) return J({ err: "no storage" }, 503);
+  if (!(await shotOn(db, "code"))) return J({ ok: 0, off: 1 });
   await ensureOcr(db);
   const last = await db.prepare(`SELECT COUNT(*) n, MAX(at) m FROM ocr_shots WHERE acc = ?1 AND at > ?2 AND COALESCE(kind, '') = ''`).bind(acc.id, now - DAY).first();
   if (last && (last.n >= 120 || now - (last.m || 0) < 15000)) return J({ ok: 0, skip: 1 });
@@ -3508,6 +3509,7 @@ async function aShot(req, acc, db, env) {
   let m = {};
   try { m = JSON.parse(new URL(req.url).searchParams.get("m") || "{}") || {}; } catch (e) { return J({ err: "bad meta" }, 400); }
   if (m.k !== "hp") return J({ err: "bad kind" }, 400);
+  if (!(await shotOn(db, "hp"))) return J({ ok: 0, off: 1 });
   await ensureOcr(db);
   const last = await db.prepare(`SELECT COUNT(*) n, MAX(at) m FROM ocr_shots WHERE acc = ?1 AND at > ?2 AND kind = 'hp'`).bind(acc.id, now - DAY).first();
   if (last && (last.n >= 120 || now - (last.m || 0) < 30000)) return J({ ok: 0, skip: 1 });
@@ -3604,6 +3606,7 @@ async function handleOcrPage(req, env, arch, kind = "") {
   const q = (new URL(req.url).searchParams.get("q") || "").trim().toLowerCase();
   const rows = await ocrRows(db, q, arch, kind);
   const B = kind ? "/stats/hp" : "/stats/ocr";
+  const swOn = await shotOn(db, kind ? "hp" : "code");
   // одновременные снимки разных людей (в пределах 3 минут) - сравнить, одинаково ли прочитался код
   const why = kind ? { ok: ["Прочитано", "chip vl"], fail: ["Не прочитано", "chip"], nohud: ["Полос не видно", "chip vp"] }
     : { new: ["Новый код", "chip vl"], fail: ["Не прочитан", "chip"], unsure: ["Сомнение", "chip vp"], raid: ["В рейде без кода", "chip"] };
@@ -3615,7 +3618,7 @@ async function handleOcrPage(req, env, arch, kind = "") {
 <td><span class="${w[1]}">${w[0]}</span>${near ? '<div class="s">рядом по времени</div>' : ""}</td><td><code style="font-size:14px">${esc(r.txt || "—")}</code><div class="s">${r.raid ? "рейд " + esc(r.raid.slice(0, 8)) : ""}</div></td>
 <td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:${kind ? 180 : 90}px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
   }).join("");
-  return page(kind ? "Lockstep - скрины ХП" : "Lockstep - снимки кода", `${shotTabs(kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr")}<div class="hd"><h1>${kind ? (arch ? "Скрины ХП: архив" : "Скрины ХП и брони") : arch ? "Снимки кода: архив" : "Снимки кода лобби"}</h1><span class="s">${arch ? "уже скачанные" : "новые, ещё не скачанные · после «Скачать архив» уходят в архив"} · хранятся 7 дней · ${rows.length}${rows.length >= 400 ? " (показаны последние 400)" : ""} шт.</span></div>
+  return page(kind ? "Lockstep - скрины ХП" : "Lockstep - снимки кода", `${shotTabs(kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr")}${arch ? "" : shotToggle(kind ? "hp" : "code", swOn, kind ? "Сбор скринов ХП" : "Сбор снимков кода", kind ? "Левый нижний угол кадра игры с полосами ХП и брони." : "Угол кадра игры с кодом лобби.")}<div class="hd"><h1>${kind ? (arch ? "Скрины ХП: архив" : "Скрины ХП и брони") : arch ? "Снимки кода: архив" : "Снимки кода лобби"}</h1><span class="s">${arch ? "уже скачанные" : "новые, ещё не скачанные · после «Скачать архив» уходят в архив"} · хранятся 7 дней · ${rows.length}${rows.length >= 400 ? " (показаны последние 400)" : ""} шт.</span></div>
 <div class="p"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="${kind ? "ник" : "ник или код"}" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}" title="${arch ? "снимки и данные одним файлом" : "снимки и данные одним файлом; скачанные уйдут в архив"}"${arch ? "" : ` onclick="setTimeout(()=>location.reload(),4000)"`}>Скачать архив</a>` : ""}</form>
 <div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Почему</th><th>Прочитано</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="6" class="s">Пока пусто</td></tr>'}</tbody></table></div></div>
 <style>tr.ocrnear td{background:rgba(232,176,74,.06)}</style>
@@ -3630,13 +3633,29 @@ function shotTabs(on) {
 // ---- карты (12.12): в Сперанце программа держит последний снимок панели «Места назначения» и нижней строки поиска,
 // в начале рейда шлёт их, а через 2 минуты - 5 кадров игры раз в 5 с. Один отчёт = один rid. Сбор включается здесь (meta.mapshots)
 const MAP_PART = { panel: "Панель назначения", bar: "Строка поиска", frame: "Кадр игры" };
-let mapFlag = { at: 0, v: 0 };
-async function mapShotsOn(db) {
+// сбор снимков (12.12): переключатели в админке. code и hp по умолчанию включены, map - выключен. meta: ocrshots, hpshots, mapshots
+const SHOT_KEYS = { code: ["ocrshots", 1], hp: ["hpshots", 1], map: ["mapshots", 0] };
+let shotFlags = { at: 0, v: null };
+async function shotFlagsGet(db) {
   const now = Date.now();
-  if (now - mapFlag.at < 60000) return mapFlag.v;
-  mapFlag.at = now;
-  try { await db.prepare(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER)`).run(); mapFlag.v = ((await db.prepare(`SELECT v FROM meta WHERE k = 'mapshots'`).first()) || {}).v || 0; } catch (e) {}
-  return mapFlag.v;
+  if (shotFlags.v && now - shotFlags.at < 60000) return shotFlags.v;
+  const v = {};
+  for (const k in SHOT_KEYS) v[k] = SHOT_KEYS[k][1];
+  try {
+    await db.prepare(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER)`).run();
+    const rows = (await db.prepare(`SELECT k, v FROM meta WHERE k IN ('ocrshots', 'hpshots', 'mapshots')`).all()).results || [];
+    for (const r of rows) for (const k in SHOT_KEYS) if (SHOT_KEYS[k][0] === r.k) v[k] = r.v ? 1 : 0;
+  } catch (e) {}
+  shotFlags = { at: now, v };
+  return v;
+}
+async function shotOn(db, k) { return (await shotFlagsGet(db))[k]; }
+async function mapShotsOn(db) { return shotOn(db, "map"); }
+// переключатель на страницах скринов
+function shotToggle(k, on, title, note) {
+  return `<div class="p" style="margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><label class="swt"><input type="checkbox" ${on ? "checked" : ""} onchange="shotSet('${k}',this.checked)"><i></i></label><b>${title}</b><span class="s" id="sw_${k}">${on ? "включён" : "выключен"}</span><span class="s">${note}</span></div>
+<style>.swt{position:relative;display:inline-block;width:42px;height:24px;flex:none}.swt input{opacity:0;width:0;height:0}.swt i{position:absolute;inset:0;border-radius:12px;background:rgba(255,255,255,.14);transition:.2s;cursor:pointer}.swt i:before{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s}.swt input:checked+i{background:#3fae6a}.swt input:checked+i:before{transform:translateX(18px)}</style>
+<script>async function shotSet(k,v){const r=await fetch("/stats/shots",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({k,on:v?1:0})});const e=document.getElementById("sw_"+k);if(e)e.textContent=r.ok?(v?"включён":"выключен"):"ошибка"}</script>`;
 }
 async function aMapShot(req, acc, db, env) {
   const now = Date.now();
@@ -3662,12 +3681,13 @@ async function aMapShot(req, acc, db, env) {
       n(m.w, 0, 9999) | 0, n(m.h, 0, 9999) | 0, n(m.gw, 0, 16000) | 0, n(m.gh, 0, 16000) | 0, n(m.dpi, 0, 1000) | 0, fid, ex).run();
   return J({ ok: 1 });
 }
-async function handleMapPost(req, env) {
+async function handleShotsPost(req, env) {
   const db = env.DB, b = await readJson(req);
+  const k = SHOT_KEYS[b.k] ? b.k : "map";
   await db.prepare(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER)`).run();
-  await db.prepare(`INSERT INTO meta (k, v) VALUES ('mapshots', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1`).bind(b.on ? 1 : 0).run();
-  mapFlag = { at: 0, v: 0 };
-  await alog(db, req, b.on ? "mapon" : "mapoff", "", "");
+  await db.prepare(`INSERT INTO meta (k, v) VALUES (?2, ?1) ON CONFLICT(k) DO UPDATE SET v = ?1`).bind(b.on ? 1 : 0, SHOT_KEYS[k][0]).run();
+  shotFlags = { at: 0, v: null };
+  await alog(db, req, b.on ? "shoton" : "shotoff", "", { code: "коды", hp: "ХП", map: "карты" }[k]);
   return new Response(JSON.stringify({ ok: 1 }), { headers: { "content-type": "application/json" } });
 }
 async function handleMapPage(req, env, arch) {
@@ -3692,12 +3712,10 @@ ${first.txt ? `<span class="chip vl">прочитано: ${esc(first.txt)}</span
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${frames.map(i => img(i, 150)).join("") || '<span class="s">кадров ещё нет (через 2 минуты рейда)</span>'}</div></div>`;
   }).join("");
   return page("Lockstep - карты", `${shotTabs(arch ? "mapa" : "map")}<div class="hd"><h1>${arch ? "Карты: архив" : "Карты"}</h1><span class="s">отчётов ${reps.size}</span></div>
-<div class="p" style="margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b>Сбор снимков карт</b><span class="chip ${on ? "vl" : ""}">${on ? "включён" : "выключен"}</span>
-<button onclick="mapSet(${on ? 0 : 1})">${on ? "Выключить" : "Включить"}</button><span class="s">Перед рейдом программа запоминает панель «Места назначения» и строку поиска, в начале рейда шлёт их, через 2 минуты - 5 кадров игры (раз в 5 с). Не больше 12 отчётов в сутки на человека.</span></div>
+${arch ? "" : shotToggle("map", on, "Сбор снимков карт", "Перед рейдом программа запоминает панель «Места назначения» и строку поиска, в начале рейда шлёт их, через 2 минуты - 5 кадров игры (раз в 5 с). Не больше 12 отчётов в сутки на человека.")}
 <div class="p" style="margin-bottom:12px"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px"><input name="q" value="${esc(q)}" placeholder="ник" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}">Скачать архив</a>` : ""}</form></div>
 ${cards || '<div class="p s">Пока пусто</div>'}
-<script>async function mapSet(v){await fetch("/stats/map",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({on:v})});location.reload()}
-document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: arch ? "mapa" : "map" });
+<script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: arch ? "mapa" : "map" });
 }
 async function grpSweep(db, now) {
   await ensureGrp(db); await ensureDm(db);
@@ -3840,7 +3858,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 shots-menu";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 shot-toggles";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4455,7 +4473,7 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/map") return await handleMapPage(req, env, 0);
       if (req.method === "GET" && url.pathname === "/stats/map/arch") return await handleMapPage(req, env, 1);
       if (req.method === "GET" && url.pathname === "/stats/map/tar") return await handleOcrTar(req, env);
-      if (req.method === "POST" && url.pathname === "/stats/map") return await handleMapPost(req, env);
+      if (req.method === "POST" && (url.pathname === "/stats/map" || url.pathname === "/stats/shots")) return await handleShotsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr/img") return await handleOcrImg(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr/tar") return await handleOcrTar(req, env);
       if (req.method === "GET" && url.pathname === "/stats/test") return await handleTestPage(req, env);

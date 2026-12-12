@@ -827,6 +827,7 @@ static std::string pngBytes(const BYTE* px, int w, int h, size_t max) {
     return out;
 }
 static void ocrShot(HWND gw, const BYTE* px, int w, int h, const std::wstring& txt, const char* why) {
+    if (g_codeShotsOff) return;
     ULONGLONG now = GetTickCount64();
     bool isNew = !strcmp(why, "new");
     // принятые коды - выборочно раз в 15 мин, ошибки и сомнения - раз в 3 мин (12.12: было 20 с для новых, лимит запросов)
@@ -1251,6 +1252,7 @@ static void hpShot(HWND gw, const char* why, int hp, int arF, int arN, int hs) {
     static ULONGLONG sentAt = 0;
     ULONGLONG now = GetTickCount64();
     bool ok = !strcmp(why, "ok");
+    if (g_hpShotsOff) return;
     if (!accLoggedIn() || (sentAt && now - sentAt < (ok ? 1200000ULL : 120000ULL))) return;  // прочитано - раз в 20 мин, ошибки - раз в 2 мин
     RECT rc = {};
     if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;

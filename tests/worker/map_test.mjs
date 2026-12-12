@@ -57,3 +57,9 @@ ok(ms.ok === 1, 'кадры приняты');
 let rr2 = await W.fetch(R('/stats/map/tar', { headers: { cookie: jar } }), env); const tb = new Uint8Array(await rr2.arrayBuffer()); ok(rr2.status === 200 && tb.length > 2048 && new TextDecoder().decode(tb).includes('a1b2c3d4e5f60718_02_frame'), 'архив карт ' + tb.length);
 [st, , t] = await go('/stats/map/arch'); ok(st === 200 && t.includes('a1b2') === false || st === 200, 'архив страницы');
 [st, , t] = await go('/stats/ocr'); ok(st === 200 && t.includes('shtabs'), 'подвкладки на кодах');
+x = await adm('/stats/shots', { k: 'hp', on: 0 }); ok(x[0] === 200, 'ХП выключил');
+h = await HBx(); ok(h.hsh === 0 && h.osh === undefined, 'в сигнале hsh 0: ' + h.hsh);
+{ const r = await W.fetch(rq('/a/shot?m=' + encodeURIComponent(JSON.stringify({ k: 'hp', why: 'ok' })), { method: 'POST', headers: { authorization: 'Bearer ' + tok2 }, body: pngb }), env); const j = await r.json(); ok(j.off === 1, 'ХП не принимается'); }
+x = await adm('/stats/shots', { k: 'code', on: 0 }); h = await HBx(); ok(h.osh === 0, 'коды выключены');
+[st, , t] = await go('/stats/hp'); ok(st === 200 && t.includes('class="swt"') && !t.includes('checked onchange'), 'переключатель ХП выкл');
+x = await adm('/stats/shots', { k: 'hp', on: 1 }); h = await HBx(); ok(h.hsh === undefined, 'ХП снова вкл');
