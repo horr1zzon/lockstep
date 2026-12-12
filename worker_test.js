@@ -403,7 +403,7 @@ function uiModal(o){return new Promise(res=>{const w=document.createElement("div
  document.body.appendChild(w);requestAnimationFrame(()=>w.classList.add("on"));
  const first=box.querySelector("input:not([readonly]),select");(first||ok).focus();if(first&&first.select)first.select()})}
 const uiConfirm=(text,o)=>uiModal(Object.assign({text},o||{}));
-const BADGE_OPT=[["dev","Разработчик"],["beta","Бета-тестер"],["bee","Пчёлка"]];
+const BADGE_OPT=[["dev","Cadenta Studio"],["creator","Создатель контента"],["beta","Бета-тестер"],["bee","Пчёлка"]];
 const BAN_DAYS=[["1","1 день"],["3","3 дня"],["7","7 дней"],["14","14 дней"],["30","30 дней"],["90","90 дней"],["0","навсегда"]];
 function toast(t){let e=document.getElementById("toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),1800)}
 async function fa(rid,a,extra){
@@ -2248,7 +2248,7 @@ async function latestVer() {
 
 // значки: код -> название и описание (картинка - в программе, по коду)
 // m: 1 - выдаёт админ (вручную), 0 - выдаётся автоматически (за рейды, часы и т. д., позже)
-const BADGES = { dev: { t: "Разработчик", d: "Создатель Lockstep", m: 1 }, beta: { t: "Бета-тестер", d: "Участник тестирования Lockstep", m: 1 }, bee: { t: "Пчёлка", d: "Особый значок Lockstep", m: 1 } };
+const BADGES = { dev: { t: "Cadenta Studio", d: "Разработчик Lockstep", m: 1 }, creator: { t: "Создатель контента", d: "Делает видео и стримы о Lockstep", m: 1 }, beta: { t: "Бета-тестер", d: "Участник тестирования Lockstep", m: 1 }, bee: { t: "Пчёлка", d: "Особый значок Lockstep", m: 1 } };
 const BD_MAN = Object.keys(BADGES).filter(k => BADGES[k].m), BD_AUTO = Object.keys(BADGES).filter(k => !BADGES[k].m);
 const bdSlot = k => BADGES[k] && BADGES[k].m ? 1 : 2;
 // значки у ника (12.12): два места - выданный вручную (bd_sel) и автоматический (bd_sel2), выбирает сам человек.
@@ -3866,7 +3866,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 badge-slots";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 badge-creator";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

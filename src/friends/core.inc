@@ -312,7 +312,7 @@ static void accClearLocal() {
 static const int BD_SIZES[] = {16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 56, 64, 72, 96, 128};
 // код, первый ресурс картинок, выдаёт админ (1) или автоматически (0). Новый значок: строка здесь + PNG в rc + BADGES на сервере
 struct BdDef { const wchar_t* k; int res; int man; };
-static const BdDef BD_DEF[] = {{L"beta", 400, 1}, {L"bee", 430, 1}, {L"dev", 470, 1}};
+static const BdDef BD_DEF[] = {{L"beta", 400, 1}, {L"bee", 430, 1}, {L"dev", 470, 1}, {L"creator", 490, 1}};
 static const int BD_N = sizeof(BD_DEF) / sizeof(BD_DEF[0]);
 static int bdIdx(const std::wstring& k) { for (int i = 0; i < BD_N; ++i) if (k == BD_DEF[i].k) return i; return -1; }
 static int bdSlot(const std::wstring& k) { int i = bdIdx(k); return i >= 0 && !BD_DEF[i].man ? 2 : 1; }  // 1 - выданный вручную, 2 - автоматический
@@ -329,7 +329,7 @@ static std::vector<std::wstring> bdList(const std::wstring& s) {
     }
     return o;
 }
-static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : k == L"bee" ? T(L"Пчёлка") : k == L"dev" ? T(L"Разработчик") : L""; }
+static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L"Бета-тестер") : k == L"bee" ? T(L"Пчёлка") : k == L"dev" ? L"Cadenta Studio" : k == L"creator" ? T(L"Создатель контента") : L""; }
 // баннеры шапки профиля (сервер BANNERS): код -> название
 static const wchar_t* bnTitle(const std::wstring& k) {
     static const wchar_t* t[][2] = {{L"dam", L"Плотина"}, {L"radar", L"Радары в снегу"}, {L"giant", L"Упавший гигант"}, {L"observ", L"Обсерватория"},
@@ -342,7 +342,7 @@ static const wchar_t* bnTitle(const std::wstring& k) {
 struct AwNote { std::wstring kind, code; std::vector<std::wstring> bn; };
 static std::vector<AwNote> g_awQ;
 enum { WM_AWARD = WM_APP + 90, WM_PF_BNMENU = WM_APP + 91 };
-static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"Особый значок Lockstep") : k == L"dev" ? T(L"Создатель Lockstep") : L""; }
+static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"Особый значок Lockstep") : k == L"dev" ? T(L"Разработчик Lockstep") : k == L"creator" ? T(L"Делает видео и стримы о Lockstep") : L""; }
 static Bitmap* bdBmp(int kind, int px) {  // наименьший размер не меньше нужного (уменьшаем качественно)
     static Bitmap* cacheAll[16][16] = {};
     if (kind < 0 || kind >= BD_N || kind >= 16) return nullptr;
