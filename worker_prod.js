@@ -485,6 +485,8 @@ async function bulkBan(full){const p=picked().map(i=>i.value);if(!p.length){toas
   fields:[{id:"reason",label:"Причина (её увидит пользователь)",placeholder:"например, читы"},{id:"days",type:"select",label:"Срок",value:"0",options:BAN_DAYS}]});
  if(!f)return;const reason=f.reason,days=+f.days;
  try{const j=await post("/stats/ban",{a:"ban",us:p,full:full?1:0,reason:reason.trim(),days});toast("Заблокировано: "+j.n);setTimeout(()=>location.reload(),600)}catch(e){toast("Ошибка: "+e.message)}}
+async function bnSet(acc,k,v,uid){if(!v&&!await uiConfirm("Баннер закроется у пользователя и снимется с профиля, если стоит.",{title:"Забрать баннер?",ok:"Забрать",danger:1}))return;
+ try{await post("/stats/banner",{acc,k,v});toast(v?"Баннер выдан":"Баннер забран");sessionStorage.setItem("reopen",uid);setTimeout(()=>location.reload(),400)}catch(e){toast("Ошибка: "+e.message)}}
 async function bdSet(acc,k,v,uid){if(!v&&!await uiConfirm("Значок пропадёт у пользователя в профиле и у ника.",{title:"Забрать значок?",ok:"Забрать",danger:1}))return;
  try{await post("/stats/badge",{acc,k,v});toast(v?"Значок выдан":"Значок забран");sessionStorage.setItem("reopen",uid);setTimeout(()=>location.reload(),400)}catch(e){toast("Ошибка: "+e.message)}}
 async function bulkBadge(){const p=picked().map(i=>i.value);if(!p.length){toast("Отметь пользователей галочками");return}
@@ -650,7 +652,7 @@ const can = (req, p) => !!(req.adm && req.adm.perms.has(p));
 const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
-  ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"],
+  ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"],
   ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
@@ -1308,6 +1310,15 @@ ${iph.length > 1 ? `<div class="lbl">История IP</div><div style="overflow
     const have = new Map(((await db.prepare(`SELECT badge, at, by FROM acc_badges WHERE acc = ?1`).bind(a.id).all()).results || []).map(x => [x.badge, x]));
     bdHtml = `<div class="p"><h3>Значки <span class="s">${have.size}</span></h3>${Object.entries(BADGES).map(([bk, x]) => { const h = have.get(bk);
       return `<div class="ft"><span><b>${esc(x.t)}</b> <span class="s">${h ? "выдан " + fmtD(h.at) + (h.by ? " · " + esc(h.by) : "") : "нет"}</span></span>${BDG ? `<button class="btn ${h ? "g" : "a"}" onclick="bdSet('${a.id}','${bk}',${h ? 0 : 1},'${u.uid}')">${h ? "Забрать" : "Выдать"}</button>` : ""}</div>`; }).join("")}</div>`;
+    // баннеры профиля: бесплатные и бета открываются сами, остальные - вручную (и позже за достижения)
+    const own = await bnOwned(db, a.id);
+    const manual = new Map(((await db.prepare(`SELECT bn, at, by FROM acc_banners WHERE acc = ?1`).bind(a.id).all()).results || []).map(x => [x.bn, x]));
+    const sel = a.banner && own.has(a.banner) ? a.banner : "";
+    bdHtml += `<div class="p"><h3>Баннеры <span class="s">открыто ${own.size} из ${Object.keys(BANNERS).length}${sel ? " · стоит «" + esc(BANNERS[sel].t) + "»" : ""}</span></h3>${Object.entries(BANNERS).map(([k, x]) => { const m = manual.get(k);
+      const how = x.how === "free" ? "бесплатный" : x.how === "beta" ? "за значок «Бета-тестер»" : "за достижение";
+      const st = m ? "выдан " + fmtD(m.at) + (m.by ? " · " + esc(m.by) : "") : own.has(k) ? "открыт" : "закрыт";
+      const btn = BDG && x.how !== "free" && !(x.how === "beta" && own.has(k) && !m) ? `<button class="btn ${m ? "g" : "a"}" onclick="bnSet('${a.id}','${k}',${m ? 0 : 1},'${u.uid}')">${m ? "Забрать" : "Выдать"}</button>` : "";
+      return `<div class="ft"><span><b>${esc(x.t)}</b> <span class="s">${how} · ${st}</span></span>${btn}</div>`; }).join("")}</div>`;
   }
   const html = `${head}${vm}<div class="dcols"><div>${kv}${bdHtml}${actv}${banHtml}${HW ? pc : ""}${PII ? net : ""}</div><div>${mHtml}${lgHtml}${fHtml}${FB ? fbHtml : ""}${hist}</div></div>`;
   await alog(db, req, "card", u.uid, title + (PII ? " · с личными данными" : "") , 60000);
@@ -1989,7 +2000,7 @@ const ALOG_PAGES = { "/stats": "Сводка", "/stats/users": "Пользова
   "/stats/bans": "Блокировки", "/stats/test": "Тестовая версия", "/stats/ocr": "Снимки кода", "/stats/log": "Журнал", "/stats/u": "Карточка пользователя", "/stats/file": "Вложение", "/stats/me": "Профиль", "/stats/admins": "Админы и роли" };
 const ALOG_QS = { "f=online": "в сети", "f=old": "старые версии", "v=done": "Решено", "v=new": "Новые", "v=fav": "Избранное", "v=progress": "В работе", "v=trash": "Корзина", "v=inbox": "Входящие" };
 const ALOG_RU = { view: "открыл страницу", card: "открыл карточку", ban: "заблокировал", fbban: "заблокировал обратную связь", unban: "разблокировал",
-  unbanfb: "снял блокировку обратной связи", badge: "выдал значок", unbadge: "забрал значок", csv: "выгрузил CSV", file: "открыл вложение", badkey: "неверный ключ",
+  unbanfb: "снял блокировку обратной связи", badge: "выдал значок", unbadge: "забрал значок", banner: "выдал баннер", unbanner: "забрал баннер", csv: "выгрузил CSV", file: "открыл вложение", badkey: "неверный ключ",
   "fb:read": "ОС: прочитано", "fb:unread": "ОС: новое", "fb:progress": "ОС: в работу", "fb:done": "ОС: решено", "fb:fav": "ОС: в избранное", "fb:unfav": "ОС: из избранного",
   "fb:delete": "ОС: в корзину", "fb:restore": "ОС: восстановлено", "fb:note": "ОС: заметка", "fb:purge": "ОС: удалено навсегда", "fb:readall": "ОС: всё прочитано", "fb:emptytrash": "ОС: корзина очищена" };
 Object.assign(ALOG_RU, { login: "вошёл", logout: "вышел", loginfail: "неудачный вход", login2fa: "подключил код", denied: "нет доступа",
@@ -2011,6 +2022,22 @@ function viewDetail(url) {
   if (P.get("q")) o.push("поиск: «" + P.get("q").slice(0, 80) + "»");
   if (P.get("s") === "old") o.push("сначала старые");
   return o.join("; ");
+}
+// POST /stats/banner {acc, k, v: 1|0} - выдать / забрать баннер вручную (право badge)
+async function handleBannerAdm(req, env) {
+  const db = env.DB, b = await readJson(req);
+  const J2 = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
+  await ensureAcc(db);
+  const k = String(b.k || "");
+  if (!BANNERS[k] || BANNERS[k].how === "free") return J2({ err: "Этот баннер не выдаётся" }, 400);
+  const a = HEX.test(String(b.acc || "")) ? await db.prepare(`SELECT id, nick FROM acc WHERE id = ?1`).bind(b.acc).first() : null;
+  if (!a) return J2({ err: "Нет аккаунта" }, 400);
+  const before = await bnOwned(db, a.id);
+  if (b.v) await db.prepare(`INSERT OR IGNORE INTO acc_banners (acc, bn, at, by) VALUES (?1, ?2, ?3, ?4)`).bind(a.id, k, Date.now(), req.adm ? req.adm.login : null).run();
+  else await db.prepare(`DELETE FROM acc_banners WHERE acc = ?1 AND bn = ?2`).bind(a.id, k).run();
+  await awAfter(db, a.id, before, null);
+  await alog(db, req, b.v ? "banner" : "unbanner", a.id, `${a.nick || "?"} · «${BANNERS[k].t}»`);
+  return J2({ ok: 1 });
 }
 // POST /stats/badge {k, v: 1|0, acc} или {k, v, us: [uid...]} - выдать / забрать значок
 async function handleBadge(req, env) {
@@ -2037,8 +2064,13 @@ async function handleBadge(req, env) {
   }
   if (!accs.length) return J2({ err: "У выбранных нет аккаунта" }, 400);
   const v = b.v ? 1 : 0, by = req.adm ? req.adm.login : null;
-  await db.batch(accs.map(a => v ? db.prepare(`INSERT OR IGNORE INTO acc_badges (acc, badge, at, by) VALUES (?1, ?2, ?3, ?4)`).bind(a.id, k, now, by)
-                                 : db.prepare(`DELETE FROM acc_badges WHERE acc = ?1 AND badge = ?2`).bind(a.id, k)));
+  for (const a of accs) {
+    const had = !!(await db.prepare(`SELECT 1 FROM acc_badges WHERE acc = ?1 AND badge = ?2`).bind(a.id, k).first());
+    if (had === !!v) continue;  // уже так
+    const before = await bnOwned(db, a.id);
+    await db.prepare(v ? `INSERT OR IGNORE INTO acc_badges (acc, badge, at, by) VALUES (?1, ?2, ?3, ?4)` : `DELETE FROM acc_badges WHERE acc = ?1 AND badge = ?2`).bind(...(v ? [a.id, k, now, by] : [a.id, k])).run();
+    await awAfter(db, a.id, before, v ? { k: "badge", c: k, t: BADGES[k].t } : null);
+  }
   for (const a of accs) await alog(db, req, v ? "badge" : "unbadge", a.id, `${a.nick || "?"} · «${BADGES[k].t}»`);
   return J2({ ok: 1, n: accs.length });
 }
@@ -2155,6 +2187,9 @@ async function ensureAcc(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS acc_badges (acc TEXT, badge TEXT, at INTEGER, by TEXT, PRIMARY KEY (acc, badge))`),
     // баннеры профиля, открытые сверх бесплатных (за достижения, вручную)
     db.prepare(`CREATE TABLE IF NOT EXISTS acc_banners (acc TEXT, bn TEXT, at INTEGER, by TEXT, PRIMARY KEY (acc, bn))`),
+    // очередь уведомлений о наградах: программа получает со следующим сигналом (acc.aw - сколько ждёт, чтобы не читать таблицу зря)
+    db.prepare(`CREATE TABLE IF NOT EXISTS acc_aw (acc TEXT, at INTEGER, j TEXT)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS acc_aw_acc ON acc_aw (acc)`),
   ]);
   // аватарка из Steam (добавлено позже - для уже созданной таблицы)
   for (const col of ["avatar TEXT", "av_at INTEGER", "idle INTEGER DEFAULT 0", "loc INTEGER DEFAULT 0", "steam_st INTEGER DEFAULT 0", "steam_at INTEGER DEFAULT 0",
@@ -2165,7 +2200,7 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
@@ -2232,6 +2267,21 @@ async function bnOwned(db, id) {
   if (bd.includes("beta")) for (const k in BANNERS) if (BANNERS[k].how === "beta") own.add(k);
   for (const r of ((await db.prepare(`SELECT bn FROM acc_banners WHERE acc = ?1`).bind(id).all()).results || [])) if (BANNERS[r.bn]) own.add(r.bn);
   return own;
+}
+// уведомление о награде: {k: "badge"|"bn"|"rev", c, t, bn: [{k, t}]}; rev - без карточки, только обновить значки и баннер
+const awPush = (db, id, o) => [db.prepare(`INSERT INTO acc_aw (acc, at, j) VALUES (?1, ?2, ?3)`).bind(id, Date.now(), JSON.stringify(o)),
+  db.prepare(`UPDATE acc SET aw = COALESCE(aw, 0) + 1 WHERE id = ?1`).bind(id)];
+// после смены значков/баннеров: что открылось, что закрылось; выбранный закрытый баннер снимается
+async function awAfter(db, id, before, o) {
+  const after = await bnOwned(db, id);
+  const opened = [...after].filter(k => !before.has(k)).map(k => ({ k, t: BANNERS[k].t }));
+  const lost = [...before].some(k => !after.has(k));
+  const q = [];
+  if (lost) q.push(db.prepare(`UPDATE acc SET banner = NULL WHERE id = ?1 AND banner IS NOT NULL AND banner NOT IN (${[...after].map(k => `'${k}'`).join(",") || "''"})`).bind(id));
+  if (o) q.push(...awPush(db, id, { ...o, bn: opened }));
+  else if (opened.length) q.push(...awPush(db, id, { k: "bn", bn: opened }));
+  else q.push(...awPush(db, id, { k: "rev" }));
+  await db.batch(q);
 }
 async function aBanner(req, acc, db) {
   const b = await readJson(req);
@@ -2986,6 +3036,16 @@ async function aHeartbeat(req, acc, db, env) {
     if (hbBdCache.size > 5000) hbBdCache.clear();
   }
   myBd = myBd.v;
+  // уведомления о наградах (выдал/забрал значок или баннер): значки - сразу свежие, мимо кэша
+  let aw = null;
+  if (acc.aw > 0) {
+    const rows = (await db.prepare(`SELECT rowid, j FROM acc_aw WHERE acc = ?1 ORDER BY rowid`).bind(acc.id).all()).results || [];
+    aw = rows.map(r => { try { return JSON.parse(r.j); } catch { return null; } }).filter(Boolean);
+    await db.batch([db.prepare(`DELETE FROM acc_aw WHERE acc = ?1 AND rowid <= ?2`).bind(acc.id, rows.length ? rows[rows.length - 1].rowid : 0),
+      db.prepare(`UPDATE acc SET aw = 0 WHERE id = ?1`).bind(acc.id)]);
+    myBd = ((await db.prepare(`SELECT GROUP_CONCAT(badge) b FROM acc_badges WHERE acc = ?1`).bind(acc.id).first()) || {}).b || "";
+    hbBdCache.set(acc.id, { at: now, v: myBd });
+  }
   // новая версия: только тем, у кого старее (сравнение по номеру)
   let upd = null;
   if (b.v) { const lv = await latestVer(); if (lv && verK(lv.v, lv.build) > verK(b.v, b.b)) upd = lv; }
@@ -2993,7 +3053,7 @@ async function aHeartbeat(req, acc, db, env) {
   const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
   const dp = await dmHbPart(db, acc, now, b);
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}) });
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}) });
 }
 
 // ================= Группы (docs/GROUPS.md) =================
@@ -3680,7 +3740,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 banners";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 awards";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4280,6 +4340,7 @@ export default {
       if (req.method === "POST" && url.pathname === "/stats/fb/act") return await handleFbAct(req, env);
       if (req.method === "POST" && url.pathname === "/stats/ban") return await handleBan(req, env);
       if (req.method === "POST" && url.pathname === "/stats/badge") return await handleBadge(req, env);
+      if (req.method === "POST" && url.pathname === "/stats/banner") return await handleBannerAdm(req, env);
       if (req.method === "GET" && url.pathname === "/stats/acc") return await handleAccAdmin(req, env, url);
       if (req.method === "GET" && url.pathname === "/stats/bans") return await handleBansPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/admins") return await handleAdminsPage(req, env);
