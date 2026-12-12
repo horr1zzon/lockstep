@@ -551,6 +551,24 @@ static std::wstring frAgo(double unixSec) {  // "сегодня", "вчера", 
 
 // раскладка «Бенто» (11.12, вариант 05 с холста): шапка, плитки 4 колонки одной ширины, окно меняет размер
 static bool pfMaxed() { return g_pfRestore.right > g_pfRestore.left; }
+// развёрнутое окно тянут мышью: как в Windows - после сдвига на несколько точек окно возвращается к прежнему размеру
+// под курсором (в той же доле ширины) и дальше перемещается обычно
+static bool g_pfDragMax = false;
+static POINT g_pfDragPt = {};
+static void pfDragRestore(HWND w) {
+    POINT c; GetCursorPos(&c);
+    RECT mx; GetWindowRect(w, &mx);
+    RECT r = g_pfRestore;
+    int rw = r.right - r.left, rh = r.bottom - r.top;
+    double fx = (double)(c.x - mx.left) / max(1L, mx.right - mx.left);
+    int x = c.x - (int)(fx * rw), y = c.y - min((int)(c.y - mx.top), max(1, rh / 4));
+    SetRectEmpty(&g_pfRestore);
+    g_pfScroll = 0;
+    SetWindowPos(w, nullptr, x, y, rw, rh, SWP_NOZORDER | SWP_NOACTIVATE);
+    g_pfDragMax = false;
+    ReleaseCapture();
+    SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+}
 static void pfToggleMax() {
     if (!g_pfWnd) return;
     if (pfMaxed()) {
@@ -1141,6 +1159,11 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     case WM_MOUSEMOVE: {
+        if (g_pfDragMax) {
+            POINT c; GetCursorPos(&c);
+            if (abs(c.x - g_pfDragPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_pfDragPt.y) > GetSystemMetrics(SM_CYDRAG)) pfDragRestore(w);
+            return 0;
+        }
         int h = pfHitAt((short)LOWORD(lp), (short)HIWORD(lp));
         int ha = h >= 0 ? g_pfHits[h].act : 0;
         std::wstring hs = h >= 0 ? g_pfHits[h].arg : L"";
@@ -1179,6 +1202,13 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g_pfPressAct = g_pfHits[h].act;
             g_pfPressArg = g_pfHits[h].arg;
             SetCapture(w);
+        } else if (msg == WM_LBUTTONDBLCLK) {  // двойной щелчок по пустому месту - развернуть / вернуть, как у заголовка Windows
+            if (g_pfDragMax) { g_pfDragMax = false; ReleaseCapture(); }
+            pfToggleMax();
+        } else if (pfMaxed()) {  // развёрнуто: ждём, потянет ли мышью (тогда вернуть размер)
+            g_pfDragMax = true;
+            GetCursorPos(&g_pfDragPt);
+            SetCapture(w);
         } else {  // пустое место - тащим окно
             ReleaseCapture();
             SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0);
@@ -1186,6 +1216,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONUP: {
+        if (g_pfDragMax) { g_pfDragMax = false; ReleaseCapture(); return 0; }
         int pa = g_pfPressAct;
         std::wstring pg = g_pfPressArg;
         g_pfPressAct = 0;
