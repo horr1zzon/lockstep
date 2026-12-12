@@ -1681,8 +1681,12 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
         fv(g_ffSemi, FS(15), g_semiStyle, UnitPixel);
     REAL w = FS(300), h = FS(156);
     REAL x = g_miniR.GetRight() + FS(10), y = g_miniR.Y - FS(8);
-    if (x + w > W0 - FS(8)) x = W0 - FS(8) - w;
-    if (y + h > FS(FR_H) - FS(10)) y = FS(FR_H) - FS(10) - h;
+    if (x + w > W0 - FS(8)) {  // справа не помещается (узкое окно): под аватаркой или над ней, не наезжая на саму аватарку
+        x = max(FS(8), min(g_miniR.X - FS(4), W0 - FS(8) - w));
+        y = g_miniR.GetBottom() + FS(8);
+        if (y + h > FS(FR_H) - FS(10)) y = g_miniR.Y - FS(8) - h;
+        if (y < FS(8)) y = FS(8);
+    } else if (y + h > FS(FR_H) - FS(10)) y = FS(FR_H) - FS(10) - h;
     RectF c(x, y, w, h);
     fillRound(g, Color(110, 0, 0, 0), RectF(c.X, c.Y + FS(4), c.Width, c.Height), FS(14));
     fillRound(g, P.card, c, FS(14));
