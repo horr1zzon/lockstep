@@ -96,14 +96,14 @@ static void paintOverlay(Graphics& g) {
     // рамка: закрепленный - тонкая подсветка, ярче сверху и гаснет книзу; открепленный - акцентная, чтобы видно режим
     if (cfg.locked) {
         Color b = lookColor(E_BORDER);
-        bool custom = g_look[E_BORDER].hasColor;
+        bool custom = lookOwn(E_BORDER);
         Color top = custom ? b : (P.dark ? Color(90, 255, 255, 255) : Color(60, 0, 0, 0));
         Color bot = custom ? withA(b, (BYTE)(b.GetA() / 3)) : (P.dark ? Color(16, 255, 255, 255) : Color(20, 0, 0, 0));
         LinearGradientBrush lb(PointF(0, 0), PointF(0, (REAL)H + 1), top, bot);
         Pen pen(&lb, 1.0f);
         g.DrawPath(&pen, &card);
     } else {  // открепленный - рамка толще, чтобы видно режим; свой цвет рамки действует и здесь
-        Pen pen(g_look[E_BORDER].hasColor ? lookColor(E_BORDER) : P.accent, max(1.5f, X(1.5f)));
+        Pen pen(lookOwn(E_BORDER) ? lookColor(E_BORDER) : P.accent, max(1.5f, X(1.5f)));
         g.DrawPath(&pen, &card);
     }
     ovIce(g, (REAL)W, rad, X(1), 7);  // новогоднее оформление: льдинки по верхнему краю

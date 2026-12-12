@@ -888,7 +888,7 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         auto mix = [](const Color& c, int d, BYTE a) {
             return Color(a, (BYTE)max(0, min(255, c.GetR() + d)), (BYTE)max(0, min(255, c.GetG() + d)), (BYTE)max(0, min(255, c.GetB() + d)));
         };
-        if (g_look[E_FR_BG].hasColor) {  // свой цвет фона панели
+        if (lookOwn(E_FR_BG)) {  // свой цвет фона панели (не при «Тема и на оверлеях»)
             SolidBrush sb(Color(g_look[E_FR_BG].color));
             g.FillPath(&sb, &cp);
         } else {
@@ -911,7 +911,7 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         g.SetClip(&old);
     }
     if (unlocked) strokeRound(g, P.accent, 1.5f * k, card, 14 * k, true);  // пунктир: можно двигать
-    else if (g_look[E_FR_BORDER].hasColor) {  // своя рамка панели
+    else if (lookOwn(E_FR_BORDER)) {  // своя рамка панели
         if (Color(g_look[E_FR_BORDER].color).GetA()) strokeRound(g, Color(g_look[E_FR_BORDER].color), 1.0f, card, 14 * k);
     } else {
         LinearGradientBrush fb(PointF(0, -1), PointF(0, (REAL)h + 1), P.dark ? Color(80, 255, 255, 255) : Color(60, 0, 0, 0),
@@ -1399,7 +1399,7 @@ static void stripTick(ULONGLONG now) {
         sig += frStText(me) + L";";
         sig += L"lk" + std::to_wstring(g_lookGen);
     }
-    sig += std::to_wstring(total) + L"/" + std::to_wstring(w) + L"x" + std::to_wstring(h) + L"@" + std::to_wstring(cfg.theme) + L"/" +
+    sig += std::to_wstring(total) + L"/" + std::to_wstring(w) + L"x" + std::to_wstring(h) + L"@" + std::to_wstring(cfg.theme) + (cfg.themeOv ? L"t" : L"") + (cfg.winterOv ? L"w" : L"") + L"/" +
            std::to_wstring(cfg.opacity) + (cfg.locked ? L"L" : L"U") + std::to_wstring(x) + L"," + std::to_wstring(y) + L"d" + std::to_wstring(g_pnDock) + (g_pnIconHot ? L"h" : L"") +
            L"f" + std::to_wstring((int)(g_pnFlash * 40)) + L"a" + std::to_wstring(g_pnAlpha);
     if (sig != g_stSig) {

@@ -170,6 +170,7 @@ static bool ovThemed(int e) {
     int b = elSec(e) == 3 && elTwin(e) >= 0 ? elTwin(e) : e;
     return b == E_BG || b == E_BORDER || b == E_FR_BG || b == E_FR_BORDER;
 }
+static bool lookOwn(int e) { return g_look[e].hasColor && !ovThemed(e); }  // свой цвет, если «Тема и на оверлеях» его не перекрывает
 static Color lookColor(int e) { return g_look[e].hasColor && !ovThemed(e) ? Color(g_look[e].color) : lookDefault(e); }
 static const wchar_t* lookText(int e) { return g_look[e].text[0] ? g_look[e].text : T(ELEM[e].defText); }
 
