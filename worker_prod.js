@@ -1,3 +1,4 @@
+import { BN_IMG } from "./worker_banners.js";
 // Lockstep - сервер статистики (Cloudflare Worker + D1), ПРОД (api.cadentastudio.com): статистика + аккаунты и друзья (/a/...).
 // Код совпадает с worker_test.js; отличаются только привязки (DB, FILES) и секреты в настройках Cloudflare.
 // POST /e  {"id":"<32 hex>","d":"<32 hex>","e":"install|start|update|uninstall|profile","v":"2.3.2","l":"ru|en","n":"имя","k":"ник"}
@@ -2152,6 +2153,8 @@ async function ensureAcc(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS acc_raids_raid ON acc_raids (raid)`),
     // значки: выдает и забирает только админ
     db.prepare(`CREATE TABLE IF NOT EXISTS acc_badges (acc TEXT, badge TEXT, at INTEGER, by TEXT, PRIMARY KEY (acc, badge))`),
+    // баннеры профиля, открытые сверх бесплатных (за достижения, вручную)
+    db.prepare(`CREATE TABLE IF NOT EXISTS acc_banners (acc TEXT, bn TEXT, at INTEGER, by TEXT, PRIMARY KEY (acc, bn))`),
   ]);
   // аватарка из Steam (добавлено позже - для уже созданной таблицы)
   for (const col of ["avatar TEXT", "av_at INTEGER", "idle INTEGER DEFAULT 0", "loc INTEGER DEFAULT 0", "steam_st INTEGER DEFAULT 0", "steam_at INTEGER DEFAULT 0",
@@ -2162,7 +2165,7 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
@@ -2213,6 +2216,34 @@ const BADGES = { beta: { t: "Бета-тестер", d: "Участник тес
 async function badgesOf(db, id) {
   const r = ((await db.prepare(`SELECT badge, at FROM acc_badges WHERE acc = ?1 ORDER BY at`).bind(id).all()).results) || [];
   return r.filter(x => BADGES[x.badge]).map(x => ({ k: x.badge, t: BADGES[x.badge].t, d: BADGES[x.badge].d, at: x.at || 0 }));
+}
+// баннеры шапки профиля (12.12): free - у всех, beta - у кого значок «Бета-тестер», ach - за достижение (acc_banners).
+// Картинки - JPEG 1920x640 в worker_banners.js, отдаются по /lockstep/bn/<код>.jpg
+const BANNERS = {
+  dam: { t: "Плотина", how: "free" }, radar: { t: "Радары в снегу", how: "free" }, giant: { t: "Упавший гигант", how: "free" }, observ: { t: "Обсерватория", how: "free" },
+  sunset: { t: "Машина на закате", how: "ach" }, overpass: { t: "Эстакада", how: "ach" }, launch: { t: "Стартовая площадка", how: "ach" }, works: { t: "Цех", how: "ach" },
+  speranza: { t: "Сперанца", how: "beta" }, sphere: { t: "Затопленный город", how: "beta" },
+};
+const BN_VER = 1;  // менять при замене картинок - программа скачает заново
+const bnUrl = k => k && BANNERS[k] ? `https://api.cadentastudio.com/lockstep/bn/${k}.jpg?v=${BN_VER}` : "";
+async function bnOwned(db, id) {
+  const own = new Set(Object.keys(BANNERS).filter(k => BANNERS[k].how === "free"));
+  const bd = ((await db.prepare(`SELECT badge FROM acc_badges WHERE acc = ?1`).bind(id).all()).results || []).map(x => x.badge);
+  if (bd.includes("beta")) for (const k in BANNERS) if (BANNERS[k].how === "beta") own.add(k);
+  for (const r of ((await db.prepare(`SELECT bn FROM acc_banners WHERE acc = ?1`).bind(id).all()).results || [])) if (BANNERS[r.bn]) own.add(r.bn);
+  return own;
+}
+async function aBanner(req, acc, db) {
+  const b = await readJson(req);
+  const own = await bnOwned(db, acc.id);
+  if (b.a === "set") {
+    const k = String(b.k || "");
+    if (k && !own.has(k)) return J({ err: BANNERS[k] ? "Этот баннер ещё не открыт" : "Нет такого баннера" }, 400);
+    await db.prepare(`UPDATE acc SET banner = ?1 WHERE id = ?2`).bind(k || null, acc.id).run();
+    return J({ ok: true, sel: k, url: bnUrl(k) });
+  }
+  return J({ sel: acc.banner && own.has(acc.banner) ? acc.banner : "",
+    list: Object.keys(BANNERS).map(k => ({ k, t: BANNERS[k].t, how: BANNERS[k].how, own: own.has(k) ? 1 : 0, url: bnUrl(k) })) });
 }
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -2807,6 +2838,8 @@ async function aProfile(req, acc, db, env) {
     // привязки (ссылки на Steam, Discord...) видны только друзьям
     links: rel === 3 ? ls.filter(x => x.p !== "telegram").map(x => ({ p: x.p, name: x.name || "", url: linkUrl(x.p, x.ext_id, x.name) })) : [],
     raids: u.raids || 0, raidMin: Math.round(u.raid_min || 0), sperMin: Math.round(u.sper_min || 0), week: w.m.map(Math.round), badges: await badgesOf(db, id) };
+  // баннер шапки: только если он всё ещё открыт у владельца
+  if (u.banner && BANNERS[u.banner] && (await bnOwned(db, id)).has(u.banner)) { out.bn = u.banner; out.bnUrl = bnUrl(u.banner); }
   if (sl) {
     // страна и часы в ARC Raiders - всем; во что играет прямо сейчас - только себе и друзьям
     out.steam = { vis: u.st_vis || 0, cc: u.st_cc || "", loc: u.st_loc || "", arcOk: u.arc_ok || 0, arcMin: u.arc_min || 0, arc2w: u.arc_2w || 0, arcLast: u.arc_last || 0,
@@ -3623,6 +3656,7 @@ async function handleAccounts(req, env, url) {
   if (req.method === "POST" && p === "/a/profile") return aProfile(req, acc, db, env);
   if (req.method === "POST" && p === "/a/search") return aSearch(req, acc, db);
   if (req.method === "POST" && p === "/a/about") return aAbout(req, acc, db);
+  if (req.method === "POST" && p === "/a/banner") return aBanner(req, acc, db);
   if (req.method === "POST" && p === "/a/grp") return aGroup(req, acc, db);
   if (req.method === "POST" && p === "/a/dm") return aDm(req, acc, db);
   if (req.method === "POST" && p === "/a/ocr") return aOcr(req, acc, db, env);
@@ -3646,7 +3680,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 lead-random";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 banners";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4102,6 +4136,7 @@ async function siteHandle(req, env, url, ctx) {
   const p = url.pathname.replace(/\/+$/, "") || "/";
   if (/^\/(lockstep\/)?download(\/\d+\.\d+\.\d+)?$/.test(p)) return siteDownload(req, env, url, ctx);
   { const im = p.match(/^\/img\/([a-z0-9_]+)\.webp$/); if (im && SITE_IMG[im[1]]) { const b = Uint8Array.from(atob(SITE_IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/webp", "cache-control": "public, max-age=604800" } }); } }
+  { const bm = p.match(/^\/lockstep\/bn\/([a-z]+)\.jpg$/); if (bm && BN_IMG[bm[1]]) { const b = Uint8Array.from(atob(BN_IMG[bm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=2592000, immutable" } }); } }
   if (p === "/favicon.ico") return Response.redirect(`${url.origin}/favicon.svg`, 301);
   if (p === "/favicon.svg") return new Response(siteLogo(64, "f").replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
   if (p === "/lockstep/r2") {  // проверка хранилища установщиков
