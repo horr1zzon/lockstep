@@ -53,7 +53,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.8.4";
-static const int APP_BUILD = 27;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 28;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -923,6 +923,7 @@ static REAL textW(Graphics& g, const wchar_t* s, Font* f) {
 // Текст в прямоугольнике: h - 0 слева, 1 по центру, 2 справа; по вертикали - по центру
 
 #include "ui/style.inc"
+#include "ui/winanim.inc"
 #include "ui/winter.inc"
 #include "ui/look.inc"
 #include "ui/overlay_timer.inc"

@@ -1,0 +1,102 @@
+// ---------- анимации окон (12.12): появление, закрытие, сворачивание ----------
+// Появление: прозрачность 0 -> 1 и подъём на 10 px за 200 мс (по таймеру, программа не ждёт).
+// Закрытие и сворачивание: за 140 мс окно гаснет и чуть опускается; всё это время сообщения обрабатываются
+// (снег, оверлеи и таймер идут дальше), потом окно закрывается или сворачивается уже невидимым - без мигания.
+// Окна со своей плавностью (окно сообщения, вход, уведомления, меню) этим не пользуются.
+struct WaIn { ULONGLONG t0; POINT base; bool hadLayered; int dy; };
+static std::map<HWND, WaIn> g_waIn;
+static const UINT_PTR WA_TIMER = 0x7A11;
+static int waDy(HWND w, int px) { UINT d = GetDpiForWindow(w); return MulDiv(px, d ? d : 96, 96); }
+static void waEnd(HWND w, bool keepAlpha0 = false) {
+    auto it = g_waIn.find(w);
+    if (it == g_waIn.end()) return;
+    KillTimer(w, WA_TIMER);
+    if (IsWindow(w)) {
+        SetWindowPos(w, nullptr, it->second.base.x, it->second.base.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (!keepAlpha0) {
+            SetLayeredWindowAttributes(w, 0, 255, LWA_ALPHA);
+            if (!it->second.hadLayered) SetWindowLongPtrW(w, GWL_EXSTYLE, GetWindowLongPtrW(w, GWL_EXSTYLE) & ~(LONG_PTR)WS_EX_LAYERED);
+        }
+    }
+    g_waIn.erase(it);
+}
+static void CALLBACK waTick(HWND w, UINT, UINT_PTR, DWORD) {
+    auto it = g_waIn.find(w);
+    if (it == g_waIn.end() || !IsWindow(w)) { KillTimer(w, WA_TIMER); if (it != g_waIn.end()) g_waIn.erase(it); return; }
+    double t = (double)(GetTickCount64() - it->second.t0) / 200.0;
+    if (t >= 1) { waEnd(w); return; }
+    double e = 1 - pow(1 - t, 3);  // easeOutCubic
+    SetLayeredWindowAttributes(w, 0, (BYTE)lround(255 * e), LWA_ALPHA);
+    SetWindowPos(w, nullptr, it->second.base.x, it->second.base.y + (int)lround(it->second.dy * (1 - e)), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+// вызывать сразу перед первым ShowWindow нового окна
+static void waIn(HWND w) {
+    if (!w || IsWindowVisible(w) || g_waIn.count(w)) return;
+    LONG_PTR ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
+    WaIn a;
+    a.hadLayered = (ex & WS_EX_LAYERED) != 0;
+    a.dy = waDy(w, 10);
+    RECT r; GetWindowRect(w, &r);
+    a.base = {r.left, r.top};
+    a.t0 = GetTickCount64();
+    if (!a.hadLayered) SetWindowLongPtrW(w, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+    SetLayeredWindowAttributes(w, 0, 0, LWA_ALPHA);
+    SetWindowPos(w, nullptr, a.base.x, a.base.y + a.dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    g_waIn[w] = a;
+    SetTimer(w, WA_TIMER, 10, waTick);
+}
+// окно гаснет и опускается; после возврата оно невидимо (прозрачность 0), его можно закрыть или свернуть
+static bool g_waOutBusy = false;
+static bool waOut(HWND w) {
+    if (!w || !IsWindow(w) || !IsWindowVisible(w) || IsIconic(w) || g_waOutBusy) return false;
+    waEnd(w);
+    g_waOutBusy = true;
+    LONG_PTR ex = GetWindowLongPtrW(w, GWL_EXSTYLE);
+    if (!(ex & WS_EX_LAYERED)) { SetWindowLongPtrW(w, GWL_EXSTYLE, ex | WS_EX_LAYERED); SetLayeredWindowAttributes(w, 0, 255, LWA_ALPHA); }
+    RECT r; GetWindowRect(w, &r);
+    int dy = waDy(w, 8);
+    ULONGLONG t0 = GetTickCount64();
+    for (;;) {
+        if (!IsWindow(w)) break;
+        double t = (double)(GetTickCount64() - t0) / 140.0;
+        if (t > 1) t = 1;
+        double e = t * t * (3 - 2 * t);
+        SetLayeredWindowAttributes(w, 0, (BYTE)lround(255 * (1 - e)), LWA_ALPHA);
+        SetWindowPos(w, nullptr, r.left, r.top + (int)lround(dy * e), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (t >= 1) break;
+        MSG m;
+        bool quit = false;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+            if (m.message == WM_QUIT) { PostQuitMessage((int)m.wParam); quit = true; break; }
+            // пока окно гаснет, его самого не трогаем мышью и клавиатурой
+            if ((m.hwnd == w || IsChild(w, m.hwnd)) && ((m.message >= WM_MOUSEFIRST && m.message <= WM_MOUSELAST) || (m.message >= WM_KEYFIRST && m.message <= WM_KEYLAST))) continue;
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        if (quit) break;
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 8, QS_ALLINPUT);
+    }
+    if (IsWindow(w)) SetWindowPos(w, nullptr, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);  // место - прежнее (окно уже невидимо)
+    g_waOutBusy = false;
+    return IsWindow(w) != 0;
+}
+// закрыть окно с анимацией; модальное окно сначала возвращает владельцу ввод - иначе Windows на миг
+// активирует другое окно и окно настроек мигает
+static void waClose(HWND w) {
+    if (!w || !IsWindow(w)) return;
+    HWND owner = GetWindow(w, GW_OWNER);
+    if (owner && !IsWindowEnabled(owner)) { EnableWindow(owner, TRUE); }
+    waOut(w);
+    if (IsWindow(w)) DestroyWindow(w);
+}
+// свернуть с анимацией; после сворачивания окно снова непрозрачное
+static void waMin(HWND w) {
+    if (!w || !IsWindow(w)) return;
+    bool had = (GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_LAYERED) != 0;
+    bool done = waOut(w);
+    ShowWindow(w, SW_MINIMIZE);
+    if (done && IsWindow(w)) {
+        SetLayeredWindowAttributes(w, 0, 255, LWA_ALPHA);
+        if (!had) SetWindowLongPtrW(w, GWL_EXSTYLE, GetWindowLongPtrW(w, GWL_EXSTYLE) & ~(LONG_PTR)WS_EX_LAYERED);
+    }
+}

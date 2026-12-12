@@ -315,7 +315,7 @@ static int adHitAt(REAL x, REAL y) {
 }
 static void adClick(int act, const std::wstring& arg) {
     switch (act) {
-    case AD_CLOSE: DestroyWindow(g_adWnd); return;
+    case AD_CLOSE: waClose(g_adWnd); return;
     case AD_PROF:
         g_miniId.clear();
         frOpenProfile(arg);
@@ -329,7 +329,7 @@ static void adClick(int act, const std::wstring& arg) {
 
 static LRESULT CALLBACK adEditProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (msg == WM_KEYDOWN && wp == VK_RETURN) { KillTimer(g_adWnd, 5); adSearchNow(); return 0; }
-    if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { DestroyWindow(g_adWnd); return 0; }
+    if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { waClose(g_adWnd); return 0; }
     if (msg == WM_CHAR && (wp == L'\r' || wp == 27 || wp == L' ')) return 0;
     return DefSubclassProc(e, msg, wp, lp);
 }
@@ -446,7 +446,7 @@ static LRESULT CALLBACK adProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
-    case WM_CLOSE: DestroyWindow(w); return 0;
+    case WM_CLOSE: waClose(w); return 0;
     case WM_DESTROY:
         g_adWnd = nullptr;
         g_adEd = nullptr;
@@ -506,6 +506,7 @@ static void frShowAdd() {
     g_adHotArg.clear();
     SetTimer(g_adWnd, 1, 1000, nullptr);  // сообщения внизу гаснут сами
     adLayout(nullptr);
+    waIn(g_adWnd);
     ShowWindow(g_adWnd, SW_SHOWNORMAL);
     SetForegroundWindow(g_adWnd);
     SetFocus(g_adEd);
@@ -1306,7 +1307,7 @@ static void pfAboutStart() {
 }
 static void pfClick(int act, const std::wstring& arg) {
     switch (act) {
-    case PFA_CLOSE: g_pfEdit = false; DestroyWindow(g_pfWnd); return;
+    case PFA_CLOSE: g_pfEdit = false; waClose(g_pfWnd); return;
     case PFA_MAX: pfToggleMax(); return;
     case PFA_DM: if (!g_frProfId.empty() && g_frProfId != L"me") dmOpen(g_frProfId, arg); return;
     case PFA_INVITE: {
@@ -1520,9 +1521,9 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) DestroyWindow(w);
+        if (wp == VK_ESCAPE) waClose(w);
         return 0;
-    case WM_CLOSE: DestroyWindow(w); return 0;
+    case WM_CLOSE: waClose(w); return 0;
     case WM_DESTROY:
         g_pfWnd = nullptr;
         g_pfAboutEd = nullptr;
@@ -1580,6 +1581,7 @@ static void pfShow() {
     g_pfHotArg.clear();
     SetTimer(g_pfWnd, 1, 1000, nullptr);   // сообщения гаснут, статус обновляется
     SetTimer(g_pfWnd, 4, 30000, nullptr);  // свежие данные с сервера
+    waIn(g_pfWnd);
     ShowWindow(g_pfWnd, SW_SHOWNORMAL);
     SetForegroundWindow(g_pfWnd);
 }

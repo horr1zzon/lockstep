@@ -379,7 +379,7 @@ static void dwPaint(HWND w, Graphics& g) {
 }
 static LRESULT CALLBACK dEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (m == WM_KEYDOWN && wp == VK_RETURN) { dmSend(); return 0; }
-    if (m == WM_KEYDOWN && wp == VK_ESCAPE) { ShowWindow(g_dw, SW_MINIMIZE); return 0; }
+    if (m == WM_KEYDOWN && wp == VK_ESCAPE) { waMin(g_dw); return 0; }
     if (m == WM_CHAR && (wp == L'\r' || wp == 27)) return 0;
     LRESULT r = DefSubclassProc(e, m, wp, lp);
     if (m == WM_CHAR) InvalidateRect(g_dw, nullptr, FALSE);
@@ -387,8 +387,8 @@ static LRESULT CALLBACK dEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, 
 }
 static void dAct(const GHit& h) {
     switch (h.act) {
-    case DA_CLOSE: DestroyWindow(g_dw); return;
-    case DA_MIN: ShowWindow(g_dw, SW_MINIMIZE); return;
+    case DA_CLOSE: waClose(g_dw); return;
+    case DA_MIN: waMin(g_dw); return;
     case DA_SEND: dmSend(); return;
     case DA_EMOJI: gEmojiPanel(h.r, g_dw, g_dwEd); return;
     case DA_MORE: {
@@ -515,6 +515,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
         SendMessageW(g_dwEd, WM_SETFONT, (WPARAM)ef, TRUE);
     }
     SetTimer(g_dw, 1, 500, nullptr);
+    waIn(g_dw);
     ShowWindow(g_dw, SW_SHOWNORMAL);
     SetForegroundWindow(g_dw);
     SetFocus(g_dwEd);

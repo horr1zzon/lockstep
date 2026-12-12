@@ -183,7 +183,7 @@ static void profFinish(bool save) {
         return;  // при первом запуске никнейм обязателен
     }
     g_profDone = true;
-    DestroyWindow(g_prof);
+    waClose(g_prof);
 }
 
 static LRESULT CALLBACK profProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -362,6 +362,7 @@ static void showProfileDialog(HWND owner) {
     g_profDone = false;
     g_profHover = 0;
     if (owner) EnableWindow(owner, FALSE);
+    waIn(g_prof);
     ShowWindow(g_prof, SW_SHOWNORMAL);
     SetForegroundWindow(g_prof);
     SetFocus(g_profNick[0] ? g_profEdName : g_profEdNick);
@@ -424,7 +425,7 @@ static void tdSubmit() {
     g_tdResult = t.substr(0, 30);
     g_tdOk = true;
     g_tdDone = true;
-    DestroyWindow(g_td);
+    waClose(g_td);
 }
 static LRESULT CALLBACK tdProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     const Pal& P = pal();
@@ -491,11 +492,11 @@ static LRESULT CALLBACK tdProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
         if (tdBtn(TB_OK).Contains(x, y)) tdSubmit();
-        else if (tdBtn(TB_CLOSE).Contains(x, y) || dlgCloseRect(TD_W).Contains(x, y)) { g_tdDone = true; DestroyWindow(w); }
+        else if (tdBtn(TB_CLOSE).Contains(x, y) || dlgCloseRect(TD_W).Contains(x, y)) { g_tdDone = true; waClose(w); }
         else { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }
         return 0;
     }
-    case WM_CLOSE: g_tdDone = true; DestroyWindow(w); return 0;
+    case WM_CLOSE: g_tdDone = true; waClose(w); return 0;
     case WM_DESTROY: g_td = nullptr; g_tdDone = true; return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
@@ -503,7 +504,7 @@ static LRESULT CALLBACK tdProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 static LRESULT CALLBACK tdEditProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (msg == WM_KEYDOWN) {
         if (wp == VK_RETURN) { tdSubmit(); return 0; }
-        if (wp == VK_ESCAPE) { g_tdDone = true; DestroyWindow(g_td); return 0; }
+        if (wp == VK_ESCAPE) { g_tdDone = true; waClose(g_td); return 0; }
         if (wp == 'A' && GetKeyState(VK_CONTROL) < 0) { SendMessageW(e, EM_SETSEL, 0, -1); return 0; }
     }
     if (msg == WM_CHAR && (wp == L'\r' || wp == 27 || wp == 1)) return 0;
@@ -561,6 +562,7 @@ static bool textDialog(HWND owner, int mode, const wchar_t* title, const wchar_t
     edMenu(g_tdEd);
     g_tdDone = false;
     if (owner) EnableWindow(owner, FALSE);
+    waIn(g_td);
     ShowWindow(g_td, SW_SHOWNORMAL);
     SetForegroundWindow(g_td);
     SetFocus(g_tdEd);
@@ -589,7 +591,7 @@ static int g_msHover = 0, g_msArm = -1;  // g_msArm - строка, где жд�
 static ULONGLONG g_msArmAt = 0;
 static std::wstring g_msStatus;
 static bool g_msStatusBad = false;
-static int msH() { return 150 + MS_MAX * 44 + 76; }
+static int msH() { return 150 + MS_MAX * 44 + 76 + 34; }  // + место под строку состояния над кнопками
 static void myStylesLoad() {
     g_my.clear();
     for (int i = 0; i < MS_MAX; ++i) {
@@ -638,7 +640,7 @@ static int msHit(REAL x, REAL y) {
 }
 static void msSet(const std::wstring& s, bool bad) { g_msStatus = s; g_msStatusBad = bad; if (g_ms) InvalidateRect(g_ms, nullptr, FALSE); }
 static void msClick(int h) {
-    if (h == MB_CLOSE || h == MB_X) { g_msDone = true; DestroyWindow(g_ms); return; }
+    if (h == MB_CLOSE || h == MB_X) { g_msDone = true; waClose(g_ms); return; }
     if (h == MB_SAVE) {
         if ((int)g_my.size() >= MS_MAX) { msSet(T(L"Сохранено уже 10 стилей - удалите ненужный"), true); return; }
         wchar_t def[64];
@@ -737,9 +739,17 @@ static LRESULT CALLBACK msProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 g.DrawLine(&pn, cx - PS(4.5f), cy - PS(4.5f), cx + PS(4.5f), cy + PS(4.5f));
                 g.DrawLine(&pn, cx - PS(4.5f), cy + PS(4.5f), cx + PS(4.5f), cy - PS(4.5f));
             }
-            if (!g_msStatus.empty())
-                drawTextWrap(g, g_msStatus.c_str(), &fe, g_msStatusBad ? P.warn : P.go,
-                             RectF(PS(24), PS(150 + MS_MAX * 44 + 4), PS(MS_W - 48), PS(36)));
+            if (!g_msStatus.empty()) {  // состояние - плашкой во всю ширину над кнопками: стекло, цветная обводка, мелкий шрифт
+                Font fst(g_ffUI, PS(12.5f), FontStyleRegular, UnitPixel);
+                Color sc = g_msStatusBad ? P.warn : P.go;
+                REAL ph = PS(34);
+                RectF pill(PS(24), PS(msH() - 24 - 38 - 12) - ph, PS(MS_W - 48), ph);
+                glassCard(g, P, pill, PS(10), P.dark ? 120 : 200);
+                fillRound(g, withA(sc, P.dark ? 22 : 16), pill, PS(10));
+                strokeRound(g, withA(sc, 140), 1.0f, pill, PS(10));
+                fillCircle(g, sc, pill.X + PS(16), pill.Y + ph / 2, PS(3.5f));
+                drawTextFit(g, g_msStatus.c_str(), &fst, withA(sc, 235), RectF(pill.X + PS(28), pill.Y, pill.Width - PS(40), pill.Height), 0);
+            }
             bool full = (int)g_my.size() >= MS_MAX;
             RectF bs = msBtn(MB_SAVE), bc = msBtn(MB_CLOSE);
             premiumBtn(g, P, bc, PS(9), 0, g_msHover == MB_CLOSE ? 1.0f : 0.0f);
@@ -772,9 +782,9 @@ static LRESULT CALLBACK msProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) { g_msDone = true; DestroyWindow(w); }
+        if (wp == VK_ESCAPE) { g_msDone = true; waClose(w); }
         return 0;
-    case WM_CLOSE: g_msDone = true; DestroyWindow(w); return 0;
+    case WM_CLOSE: g_msDone = true; waClose(w); return 0;
     case WM_DESTROY: g_ms = nullptr; g_msDone = true; return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
@@ -815,6 +825,7 @@ static void showMyStyles(HWND owner) {
     dlgFrame(g_ms, P);
     g_msDone = false;
     if (owner) EnableWindow(owner, FALSE);
+    waIn(g_ms);
     ShowWindow(g_ms, SW_SHOWNORMAL);
     SetForegroundWindow(g_ms);
     SetFocus(g_ms);

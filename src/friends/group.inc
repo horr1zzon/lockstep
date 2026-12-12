@@ -401,7 +401,7 @@ static void gsPaint(HWND w, Graphics& g) {
 }
 static LRESULT CALLBACK gsEditProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (m == WM_KEYDOWN && wp == VK_RETURN) { gsSubmit(); return 0; }
-    if (m == WM_KEYDOWN && wp == VK_ESCAPE) { DestroyWindow(g_gsw); return 0; }
+    if (m == WM_KEYDOWN && wp == VK_ESCAPE) { waClose(g_gsw); return 0; }
     if (m == WM_CHAR && (wp == L'\r' || wp == 27)) return 0;
     return DefSubclassProc(e, m, wp, lp);
 }
@@ -435,7 +435,7 @@ static LRESULT CALLBACK gsProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (h < 0) { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); return 0; }
         int a = g_gsHits[h].act;
         if (a == GS_OK) { gsSubmit(); return 0; }
-        if (a == GS_CANCEL) { DestroyWindow(w); return 0; }
+        if (a == GS_CANCEL) { waClose(w); return 0; }
         if (a == GS_INV0 || a == GS_INV1) g_gsInv = a == GS_INV1;
         if (a == GS_CHAT0 || a == GS_CHAT1) g_gsChat = a == GS_CHAT1;
         if (a == GS_RD0 || a == GS_RD1) g_gsRd = a == GS_RD1;
@@ -493,6 +493,7 @@ static void grpShowSettings(bool create) {
     g_gsMax = gMakeEdit(g_gsw, 4, gsEditProc, true);
     SetWindowTextW(g_gsName, name.c_str());
     if (max) SetWindowTextW(g_gsMax, std::to_wstring(max).c_str());
+    waIn(g_gsw);
     ShowWindow(g_gsw, SW_SHOWNORMAL);
     SetForegroundWindow(g_gsw);
     SetFocus(g_gsName);
@@ -587,6 +588,7 @@ static void grpShowInvite(const GInv& v) {
     g_giw = gMakeWnd(L"LockstepGroupInv_horr1zzon", giProc, T(L"Lockstep - приглашение в группу"), GI_W, GI_H, nullptr);
     if (!g_giw) return;
     SetTimer(g_giw, 1, 250, nullptr);
+    waIn(g_giw);
     ShowWindow(g_giw, SW_SHOWNORMAL);
     SetForegroundWindow(g_giw);  // открывается только по нажатию на карточку
 }
@@ -1223,7 +1225,7 @@ static void gEmojiPanel(const RectF& anchor, HWND owner = nullptr, HWND ed = nul
 static void gAct(const GHit& h) {
     switch (h.act) {
     case GA_CLOSE: case GA_LEAVE:
-        if (!g_grp.in) { DestroyWindow(g_gw); return; }
+        if (!g_grp.in) { waClose(g_gw); return; }
         if (gConfirmLeave()) { grpCall("{\"a\":\"leave\"}"); DestroyWindow(g_gw); }
         return;
     case GA_DISBAND:
@@ -1231,7 +1233,7 @@ static void gAct(const GHit& h) {
             grpCall("{\"a\":\"disband\"}"); DestroyWindow(g_gw);
         }
         return;
-    case GA_MIN: ShowWindow(g_gw, SW_MINIMIZE); return;
+    case GA_MIN: waMin(g_gw); return;
     case GA_SETTINGS: grpShowSettings(false); return;
     case GA_CODE: frCopyText(g_grp.code); gToast(T(L"Код группы скопирован")); return;
     case GA_SEND: gSendChat(); return;
@@ -1382,6 +1384,7 @@ void grpShow() {
     g_gScroll = 0;
     g_grpUnread = 0; gNotifSync();
     SetTimer(g_gw, 1, 500, nullptr);
+    waIn(g_gw);
     ShowWindow(g_gw, SW_SHOWNORMAL);
     SetForegroundWindow(g_gw);
     accPush([]() { accHeartbeat(); accNotify(); });

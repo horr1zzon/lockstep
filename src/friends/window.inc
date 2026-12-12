@@ -1769,7 +1769,7 @@ static void frClick(int idx) {
     if (idx < 0 || idx >= (int)g_frHits.size()) return;
     FrHit h = g_frHits[idx];
     switch (h.act) {
-    case FA_CLOSE: DestroyWindow(g_frWnd); return;
+    case FA_CLOSE: waClose(g_frWnd); return;
     case FA_TAB0: case FA_TAB1:
         g_frTab = h.act - FA_TAB0;
         g_frScroll = 0;
@@ -1817,7 +1817,7 @@ static void frClick(int idx) {
     case FA_DND: dndSet(!g_dnd); return;
     case FA_ROW: break;  // нажатие на строку ничего не делает - профиль только по аватарке
     case FA_FAVHINT: g_frFavHint = false; frCfgSave(); break;
-    case FA_MIN: ShowWindow(g_frWnd, SW_MINIMIZE); return;
+    case FA_MIN: waMin(g_frWnd); return;
     case FA_GJOIN: grpJoinByCode(); return;
     case FA_GROUP: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else grpShowSettings(true); return; }
     case FA_MAX: frToggleMax(); return;
@@ -2099,7 +2099,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ACC_UPDATE:
         frRepaint();
         return 0;
-    case WM_CLOSE: DestroyWindow(w); return 0;
+    case WM_CLOSE: waClose(w); return 0;
     case WM_DESTROY:
         g_frWnd = nullptr;
         g_frSizing = 0;
@@ -2171,6 +2171,7 @@ static void showFriends() {
     g_frAddMode = false;
     SetTimer(g_frWnd, 1, 1000, nullptr);
     frLayout(nullptr);  // расставить поля ввода
+    waIn(g_frWnd);
     ShowWindow(g_frWnd, SW_SHOWNORMAL);
     bringFront(g_frWnd);
     if (accLoggedIn()) {

@@ -1041,7 +1041,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
         showPasteStyle(w);
         break;
     case W_WMIN:
-        ShowWindow(w, SW_MINIMIZE);
+        waMin(w);
         break;
     case W_TUTNEXT:
         if (g_tut + 1 >= TUT_N) tutEnd();
@@ -1131,7 +1131,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
         break;
     case W_SAVE:
         commitSettings();
-        DestroyWindow(w);
+        waClose(w);
         return;
     }
     InvalidateRect(w, nullptr, FALSE);
@@ -1465,7 +1465,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:
         endCapture();
         revertVisual();  // "Отмена": непримененные изменения откатываются
-        DestroyWindow(w);
+        waClose(w);
         return 0;
     case WM_DESTROY:
         if (g_tut >= 0) tutEnd();

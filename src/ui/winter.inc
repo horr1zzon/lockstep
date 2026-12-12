@@ -253,6 +253,10 @@ static void wxTick(HWND w) {  // шаг анимации: снег падает,
     if (it == g_wx.end()) return;
     WxState& st = it->second;
     if (!IsWindowVisible(w) || IsIconic(w)) { wxLayerHide(st); return; }
+    {   // окно появляется или гаснет (анимация окна) - снег-слой прячем, иначе он висит над прозрачным окном
+        BYTE al = 255; DWORD fl = 0;
+        if ((GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_LAYERED) && GetLayeredWindowAttributes(w, nullptr, &al, &fl) && (fl & LWA_ALPHA) && al < 250) { wxLayerHide(st); return; }
+    }
     if (!winterOn()) { KillTimer(w, WX_TIMER); st.timer = false; st.bits.clear(); wxLayerHide(st); InvalidateRect(w, nullptr, FALSE); return; }
     float s = g_wxS > 0 ? g_wxS : 1;
     static unsigned rs = 4242u;

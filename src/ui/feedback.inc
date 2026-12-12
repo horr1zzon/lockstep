@@ -1096,7 +1096,7 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g_fbAttErr[0] = 0;
             InvalidateRect(w, nullptr, FALSE);
         } else if (tile >= 0) {}
-        else if (fbBtn(1).Contains(x, y) || dlgCloseRect(FB_W).Contains(x, y)) { if (!g_fbSending) { g_fbDone = true; DestroyWindow(w); } }
+        else if (fbBtn(1).Contains(x, y) || dlgCloseRect(FB_W).Contains(x, y)) { if (!g_fbSending) { g_fbDone = true; waClose(w); } }
         else { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }
         return 0;
     }
@@ -1104,7 +1104,7 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_fbHover || g_fbAttHot >= 0) { g_fbHover = 0; g_fbAttHot = -1; InvalidateRect(w, nullptr, FALSE); }
         return 0;
     case WM_CLOSE:
-        if (!g_fbSending) { g_fbDone = true; DestroyWindow(w); }
+        if (!g_fbSending) { g_fbDone = true; waClose(w); }
         return 0;
     case WM_DESTROY:
         fbAttClear();
@@ -1227,6 +1227,7 @@ static void showFeedbackDialog(HWND owner) {
     fbValidate();
     g_fbDone = false;
     if (owner) EnableWindow(owner, FALSE);
+    waIn(g_fb);
     ShowWindow(g_fb, SW_SHOWNORMAL);
     SetForegroundWindow(g_fb);
     SetFocus(g_fbCat);
@@ -1346,6 +1347,7 @@ static void openSettings() {
     refreshControls();
     settingsTips(g_set);
     SetTimer(g_set, 1, 500, nullptr);
+    waIn(g_set);
     ShowWindow(g_set, SW_SHOWNORMAL);
     bringFront(g_set);
 }
