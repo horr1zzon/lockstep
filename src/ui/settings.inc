@@ -678,6 +678,11 @@ static void revertVisual() {
 }
 
 static void commitSettings() {
+    // ничего не меняли (например, «Применить» нажали много раз подряд) - не пересобирать звуки, не писать файл,
+    // не перерегистрировать бинды: это заметные десятки миллисекунд, из-за них подтормаживал снег в окне
+    if (!memcmp(&g_pend, &g_snap, sizeof(Pending)) && !memcmp(g_snapLook, g_look, sizeof(g_look))) return;
+    bool sndChanged = cfg.soundStyle != g_pend.soundStyle || cfg.volume != g_pend.volume;
+    bool keysChanged = memcmp(g_pend.mods, g_snap.mods, sizeof(g_pend.mods)) || memcmp(g_pend.vk, g_snap.vk, sizeof(g_pend.vk));
     for (int i = 0; i < A_COUNT; ++i) {
         g_act[i].mods = g_pend.mods[i];
         g_act[i].vk = g_pend.vk[i];
@@ -694,15 +699,17 @@ static void commitSettings() {
     cfg.lang = g_pend.lang;
     g_lang = cfg.lang;
     cfg.splash = g_pend.splash;
-    buildSounds(cfg.soundStyle, cfg.volume);
+    if (sndChanged) buildSounds(cfg.soundStyle, cfg.volume);
     previewVisual();
     if ((bool)g_pend.autostart != autostartEnabled()) setAutostart(g_pend.autostart != 0);
     cfgSave();
     lookSave();
-    wchar_t failed[256];
-    registerHotkeys(failed, 256);
-    if (failed[0]) swprintf(g_capErr, 200, T(L"Заняты другой программой: %ls - назначьте другие"), failed);
-    else g_capErr[0] = 0;
+    if (keysChanged) {
+        wchar_t failed[256];
+        registerHotkeys(failed, 256);
+        if (failed[0]) swprintf(g_capErr, 200, T(L"Заняты другой программой: %ls - назначьте другие"), failed);
+        else g_capErr[0] = 0;
+    }
     g_snap = g_pend;
     memcpy(g_snapLook, g_look, sizeof(g_look));
     g_dirty = true;
