@@ -20,7 +20,7 @@ const G = async (u, body) => { const r = await W.fetch(rq('/a/grp', { method: 'P
 
 const B = async (u, body) => (await W.fetch(rq('/a/banner', { method: 'POST', headers: { authorization: 'Bearer ' + tok[u], 'content-type': 'application/json' }, body: JSON.stringify(body) }), env)).json();
 let r = await B('aa', { a: 'list' });
-console.log(r.list.length === 10 && r.list.filter(x => x.own).length === 4 ? 'OK список: 10, открыто 4' : 'FAIL список ' + JSON.stringify(r).slice(0, 200));
+console.log(r.list.length === 20 && r.list.filter(x => x.own).length === 4 ? 'OK список: 20, открыто 4' : 'FAIL список ' + JSON.stringify(r).slice(0, 200));
 r = await B('aa', { a: 'set', k: 'speranza' }); console.log(r.err ? 'OK бета без значка нельзя' : 'FAIL бета');
 r = await B('aa', { a: 'set', k: 'dam' }); console.log(r.ok && r.url.includes('/lockstep/bn/dam.jpg') ? 'OK выбран dam' : 'FAIL set ' + JSON.stringify(r));
 const pr = await (await W.fetch(rq('/a/profile', { method: 'POST', headers: { authorization: 'Bearer ' + tok['bb'], 'content-type': 'application/json' }, body: JSON.stringify({ id: H('aa') }) }), env)).json();

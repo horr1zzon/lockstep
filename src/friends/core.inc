@@ -366,7 +366,10 @@ static const wchar_t* bdTitle(const std::wstring& k) { return k == L"beta" ? T(L
 static const wchar_t* bnTitle(const std::wstring& k) {
     static const wchar_t* t[][2] = {{L"dam", L"Плотина"}, {L"radar", L"Радары в снегу"}, {L"giant", L"Упавший гигант"}, {L"observ", L"Обсерватория"},
         {L"sunset", L"Машина на закате"}, {L"overpass", L"Эстакада"}, {L"launch", L"Стартовая площадка"}, {L"works", L"Цех"},
-        {L"speranza", L"Сперанца"}, {L"sphere", L"Затопленный город"}};
+        {L"speranza", L"Сперанца"}, {L"sphere", L"Затопленный город"},
+        {L"depths", L"Затерянные глубины"}, {L"signal", L"Перехват сигнала"}, {L"waste", L"Сквозь пустошь"}, {L"match", L"Последний матч"},
+        {L"eclipse", L"Солнечное затмение"}, {L"workshop", L"Мастерская рейдера"}, {L"park", L"Заброшенный парк"}, {L"autumn", L"Осенняя находка"},
+        {L"chase", L"Погоня"}, {L"bunker", L"Подземный комплекс"}};
     for (auto& x : t) if (k == x[0]) return T(x[1]);
     return L"";
 }

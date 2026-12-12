@@ -2357,6 +2357,9 @@ const BANNERS = {
   dam: { t: "Плотина", how: "free" }, radar: { t: "Радары в снегу", how: "free" }, giant: { t: "Упавший гигант", how: "free" }, observ: { t: "Обсерватория", how: "free" },
   sunset: { t: "Машина на закате", how: "ach" }, overpass: { t: "Эстакада", how: "ach" }, launch: { t: "Стартовая площадка", how: "ach" }, works: { t: "Цех", how: "ach" },
   speranza: { t: "Сперанца", how: "beta" }, sphere: { t: "Затопленный город", how: "beta" },
+  depths: { t: "Затерянные глубины", how: "ach" }, signal: { t: "Перехват сигнала", how: "ach" }, waste: { t: "Сквозь пустошь", how: "ach" }, match: { t: "Последний матч", how: "ach" },
+  eclipse: { t: "Солнечное затмение", how: "ach" }, workshop: { t: "Мастерская рейдера", how: "ach" }, park: { t: "Заброшенный парк", how: "ach" }, autumn: { t: "Осенняя находка", how: "ach" },
+  chase: { t: "Погоня", how: "ach" }, bunker: { t: "Подземный комплекс", how: "ach" },
 };
 const BN_VER = 1;  // менять при замене картинок - программа скачает заново
 const bnUrl = k => k && BANNERS[k] ? `https://api.cadentastudio.com/lockstep/bn/${k}.jpg?v=${BN_VER}` : "";
@@ -4163,7 +4166,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 profile-v2b";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 banners-30";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
