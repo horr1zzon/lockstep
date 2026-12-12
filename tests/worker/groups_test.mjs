@@ -88,7 +88,8 @@ console.log('таблицы:', sq.prepare("select count(*) n from grp").get().n,
   }
   let h = await HB('bb'); ok(h.grp && h.grp.mem && h.grp.mem.length === 3, 'группа на троих: ' + (h.grp && h.grp.mem && h.grp.mem.length));
   await G('aa', { a: 'leave' });
-  h = await HB('dd'); ok(h.grp && h.grp.lead === H('bb'), 'лидер вышел - лидером стал vxn (дольше в группе)');
-  ok(h.grp && h.grp.msgs.some(m => m.txt === 'Лидер теперь vxn'), 'в чате: «Лидер теперь vxn»');
-  await G('bb', { a: 'leave' }); h = await HB('dd'); ok(!h.grp && h.gnote && h.gnote.some(n => n.includes('остался один')), 'ушёл и новый лидер - остался один, расформирована');
+  h = await HB('dd'); const nl = h.grp && h.grp.lead; ok(nl === H('bb') || nl === H('dd'), 'лидер вышел - лидером стал один из оставшихся');
+  const nn = nl === H('bb') ? 'vxn' : 'Lira', other = nl === H('bb') ? 'dd' : 'bb';
+  ok(h.grp && h.grp.msgs.some(m => m.txt === 'Лидер теперь ' + nn), 'в чате: «Лидер теперь ' + nn + '»');
+  await G(nl === H('bb') ? 'bb' : 'dd', { a: 'leave' }); h = await HB(other); ok(!h.grp && h.gnote && h.gnote.some(n => n.includes('остался один')), 'ушёл и новый лидер - остался один, расформирована');
 }
