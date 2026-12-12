@@ -1912,6 +1912,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (HIWORD(wp) == EN_CHANGE && (HWND)lp == g_frEdAdd && g_frAddMode) { adPanelWheel(0); SetTimer(w, 7, 280, nullptr); }  // ищем, когда перестали печатать
         if (HIWORD(wp) == EN_CHANGE || HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) frRepaint();
         return 0;
+    case WM_MOVE: wxFollow(w); break;
     case WM_TIMER:
         if (wp == 7) { KillTimer(w, 7); adSearchNow(); return 0; }
         if (wp == WX_TIMER) { wxTick(w); return 0; }

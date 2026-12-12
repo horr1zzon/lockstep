@@ -908,10 +908,12 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_THEME2:  // новогоднее оформление оверлеев
         g_pend.winterOv = !g_pend.winterOv;
         previewVisual();
+        InvalidateRect(w, nullptr, FALSE);
         break;
     case W_THEME3:  // тема и на оверлеях
         g_pend.themeOv = !g_pend.themeOv;
         previewVisual();
+        InvalidateRect(w, nullptr, FALSE);
         break;
     case W_SNDSTYLE0: case W_SNDSTYLE0 + 1: case W_SNDSTYLE0 + 2: case W_SNDSTYLE0 + 3: case W_SNDSTYLE0 + 4:
     case W_SNDSTYLE0 + 5: case W_SNDSTYLE0 + 6: case W_SNDSTYLE0 + 7: case W_SNDSTYLE0 + 8:
@@ -1200,6 +1202,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_NCACTIVATE:
         return DefWindowProcW(w, msg, wp, -1);  // не перерисовывать системную шапку
+    case WM_MOVE: wxFollow(w); break;
     case WM_TIMER:
         if (wp == WX_TIMER) { wxTick(w); return 0; }
         if (wp == 2) {  // демо звука

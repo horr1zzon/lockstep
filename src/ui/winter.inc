@@ -6,7 +6,7 @@ struct WxFlake { float x, y, r, v, ph, a; };
 struct WxBit { float x, y, vx, vy, g, r, rot, vr, a; int delay; int kind = 0; float split = 0; };  // kind: 0 ком, 1 снежная пыль, 2 облачко
 struct WxDrift { RectF r; unsigned seed; };
 struct WxStock { RectF r; float v; ULONGLONG at; };  // сколько снега осталось на кнопке (0..1), копится заново ~10 с
-struct WxState { std::vector<WxFlake> fl; std::vector<WxBit> bits; std::vector<WxDrift> drifts; std::vector<RectF> btns; std::vector<WxStock> stock; std::map<unsigned, ULONGLONG> next; int w = 0, h = 0; bool timer = false; };
+struct WxState { HWND layer = nullptr; HDC ldc = nullptr; HBITMAP lbmp = nullptr; void* lbits = nullptr; int lw = 0, lh = 0; std::vector<WxFlake> fl; std::vector<WxBit> bits; std::vector<WxDrift> drifts; std::vector<RectF> btns; std::vector<WxStock> stock; std::map<unsigned, ULONGLONG> next; int w = 0, h = 0; bool timer = false; };
 static std::map<HWND, WxState> g_wx;
 static HWND g_wxCur = nullptr;
 static float g_wxS = 1;
@@ -17,6 +17,7 @@ static void wxBegin(HWND w, float s) {
     WxState& st = g_wx[w];
     if (!winterOn()) {
         if (st.timer) { KillTimer(w, WX_TIMER); st.timer = false; st.bits.clear(); }
+        if (st.layer && IsWindow(st.layer)) ShowWindow(st.layer, SW_HIDE);
         g_wxCur = nullptr;
         return;
     }
@@ -90,10 +91,7 @@ static void wxBg(Graphics& g, int w, int h) {  // падающий снег по
         for (int i = 0; i < n; ++i)
             st.fl.push_back({wxRnd(s) * w, wxRnd(s) * h, (0.6f + wxRnd(s) * 1.6f) * g_wxS, (0.25f + wxRnd(s) * 0.55f) * g_wxS, wxRnd(s) * 6.28f, 0.25f + wxRnd(s) * 0.45f});
     }
-    for (auto& f : st.fl) {
-        SolidBrush b(Color((BYTE)(f.a * 255), 255, 255, 255));
-        g.FillEllipse(&b, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
-    }
+    (void)g;  // сам снег рисует слой поверх окна (wxLayer): окно не перерисовывается 25 раз в секунду
 }
 static void wxDrift(Graphics& g, const RectF& r, unsigned seed) {  // сугроб по верхнему краю панели: неровный, с тенью
     if (!g_wxCur || r.Width < 20) return;
@@ -154,6 +152,18 @@ static void wxEnd(Graphics& g, int w, int h) {  // сосульки по вер�
             g.FillPolygon(&ib, tri, 3);
         }
     }
+    g_wxCur = nullptr;
+}
+// ---- слой снега (12.12): прозрачное окно поверх окна настроек/друзей, мышь проходит насквозь.
+// Падающий снег и комья с кнопок рисуются только в нём (UpdateLayeredWindow), само окно со стеклом и сияниями
+// на каждом кадре снега больше не перерисовывается - от этого лагали меню и наведение.
+static LRESULT CALLBACK wxLayerProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_NCHITTEST) return HTTRANSPARENT;
+    if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    return DefWindowProcW(w, m, wp, lp);
+}
+static void wxBits(Graphics& g, WxState& st) {
+    const float s = g_wxS;
     for (auto& b : st.bits) {
         if (b.delay > 0) continue;
         if (b.kind == 2) {  // облачко: три прозрачных круга вместо градиентной кисти (дёшево)
@@ -176,13 +186,67 @@ static void wxEnd(Graphics& g, int w, int h) {  // сосульки по вер�
             g.FillEllipse(&lo, b.x - b.r * 0.35f, b.y - b.r * 0.1f, b.r * 1.2f, b.r * 0.8f);
         }
     }
-    g_wxCur = nullptr;
+}
+static void wxLayerHide(WxState& st) { if (st.layer && IsWindow(st.layer) && IsWindowVisible(st.layer)) ShowWindow(st.layer, SW_HIDE); }
+static void wxLayerDraw(HWND w, WxState& st) {
+    RECT rc; if (!GetClientRect(w, &rc) || rc.right < 8 || rc.bottom < 8) return;
+    int cw = rc.right, ch = rc.bottom;
+    if (!st.layer || !IsWindow(st.layer)) {
+        static bool reg = false;
+        if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = wxLayerProc; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"LockstepSnow"; RegisterClassW(&wc); reg = true; }
+        st.layer = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"LockstepSnow", L"", WS_POPUP, 0, 0, cw, ch, w, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (st.lbmp) { DeleteObject(st.lbmp); st.lbmp = nullptr; }
+        if (!st.layer) return;
+    }
+    if (!st.ldc) st.ldc = CreateCompatibleDC(nullptr);
+    if (!st.lbmp || st.lw != cw || st.lh != ch) {
+        if (st.lbmp) DeleteObject(st.lbmp);
+        BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = cw; bi.bmiHeader.biHeight = -ch;
+        bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+        st.lbmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &st.lbits, nullptr, 0);
+        if (!st.lbmp) return;
+        SelectObject(st.ldc, st.lbmp);
+        st.lw = cw; st.lh = ch;
+    }
+    if (st.w != cw || st.h != ch || st.fl.empty()) {  // падающий снег по всему окну
+        st.w = cw; st.h = ch; st.fl.clear();
+        unsigned r = 12345u;
+        int n = max(20, cw * ch / 7000);
+        for (int i = 0; i < n; ++i)
+            st.fl.push_back({wxRnd(r) * cw, wxRnd(r) * ch, (0.6f + wxRnd(r) * 1.6f) * g_wxS, (0.25f + wxRnd(r) * 0.55f) * g_wxS, wxRnd(r) * 6.28f, 0.25f + wxRnd(r) * 0.45f});
+    }
+    memset(st.lbits, 0, (size_t)cw * ch * 4);
+    {
+        Bitmap bm(cw, ch, cw * 4, PixelFormat32bppPARGB, (BYTE*)st.lbits);
+        Graphics g(&bm);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(PixelOffsetModeHalf);
+        for (auto& f : st.fl) {
+            SolidBrush b(Color((BYTE)(f.a * 255), 255, 255, 255));
+            g.FillEllipse(&b, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
+        }
+        wxBits(g, st);
+    }
+    POINT pt = {0, 0}; ClientToScreen(w, &pt);
+    POINT src = {0, 0};
+    SIZE sz = {cw, ch};
+    BLENDFUNCTION bf = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    UpdateLayeredWindow(st.layer, nullptr, &pt, &sz, st.ldc, &src, 0, &bf, ULW_ALPHA);
+    if (!IsWindowVisible(st.layer)) SetWindowPos(st.layer, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+// окно двигают - слой сразу следом (не ждать кадра снега)
+static void wxFollow(HWND w) {
+    auto it = g_wx.find(w);
+    if (it == g_wx.end() || !it->second.layer || !IsWindow(it->second.layer) || !IsWindowVisible(it->second.layer)) return;
+    POINT pt = {0, 0}; ClientToScreen(w, &pt);
+    SetWindowPos(it->second.layer, nullptr, pt.x, pt.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 static void wxTick(HWND w) {  // шаг анимации: снег падает, с сугробов срываются комочки
     auto it = g_wx.find(w);
-    if (it == g_wx.end() || !IsWindowVisible(w) || IsIconic(w)) return;
+    if (it == g_wx.end()) return;
     WxState& st = it->second;
-    if (!winterOn()) { KillTimer(w, WX_TIMER); st.timer = false; st.bits.clear(); InvalidateRect(w, nullptr, FALSE); return; }
+    if (!IsWindowVisible(w) || IsIconic(w)) { wxLayerHide(st); return; }
+    if (!winterOn()) { KillTimer(w, WX_TIMER); st.timer = false; st.bits.clear(); wxLayerHide(st); InvalidateRect(w, nullptr, FALSE); return; }
     float s = g_wxS > 0 ? g_wxS : 1;
     static unsigned rs = 4242u;
     ULONGLONG now = GetTickCount64();
@@ -224,7 +288,7 @@ static void wxTick(HWND w) {  // шаг анимации: снег падает,
     st.bits.insert(st.bits.end(), born.begin(), born.end());
     if (st.bits.size() > 220) st.bits.erase(st.bits.begin(), st.bits.begin() + (st.bits.size() - 220));  // жёсткий потолок: старые уходят
     st.bits.erase(std::remove_if(st.bits.begin(), st.bits.end(), [&](const WxBit& b) { return b.a < 0.03f || b.y > st.h + 8; }), st.bits.end());
-    InvalidateRect(w, nullptr, FALSE);
+    wxLayerDraw(w, st);
 }
 
 // ---- снег на оверлеях (таймер, отсчёт, друзья), если включено новогоднее оформление (12.12).
@@ -237,9 +301,9 @@ static void ovSnow(Graphics& g, GraphicsPath* clip, REAL w, REAL h, REAL k, unsi
     if (clip) g.SetClip(clip, CombineModeIntersect);
     double t = GetTickCount64() / 1000.0;
     unsigned rs = seed * 2654435761u + 1;
-    int n = max(8, min(60, (int)(w * h / (2200 * k * k))));
+    int n = max(10, min(70, (int)(w * h / (1700 * k * k))));
     for (int i = 0; i < n; ++i) {
-        float x0 = wxRnd(rs), y0 = wxRnd(rs), v = (10 + wxRnd(rs) * 18) * k, r = (0.6f + wxRnd(rs) * 1.2f) * k, ph = wxRnd(rs) * 6.28f, a = 0.35f + wxRnd(rs) * 0.4f;
+        float x0 = wxRnd(rs), y0 = wxRnd(rs), v = (10 + wxRnd(rs) * 18) * k, r = (0.9f + wxRnd(rs) * 1.5f) * k, ph = wxRnd(rs) * 6.28f, a = 0.55f + wxRnd(rs) * 0.4f;
         float span = h + 8 * k;
         float y = (float)fmod(y0 * span + v * t, (double)span) - 4 * k;
         float x = x0 * w + sinf((float)t * (0.5f + 0.3f * x0) + ph) * 3 * k;

@@ -529,14 +529,15 @@ function page(title, body, opt = {}) {
   const nfb = opt.unread || 0, nb = opt.bans || 0;
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["load", "/stats/load", "▦", "Нагрузка", "Нагрузка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
-    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["shots", "/stats/ocr", "▤", "Скрины (ТЕСТ)", "Скрины", 0, "ocr"], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
+    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["shots", "/stats/ocr", "▤", "Скрины (ТЕСТ)", "Скрины", 0, "ocr", [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"]]], ["shotsa", "/stats/ocr/arch", "▥", "Скрины (АРХИВ)", "Архив скринов", 0, "ocr", [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]]], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
-${items.map(([id, h, ic, l, , n]) => `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" ? ` <span class="badge" data-cnt="new" style="${n ? "" : "display:none"}">${n}</span>` : bd(n)}</a>`).join("")}
+${items.map(([id, h, ic, l, , n, , sub]) => sub ? `<div class="nvg${sub.some(x => x[0] === opt.tab) ? " op" : ""}"><a class="nv ${sub.some(x => x[0] === opt.tab) ? "on" : ""}" href="${h}" onclick="this.parentNode.classList.toggle('op');return false"><b>${ic}</b>${l}<i class="car">▾</i></a><div class="nvs">${sub.map(([sid, sh, sl]) => `<a class="nv ${opt.tab === sid ? "on" : ""}" href="${sh}">${sl}</a>`).join("")}</div></div>` : `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" ? ` <span class="badge" data-cnt="new" style="${n ? "" : "display:none"}">${n}</span>` : bd(n)}</a>`).join("")}
+<style>.nvg .nvs{display:none}.nvg.op .nvs{display:block}.nvg .car{margin-left:auto;font-style:normal;opacity:.6;transition:transform .15s}.nvg.op .car{transform:rotate(180deg)}.nvs a.nv{padding-left:44px;font-size:13px}</style>
 <div class="sp"></div><a class="nv ${opt.tab === "me" ? "on" : ""}" href="/stats/me"><b>☺</b>${esc(adm.login)} <span class="s" style="margin-left:auto">${esc(adm.roleTitle)}</span></a>
 <div class="env">обновлено ${fmt(Date.now())} · <a href="javascript:location.reload()">обновить</a><br><a href="/stats/logout">выйти</a></div></aside>` : "";
   const MOB = ["home", "users", "fb", "bans", "raids"];
-  const mob = items.filter(i => MOB.includes(i[0])).slice(0, 4), more = items.filter(i => !mob.includes(i));
+  const mob = items.filter(i => MOB.includes(i[0])).slice(0, 4), more = items.filter(i => !mob.includes(i)).flatMap(i => i[7] ? i[7].map(([sid, sh, sl]) => [sid, sh, i[2], i[3].replace(/ \(.*\)/, "") + (i[0] === "shotsa" ? " (архив)" : "") + ": " + sl]) : [i]);
   more.push(["me", "/stats/me", "☺", adm ? "Профиль · " + adm.login : "Профиль"]);
   const mtab = adm ? `<nav class="mtab">${mob.map(([id, h, ic, , m, n]) => `<a class="${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${m}${n > 0 ? `<span class="badge">${n}</span>` : ""}</a>`).join("")}
 <a href="#" class="${more.some(i => i[0] === opt.tab) ? "on" : ""}" onclick="document.getElementById('more').classList.toggle('on');return false"><b>⋯</b>Ещё</a></nav>
@@ -3617,11 +3618,11 @@ async function handleOcrPage(req, env, arch, kind = "") {
 <div class="p"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="${kind ? "ник" : "ник или код"}" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}" title="${arch ? "снимки и данные одним файлом" : "снимки и данные одним файлом; скачанные уйдут в архив"}"${arch ? "" : ` onclick="setTimeout(()=>location.reload(),4000)"`}>Скачать архив</a>` : ""}</form>
 <div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Почему</th><th>Прочитано</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="6" class="s">Пока пусто</td></tr>'}</tbody></table></div></div>
 <style>tr.ocrnear td{background:rgba(232,176,74,.06)}</style>
-<script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: "shots" });
+<script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr" });
 }
 // подвкладки «Скрины (ТЕСТ)»
 function shotTabs(on) {
-  const T = [["ocr", "/stats/ocr", "Коды"], ["ocra", "/stats/ocr/arch", "Коды (архив)"], ["hp", "/stats/hp", "ХП"], ["hpa", "/stats/hp/arch", "ХП (архив)"], ["map", "/stats/map", "Карты"], ["mapa", "/stats/map/arch", "Карты (архив)"]];
+  const T = on.endsWith("a") ? [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]] : [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"]];
   return `<div class="shtabs">${T.map(([id, h, l]) => `<a class="${id === on ? "on" : ""}" href="${h}">${l}</a>`).join("")}</div>
 <style>.shtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.shtabs a{padding:7px 12px;border-radius:8px;background:rgba(255,255,255,.05);color:inherit;text-decoration:none;font-size:13px}.shtabs a.on{background:rgba(255,255,255,.14);font-weight:600}</style>`;
 }
@@ -3695,7 +3696,7 @@ ${first.txt ? `<span class="chip vl">прочитано: ${esc(first.txt)}</span
 <div class="p" style="margin-bottom:12px"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px"><input name="q" value="${esc(q)}" placeholder="ник" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}">Скачать архив</a>` : ""}</form></div>
 ${cards || '<div class="p s">Пока пусто</div>'}
 <script>async function mapSet(v){await fetch("/stats/map",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({on:v})});location.reload()}
-document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: "shots" });
+document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: arch ? "mapa" : "map" });
 }
 async function grpSweep(db, now) {
   await ensureGrp(db); await ensureDm(db);
@@ -3838,7 +3839,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 map-shots";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 shots-menu";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
