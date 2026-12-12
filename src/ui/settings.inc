@@ -51,13 +51,13 @@ static const TutStep TUT[] = {
      L"Размер и видимость карточки таймера, компактный режим - только секунды и полоса."},
     {PG_LOOK, 532, 12, 252, 46, L"Тема",
      L"Темная или светлая тема для окон программы. Оверлеи поверх игры не меняются."},
-    {PG_LOOK, 220, 64, 220, 508, L"Элементы оверлея",
+    {PG_LOOK, 220, 98, 220, 560, L"Элементы оверлея",
      L"Каждую надпись и каждый цвет оверлея можно настроить. Выберите элемент в списке - справа появится его редактор."},
-    {PG_LOOK, 452, 64, 408, 158, L"Текст и шрифт",
+    {PG_LOOK, 452, 98, 408, 190, L"Текст и шрифт",
      L"Свой текст надписи, любой установленный шрифт, жирный/курсив и размер."},
-    {PG_LOOK, 452, 216, 408, 224, L"Цвет",
+    {PG_LOOK, 452, 288, 408, 286, L"Цвет",
      L"Цветовой круг, яркость и прозрачность, HEX-код, пипетка с любого места экрана, недавние цвета и палитра."},
-    {PG_LOOK, 452, 440, 408, 132, L"Стили",
+    {PG_LOOK, 452, 574, 408, 84, L"Стили",
      L"Применить шрифт или цвет ко всему тексту, готовые стили и код стиля, который можно скопировать и отправить друзьям."},
     {PG_GENERAL, 220, 64, 640, 232, L"Система",
      L"Автозапуск с Windows, язык программы, заставка при запуске, имя и никнейм и папка с настройками."},
@@ -476,6 +476,15 @@ static void layoutControls() {
     bool textEl = look && isTextEl(g_selEl);
     bool hasText = textEl && ELEM[g_selEl].defText;
     RectF tb = rcTextBox(), fb = rcFontBox(), hb = rcHexBox();
+    {   // вкладка листается: поля - вместе с содержимым; ушли за нижнюю панель или под заголовок - прячем
+        REAL dy = lookDy();
+        tb.Y += dy; fb.Y += dy; hb.Y += dy;
+        REAL top = SF(LOOK_TOP), bot = SF(SET_H - 62);
+        auto vis = [&](const RectF& r) { return r.Y >= top && r.GetBottom() <= bot; };
+        if (!vis(tb)) hasText = false;
+        if (!vis(fb)) textEl = false;
+        if (!vis(hb)) look = false;
+    }
     REAL eh = SF(20);
     SetWindowPos(g_edText, nullptr, (int)(tb.X + SF(9)), (int)(tb.Y + (tb.Height - eh) / 2), (int)(tb.Width - SF(18)), (int)eh,
                  SWP_NOZORDER | SWP_NOACTIVATE | (hasText ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
@@ -782,6 +791,7 @@ static void setPage(int p) {
     endCapture();
     if (p != g_page) g_pageT = GetTickCount64();
     g_page = p;
+    g_lookScroll = 0;
     animKick();
     layoutControls();
     settingsTips(g_set);
@@ -1168,6 +1178,12 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_MOUSEWHEEL) {  // колесико, пока открыт список шрифтов/категорий - листаем его, где бы ни был фокус
         if (g_fontDrop.list) return SendMessageW(g_fontDrop.list, msg, wp, lp);
         if (g_fbDrop.list) return SendMessageW(g_fbDrop.list, msg, wp, lp);
+        if (g_page == PG_LOOK && g_tut < 0 && lookMaxScroll() > 0) {  // «Внешний вид» листается
+            REAL was = g_lookScroll;
+            g_lookScroll = max(0.0f, min(lookMaxScroll(), g_lookScroll - (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * SF(64)));
+            if (g_lookScroll != was) { layoutControls(); InvalidateRect(w, nullptr, FALSE); }
+            return 0;
+        }
     }
     switch (msg) {
     case WM_PAINT: {

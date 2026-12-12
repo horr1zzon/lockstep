@@ -73,9 +73,15 @@ static Color mixC(const Color& a, const Color& b, REAL t) {
     return Color(m(a.GetA(), b.GetA()), m(a.GetR(), b.GetR()), m(a.GetG(), b.GetG()), m(a.GetB(), b.GetB()));
 }
 
+// листаемая вкладка (12.12, «Внешний вид»): содержимое сдвинуто на g_uiDy, ниже g_uiClipB (нижняя панель кнопок) не нажимается
+static REAL g_uiDy = 0, g_uiClipB = 0, g_uiClipT = 0;
+static REAL g_lookScroll = 0;  // насколько пролистана вкладка «Внешний вид» (пиксели)
+static const int LOOK_TOP = 94, LOOK_SHIFT = 34, LOOK_CARD_H = 676, LOOK_NY_Y = 64 + 676 + 12, LOOK_BOTTOM = 64 + 676 + 12 + 80 + 34 + 14;  // карточки ниже переключателя темы; низ содержимого (DIP)
+static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) - SF(SET_H - 62)); }
+static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
 static bool uiRegion(UI& u, int id, const RectF& r) {
-    if (u.mode == UI_HIT && r.Contains((REAL)u.pt.x, (REAL)u.pt.y)) u.hit = id;
-    if (u.mode == UI_PAINT) wxBtn(r);  // новогоднее оформление: с этого места при нажатии осыпается снег
+    if (u.mode == UI_HIT && r.Contains((REAL)u.pt.x, (REAL)u.pt.y - g_uiDy) && (g_uiClipB <= 0 || (u.pt.y < g_uiClipB && u.pt.y >= g_uiClipT))) u.hit = id;
+    if (u.mode == UI_PAINT) wxBtn(RectF(r.X, r.Y + g_uiDy, r.Width, r.Height));  // новогоднее оформление: с этого места при нажатии осыпается снег
     return g_hover == id;
 }
 
@@ -146,7 +152,7 @@ static void uiHelp(UI& u, int id, REAL x, REAL cy, const wchar_t* text) {
     Pen pen(mixC(P.dark ? Color(70, 255, 255, 255) : Color(60, 0, 0, 0), P.accent, a), 1.0f);
     u.g->DrawEllipse(&pen, r.X + 0.5f, r.Y + 0.5f, d - 1.0f, d - 1.0f);
     drawTextIn(*u.g, L"?", sCap, mixC(P.muted, P.text, a), RectF(r.X, r.Y + SF(0.5f), d, d), 1);
-    if (hot) { g_helpTip = T(text); g_helpTipR = r; }
+    if (hot) { g_helpTip = T(text); g_helpTipR = RectF(r.X, r.Y + g_uiDy, r.Width, r.Height); }
 }
 
 static void uiCard(UI& u, const RectF& r, const wchar_t* title, int helpId, const wchar_t* help) {
@@ -369,9 +375,9 @@ static void uiFieldBox(UI& u, const RectF& r, HWND ctl) {
 
 // прямоугольники нативных контролов на вкладке "Внешний вид"
 static REAL edX0() { return SF(CX + 232); }
-static RectF rcTextBox() { return RectF(edX0() + SF(84), SF(110), SF(308), SF(30)); }
-static RectF rcFontBox() { return RectF(edX0() + SF(84), SF(148), SF(232), SF(30)); }
-static RectF rcHexBox() { return RectF(edX0() + SF(122), SF(226), SF(104), SF(30)); }
+static RectF rcTextBox() { return RectF(edX0() + SF(84), SF(140), SF(308), SF(30)); }
+static RectF rcFontBox() { return RectF(edX0() + SF(84), SF(178), SF(232), SF(30)); }
+static RectF rcHexBox() { return RectF(edX0() + SF(56), SF(284), SF(194), SF(30)); }
 
 // вкладки
 
@@ -379,7 +385,7 @@ static RectF rcHexBox() { return RectF(edX0() + SF(122), SF(226), SF(104), SF(30
 static RectF g_numRect[8];
 static void uiNumBox(UI& u, int slot, const RectF& r, const wchar_t* text, const Color& c) {
     const Pal& P = spal();
-    g_numRect[slot] = r;
+    g_numRect[slot] = RectF(r.X, r.Y + g_uiDy, r.Width, r.Height);  // поле ввода - в координатах окна
     bool hot = uiRegion(u, W_NUM0 + slot, r);
     if (u.mode != UI_PAINT || g_numSlot == slot) return;  // правится - поверх лежит поле ввода
     Graphics& g = *u.g;
@@ -629,24 +635,33 @@ static void pageLook(UI& u) {
     Graphics& g = *u.g;
     // тема - справа от заголовка
     // тема окон - кнопка со списком из 16 тем (12.12, вместо тёмная/светлая)
-    uiButton(u, W_THEME0, RectF(SF(CX + CWID - 300), SF(4), SF(210), SF(32)), THEMES[g_pend.theme >= 0 && g_pend.theme < THEME_N ? g_pend.theme : 0].name, 0, 0xE790);
-    uiLabel(u, L"Тема", RectF(SF(CX + CWID - 380), SF(3), SF(50), SF(34)));
-    uiHelp(u, W_HELPTHEME, SF(CX + CWID - 322), SF(20), HELP_THEME);
-    // под кнопкой темы: применить тему и к оверлеям
-    uiToggle(u, W_THEME3, RectF(SF(CX + CWID - 300), SF(41), SF(40), SF(20)), g_pend.themeOv != 0);
-    uiLabel(u, L"Применить к оверлеям", RectF(SF(CX + CWID - 252), SF(35), SF(250), SF(32)));
-    // под карточками: отдельный блок «Новогоднее оформление» (на любой теме)
-    {
-        RectF nc(SF(CX), SF(582), SF(CWID), SF(70));
+    // вкладка листается колесиком: сверху тема и «Применить к оверлеям», ниже карточки, внизу «Новогоднее оформление»
+    REAL clipB = SF(SET_H - 62), clipT = SF(LOOK_TOP);
+    g_lookScroll = max(0.0f, min(g_lookScroll, lookMaxScroll()));
+    // тема и «Применить к оверлеям» - на месте, листаются только карточки ниже
+    uiButton(u, W_THEME0, RectF(SF(CX + CWID - 300), SF(18), SF(210), SF(34)), THEMES[g_pend.theme >= 0 && g_pend.theme < THEME_N ? g_pend.theme : 0].name, 0, 0xE790);
+    uiLabel(u, L"Тема", RectF(SF(CX + CWID - 380), SF(18), SF(50), SF(34)));
+    uiHelp(u, W_HELPTHEME, SF(CX + CWID - 322), SF(35), HELP_THEME);
+    uiToggle(u, W_THEME3, RectF(SF(CX + CWID - 300), SF(64), SF(44), SF(22)), g_pend.themeOv != 0);
+    uiLabel(u, L"Применить к оверлеям", RectF(SF(CX + CWID - 246), SF(58), SF(250), SF(34)));
+    GraphicsState gs0 = g.Save();
+    if (u.mode == UI_PAINT) {
+        g.SetClip(RectF(SF(CX - 20), clipT, SF(SET_W), clipB - clipT), CombineModeIntersect);
+        g.TranslateTransform(0, lookDy());
+    }
+    g_uiClipB = clipB; g_uiClipT = clipT;
+    g_uiDy = lookDy();
+    {   // блок «Новогоднее оформление» (на любой теме)
+        RectF nc(SF(CX), SF(LOOK_NY_Y), SF(CWID), SF(80));
         uiCard(u, nc, L"НОВОГОДНЕЕ ОФОРМЛЕНИЕ", 0, nullptr);
-        uiToggle(u, W_THEME1, RectF(nc.X + SF(18), nc.Y + SF(38), SF(40), SF(20)), g_pend.winter != 0);
-        uiLabel(u, L"Применить к программе", RectF(nc.X + SF(68), nc.Y + SF(32), SF(240), SF(32)));
-        uiToggle(u, W_THEME2, RectF(nc.X + SF(320), nc.Y + SF(38), SF(40), SF(20)), g_pend.winterOv != 0);
-        uiLabel(u, L"Применить к оверлеям", RectF(nc.X + SF(370), nc.Y + SF(32), SF(260), SF(32)));
+        uiToggle(u, W_THEME1, RectF(nc.X + SF(18), nc.Y + SF(44), SF(44), SF(22)), g_pend.winter != 0);
+        uiLabel(u, L"Применить к программе", RectF(nc.X + SF(72), nc.Y + SF(38), SF(240), SF(34)));
+        uiToggle(u, W_THEME2, RectF(nc.X + SF(320), nc.Y + SF(44), SF(44), SF(22)), g_pend.winterOv != 0);
+        uiLabel(u, L"Применить к оверлеям", RectF(nc.X + SF(374), nc.Y + SF(38), SF(260), SF(34)));
     }
 
     // список элементов: раскрывающиеся разделы - оверлей таймера, оверлей друзей, список друзей
-    RectF lc(SF(CX), SF(64), SF(220), SF(508));
+    RectF lc(SF(CX), SF(64), SF(220), SF(LOOK_CARD_H));
     uiCard(u, lc, nullptr, 0, nullptr);
     static const wchar_t* secs[LOOK_SECS] = {L"Оверлей таймера", L"Оверлей друзей", L"Список друзей", L"Обратный отсчёт"};
     static const int secOrder[LOOK_SECS] = {0, 3, 1, 2};  // отсчёт - сразу под таймером (тот же оверлей)
@@ -699,52 +714,62 @@ static void pageLook(UI& u) {
 
     // редактор выбранного элемента
     REAL x0 = edX0();
-    RectF ec(x0, SF(64), SF(408), SF(508));
+    RectF ec(x0, SF(64), SF(408), SF(LOOK_CARD_H));
     uiCard(u, ec, nullptr, 0, nullptr);
     int e = g_selEl;
     if (u.mode == UI_PAINT) drawTextIn(g, ELEM[e].name, sH2, P.text, RectF(x0 + SF(16), SF(74), SF(260), SF(26)));
     uiHelp(u, W_HELPELEM, x0 + SF(16) + textW(g, ELEM[e].name, sH2) + SF(8), SF(87), ELEM[e].help);
     uiButton(u, W_ELRESET, RectF(x0 + SF(408 - 16 - 104), SF(72), SF(104), SF(30)), L"Сбросить", 2, 0xE72C);
 
+    // разделы карточки: подпись капсом и тонкая линия над ней
+    auto secCap = [&](const wchar_t* t, REAL y) {
+        if (u.mode != UI_PAINT) return;
+        Pen ln(withA(P.text, P.dark ? 16 : 26), 1.0f);
+        g.DrawLine(&ln, x0 + SF(16), y - SF(9), x0 + SF(392), y - SF(9));
+        drawTextIn(g, t, sCap, P.muted, RectF(x0 + SF(16), y, SF(300), SF(16)));
+    };
+    // ТЕКСТ: надпись, шрифт с жирным/курсивом, размер
+    secCap(L"ТЕКСТ", SF(118));
     if (isTextEl(e)) {
         if (ELEM[e].defText) {
-            uiLabel(u, L"Текст", RectF(x0 + SF(16), SF(110), SF(64), SF(30)), true);
+            uiLabel(u, L"Надпись", RectF(x0 + SF(16), SF(140), SF(68), SF(30)), true);
             uiFieldBox(u, rcTextBox(), g_edText);
         } else if (u.mode == UI_PAINT) {
             drawTextIn(g, L"Текст у этого элемента живой - меняется только вид", sSmall, P.muted,
-                       RectF(x0 + SF(16), SF(110), SF(376), SF(30)));
+                       RectF(x0 + SF(16), SF(140), SF(376), SF(30)));
         }
-        uiLabel(u, L"Шрифт", RectF(x0 + SF(16), SF(148), SF(64), SF(30)), true);
+        uiLabel(u, L"Шрифт", RectF(x0 + SF(16), SF(178), SF(68), SF(30)), true);
         if (u.mode == UI_PAINT) {
             RectF fb = rcFontBox();
             fillRound(g, P.chip, fb, SF(7));
         }
-        uiButton(u, W_BOLD, RectF(x0 + SF(324), SF(148), SF(32), SF(30)), L"Ж", 3, 0, g_look[e].bold != 0);
-        uiButton(u, W_ITALIC, RectF(x0 + SF(360), SF(148), SF(32), SF(30)), L"К", 3, 0, g_look[e].italic != 0);
-        uiLabel(u, L"Размер", RectF(x0 + SF(16), SF(186), SF(64), SF(30)), true);
-        uiSlider(u, W_ELSIZE, RectF(x0 + SF(76), SF(186), SF(260), SF(30)), g_look[e].size, 40, 250, &g_rcElSize);
+        uiButton(u, W_BOLD, RectF(x0 + SF(324), SF(178), SF(32), SF(30)), L"Ж", 3, 0, g_look[e].bold != 0);
+        uiButton(u, W_ITALIC, RectF(x0 + SF(360), SF(178), SF(32), SF(30)), L"К", 3, 0, g_look[e].italic != 0);
+        uiLabel(u, L"Размер", RectF(x0 + SF(16), SF(216), SF(68), SF(30)), true);
+        uiSlider(u, W_ELSIZE, RectF(x0 + SF(84), SF(216), SF(244), SF(30)), g_look[e].size, 40, 250, &g_rcElSize);
+        g_rcElSize.Y += g_uiDy;
         {
             wchar_t v[16];
             swprintf(v, 16, L"%d%%", g_look[e].size);
-            uiNumBox(u, 3, RectF(x0 + SF(336), SF(186), SF(56), SF(30)), v, P.text);
+            uiNumBox(u, 3, RectF(x0 + SF(336), SF(216), SF(56), SF(30)), v, P.text);
         }
     } else if (u.mode == UI_PAINT) {
-        drawTextWrap(g, ELEM[e].help, sBody, P.muted, RectF(x0 + SF(16), SF(114), SF(376), SF(96)));
+        drawTextWrap(g, ELEM[e].help, sBody, P.muted, RectF(x0 + SF(16), SF(140), SF(376), SF(100)));
     }
 
-    // цвет
-    uiLabel(u, L"Цвет", RectF(x0 + SF(16), SF(226), SF(64), SF(30)), true);
-    uiHelp(u, W_HELPCOLOR, x0 + SF(16) + textW(g, L"Цвет", sBody) + SF(6), SF(241),
+    // ЦВЕТ: образец, код, копировать/вставить, пипетка; ниже круг, яркость, прозрачность, недавние и палитра
+    secCap(L"ЦВЕТ", SF(262));
+    uiHelp(u, W_HELPCOLOR, x0 + SF(16) + textW(g, T(L"ЦВЕТ"), sCap) + SF(8), SF(270),
            L"Круг - оттенок и насыщенность, левый ползунок - яркость, правый - прозрачность.\n"
            L"Код цвета можно скопировать и вставить в другой элемент.\n"
            L"Пипетка: зажмите ее и проведите по любому месту экрана - даже по игре - отпустите на нужном цвете.");
     Color cur = lookColor(e);
-    if (u.mode == UI_PAINT) drawSwatch(g, RectF(x0 + SF(84), SF(226), SF(30), SF(30)), cur, SF(7), true);
+    if (u.mode == UI_PAINT) drawSwatch(g, RectF(x0 + SF(16), SF(284), SF(32), SF(30)), cur, SF(7), true);
     uiFieldBox(u, rcHexBox(), g_edHex);
-    uiButton(u, W_CCOPY, RectF(x0 + SF(232), SF(226), SF(50), SF(30)), L"Копир.", 0, 0, false, sSmallSemi);
-    uiButton(u, W_CPASTE, RectF(x0 + SF(286), SF(226), SF(50), SF(30)), L"Встав.", 0, 0, false, sSmallSemi);
+    uiButton(u, W_CCOPY, RectF(x0 + SF(256), SF(284), SF(42), SF(30)), L"", 0, 0xE8C8);
+    uiButton(u, W_CPASTE, RectF(x0 + SF(303), SF(284), SF(42), SF(30)), L"", 0, 0xE77F);
     {
-        RectF er(x0 + SF(340), SF(226), SF(52), SF(30));
+        RectF er(x0 + SF(350), SF(284), SF(42), SF(30));
         bool hot = uiRegion(u, W_EYE, er) || g_drag == W_EYE;
         if (u.mode == UI_PAINT) {
             if (g_drag == W_EYE) fillRound(g, withA(P.accent, 60), er, SF(8));
@@ -762,8 +787,8 @@ static void pageLook(UI& u) {
 
     // круговая палитра
     REAL ws = SF(168);
-    RectF wr(x0 + SF(16), SF(268), ws, ws);
-    g_rcWheel = wr;
+    RectF wr(x0 + SF(16), SF(328), ws, ws);
+    g_rcWheel = wr; g_rcWheel.Y += g_uiDy;  // для мыши - в координатах окна
     uiRegion(u, W_WHEEL, wr);
     if (u.mode == UI_PAINT) {
         buildWheel((int)ws);
@@ -776,11 +801,11 @@ static void pageLook(UI& u) {
         g.DrawEllipse(&p1, mx - SF(7), my - SF(7), SF(14), SF(14));
     }
     // яркость
-    RectF vr(x0 + SF(196), SF(268), SF(16), ws);
-    g_rcVal = vr;
+    RectF vr(x0 + SF(196), SF(328), SF(16), ws);
+    g_rcVal = vr; g_rcVal.Y += g_uiDy;
     uiRegion(u, W_VAL, vr);
-    RectF ar(x0 + SF(222), SF(268), SF(16), ws);
-    g_rcAlpha = ar;
+    RectF ar(x0 + SF(222), SF(328), SF(16), ws);
+    g_rcAlpha = ar; g_rcAlpha.Y += g_uiDy;
     uiRegion(u, W_ALPHA, ar);
     if (u.mode == UI_PAINT) {
         BYTE r, gg, b;
@@ -817,13 +842,13 @@ static void pageLook(UI& u) {
     }
     // недавние и палитра
     if (u.mode == UI_PAINT) {
-        drawTextIn(g, L"НЕДАВНИЕ", sCap, P.muted, RectF(x0 + SF(252), SF(266), SF(140), SF(16)));
-        drawTextIn(g, L"ПАЛИТРА", sCap, P.muted, RectF(x0 + SF(252), SF(352), SF(140), SF(16)));
+        drawTextIn(g, L"НЕДАВНИЕ", sCap, P.muted, RectF(x0 + SF(252), SF(326), SF(140), SF(16)));
+        drawTextIn(g, L"ПАЛИТРА", sCap, P.muted, RectF(x0 + SF(252), SF(412), SF(140), SF(16)));
     }
     for (int i = 0; i < 16; ++i) {
         bool pal = i >= 8;
         int k = i % 8;
-        REAL sx = x0 + SF(252) + (k % 4) * SF(35), sy = (pal ? SF(370) : SF(284)) + (k / 4) * SF(32);
+        REAL sx = x0 + SF(252) + (k % 4) * SF(35), sy = (pal ? SF(430) : SF(344)) + (k / 4) * SF(32);
         RectF r(sx, sy, SF(27), SF(27));
         ARGB c = pal ? PALETTE[k] : g_recent[k];
         if (!pal && !c) {
@@ -837,29 +862,49 @@ static void pageLook(UI& u) {
         }
     }
 
-    // ко всему тексту
-    uiLabel(u, L"Ко всему тексту:", RectF(x0 + SF(16), SF(448), SF(120), SF(28)), true, sSmall);
-    uiHelp(u, W_HELPALL, x0 + SF(16) + textW(g, L"Ко всему тексту:", sSmall) + SF(4), SF(462),
-           L"Применяет настройку выбранного элемента ко всем надписям оверлея (кроме названия и подписи): шрифт, цвет или размер и начертание "
-           L"(жирный/курсив).");
-    uiButton(u, W_ALLFONT, RectF(x0 + SF(140), SF(448), SF(70), SF(28)), L"Шрифт", 0, 0, false, sSmallSemi);
-    uiButton(u, W_ALLCOLOR, RectF(x0 + SF(214), SF(448), SF(64), SF(28)), L"Цвет", 0, 0, false, sSmallSemi);
-    uiButton(u, W_ALLSTYLE, RectF(x0 + SF(282), SF(448), SF(110), SF(28)), L"Размер и стиль", 0, 0, false, sSmallSemi);
+    // три блока под палитрой: ко всему тексту, готовые стили, код стиля - у каждого подпись, кнопки одной ширины в ряд
+    {
+        REAL L = x0 + SF(16), W = SF(376);
+        auto cap = [&](const wchar_t* t, REAL y) {
+            if (u.mode != UI_PAINT) return;
+            Pen ln(withA(P.text, P.dark ? 16 : 26), 1.0f);
+            g.DrawLine(&ln, L, y - SF(9), L + W, y - SF(9));
+            drawTextIn(g, t, sCap, P.muted, RectF(L, y, W, SF(16)));
+        };
+        auto row = [&](const int* ids, const wchar_t* const* names, int n, REAL y, REAL gap, int mainIdx) {
+            REAL bw = (W - gap * (n - 1)) / n;
+            for (int k = 0; k < n; ++k)
+                uiButton(u, ids[k], RectF(L + k * (bw + gap), y, bw, SF(32)), names[k], k == mainIdx ? 1 : 0, 0, false, sSmallSemi);
+        };
+        cap(L"ПРИМЕНИТЬ КО ВСЕМУ ТЕКСТУ", SF(518));
+        uiHelp(u, W_HELPALL, L + textW(g, T(L"ПРИМЕНИТЬ КО ВСЕМУ ТЕКСТУ"), sCap) + SF(8), SF(526),
+               L"Применяет настройку выбранного элемента ко всем надписям оверлея (кроме названия и подписи): шрифт, цвет или размер и начертание "
+               L"(жирный/курсив).");
+        static const int idsAll[3] = {W_ALLFONT, W_ALLCOLOR, W_ALLSTYLE};
+        static const wchar_t* nmAll[3] = {L"Шрифт", L"Цвет", L"Размер и стиль"};
+        row(idsAll, nmAll, 3, SF(540), SF(8), -1);
 
-    // готовые стили
-    uiLabel(u, L"Стили:", RectF(x0 + SF(16), SF(486), SF(56), SF(28)), true, sSmall);
-    static const wchar_t* pre[5] = {L"Стандарт", L"Неон", L"Минимал", L"Ретро", L"Контраст"};
-    for (int i = 0; i < 5; ++i)
-        uiButton(u, W_PRE0 + i, RectF(x0 + SF(66) + i * SF(65.2f), SF(486), SF(62), SF(28)), pre[i], 0, 0, false, sSmallSemi);
+        cap(L"ГОТОВЫЕ СТИЛИ", SF(594));
+        static const int idsPre[5] = {W_PRE0, W_PRE0 + 1, W_PRE0 + 2, W_PRE0 + 3, W_PRE0 + 4};
+        static const wchar_t* pre[5] = {L"Стандарт", L"Неон", L"Минимал", L"Ретро", L"Контраст"};
+        row(idsPre, pre, 5, SF(616), SF(6), -1);
 
-    // код стиля
-    uiButton(u, W_COPYSTYLE, RectF(x0 + SF(16), SF(524), SF(124), SF(32)), L"Копировать код", 0, 0, false, sSmallSemi);
-    uiButton(u, W_PASTESTYLE, RectF(x0 + SF(146), SF(524), SF(112), SF(32)), L"Вставить код", 0, 0, false, sSmallSemi);
-    uiButton(u, W_MYSTYLES, RectF(x0 + SF(264), SF(524), SF(112), SF(32)), L"Мои стили", 1, 0, false, sSmallSemi);
-    uiHelp(u, W_HELPSHARE, x0 + SF(390), SF(540),
-           L"Код стиля - все ваше оформление (таймер и панель друзей) одной строкой. Скопируйте его и отправьте друзьям: они нажмут "
-           L"\"Вставить код\" и вставят его - и оверлей у всей пати будет выглядеть одинаково.\n"
-           L"\"Мои стили\" - до 10 своих оформлений со своими названиями, переключаются в один клик.");
+        cap(L"КОД СТИЛЯ", SF(670));
+        uiHelp(u, W_HELPSHARE, L + textW(g, T(L"КОД СТИЛЯ"), sCap) + SF(8), SF(678),
+               L"Код стиля - все ваше оформление (таймер и панель друзей) одной строкой. Скопируйте его и отправьте друзьям: они нажмут "
+               L"\"Вставить код\" и вставят его - и оверлей у всей пати будет выглядеть одинаково.\n"
+               L"\"Мои стили\" - до 10 своих оформлений со своими названиями, переключаются в один клик.");
+        static const int idsCode[3] = {W_COPYSTYLE, W_PASTESTYLE, W_MYSTYLES};
+        static const wchar_t* nmCode[3] = {L"Копировать код", L"Вставить код", L"Мои стили"};
+        row(idsCode, nmCode, 3, SF(692), SF(8), 2);
+    }
+    g.Restore(gs0);
+    g_uiDy = 0; g_uiClipB = 0; g_uiClipT = 0;
+    if (u.mode == UI_PAINT && lookMaxScroll() > 0) {  // полоса прокрутки справа
+        REAL top = clipT, h = clipB - top - SF(6), vis = h * clipB / (clipB + lookMaxScroll());
+        REAL y = top + (h - vis) * (g_lookScroll / lookMaxScroll());
+        fillRound(g, withA(P.text, 40), RectF(SF(CX + CWID + 6), y, SF(4), vis), SF(2));
+    }
 }
 
 

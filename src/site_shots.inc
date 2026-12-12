@@ -364,6 +364,7 @@ static void shotSet() {
         const int pg[6] = {PG_ACCOUNT, PG_LOOK, PG_KEYS, PG_TIMER, PG_SOUND, PG_GENERAL};
         const wchar_t* nm[6] = {L"set_account", L"set_look", L"set_keys", L"set_timer", L"set_sound", L"set_general"};
         for (int i = 0; i < (l ? 3 : 6); i++) { setPage(pg[l ? 2 + (i == 2 ? 2 : i == 1 ? 0 : -2) : i]); shotPump(900); shotWnd(g_set, nm[l ? 2 + (i == 2 ? 2 : i == 1 ? 0 : -2) : i]); }
+        if (!l) { setPage(PG_LOOK); shotPump(600); g_lookScroll = lookMaxScroll(); layoutControls(); InvalidateRect(g_set, nullptr, FALSE); shotPump(600); shotWnd(g_set, L"set_look_scrolled"); }
         setPage(PG_KEYS); g_kOpen = 2; InvalidateRect(g_set, nullptr, FALSE); shotPump(500); shotWnd(g_set, L"set_keys_open");
         SetWindowTextW(g_edKeys, l ? L"hide" : L"скрыть"); shotPump(500); shotWnd(g_set, L"set_keys_search");
         SetWindowTextW(g_edKeys, L""); g_kOpen = 0;
