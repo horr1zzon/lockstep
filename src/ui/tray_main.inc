@@ -640,9 +640,9 @@ static void utPaint(HWND w, Graphics& g) {
     }
     g_utBtn[0] = RectF(W - 16 * k - 124 * k, H - 16 * k - 32 * k, 124 * k, 32 * k);
     g_utBtn[1] = RectF(g_utBtn[0].X - 8 * k - 92 * k, g_utBtn[0].Y, 92 * k, 32 * k);
-    Color c0 = goldBtn(g, g_utBtn[0], 9 * k, 1, g_utHot == 0 ? 1.0f : 0.0f);
+    Color c0 = goldBtnClassic(g, g_utBtn[0], 9 * k, 1, g_utHot == 0 ? 1.0f : 0.0f);
     drawTextIn(g, T(L"Обновить"), &fb, c0, g_utBtn[0], 1);
-    Color c1 = goldBtn(g, g_utBtn[1], 9 * k, 0, g_utHot == 1 ? 1.0f : 0.0f);
+    Color c1 = goldBtnClassic(g, g_utBtn[1], 9 * k, 0, g_utHot == 1 ? 1.0f : 0.0f);
     drawTextIn(g, T(L"Позже"), &fb, c1, g_utBtn[1], 1);
 }
 static LRESULT CALLBACK utProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {

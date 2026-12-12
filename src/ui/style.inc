@@ -251,7 +251,8 @@ static REAL btnAnimate(const RectF& r, int kind, REAL target) {
 // Золотые кнопки окон группы, чата и друзей: мягкая золотая заливка, кромка и луч по верхнему краю при наведении.
 // kind: 0 - второстепенная, 1 - основная, 2 - опасная (красная), 4 - нажата/выбрана, 6 - значок (свернуть/закрыть, серая),
 // 7 - полоса во всю ширину (без скругления, кромка только сверху), 8 - тише полосы 7. Возвращает цвет текста.
-static Color goldBtn(Graphics& g, const RectF& r, REAL rad, int kind, REAL hot, bool off = false) {
+// прежние золотые кнопки: только окно обновления справа внизу (уведомления оставлены как были - решение 13.12)
+static Color goldBtnClassic(Graphics& g, const RectF& r, REAL rad, int kind, REAL hot, bool off = false) {
     if (r.Width < 2 || r.Height < 2) return Color(255, 233, 199, 112);
     hot = off ? 0 : btnAnimate(r, 40 + kind, hot < 0 ? 0 : hot > 1 ? 1 : hot);
     REAL e = 1 - (1 - hot) * (1 - hot) * (1 - hot);
@@ -297,6 +298,52 @@ static Color goldBtn(Graphics& g, const RectF& r, REAL rad, int kind, REAL hot, 
     if (kind == 0 || kind == 8) return Color(255, mix(179, 255, e), mix(154, 226, e), mix(92, 160, e));
     if (kind == 4) return Color(255, 255, 226, 160);
     return Color(255, mix(233, 255, e), mix(199, 226, e), mix(112, 160, e));
+}
+static Color goldBtn(Graphics& g, const RectF& r, REAL rad, int kind, REAL hot, bool off = false) {
+    // стиль «Плитки» (13.12): прежние золотые кнопки окон группы, чата и друзей. Графит с рамкой; 1 основная и 4 выбранная - синие;
+    // 2 опасная - графит с красной рамкой и красным текстом; 6 значок; 7/8 - полоса во всю ширину (кромка только сверху)
+    if (r.Width < 2 || r.Height < 2) return Color(255, 236, 239, 245);
+    hot = off ? 0 : btnAnimate(r, 40 + kind, hot < 0 ? 0 : hot > 1 ? 1 : hot);
+    REAL e = 1 - (1 - hot) * (1 - hot) * (1 - hot);
+    SmoothingMode sm = g.GetSmoothingMode();
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    auto mix = [](int a, int b, REAL t) { return (BYTE)(a + (b - a) * t); };
+    bool bar = kind == 7 || kind == 8, blue = (kind == 1 || kind == 4) && !off, red = kind == 2;
+    REAL rr = bar ? 0 : max(rad, min(r.Height * 0.26f, r.Width / 2));
+    GraphicsPath gp;
+    if (bar) gp.AddRectangle(r); else roundPath(gp, r.X, r.Y, r.Width, r.Height, rr);
+    if (kind == 6) {  // значок (свернуть/закрыть)
+        SolidBrush b(Color(255, mix(28, 40, e), mix(30, 43, e), mix(36, 50, e))); g.FillPath(&b, &gp);
+        Pen bp(Color(255, mix(40, 60, e), mix(43, 64, e), mix(50, 72, e)), 1.0f); g.DrawPath(&bp, &gp);
+        g.SetSmoothingMode(sm);
+        return Color(255, mix(150, 245, e), mix(155, 247, e), mix(166, 250, e));
+    }
+    if (blue) {
+        if (!bar) fillRound(g, Color((BYTE)(36 + 30 * e), 59, 130, 246), RectF(r.X, r.Y + 2, r.Width, r.Height), rr);
+        LinearGradientBrush b(PointF(r.X, r.Y - 1), PointF(r.GetRight(), r.GetBottom() + 1), Color(255, mix(64, 86, e), mix(136, 152, e), mix(248, 255, e)),
+                              Color(255, mix(40, 54, e), mix(92, 108, e), mix(192, 214, e)));
+        g.FillPath(&b, &gp);
+        if (!bar) { Pen bp(Color(230, 104, 162, 255), 1.0f); g.DrawPath(&bp, &gp); }
+        Pen hl(Color(64, 255, 255, 255), 1.0f); g.DrawLine(&hl, r.X + rr, r.Y + 1, r.GetRight() - rr, r.Y + 1);
+        g.SetSmoothingMode(sm);
+        return Color(255, 255, 255, 255);
+    }
+    int b0 = bar ? (kind == 8 ? 20 : 24) : 29, b1 = bar ? (kind == 8 ? 17 : 20) : 24;
+    LinearGradientBrush b(PointF(0, r.Y - 1), PointF(0, r.GetBottom() + 1), off ? Color(255, 24, 25, 29) : Color(255, mix(b0, b0 + 9, e), mix(b0 + 2, b0 + 11, e), mix(b0 + 7, b0 + 17, e)),
+                          off ? Color(255, 20, 21, 25) : Color(255, mix(b1, b1 + 6, e), mix(b1 + 1, b1 + 7, e), mix(b1 + 6, b1 + 13, e)));
+    g.FillPath(&b, &gp);
+    if (red && !off) { SolidBrush tb(Color((BYTE)(16 + 26 * e), 255, 93, 93)); g.FillPath(&tb, &gp); }
+    Color edge = off ? Color(255, 34, 36, 42) : red ? Color((BYTE)(110 + 100 * e), 255, 93, 93) : Color(255, mix(40, 62, e), mix(43, 66, e), mix(50, 74, e));
+    if (bar) {  // полоса: тонкая линия сверху, к краям гаснет
+        LinearGradientBrush ln(PointF(r.X, 0), PointF(r.GetRight(), 0), Color(0, 120, 126, 138), Color(0, 120, 126, 138));
+        Color cs[3] = {Color(0, 120, 126, 138), Color((BYTE)(70 + 60 * e), 120, 126, 138), Color(0, 120, 126, 138)}; REAL ps[3] = {0, 0.5f, 1};
+        ln.SetInterpolationColors(cs, ps, 3);
+        g.FillRectangle(&ln, RectF(r.X, r.Y, r.Width, 1.0f));
+    } else { Pen bp(edge, 1.0f); g.DrawPath(&bp, &gp); Pen hl(Color((BYTE)(10 + 14 * e), 255, 255, 255), 1.0f); g.DrawLine(&hl, r.X + rr, r.Y + 1, r.GetRight() - rr, r.Y + 1); }
+    g.SetSmoothingMode(sm);
+    if (off) return Color(255, 84, 90, 102);
+    if (red) return Color(255, 255, mix(130, 175, e), mix(130, 175, e));
+    return Color(255, mix(222, 255, e), mix(226, 255, e), mix(234, 255, e));
 }
 // Единый стиль кнопок программы ("Прицел"), см. ниже.
 static void premiumBtn(Graphics& g, const Pal& P, const RectF& r, REAL rad, int kind, REAL hot = 0, Color custom = Color(0, 0, 0, 0)) {

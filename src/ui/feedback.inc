@@ -677,6 +677,12 @@ static LRESULT CALLBACK dropFieldProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     DropCtl* d = dropOf(w);
     if (!d) return DefWindowProcW(w, msg, wp, lp);
     switch (msg) {
+    case WM_SIZE: {  // скруглённое окно: квадратные углы (другого цвета, чем фон под полем) больше не видны
+        RECT rc; GetClientRect(w, &rc);
+        int rr = (int)(dS(d, d->settings ? 7 : 8) * 2) + 1;
+        SetWindowRgn(w, CreateRoundRectRgn(0, 0, rc.right + 1, rc.bottom + 1, rr, rr), TRUE);
+        break;
+    }
     case WM_PAINT: {
         const Pal& P = dPal(d);
         PAINTSTRUCT ps;

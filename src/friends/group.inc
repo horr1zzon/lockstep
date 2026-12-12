@@ -1017,7 +1017,7 @@ static void gwPaint(HWND w, Graphics& g) {
         else drawTextIn(g, T(L"Готовность проверяет лидер"), &fs, P.muted, RectF(side.X + FS(12), by, bw, FS(38)), 1);
         by -= FS(46);
         bool canInv = lead || G.inv;
-        gBtn(g, P, g_gHits, g_gHotH, RectF(side.X + FS(12), by, bw, FS(38)), T(L"Пригласить друга"), GA_INVITE, 1, &fb, L"", !canInv);
+        gBtn(g, P, g_gHits, g_gHotH, RectF(side.X + FS(12), by, bw, FS(38)), T(L"Пригласить друга"), GA_INVITE, 0, &fb, L"", !canInv);
         // обратный отсчёт: лидер задает секунды и запускает, остальные видят значение
         by -= FS(52);
         RectF cr(side.X + FS(12), by, bw, FS(42));

@@ -658,7 +658,14 @@ static void pfLayout(Graphics* g) {
     REAL GX = pad, GW = W0 - pad * 2, cw = (GW - gap * 3) / 4;  // 4 колонки одной ширины
     auto colX = [&](int c) { return GX + c * (cw + gap); };
     auto spanW = [&](int n) { return cw * n + gap * (n - 1); };
-    auto tile = [&](const RectF& r) { if (g) glassCard(*g, P, r, FS(18), P.dark ? 150 : 220); };
+    auto tile = [&](const RectF& r) {  // стиль «Плитки»: графит сверху светлее, тонкая рамка
+        if (!g) return;
+        GraphicsPath tp; roundPath(tp, r.X, r.Y, r.Width, r.Height, FS(14));
+        LinearGradientBrush tb(PointF(0, r.Y - 1), PointF(0, r.GetBottom() + 1), Color(235, 28, 30, 36), Color(235, 23, 24, 29));
+        g->FillPath(&tb, &tp);
+        Pen tpn(Color(255, 40, 43, 50), 1.0f); g->DrawPath(&tpn, &tp);
+        Pen thl(Color(14, 255, 255, 255), 1.0f); g->DrawLine(&thl, r.X + FS(14), r.Y + 1, r.GetRight() - FS(14), r.Y + 1);
+    };
     auto label = [&](REAL x, REAL y, REAL w, const wchar_t* t) { if (g) drawTextIn(*g, T(t), &fl, P.muted, RectF(x, y, w, FS(18))); };
     auto measure = [&](const wchar_t* s, Font* f, REAL w) {
         RectF lay(0, 0, w, FS(2000)), bb;
