@@ -554,6 +554,8 @@ static bool pfMaxed() { return g_pfRestore.right > g_pfRestore.left; }
 // развёрнутое окно тянут мышью: как в Windows - после сдвига на несколько точек окно возвращается к прежнему размеру
 // под курсором (в той же доле ширины) и дальше перемещается обычно
 static bool g_pfDragMax = false;
+static bool g_pfMoving = false;  // перетаскивание окна за пустое место (для разворота у верхнего края)
+static RECT g_pfMoveStart = {};
 static POINT g_pfDragPt = {};
 static void pfDragRestore(HWND w) {
     POINT c; GetCursorPos(&c);
@@ -1132,6 +1134,24 @@ static void pfClick(int act, const std::wstring& arg) {
 static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_PF_BNMENU: if (wp == 1) pfBadgeMenu(); else pfBannerMenu(); return 0;
+    // как в Windows: окно дотащили курсором до верхнего края экрана и отпустили - развернуть
+    case WM_ENTERSIZEMOVE: g_pfMoving = false; GetWindowRect(w, &g_pfMoveStart); break;
+    case WM_MOVING: g_pfMoving = true; break;
+    case WM_EXITSIZEMOVE: {
+        if (!g_pfMoving || pfMaxed()) break;
+        g_pfMoving = false;
+        POINT c; GetCursorPos(&c);
+        MONITORINFO mi = {sizeof(mi)};
+        GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST), &mi);
+        if (c.y <= mi.rcWork.top + 2) {  // вернётся (кнопкой, двойным щелчком или перетаскиванием) туда, где стояло до перетаскивания
+            g_pfRestore = g_pfMoveStart;
+            RECT wa = mi.rcWork;
+            SetWindowPos(w, nullptr, wa.left, wa.top, wa.right - wa.left, wa.bottom - wa.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            g_pfScroll = 0;
+            InvalidateRect(w, nullptr, FALSE);
+        }
+        break;
+    }
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(w, &ps);
