@@ -45,3 +45,11 @@ x = await adm('/stats/banner', { acc: AID, k: 'works', v: 1 }); ok(x[0] === 200,
 h = await HBx(); ok(h.aw && h.aw[0].k === 'bn' && h.aw[0].bn[0].k === 'works', 'уведомление о баннере');
 x = await adm('/stats/banner', { acc: AID, k: 'dam', v: 1 }); ok(x[0] === 400, 'бесплатный не выдаётся');
 [st, , t] = await go('/stats/u?uid=x'); 
+const BS = async (o) => (await (await W.fetch(rq('/a/badge', { method: 'POST', headers: { authorization: 'Bearer ' + tok2, 'content-type': 'application/json' }, body: JSON.stringify(o) }), env)).json());
+await adm('/stats/badge', { acc: AID, k: 'beta', v: 1 }); await adm('/stats/badge', { acc: AID, k: 'bee', v: 1 }); await HBx();
+h = await HBx(); ok(h.bd === 'beta', 'у ника один значок, первый полученный: ' + h.bd);
+let s2 = await BS({ a: 'set', k: 'bee' }); ok(s2.ok, 'выбрал пчёлку');
+h = await HBx(); ok(h.bd === 'bee', 'у ника пчёлка: ' + h.bd);
+s2 = await BS({ a: 'set', k: '-' }); h = await HBx(); ok(h.bd === '', 'без значка: ' + h.bd);
+s2 = await BS({ a: 'list' }); ok(s2.sel === '-' && s2.list.length === 2, 'список ' + JSON.stringify(s2));
+s2 = await BS({ a: 'set', k: 'zzz' }); ok(!!s2.err, 'чужой нельзя');

@@ -2199,7 +2199,7 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0", "bd_sel TEXT"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
@@ -2247,6 +2247,22 @@ async function latestVer() {
 
 // значки: код -> название и описание (картинка - в программе, по коду)
 const BADGES = { beta: { t: "Бета-тестер", d: "Участник тестирования Lockstep" }, bee: { t: "Пчёлка", d: "Особый значок Lockstep" } };
+// значок у ника - один, выбирает сам человек (12.12): bd_sel '-' - без значка; не выбран или выбранного больше нет - самый первый полученный
+const BD_SHOW = t => `CASE WHEN ${t}.bd_sel = '-' THEN '' WHEN ${t}.bd_sel IS NOT NULL AND EXISTS (SELECT 1 FROM acc_badges x WHERE x.acc = ${t}.id AND x.badge = ${t}.bd_sel) THEN ${t}.bd_sel
+  ELSE (SELECT badge FROM acc_badges x WHERE x.acc = ${t}.id ORDER BY at LIMIT 1) END`;
+async function aBadgeSel(req, acc, db) {
+  const b = await readJson(req);
+  const own = ((await db.prepare(`SELECT badge FROM acc_badges WHERE acc = ?1 ORDER BY at`).bind(acc.id).all()).results || []).map(x => x.badge).filter(k => BADGES[k]);
+  if (b.a === "set") {
+    const k = String(b.k || "");
+    if (k !== "-" && !own.includes(k)) return J({ err: "Этого значка у вас нет" }, 400);
+    await db.batch([db.prepare(`UPDATE acc SET bd_sel = ?1 WHERE id = ?2`).bind(k, acc.id), ...awPush(db, acc.id, { k: "rev" })]);
+    hbBdCache.delete(acc.id);
+    return J({ ok: true, sel: k });
+  }
+  const cur = (await db.prepare(`SELECT ${BD_SHOW("a")} s FROM acc a WHERE a.id = ?1`).bind(acc.id).first()) || {};
+  return J({ sel: acc.bd_sel === "-" ? "-" : cur.s || "", list: own });
+}
 async function badgesOf(db, id) {
   const r = ((await db.prepare(`SELECT badge, at FROM acc_badges WHERE acc = ?1 ORDER BY at`).bind(id).all()).results) || [];
   return r.filter(x => BADGES[x.badge]).map(x => ({ k: x.badge, t: BADGES[x.badge].t, d: BADGES[x.badge].d, at: x.at || 0 }));
@@ -2887,6 +2903,7 @@ async function aProfile(req, acc, db, env) {
     // привязки (ссылки на Steam, Discord...) видны только друзьям
     links: rel === 3 ? ls.filter(x => x.p !== "telegram").map(x => ({ p: x.p, name: x.name || "", url: linkUrl(x.p, x.ext_id, x.name) })) : [],
     raids: u.raids || 0, raidMin: Math.round(u.raid_min || 0), sperMin: Math.round(u.sper_min || 0), week: w.m.map(Math.round), badges: await badgesOf(db, id) };
+  out.bds = ((await db.prepare(`SELECT ${BD_SHOW("a")} s FROM acc a WHERE a.id = ?1`).bind(id).first()) || {}).s || "";  // значок у ника
   // баннер шапки: только если он всё ещё открыт у владельца
   if (u.banner && BANNERS[u.banner] && (await bnOwned(db, id)).has(u.banner)) { out.bn = u.banner; out.bnUrl = bnUrl(u.banner); }
   if (sl) {
@@ -2972,7 +2989,7 @@ async function aHeartbeat(req, acc, db, env) {
     }
   }
   const rows = ((await db.prepare(`SELECT f.a, f.b, f.status, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.dnd,
-      a.steam_st, a.steam_at, (SELECT GROUP_CONCAT(badge) FROM acc_badges g WHERE g.acc = a.id) bd,
+      a.steam_st, a.steam_at, (${BD_SHOW("a")}) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM acc_friends f
       JOIN acc a ON a.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END WHERE f.a = ?1 OR f.b = ?1`).bind(acc.id).all()).results) || [];
   // статус Steam (в сети / нет на месте / не беспокоить): себе и друзьям, кто сейчас в программе.
@@ -3030,7 +3047,7 @@ async function aHeartbeat(req, acc, db, env) {
   }
   let myBd = hbBdCache.get(acc.id);  // свои значки меняются редко - раз в минуту
   if (!myBd || now - myBd.at > 60000) {
-    myBd = { at: now, v: ((await db.prepare(`SELECT GROUP_CONCAT(badge) b FROM acc_badges WHERE acc = ?1`).bind(acc.id).first()) || {}).b || "" };
+    myBd = { at: now, v: ((await db.prepare(`SELECT ${BD_SHOW("a")} b FROM acc a WHERE a.id = ?1`).bind(acc.id).first()) || {}).b || "" };
     hbBdCache.set(acc.id, myBd);
     if (hbBdCache.size > 5000) hbBdCache.clear();
   }
@@ -3042,7 +3059,7 @@ async function aHeartbeat(req, acc, db, env) {
     aw = rows.map(r => { try { return JSON.parse(r.j); } catch { return null; } }).filter(Boolean);
     await db.batch([db.prepare(`DELETE FROM acc_aw WHERE acc = ?1 AND rowid <= ?2`).bind(acc.id, rows.length ? rows[rows.length - 1].rowid : 0),
       db.prepare(`UPDATE acc SET aw = 0 WHERE id = ?1`).bind(acc.id)]);
-    myBd = ((await db.prepare(`SELECT GROUP_CONCAT(badge) b FROM acc_badges WHERE acc = ?1`).bind(acc.id).first()) || {}).b || "";
+    myBd = ((await db.prepare(`SELECT ${BD_SHOW("a")} b FROM acc a WHERE a.id = ?1`).bind(acc.id).first()) || {}).b || "";
     hbBdCache.set(acc.id, { at: now, v: myBd });
   }
   // новая версия: только тем, у кого старее (сравнение по номеру)
@@ -3659,7 +3676,7 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
   const g = await gOf(db, acc.id);
   if (!g) return out;
   const memSame = !full && lite && lite.gv === g.ver;  // группа не менялась - участников не шлем (программа оставит прежних)
-  const mem = memSame ? null : (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, (SELECT GROUP_CONCAT(badge) FROM acc_badges bg WHERE bg.acc = a.id) bd,
+  const mem = memSame ? null : (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, (${BD_SHOW("a")}) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 ORDER BY m.joined`).bind(g.id).all()).results || [];
   const since = Math.max(0, gm | 0);
   // новые сообщения и те, у которых с прошлого сигнала поменялись реакции (gr - время сервера в прошлом ответе)
@@ -3716,6 +3733,7 @@ async function handleAccounts(req, env, url) {
   if (req.method === "POST" && p === "/a/search") return aSearch(req, acc, db);
   if (req.method === "POST" && p === "/a/about") return aAbout(req, acc, db);
   if (req.method === "POST" && p === "/a/banner") return aBanner(req, acc, db);
+  if (req.method === "POST" && p === "/a/badge") return aBadgeSel(req, acc, db);
   if (req.method === "POST" && p === "/a/grp") return aGroup(req, acc, db);
   if (req.method === "POST" && p === "/a/dm") return aDm(req, acc, db);
   if (req.method === "POST" && p === "/a/ocr") return aOcr(req, acc, db, env);
@@ -3739,7 +3757,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 awards";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 badge-sel";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
