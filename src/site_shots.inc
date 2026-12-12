@@ -437,6 +437,18 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         if (g_pfWnd) DestroyWindow(g_pfWnd);
     }
 }
+static void shotTut() {  // все шаги обучения
+    g_shotSfx = L"_ru"; g_lang = cfg.lang = 0; makeOverlayFonts(); layout();
+    openSettings(); shotPump(600);
+    tutStart();
+    for (int i = 0; i < TUT_N; ++i) {
+        tutGo(i); g_tutT = GetTickCount64() - 5000; g_tutFrom = tutTarget(i);
+        layoutControls(); InvalidateRect(g_set, nullptr, FALSE); shotPump(700);
+        wchar_t n[32]; swprintf(n, 32, L"tut_%02d", i + 1); shotWnd(g_set, n);
+    }
+    tutEnd();
+    DestroyWindow(g_set); shotPump(200);
+}
 static void siteShots() {
     cfg.winter = wcsstr(GetCommandLineW(), L"--winter") ? 1 : 0;  // снимки без новогоднего оформления, если не просили
     cfg.winterOv = cfg.winter;
@@ -489,6 +501,7 @@ static void siteShots() {
     if (wcsstr(GetCommandLineW(), L"--snow")) cfg.theme = 1;  // новогодняя тема для снимков
     if (wcsstr(GetCommandLineW(), L"--upd-only")) { shotUpd(); return; }
     if (wcsstr(GetCommandLineW(), L"--nt-only")) { shotNt(); return; }
+    if (wcsstr(GetCommandLineW(), L"--tut-only")) { shotTut(); return; }
     if (wcsstr(GetCommandLineW(), L"--set-only")) { shotSet(); return; }
     if (wcsstr(GetCommandLineW(), L"--fradd-only")) { shotFrAdd(); return; }
     if (wcsstr(GetCommandLineW(), L"--grp-fix")) { shotUi(); return; }

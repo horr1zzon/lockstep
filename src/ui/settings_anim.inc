@@ -423,6 +423,7 @@ static const wchar_t* KBLK[] = {L"Оверлей", L"Размер и прозр�
 static const wchar_t KBLK_IC[] = {0xE7C2, 0xE8A3, 0xE916, 0xE716, 0xE713};
 static const int KGRP[5][5] = {{A_LOCK, A_HIDE, A_HIDETIMER, -1}, {A_BIGGER, A_SMALLER, A_FAINTER, A_STRONGER, -1},
                                {A_CDVIEW, A_CDSTART, A_SOUND, A_RESYNC, -1}, {A_FRIENDS, A_DND, -1}, {A_SETTINGS, A_QUIT, -1}};
+static int kGrpCount(int b) { int n = 0; while (b >= 0 && b < 5 && KGRP[b][n] >= 0) ++n; return n; }
 static wchar_t actIcon(int a) {
     switch (a) {
     case A_LOCK: return 0xE7C2; case A_HIDE: return 0xED1A; case A_HIDETIMER: return 0xE916;
