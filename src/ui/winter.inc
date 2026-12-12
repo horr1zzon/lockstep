@@ -5,7 +5,8 @@ static const UINT_PTR WX_TIMER = 31;
 struct WxFlake { float x, y, r, v, ph, a; };
 struct WxBit { float x, y, vx, vy, g, r, rot, vr, a; int delay; int kind = 0; float split = 0; };  // kind: 0 ком, 1 снежная пыль, 2 облачко
 struct WxDrift { RectF r; unsigned seed; };
-struct WxState { std::vector<WxFlake> fl; std::vector<WxBit> bits; std::vector<WxDrift> drifts; std::vector<RectF> btns; std::map<unsigned, ULONGLONG> next; int w = 0, h = 0; bool timer = false; };
+struct WxStock { RectF r; float v; ULONGLONG at; };  // сколько снега осталось на кнопке (0..1), копится заново ~10 с
+struct WxState { std::vector<WxFlake> fl; std::vector<WxBit> bits; std::vector<WxDrift> drifts; std::vector<RectF> btns; std::vector<WxStock> stock; std::map<unsigned, ULONGLONG> next; int w = 0, h = 0; bool timer = false; };
 static std::map<HWND, WxState> g_wx;
 static HWND g_wxCur = nullptr;
 static float g_wxS = 1;
@@ -43,9 +44,22 @@ static void wxBurstAt(HWND w, POINT pt, const RectF* r) {
     const float s = g_wxS > 0 ? g_wxS : 1;
     static unsigned rs = 9001u;
     rs ^= (unsigned)GetTickCount64();
+    // запас снега на кнопке: частые нажатия стряхивают всё меньше (как в жизни), за ~10 с снег копится снова
+    ULONGLONG now = GetTickCount64();
+    WxStock* sk = nullptr;
+    for (auto& k : st.stock) if (fabsf(k.r.X - br.X) < 1 && fabsf(k.r.Y - br.Y) < 1 && fabsf(k.r.Width - br.Width) < 1) sk = &k;
+    if (!sk) { if (st.stock.size() > 64) st.stock.erase(st.stock.begin()); st.stock.push_back({br, 1.0f, now}); sk = &st.stock.back(); }
+    sk->v = min(1.0f, sk->v + (now - sk->at) / 10000.0f); sk->at = now;
+    float amt = sk->v;
+    sk->v = max(0.0f, sk->v - 0.35f);
+    // общий потолок частиц в окне: при частых нажатиях новые бросаем меньше
+    const size_t CAP = 160;
+    float room = st.bits.size() >= CAP ? 0.0f : 1.0f - (float)st.bits.size() / CAP;
+    amt *= room;
+    if (amt < 0.06f) return;
     float bottom = br.GetBottom(), cx = (REAL)pt.x;
     auto clampX = [&](float x, float m) { return max(br.X + m, min(br.GetRight() - m, x)); };
-    int nC = 2 + (int)(wxRnd(rs) * 7), nD = 8 + (int)(wxRnd(rs) * 22);
+    int nC = (int)((1 + wxRnd(rs) * 5) * amt + 0.5f), nD = (int)((6 + wxRnd(rs) * 12) * amt + 0.5f);
     for (int i = 0; i < nC; ++i) {
         bool big = wxRnd(rs) < 0.3f;
         WxBit b{clampX(cx + (wxRnd(rs) - 0.5f) * br.Width * 0.8f, 4 * s), bottom - 1 * s + wxRnd(rs) * 2 * s, (wxRnd(rs) - 0.5f) * 0.6f * s, wxRnd(rs) * 0.4f * s,
@@ -59,8 +73,8 @@ static void wxBurstAt(HWND w, POINT pt, const RectF* r) {
         b.kind = 1;
         st.bits.push_back(b);
     }
-    for (int i = 0; i < 2; ++i) {
-        WxBit b{cx + (wxRnd(rs) - 0.5f) * br.Width * 0.4f, bottom + 3 * s, 0, 0.25f * s, 0, 4 * s, 0, (0.9f + wxRnd(rs) * 0.5f) * s, 1, i * 2};
+    if (amt > 0.3f) {  // облачко - только когда снега на кнопке достаточно
+        WxBit b{cx + (wxRnd(rs) - 0.5f) * br.Width * 0.3f, bottom + 3 * s, 0, 0.25f * s, 0, 4 * s, 0, (0.9f + wxRnd(rs) * 0.5f) * s, amt, 0};
         b.kind = 2;
         st.bits.push_back(b);
     }
@@ -142,26 +156,25 @@ static void wxEnd(Graphics& g, int w, int h) {  // сосульки по вер�
     }
     for (auto& b : st.bits) {
         if (b.delay > 0) continue;
-        if (b.kind == 2) {  // облачко снежной пыли: расплывается и тает
-            GraphicsPath cp; cp.AddEllipse(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
-            PathGradientBrush pg(&cp); Color c0((BYTE)(90 * b.a), 235, 242, 255), c1(0, 235, 242, 255); int n = 1;
-            pg.SetCenterColor(c0); pg.SetSurroundColors(&c1, &n);
-            g.FillPath(&pg, &cp);
+        if (b.kind == 2) {  // облачко: три прозрачных круга вместо градиентной кисти (дёшево)
+            for (int q = 0; q < 3; ++q) {
+                REAL rr = b.r * (1.0f - q * 0.3f);
+                SolidBrush pb(Color((BYTE)(22 * b.a), 235, 242, 255));
+                g.FillEllipse(&pb, b.x - rr, b.y - rr, rr * 2, rr * 2);
+            }
             continue;
         }
-        GraphicsState gs = g.Save();
-        g.TranslateTransform(b.x, b.y); g.RotateTransform(b.rot * 57.3f);
-        if (b.kind == 0) {  // ком: тень, тело, затенённый низ
+        // ком и пыль: эллипс без поворота (дёшево); у крупных комьев - тень и затенённый низ
+        if (b.kind == 0 && b.r > 1.8f * s) {
             SolidBrush sh(Color((BYTE)(b.a * 70), 120, 150, 190));
-            g.FillEllipse(&sh, -b.r - 0.4f * s, -b.r * 0.75f + 0.6f * s, b.r * 2 + 0.8f * s, b.r * 1.5f);
+            g.FillEllipse(&sh, b.x - b.r - 0.4f * s, b.y - b.r * 0.75f + 0.6f * s, b.r * 2 + 0.8f * s, b.r * 1.5f);
         }
         SolidBrush br(Color((BYTE)(b.a * (b.kind == 1 ? 230 : 245)), 246, 249, 255));
-        g.FillEllipse(&br, -b.r, -b.r * 0.75f, b.r * 2, b.r * 1.5f);
-        if (b.kind == 0 && b.r > 1.6f * s) {
+        g.FillEllipse(&br, b.x - b.r, b.y - b.r * 0.75f, b.r * 2, b.r * 1.5f);
+        if (b.kind == 0 && b.r > 2.2f * s) {
             SolidBrush lo(Color((BYTE)(b.a * 120), 201, 216, 236));
-            g.FillEllipse(&lo, -b.r * 0.35f, -b.r * 0.1f, b.r * 1.2f, b.r * 0.8f);
+            g.FillEllipse(&lo, b.x - b.r * 0.35f, b.y - b.r * 0.1f, b.r * 1.2f, b.r * 0.8f);
         }
-        g.Restore(gs);
     }
     g_wxCur = nullptr;
 }
@@ -209,6 +222,7 @@ static void wxTick(HWND w) {  // шаг анимации: снег падает,
         if (b.y > st.h * 0.72f) b.a *= 0.93f;
     }
     st.bits.insert(st.bits.end(), born.begin(), born.end());
+    if (st.bits.size() > 220) st.bits.erase(st.bits.begin(), st.bits.begin() + (st.bits.size() - 220));  // жёсткий потолок: старые уходят
     st.bits.erase(std::remove_if(st.bits.begin(), st.bits.end(), [&](const WxBit& b) { return b.a < 0.03f || b.y > st.h + 8; }), st.bits.end());
     InvalidateRect(w, nullptr, FALSE);
 }
@@ -232,4 +246,24 @@ static void ovSnow(Graphics& g, GraphicsPath* clip, REAL w, REAL h, REAL k, unsi
         g.FillEllipse(&b, x - r, y - r, r * 2, r * 2);
     }
     g.SetClip(&old);
+}
+// льдинки по верхнему краю карточки оверлея (между скруглениями): иней тонкой полосой и несколько сосулек разной длины.
+// Места - от seed, поэтому не прыгают между кадрами.
+static void ovIce(Graphics& g, REAL w, REAL rad, REAL k, unsigned seed) {
+    if (!winterOn() || w < rad * 2 + 20 * k) return;
+    REAL x0 = rad * 0.8f, x1 = w - rad * 0.8f;
+    {   // иней у края
+        LinearGradientBrush fr(PointF(0, 0.5f), PointF(0, 3.5f * k), Color(150, 235, 245, 255), Color(0, 235, 245, 255));
+        g.FillRectangle(&fr, x0, 0.5f, x1 - x0, 3 * k);
+    }
+    unsigned rs = seed * 2246822519u + 3;
+    for (REAL x = x0 + 4 * k; x < x1 - 4 * k; x += (9 + wxRnd(rs) * 16) * k) {
+        if (wxRnd(rs) < 0.25f) continue;  // промежутки
+        REAL hw = (0.9f + wxRnd(rs) * 1.3f) * k, len = (wxRnd(rs) < 0.2f ? 7 + wxRnd(rs) * 5 : 2.5f + wxRnd(rs) * 4) * k;
+        PointF tri[3] = {PointF(x - hw, 0.6f), PointF(x + hw, 0.6f), PointF(x + (wxRnd(rs) - 0.5f) * 0.6f * k, len)};
+        LinearGradientBrush ib(PointF(0, 0), PointF(0, len + 1), Color(235, 240, 248, 255), Color(40, 170, 210, 255));
+        g.FillPolygon(&ib, tri, 3);
+        Pen hl(Color(150, 255, 255, 255), 0.6f * k);  // блик по левой грани
+        g.DrawLine(&hl, x - hw * 0.4f, 1.0f, tri[2].X - 0.2f * k, len * 0.7f);
+    }
 }

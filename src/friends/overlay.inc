@@ -919,6 +919,7 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         roundPath(cp2, card.X, card.Y, card.Width, card.Height, 14 * k);
         g.DrawPath(&bp, &cp2);
     }
+    ovIce(g, (REAL)w, 14 * k, k, 13);  // новогоднее оформление: льдинки по верхнему краю
     if (g_pnFlash > 0.01f) {  // вспышка после прикрепления: рамка и легкая заливка акцентом
         fillRound(g, withA(P.accent, (BYTE)(46 * g_pnFlash)), card, 14 * k);
         strokeRound(g, withA(P.accent, (BYTE)(255 * g_pnFlash)), 2.2f * k, RectF(card.X + k, card.Y + k, card.Width - 2 * k, card.Height - 2 * k), 13 * k);

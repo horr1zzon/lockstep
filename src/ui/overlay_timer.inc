@@ -105,6 +105,7 @@ static void paintOverlay(Graphics& g) {
         Pen pen(g_look[E_BORDER].hasColor ? lookColor(E_BORDER) : P.accent, max(1.5f, X(1.5f)));
         g.DrawPath(&pen, &card);
     }
+    ovIce(g, (REAL)W, rad, X(1), 7);  // новогоднее оформление: льдинки по верхнему краю
 
     if (cfg.compact && g_cdShow) {  // компактный вид, экран обратного отсчёта
         cdPaintBody(g, 0, nowT, true);
