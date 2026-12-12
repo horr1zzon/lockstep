@@ -53,11 +53,13 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.8.4";
-static const int APP_BUILD = 52;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
-static const wchar_t* appVer() { static wchar_t b[32]; if (!b[0]) swprintf(b, 32, L"%ls.%d", APP_VERSION, APP_BUILD); return b; }  // для показа: версия полностью, с номером сборки (v2.8.4.35)
+static const wchar_t* APP_VERSION = L"v2.8.5";
+static const int APP_BUILD = 1;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+// номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
+static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
-static const wchar_t* updVerShow(const wchar_t* v, int b) { static wchar_t o[48]; if (b > 0) swprintf(o, 48, L"%ls.%d", v, b); else swprintf(o, 48, L"%ls", v); return o; }
+static bool g_updTest = false;  // найденная версия - тестовая (только для тестеров)
+static const wchar_t* updVerShow(const wchar_t* v, int b) { static wchar_t o[48]; if (b > 0 && g_updTest) swprintf(o, 48, L"%ls.%d", v, b); else swprintf(o, 48, L"%ls", v); return o; }
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -349,6 +351,18 @@ static bool g_dirty = true;
 static wchar_t g_flash[128];
 static ULONGLONG g_flashUntil = 0;
 static wchar_t g_cfgDir[MAX_PATH], g_cfgPath[MAX_PATH], g_exeDir[MAX_PATH];
+static const wchar_t* appVer() {
+    static wchar_t b[32]; static int st = -1;  // -1 - ещё не знаем (config.ini не прочитан), 0 - обычная, 1 - тестовая
+    if (st < 0 && g_cfgPath[0]) {
+        wchar_t tb[32] = {}, me[32];
+        GetPrivateProfileStringW(L"update", L"tb", L"", tb, 32, g_cfgPath);
+        swprintf(me, 32, L"%ls.%d", APP_VERSION + (APP_VERSION[0] == L'v'), APP_BUILD);
+        st = !wcscmp(tb, me) ? 1 : 0;
+        b[0] = 0;
+    }
+    if (!b[0] || st < 0) { if (st == 1) swprintf(b, 32, L"%ls.%d", APP_VERSION, APP_BUILD); else wcsncpy(b, APP_VERSION, 31); }
+    return b;
+}
 static UINT g_msgTaskbarCreated;
 static NOTIFYICONDATAW g_nid;
 // изменение размера мышью

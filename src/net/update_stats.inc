@@ -23,7 +23,6 @@ static volatile LONG g_updState = UPD_IDLE, g_updPct = 0;
 static wchar_t g_updVer[32], g_updUrl[1024], g_updNotes[700], g_updFile[MAX_PATH], g_updSha[72];
 static void statsEnsureDevice();  // ниже: постоянный номер ПК
 // g_updBuild объявлен в arc_sync.cpp (рядом с appVer): нужен раньше, в overlay_timer.inc
-static bool g_updTest = false;  // найденная версия - тестовая (только для тестеров)
 static int g_updHbBuild = 0; static bool g_updHbTest = false; static wchar_t g_updHbSha[72];  // из сигнала, для WM_UPD_HB
 static bool g_updAsked = false;
 static bool g_updPending = false, g_updNotified = false;  // фоновая проверка нашла обновление: показать уведомление (не в рейде), один раз
@@ -336,6 +335,10 @@ static DWORD WINAPI updDownloadThread(LPVOID) {
         }
         logLine(L"обновление: загрузка %ls, код %d, %lld байт", ok ? L"ок" : L"ошибка", code, (long long)sz.QuadPart);
         if (!ok) DeleteFileW(g_updFile);
+    }
+    if (ok) {  // запомнить, тестовая ли ставится версия: номер сборки в программе видят только тестеры
+        wchar_t tb[48]; swprintf(tb, 48, L"%ls.%d", g_updVer + (g_updVer[0] == L'v'), g_updBuild);
+        WritePrivateProfileStringW(L"update", L"tb", g_updTest ? tb : nullptr, g_cfgPath);
     }
     InterlockedExchange(&g_updState, ok ? UPD_DOWNLOADING : UPD_FAILED);
     InterlockedExchange(&g_updDone, ok ? 1 : -1);
