@@ -63,3 +63,9 @@ h = await HBx(); ok(h.hsh === 0 && h.osh === undefined, 'в сигнале hsh 0
 x = await adm('/stats/shots', { k: 'code', on: 0 }); h = await HBx(); ok(h.osh === 0, 'коды выключены');
 [st, , t] = await go('/stats/hp'); ok(st === 200 && t.includes('class="swt"') && !t.includes('checked onchange'), 'переключатель ХП выкл');
 x = await adm('/stats/shots', { k: 'hp', on: 1 }); h = await HBx(); ok(h.hsh === undefined, 'ХП снова вкл');
+const BS2 = async (o) => (await (await W.fetch(rq('/a/badge', { method: 'POST', headers: { authorization: 'Bearer ' + tok2, 'content-type': 'application/json' }, body: JSON.stringify(o) }), env)).json());
+await adm('/stats/badge', { acc: AID, k: 'beta', v: 1 }); await adm('/stats/badge', { acc: AID, k: 'dev', v: 1 });
+let bl = await BS2({ a: 'list' }); ok(bl.l1.includes('dev') && bl.l1.includes('beta') && bl.l2.length === 0 && bl.sel1 === 'beta', 'список значков ' + JSON.stringify(bl));
+let bs = await BS2({ a: 'set', k: 'dev' }); ok(bs.ok && bs.bd === 'dev', 'выбран dev ' + JSON.stringify(bs));
+h = await HBx(); ok(h.bd === 'dev', 'у ника dev: ' + h.bd);
+bs = await BS2({ a: 'set', k: '-', s: 1 }); h = await HBx(); ok(h.bd === '', 'без значка: "' + h.bd + '"');

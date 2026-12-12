@@ -403,7 +403,7 @@ function uiModal(o){return new Promise(res=>{const w=document.createElement("div
  document.body.appendChild(w);requestAnimationFrame(()=>w.classList.add("on"));
  const first=box.querySelector("input:not([readonly]),select");(first||ok).focus();if(first&&first.select)first.select()})}
 const uiConfirm=(text,o)=>uiModal(Object.assign({text},o||{}));
-const BADGE_OPT=[["beta","Бета-тестер"],["bee","Пчёлка"]];
+const BADGE_OPT=[["dev","Разработчик"],["beta","Бета-тестер"],["bee","Пчёлка"]];
 const BAN_DAYS=[["1","1 день"],["3","3 дня"],["7","7 дней"],["14","14 дней"],["30","30 дней"],["90","90 дней"],["0","навсегда"]];
 function toast(t){let e=document.getElementById("toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),1800)}
 async function fa(rid,a,extra){
@@ -2200,7 +2200,7 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0", "bd_sel TEXT"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0", "bd_sel TEXT", "bd_sel2 TEXT"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
@@ -2247,22 +2247,31 @@ async function latestVer() {
 }
 
 // значки: код -> название и описание (картинка - в программе, по коду)
-const BADGES = { beta: { t: "Бета-тестер", d: "Участник тестирования Lockstep" }, bee: { t: "Пчёлка", d: "Особый значок Lockstep" } };
-// значок у ника - один, выбирает сам человек (12.12): bd_sel '-' - без значка; не выбран или выбранного больше нет - самый первый полученный
-const BD_SHOW = t => `CASE WHEN ${t}.bd_sel = '-' THEN '' WHEN ${t}.bd_sel IS NOT NULL AND EXISTS (SELECT 1 FROM acc_badges x WHERE x.acc = ${t}.id AND x.badge = ${t}.bd_sel) THEN ${t}.bd_sel
-  ELSE (SELECT badge FROM acc_badges x WHERE x.acc = ${t}.id ORDER BY at LIMIT 1) END`;
+// m: 1 - выдаёт админ (вручную), 0 - выдаётся автоматически (за рейды, часы и т. д., позже)
+const BADGES = { dev: { t: "Разработчик", d: "Создатель Lockstep", m: 1 }, beta: { t: "Бета-тестер", d: "Участник тестирования Lockstep", m: 1 }, bee: { t: "Пчёлка", d: "Особый значок Lockstep", m: 1 } };
+const BD_MAN = Object.keys(BADGES).filter(k => BADGES[k].m), BD_AUTO = Object.keys(BADGES).filter(k => !BADGES[k].m);
+const bdSlot = k => BADGES[k] && BADGES[k].m ? 1 : 2;
+// значки у ника (12.12): два места - выданный вручную (bd_sel) и автоматический (bd_sel2), выбирает сам человек.
+// '-' - место пустое; не выбран или выбранного больше нет - самый первый полученный этого вида. Результат: "ручной,авто" без пустых
+const bdOne = (t, col, list) => list.length ? `CASE WHEN ${t}.${col} = '-' THEN '' WHEN ${t}.${col} IS NOT NULL AND EXISTS (SELECT 1 FROM acc_badges x WHERE x.acc = ${t}.id AND x.badge = ${t}.${col}) AND ${t}.${col} IN (${list.map(k => `'${k}'`).join(",")}) THEN ${t}.${col}
+  ELSE COALESCE((SELECT badge FROM acc_badges x WHERE x.acc = ${t}.id AND x.badge IN (${list.map(k => `'${k}'`).join(",")}) ORDER BY at LIMIT 1), '') END` : `''`;
+const BD_SHOW = t => `TRIM((${bdOne(t, "bd_sel", BD_MAN)}) || ',' || (${bdOne(t, "bd_sel2", BD_AUTO)}), ',')`;
 async function aBadgeSel(req, acc, db) {
   const b = await readJson(req);
   const own = ((await db.prepare(`SELECT badge FROM acc_badges WHERE acc = ?1 ORDER BY at`).bind(acc.id).all()).results || []).map(x => x.badge).filter(k => BADGES[k]);
   if (b.a === "set") {
     const k = String(b.k || "");
     if (k !== "-" && !own.includes(k)) return J({ err: "Этого значка у вас нет" }, 400);
-    await db.batch([db.prepare(`UPDATE acc SET bd_sel = ?1 WHERE id = ?2`).bind(k, acc.id), ...awPush(db, acc.id, { k: "rev" })]);
+    const slot = k === "-" ? (+b.s === 2 ? 2 : 1) : bdSlot(k);
+    await db.batch([db.prepare(`UPDATE acc SET ${slot === 2 ? "bd_sel2" : "bd_sel"} = ?1 WHERE id = ?2`).bind(k, acc.id), ...awPush(db, acc.id, { k: "rev" })]);
     hbBdCache.delete(acc.id);
-    return J({ ok: true, sel: k });
+    const cur = (await db.prepare(`SELECT ${BD_SHOW("a")} s FROM acc a WHERE a.id = ?1`).bind(acc.id).first()) || {};
+    return J({ ok: true, sel: k, bd: cur.s || "" });
   }
   const cur = (await db.prepare(`SELECT ${BD_SHOW("a")} s FROM acc a WHERE a.id = ?1`).bind(acc.id).first()) || {};
-  return J({ sel: acc.bd_sel === "-" ? "-" : cur.s || "", list: own });
+  const shown = String(cur.s || "").split(",").filter(Boolean);
+  const sel1 = acc.bd_sel === "-" ? "-" : shown.find(k => bdSlot(k) === 1) || "", sel2 = acc.bd_sel2 === "-" ? "-" : shown.find(k => bdSlot(k) === 2) || "";
+  return J({ sel: shown[0] || (acc.bd_sel === "-" ? "-" : ""), list: own, l1: own.filter(k => bdSlot(k) === 1), l2: own.filter(k => bdSlot(k) === 2), sel1, sel2 });
 }
 async function badgesOf(db, id) {
   const r = ((await db.prepare(`SELECT badge, at FROM acc_badges WHERE acc = ?1 ORDER BY at`).bind(id).all()).results) || [];
@@ -3857,7 +3866,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-12 shot-toggles";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-12 badge-slots";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
