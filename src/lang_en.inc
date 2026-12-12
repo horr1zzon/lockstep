@@ -937,6 +937,8 @@
 {L"Да, сбросить", L"Yes, reset"},
 {L"Сбросить внешний вид?", L"Reset the appearance?"},
 {L"Все цвета, шрифты и надписи оверлеев и списка друзей вернутся к стандартным, тема станет «Основная», новогоднее оформление включится. Изменения вступят в силу после «Применить».", L"All colors, fonts and texts of the overlays and the friends list will return to the defaults, the theme will become Main and the New Year decor will turn on. Changes take effect after Apply."},
+{L"Крылатая призма Lockstep", L"Lockstep Winged Prism"},
+{L"Уникальный значок, выданный Основателем Cadenta Studio", L"Unique badge granted by the Founder of Cadenta Studio"},
 {L"Пчёлка", L"Bee"},
 {L"Особый значок Lockstep", L"Special Lockstep badge"},
 {L"Доступ к Lockstep заблокирован", L"Access to Lockstep is blocked"},

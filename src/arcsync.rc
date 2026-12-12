@@ -15,6 +15,23 @@
 // смайлики Noto (Google, Apache 2.0): атлас 72 px, tools/emoji_atlas.py
 420 RCDATA "emoji/atlas.png"
 #ifndef LS_NO_BEE
+// значок «Крылатая призма Lockstep» (wprism) в 16 размерах: 510..
+510 RCDATA "badges/wprism_16.png"
+511 RCDATA "badges/wprism_18.png"
+512 RCDATA "badges/wprism_20.png"
+513 RCDATA "badges/wprism_22.png"
+514 RCDATA "badges/wprism_24.png"
+515 RCDATA "badges/wprism_26.png"
+516 RCDATA "badges/wprism_28.png"
+517 RCDATA "badges/wprism_32.png"
+518 RCDATA "badges/wprism_36.png"
+519 RCDATA "badges/wprism_40.png"
+520 RCDATA "badges/wprism_48.png"
+521 RCDATA "badges/wprism_56.png"
+522 RCDATA "badges/wprism_64.png"
+523 RCDATA "badges/wprism_72.png"
+524 RCDATA "badges/wprism_96.png"
+525 RCDATA "badges/wprism_128.png"
 // значок «Создатель контента» (creator) в 16 размерах: 490..
 490 RCDATA "badges/creator_16.png"
 491 RCDATA "badges/creator_18.png"
@@ -92,8 +109,8 @@
 1 24 "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 2,8,4,33
-PRODUCTVERSION 2,8,4,33
+FILEVERSION 2,8,4,34
+PRODUCTVERSION 2,8,4,34
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -103,7 +120,7 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Cadenta Studio"
       VALUE "FileDescription", "Lockstep"
-      VALUE "FileVersion", "2.8.4.33"
+      VALUE "FileVersion", "2.8.4.34"
       VALUE "InternalName", "Lockstep"
       VALUE "OriginalFilename", "Lockstep.exe"
       VALUE "ProductName", "Lockstep | by horr1zzon"
