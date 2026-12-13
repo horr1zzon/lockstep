@@ -1530,17 +1530,101 @@ static std::wstring mapRead(const BYTE* px, int w, int h) {
     if (cond) out += std::wstring(L" · ") + cond;
     return out;
 }
-// в Сперанце: запомнить панель назначения и строку поиска (раз в 4 с)
+// ---- нижняя строка Сперанцы (13.12): во время поиска «00:08 ❄ СИНИЕ ВОРОТА | Q ОТМЕНИТЬ», перед рейдом «ОТПРАВЛЕНИЕ».
+// Она видна и при открытом инвентаре (панель сверху тогда пропадает). Снимок приводится к высоте окна 1080, ищется
+// нижняя строка белого текста правее 40% экрана, и образец (kind 2 - карта, 3 - «Отправление») прикладывается
+// к каждому месту строки без деления на слова (тонкие буквы рвутся), с допуском в 1 точку. Возвращает название,
+// L"@depart" или пусто. bx0 - доля экрана, с которой начинается снимок; bw - его ширина в долях экрана
+static std::wstring mapBarRead(const BYTE* px, int w, int h, int gh, double bx0, double bw) {
+    if (w < 200 || h < 20 || gh < 360) return L"";
+    double sc = gh / 1080.0;
+    int H = (int)(h / sc), W = (int)(w / sc);
+    if (H < 20 || W < 200) return L"";
+    std::vector<char> m((size_t)H * W);
+    for (int Y = 0; Y < H; ++Y) {
+        int sy = min(h - 1, (int)(Y * sc));
+        for (int X = 0; X < W; ++X) {
+            int sx = min(w - 1, (int)(X * sc));
+            const BYTE* p = px + ((size_t)sy * w + sx) * 4;
+            int lo = min(p[0], min(p[1], p[2])), hi = max(p[0], max(p[1], p[2]));
+            m[(size_t)Y * W + X] = lo > 200 && hi - lo < 40;
+        }
+    }
+    int x0 = max(0, (int)((0.40 - bx0) / bw * W));
+    std::vector<int> cnt(H, 0);
+    for (int y = 0; y < H; ++y) for (int x = x0; x < W; ++x) cnt[y] += m[(size_t)y * W + x];
+    int ls = -1, le = -1, run = 0;
+    for (int y = 0; y <= H; ++y) {
+        if (y < H && cnt[y] >= 6) { ++run; continue; }
+        if (run >= 8 && run <= 30) {
+            int a = y - run, z = y - 1, mxc = 0;
+            for (int i = a; i <= z; ++i) mxc = max(mxc, cnt[i]);
+            int r0 = -1, r1 = -1;
+            for (int i = a; i <= z; ++i) if (cnt[i] * 10 >= mxc * 3) { if (r0 < 0) r0 = i; r1 = i; }
+            if (r0 >= 0 && r1 - r0 + 1 >= 8 && r1 - r0 + 1 <= 20) { ls = r0; le = r1; }  // берём самую нижнюю
+        }
+        run = 0;
+    }
+    if (ls < 0) return L"";
+    int SW = W - x0;
+    std::vector<char> b((size_t)MAP_TH * SW), db((size_t)MAP_TH * SW, 0);
+    for (int r = 0; r < MAP_TH; ++r) {
+        int y = ls + (r * (le - ls + 1)) / MAP_TH;
+        for (int x = 0; x < SW; ++x) b[(size_t)r * SW + x] = m[(size_t)y * W + x0 + x];
+    }
+    for (int r = 0; r < MAP_TH; ++r) for (int x = 0; x < SW; ++x) if (b[(size_t)r * SW + x])
+        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+            int rr = r + dy, xx = x + dx;
+            if (rr >= 0 && rr < MAP_TH && xx >= 0 && xx < SW) db[(size_t)rr * SW + xx] = 1;
+        }
+    const wchar_t* best = nullptr; float bs = 0.82f; int bestKind = 0;
+    for (auto& t : MAP_TPL) {
+        if (t.kind != 2 && t.kind != 3) continue;
+        int tw = t.w;
+        if (tw > SW) continue;
+        std::vector<char> tb((size_t)MAP_TH * tw), dt((size_t)MAP_TH * tw, 0);
+        int nt = 0;
+        for (int i = 0; i < MAP_TH * tw; ++i) { tb[i] = t.bits[i] == '1'; nt += tb[i]; }
+        if (!nt) continue;
+        for (int r = 0; r < MAP_TH; ++r) for (int x = 0; x < tw; ++x) if (tb[(size_t)r * tw + x])
+            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                int rr = r + dy, xx = x + dx;
+                if (rr >= 0 && rr < MAP_TH && xx >= 0 && xx < tw) dt[(size_t)rr * tw + xx] = 1;
+            }
+        for (int x = 0; x + tw <= SW; ++x) {
+            int nc = 0;
+            for (int r = 0; r < MAP_TH; ++r) for (int k = 0; k < tw; ++k) nc += b[(size_t)r * SW + x + k];
+            if (nc * 10 < nt * 6 || nc * 10 > nt * 16) continue;
+            int hc = 0, ht = 0;
+            for (int r = 0; r < MAP_TH; ++r) for (int k = 0; k < tw; ++k) {
+                if (b[(size_t)r * SW + x + k] && dt[(size_t)r * tw + k]) ++hc;
+                if (tb[(size_t)r * tw + k] && db[(size_t)r * SW + x + k]) ++ht;
+            }
+            float sc2 = min((float)hc / nc, (float)ht / nt);
+            if (sc2 > bs) { bs = sc2; best = t.t; bestKind = t.kind; }
+        }
+    }
+    if (!best) return L"";
+    return bestKind == 3 ? L"@depart" : std::wstring(best);
+}
+static std::wstring g_mapBarName;     // последняя карта из нижней строки (держится, пока не ушли в рейд)
+static ULONGLONG g_mapDepartAt = 0;   // когда увидели «ОТПРАВЛЕНИЕ» (отсюда считать начало рейда)
+static void mapDepartSeen(HWND gw, ULONGLONG now);
+// в Сперанце: запомнить панель назначения (раз в 4 с) и нижнюю строку (раз в 4 с, во время поиска матча - раз в секунду,
+// чтобы не пропустить «Отправление»)
 static void mapLobbyTick(HWND gw, ULONGLONG now) {
-    static ULONGLONG at = 0;
-    if (!g_mapShots || !accLoggedIn() || now - at < 4000) return;
-    at = now;
+    static ULONGLONG at = 0, barAt = 0;
+    if (!g_mapShots || !accLoggedIn()) return;
+    bool searching = !g_mapBarName.empty() && now - barAt < 15000;
+    bool doPanel = now - at >= 4000, doBar = now - barAt >= (ULONGLONG)(searching ? 1000 : 4000);
+    if (!doPanel && !doBar) return;
     RECT rc = {};
     if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;
-    // панель справа над кнопкой «Играть» (2560x1440: x 1995-2440, y 990-1040) с запасом; строка поиска - низ по центру
-    const double PX = 0.66, PY = 0.60, PW = 0.34, PH = 0.18, BX = 0.25, BY = 0.90, BW = 0.50, BH = 0.10;
+    // панель справа над кнопкой «Играть» (2560x1440: x 1995-2440, y 990-1040) с запасом; нижняя строка - от 30% до 95% ширины
+    const double PX = 0.66, PY = 0.60, PW = 0.34, PH = 0.18, BX = 0.30, BY = 0.90, BW = 0.65, BH = 0.10;
     MapCrop a, b;
-    if (grabPart(gw, PX, PY, PW, PH, 40, a.px, a.w, a.h)) {
+    if (doPanel && grabPart(gw, PX, PY, PW, PH, 40, a.px, a.w, a.h)) {
+        at = now;
         a.at = now; a.cx = (int)(PX * rc.right); a.cy = (int)(PY * rc.bottom);
         a.read = mapRead(a.px.data(), a.w, a.h);
         // держим только последний снимок, где видна карта: пока не ушли на «Отправление», он заменяется свежим,
@@ -1551,7 +1635,21 @@ static void mapLobbyTick(HWND gw, ULONGLONG now) {
             g_mapPanel = std::move(a);
         }
     }
-    if (grabPart(gw, BX, BY, BW, BH, 30, b.px, b.w, b.h)) { b.at = now; b.cx = (int)(BX * rc.right); b.cy = (int)(BY * rc.bottom); g_mapBar = std::move(b); }
+    if (doBar && grabPart(gw, BX, BY, BW, BH, 30, b.px, b.w, b.h)) {
+        barAt = now;
+        b.at = now; b.cx = (int)(BX * rc.right); b.cy = (int)(BY * rc.bottom);
+        std::wstring r = mapBarRead(b.px.data(), b.w, b.h, rc.bottom, BX, BW);
+        if (r == L"@depart") {
+            if (!g_mapDepartAt || now - g_mapDepartAt > 120000) { g_mapDepartAt = now; logLine(L"карта: Отправление"); mapDepartSeen(gw, now); }
+            b.read = L"Отправление";
+            g_mapBar = std::move(b);  // снимок строки с «Отправлением» - тоже образец
+        } else {
+            if (!r.empty() && r != g_mapBarName) logLine(L"карта (снизу): %ls", r.c_str());
+            if (!r.empty()) g_mapBarName = r;
+            b.read = r;
+            if (!r.empty() || g_mapBar.read.empty()) g_mapBar = std::move(b);
+        }
+    }
 }
 // новый код рейда: взвести отчёт
 static void mapArm() {
@@ -1580,12 +1678,14 @@ static bool mapGrabSmall(HWND gw, std::vector<BYTE>& small, int& dw, int& dh) {
 // «Отправление» (13.12): экран между Сперанцей и рейдом - по нему потом будем отмечать начало рейда. Чтобы научиться
 // его узнавать, сначала собираем образцы: Сперанца пропала - 4 кадра (через 0,5, 3,5, 8,5 и 16,5 с), держим в памяти
 // и шлём вместе с панелью карты, когда компас подтвердил рейд. Снова Сперанца - кадры выбрасываются.
-struct MapDep { ULONGLONG leaveAt = 0, next = 0; int n = 0; std::vector<MapCrop> fr; };
+struct MapDep { ULONGLONG leaveAt = 0, next = 0; int n = 0; bool byBar = false; std::vector<MapCrop> fr; };
 static MapDep g_mapDep;
 static void mapDepartTick(HWND gw, ULONGLONG now, bool logo) {
     MapDep& D = g_mapDep;
-    if (logo) { if (D.leaveAt) D = MapDep(); return; }
+    if (logo && D.leaveAt && !D.byBar) { D = MapDep(); return; }
+    if (logo && D.byBar && now - D.leaveAt > 60000) { D = MapDep(); return; }  // «Отправление» было, а рейда так и нет
     if (!g_mapShots) return;
+    if (logo && !D.byBar) return;
     if (!D.leaveAt) {
         if (!g_menuSeenAt || now - g_menuSeenAt > 3000) return;  // ушли из Сперанцы только что
         D = MapDep(); D.leaveAt = now; D.next = now + 500;
@@ -1598,6 +1698,11 @@ static void mapDepartTick(HWND gw, ULONGLONG now, bool logo) {
     D.next = now + step[min(D.n, 3)];
     D.n++;
 }
+// увидели «ОТПРАВЛЕНИЕ» в нижней строке: кадры «Отправления» считаем отсюда, первый - сразу
+static void mapDepartSeen(HWND gw, ULONGLONG now) {
+    (void)gw;
+    g_mapDep = MapDep(); g_mapDep.leaveAt = now; g_mapDep.next = now; g_mapDep.byBar = true;
+}
 // каждый проход raidThread, когда игра на переднем плане
 static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
     MapRep& R = g_mapRep;
@@ -1608,11 +1713,18 @@ static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
         R.raidAt = now;  // компас: в рейде. Снимки из Сперанцы - если свежие (до 10 мин)
         int idx = 0;
         if (g_mapPanel.at && now - g_mapPanel.at < 600000) { mapSend(gw, "panel", idx++, g_mapPanel.px, g_mapPanel.w, g_mapPanel.h, g_mapPanel.cx, g_mapPanel.cy, false, g_mapPanel.read); }
-        if (g_mapBar.at && now - g_mapBar.at < 600000) { mapSend(gw, "bar", idx++, g_mapBar.px, g_mapBar.w, g_mapBar.h, g_mapBar.cx, g_mapBar.cy, false); }
+        {   // нижняя строка: что в ней прочитано (карта или «Отправление»), карта из неё и сколько секунд от «Отправления» до рейда
+            std::wstring br = g_mapBarName.empty() ? L"" : g_mapBarName + L" (снизу)";
+            if (g_mapDepartAt && now - g_mapDepartAt < 600000) {
+                wchar_t d[64]; swprintf(d, 64, L"Отправление за %u с до рейда", (unsigned)((now - g_mapDepartAt) / 1000));
+                br = br.empty() ? std::wstring(d) : br + L" · " + d;
+            }
+            if (g_mapBar.at && now - g_mapBar.at < 600000) mapSend(gw, "bar", idx++, g_mapBar.px, g_mapBar.w, g_mapBar.h, g_mapBar.cx, g_mapBar.cy, false, br);
+        }
         for (auto& c : g_mapDep.fr)  // кадры «Отправления» (только свежие: ушли из Сперанцы не раньше 10 мин назад)
             if (now - c.at < 600000) mapSend(gw, "depart", idx++, std::move(c.px), c.w, c.h, 0, 0, true);
         g_mapDep = MapDep();
-        g_mapPanel = MapCrop(); g_mapBar = MapCrop();
+        g_mapPanel = MapCrop(); g_mapBar = MapCrop(); g_mapBarName.clear(); g_mapDepartAt = 0;
         R.idx0 = idx < 2 ? 2 : idx;
         R.nextAt = now + 120000;
         return;
