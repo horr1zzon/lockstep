@@ -322,8 +322,9 @@ select.q{cursor:pointer}input.q{min-width:280px;flex:1}input.q:focus,select.q:fo
 .rl{display:none;margin:8px 0 2px;background:var(--tr);border-radius:8px;padding:4px 10px}.mate.op .rl{display:block}
 .rr{display:grid;grid-template-columns:86px 48px minmax(0,1fr);gap:8px;font-size:11.5px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04)}.rr:last-child{border:0}.rr b{font-weight:600;text-align:right}
 .shade{position:fixed;inset:0;background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}.shade.on{opacity:1;pointer-events:auto}
-.drw{position:fixed;top:0;right:0;bottom:0;width:min(1880px,96vw);container:drw/inline-size;background:#11151C;border-left:1px solid var(--line);box-shadow:-20px 0 40px rgba(0,0,0,.5);transform:translateX(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);overflow:auto;z-index:21;padding:18px 22px 40px}
-.drw.on{transform:none}.drw .x{position:sticky;top:0;float:right;background:var(--card2);border:1px solid var(--line);color:var(--muted);width:32px;height:32px;border-radius:8px;font-size:18px;cursor:pointer;z-index:2}
+.drw{position:fixed;top:0;right:0;bottom:0;width:min(1880px,96vw);container:drw/inline-size;background:#11151C;border-left:1px solid var(--line);box-shadow:-8px 0 0 rgba(0,0,0,.25);transform:translateX(100%);transition:transform .2s cubic-bezier(.2,.8,.2,1),visibility 0s linear .2s;overflow:auto;z-index:21;padding:18px 22px 40px;will-change:transform;contain:layout paint;visibility:hidden}
+.drw .p{content-visibility:auto;contain-intrinsic-size:auto 300px}
+.drw.on{transform:none;visibility:visible;transition:transform .2s cubic-bezier(.2,.8,.2,1),visibility 0s}.drw .x{position:sticky;top:0;float:right;background:var(--card2);border:1px solid var(--line);color:var(--muted);width:32px;height:32px;border-radius:8px;font-size:18px;cursor:pointer;z-index:2}
 .drw .ld{color:var(--muted);padding:40px 0;text-align:center}
 .uh{display:flex;align-items:center;gap:12px;margin-bottom:14px}.av{width:48px;height:48px;border-radius:50%;background:var(--chip);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;border:2px solid var(--acc);flex:none;overflow:hidden}
 .av img{width:100%;height:100%;object-fit:cover}.av.on{border-color:var(--go)}.av.ban{border-color:var(--bad)}.av.raid{border-color:var(--warn)}
@@ -454,7 +455,7 @@ async function uOpen(u,push=true){const d=document.getElementById("drw"),b=docum
  b.innerHTML='<div class="ld">Загрузка…</div>';d.classList.add("on");document.getElementById("dsh").classList.add("on");d.scrollTop=0;
  if(push&&location.hash!=="#u="+u)history.pushState({drw:u},"","#u="+u);
  try{const r=await fetch("/stats/u"+QK+"&frag=1&u="+u);b.innerHTML=await r.text();b.querySelectorAll("script").forEach(s=>{const n=document.createElement("script");n.textContent=s.textContent;s.replaceWith(n)})}catch(e){b.innerHTML='<div class="ld">Нет связи с сервером</div>'}}
-function drwHide(){document.getElementById("drw").classList.remove("on");document.getElementById("dsh").classList.remove("on");drwU=""}
+function drwHide(){const d=document.getElementById("drw");d.classList.remove("on");document.getElementById("dsh").classList.remove("on");drwU="";setTimeout(()=>{if(!drwU&&!d.classList.contains("on"))document.getElementById("drwb").innerHTML=""},260)}  // закрыли - содержимое убираем: страница не держит картинки и тысячи узлов
 function drwClose(){if(location.hash.startsWith("#u="))history.back();else drwHide()}
 addEventListener("popstate",()=>{const m=location.hash.match(/^#u=([0-9a-f]{32})$/);if(m)uOpen(m[1],false);else drwHide()});
 addEventListener("keydown",e=>{if(e.key==="Escape"&&drwU)drwClose()});
@@ -1319,7 +1320,7 @@ ${iph.length > 1 ? `<div class="lbl">История IP</div><div style="overflow
 <div style="overflow-x:auto;margin-top:12px"><table><tr><th>Время</th><th>Событие</th><th>Версия</th><th>Страна</th></tr>${lg || '<tr><td colspan="4" class="s">нет событий</td></tr>'}</table></div></details></div>`;
   const vm = u.sandbox ? '<div class="p" style="border-color:#6b5520">Похоже на автоматическую проверку антивирусом: виртуальная видеокарта/процессор и нет ника. В цифрах сводки не учитывается.</div>' : "";
   let bdHtml = "";
-  if (a) { const aa = await db.prepare(`SELECT id, nick, num FROM acc WHERE id = ?1`).bind(a.id).first(); bdHtml = AW_CSS + await awPanel(db, aa || a, !!BDG); }
+  if (a) { const aa = await db.prepare(`SELECT id, nick, num FROM acc WHERE id = ?1`).bind(a.id).first(); bdHtml = AW_CSS + await awPanel(db, aa || a, !!BDG, true); }
   const html = `${head}${vm}<div class="dcols"><div>${kv}${bdHtml}${actv}${banHtml}${HW ? pc : ""}${PII ? net : ""}</div><div>${mHtml}${lgHtml}${fHtml}${FB ? fbHtml : ""}${hist}</div></div>`;
   await alog(db, req, "card", u.uid, title + (PII ? " · с личными данными" : "") , 60000);
   if (frag) return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
@@ -2068,7 +2069,7 @@ async function handlePbgAdm(req, env) {
   return J2({ ok: 1 });
 }
 // выдача наград (13.12): плитки с картинками - значки, баннеры, фоны профиля; нажатие выдаёт или забирает без перезагрузки
-async function awPanel(db, a, can) {
+async function awPanel(db, a, can, fold = false) {  // fold: в карточке игрока свёрнуто - картинки грузятся только при раскрытии
   const bd = new Map((((await db.prepare(`SELECT badge, at, by FROM acc_badges WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.badge, x]));
   const own = await bnOwned(db, a.id);
   const bm = new Map((((await db.prepare(`SELECT bn, at, by FROM acc_banners WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.bn, x]));
@@ -2077,7 +2078,7 @@ async function awPanel(db, a, can) {
   const fmtD = ts => new Date(ts).toLocaleDateString("ru-RU", { timeZone: "Asia/Almaty", day: "2-digit", month: "2-digit", year: "numeric" });
   const gv = m => m ? "выдан " + fmtD(m.at) + (m.by ? " · " + m.by : "") : "";
   const tile = (kind, k, t, img, on, sub, lock) => `<button type="button" class="awt ${kind}${on ? " on" : ""}${lock ? " awl" : ""}" data-v="${on ? 0 : 1}" data-t="${esc(t)}"${can && !lock ? ` onclick="awT(this,'${kind}','${a.id}','${k}')"` : ""}>
-<span class="im" style="background-image:url(${img})"></span><b>${esc(t)}</b><i>${esc(sub)}</i></button>`;
+<span class="im"><img src="${img}" loading="lazy" decoding="async" alt=""></span><b>${esc(t)}</b><i>${esc(sub)}</i></button>`;
   const bds = Object.entries(BADGES).map(([k, x]) => { const h = bd.get(k); return tile("bd", k, x.t, `/lockstep/bd/${k}.png`, !!h, h ? gv(h) : "не выдан", false); }).join("");
   const bns = Object.entries(BANNERS).map(([k, x]) => { const m = bm.get(k);
     if (x.how === "free") return tile("bn", k, x.t, bnUrl(k), true, "у всех", true);
@@ -2086,18 +2087,20 @@ async function awPanel(db, a, can) {
   const pbs = Object.entries(PBGS).map(([k, x]) => { const m = pm.get(k); return tile("pb", k, x.t, pbgUrl(k), !!m, m ? gv(m) : "не выдан", false); }).join("");
   const fms = Object.entries(FRAMES).map(([k, x]) => { const m = fmm.get(k); return tile("fm", k, x.t, `/lockstep/fr/${k}.png?v=${FR_VER}`, !!m, m ? gv(m) : "не выдана", false); }).join("");
   const n = (m, extra = 0) => `<span class="s awn">${m + extra}</span>`;
-  return `<div class="p awp"><h3>Награды <span class="s">${esc(a.nick || "?")} #${a.num || "?"}</span><span class="rt s">${can ? "нажми на плитку: выдать или забрать" : "только просмотр"}</span></h3>
+  const head = `Награды <span class="s">${esc(a.nick || "?")} #${a.num || "?"} · значков ${bd.size}, баннеров ${own.size}, фонов ${pm.size}, рамок ${fmm.size}</span>`;
+  return `${fold ? `<details class="p awp awd"><summary><h3>${head}<span class="rt s">нажми, чтобы раскрыть</span></h3></summary>` : `<div class="p awp"><h3>${head}<span class="rt s">${can ? "нажми на плитку: выдать или забрать" : "только просмотр"}</span></h3>`}
 <div class="lbl">Значки ${n(bd.size)}</div><div class="awg">${bds}</div>
 <div class="lbl">Баннеры шапки ${n(own.size)}</div><div class="awg wide">${bns}</div>
 <div class="lbl">Фоны профиля ${n(pm.size)}</div><div class="awg wide">${pbs}</div>
-<div class="lbl">Рамки аватара ${n(fmm.size)}</div><div class="awg">${fms}</div></div>`;
+<div class="lbl">Рамки аватара ${n(fmm.size)}</div><div class="awg">${fms}</div>${fold ? "</details>" : "</div>"}`;
 }
 const AW_CSS = `<style>.awp .lbl{margin:14px 0 8px}.awg{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}.awg.wide{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
 .awt{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 8px 9px;border-radius:12px;background:linear-gradient(180deg,#1e2027,#191a1f);border:1px solid #2b2e35;color:var(--text);font:inherit;cursor:pointer;text-align:center;min-width:0;opacity:.62;transition:opacity .15s,border-color .15s,transform .1s}
 .awt:hover{opacity:1;border-color:#3d414a}.awt:active{transform:scale(.98)}.awt.on{opacity:1;border-color:#3b82f6;box-shadow:0 0 0 1px #3b82f6 inset,0 6px 18px rgba(59,130,246,.18)}
 .awt.on:after{content:"✓";position:absolute;top:6px;right:7px;width:18px;height:18px;border-radius:50%;background:#3b82f6;color:#fff;font-size:11px;line-height:18px}
 .awt.awl{cursor:default;opacity:.85}.awt.awl.on{border-color:#2f4f86;box-shadow:none}.awt.awl.on:after{background:#2f4f86}
-.awt .im{display:block;width:64px;height:64px;background:center/contain no-repeat;filter:drop-shadow(0 4px 5px rgba(0,0,0,.45))}.awg.wide .awt .im{width:100%;height:auto;aspect-ratio:3/1;background-size:cover;border-radius:8px;filter:none}
+.awt .im{position:relative;display:block;width:64px;height:64px}.awt .im img{display:block;width:100%;height:100%;object-fit:contain}.awg.wide .awt .im{width:100%;height:auto;aspect-ratio:3/1}.awg.wide .awt .im img{object-fit:cover;border-radius:8px}
+.awd>summary{list-style:none;cursor:pointer}.awd>summary::-webkit-details-marker{display:none}.awd>summary h3{margin:0}.awd[open]>summary .rt{display:none}
 .awt b{font-size:12.5px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.awt i{font-style:normal;font-size:11px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .awt.busy{pointer-events:none}.awt.busy:before{content:"";position:absolute;inset:0;border-radius:12px;background:rgba(10,11,14,.55)}.awt.busy .im:after{content:"";position:absolute;left:50%;top:38%;width:22px;height:22px;margin:-11px;border:2px solid #9ec2ff;border-top-color:transparent;border-radius:50%;animation:awsp .7s linear infinite;z-index:2}
 @keyframes awsp{to{transform:rotate(360deg)}}.aws{display:flex;gap:8px;margin-bottom:12px}.aws input{flex:1;background:var(--tr);border:1px solid var(--line);border-radius:9px;padding:10px 12px;color:var(--text);font:14px Montserrat,sans-serif;outline:none}.aws input:focus{border-color:var(--acc)}
@@ -4205,7 +4208,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 frames-14";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 adm-perf";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4394,7 +4397,7 @@ a{color:inherit}img,svg{display:block}
 .sky i{position:absolute;left:50%;top:430px;border:1px solid rgba(125,170,255,.13);border-radius:50%;transform:translate(-50%,-50%) rotate(-12deg)}
 .sky i:nth-child(1){width:980px;height:330px}.sky i:nth-child(2){width:1380px;height:470px;transform:translate(-50%,-50%) rotate(9deg);border-color:rgba(125,170,255,.08)}
 .sky i:nth-child(3){width:1800px;height:620px;border-color:rgba(125,170,255,.05)}
-header.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(6,10,20,.72);border-bottom:1px solid rgba(31,43,69,.6)}
+header.top{position:sticky;top:0;z-index:20;background:rgba(8,12,22,.96);border-bottom:1px solid rgba(31,43,69,.6)}
 .bar{display:flex;align-items:center;gap:28px;height:68px}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;font:700 17px/1 var(--disp);letter-spacing:.08em}.brand i{width:1px;height:30px;background:#2a3755;margin:0 4px}.brand em{font:600 9px/1.5 var(--body);letter-spacing:.3em;color:var(--mute);font-style:normal}
 .nav{display:flex;gap:26px;margin-left:auto}.nav a{text-decoration:none;color:var(--mute);font-weight:600;font-size:14px}.nav a:hover{color:var(--ink)}
