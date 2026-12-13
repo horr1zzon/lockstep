@@ -31,7 +31,7 @@ sq.prepare(`INSERT INTO acc_friends (a, b, status) VALUES (?,?,1)`).run(H('aa'),
 sq.prepare(`INSERT INTO acc_friends (a, b, status) VALUES (?,?,1)`).run(H('aa'), H('cc'));
 // рамки аватара (13.12): выдаёт только админ
 const J = o => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(o) });
-let r = await P('aa', '/a/frame', { a: 'list' }); ok(r[1].list.length === 7 && r[1].list.every(x => !x.own) && r[1].sel === '', 'список рамок, ничего не открыто');
+let r = await P('aa', '/a/frame', { a: 'list' }); ok(r[1].list.length === 14 && r[1].list.every(x => !x.own) && r[1].sel === '', 'список рамок, ничего не открыто');
 r = await P('aa', '/a/frame', { a: 'set', k: 'crown' }); ok(r[0] === 400, 'не выдана - нельзя: ' + r[1].err);
 let [s1, , html] = await go('/stats/frame', J({ acc: H('aa'), k: 'crown', v: 1 })); ok(JSON.parse(html).ok, 'админ выдал рамку');
 [s1, , html] = await go('/stats/frame', J({ acc: H('aa'), k: 'nope', v: 1 })); ok(JSON.parse(html).err, 'нет такой рамки');
