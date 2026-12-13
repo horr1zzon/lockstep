@@ -1239,3 +1239,4 @@
 {L"Горное озеро", L"Mountain Lake"},
 {L"Млечный путь", L"Milky Way"},
 {L"Осенний холм", L"Autumn Hill"},
+{L"Орбита", L"Orbit"},

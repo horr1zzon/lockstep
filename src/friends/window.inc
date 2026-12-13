@@ -169,15 +169,21 @@ static void frBadgeTip(Graphics& g, const Pal& P, REAL W0) {  // подсказ�
     if (!rp) return;
     const RectF& r = *rp;
     std::wstring k = g_frHotArg.substr(0, g_frHotArg.find(L'|'));
-    Font f(g_ffSemi, FS(12), g_semiStyle, UnitPixel);
-    REAL tw = frMeasure(bdTitle(k), &f) + FS(20), th = FS(26);
+    Font f(g_ffSemi, FS(12), g_semiStyle, UnitPixel), fd(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+    std::wstring ds = bdDesc(k);  // 13.12: название и описание
+    REAL tw = max(frMeasure(bdTitle(k), &f), ds.empty() ? 0.0f : frMeasure(ds.c_str(), &fd)) + FS(24), th = ds.empty() ? FS(26) : FS(44);
+    tw = min(tw, max(FS(160), W0 - FS(12)));
     REAL x = max(FS(6), min(W0 - tw - FS(6), r.X + r.Width / 2 - tw / 2)), y = r.Y - th - FS(6);
     if (y < FS(4)) y = r.GetBottom() + FS(6);
     RectF b(x, y, tw, th);
     fillRound(g, Color(110, 0, 0, 0), RectF(b.X, b.Y + FS(2), b.Width, b.Height), FS(8));
     fillRound(g, P.card, b, FS(8));
     strokeRound(g, withA(Color(255, 255, 196, 46), 150), 1.0f, b, FS(8));
-    drawTextIn(g, bdTitle(k), &f, P.text, b, 1);
+    if (ds.empty()) drawTextIn(g, bdTitle(k), &f, P.text, b, 1);
+    else {
+        drawTextFit(g, bdTitle(k), &f, P.text, RectF(b.X + FS(12), b.Y + FS(5), b.Width - FS(24), FS(18)), 1);
+        drawTextFit(g, ds.c_str(), &fd, P.muted, RectF(b.X + FS(12), b.Y + FS(22), b.Width - FS(24), FS(17)), 1);
+    }
 }
 static bool frIsHot(int act, const std::wstring& arg = L"") {
     return g_frHotAct != 0 && g_frHotAct == act && g_frHotArg == arg;
@@ -285,19 +291,30 @@ static void frAvatar(Graphics& g, const Pal& P, const std::wstring& url, const s
     }
 }
 
-// аватарка в рамке (13.12): аватарка круглая, рамка поверх; отверстие рамки - 0.29 ширины картинки (подогнано при подготовке PNG).
-// Рамки нет или ещё не загрузилась - обычная аватарка. Возвращает true, если рамка нарисована
+// аватарка в рамке (13.12): рамки квадратные под квадратные аватарки. В картинке рамки (384x384) отверстие - квадрат
+// по центру со стороной FR_HOLE ширины; аватарка чуть больше отверстия (края уходят под рамку). Рамки нет или
+// не загрузилась - обычная аватарка. Возвращает true, если рамка нарисована
+static const REAL FR_HOLE = 0.60f, FR_AV = 1.04f;
+static REAL frFrameSize(REAL av) { return av / (FR_HOLE * FR_AV); }
 static bool frFramed(Graphics& g, const Pal& P, const std::wstring& url, const std::wstring& nick, const RectF& r, const Color* ring, bool dim, const std::wstring& fmUrl) {
     Bitmap* fb = fmUrl.empty() ? nullptr : avGet(fmUrl);
     if (!fb) { frAvatar(g, P, url, nick, r, ring, dim); return false; }
-    drawAvatar(g, url, nick, r, r.Width / 2);
-    if (dim) fillRound(g, withA(P.bg, 120), r, r.Width / 2);
-    REAL F = r.Width * 0.5f * 1.02f / 0.29f, cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+    REAL rad = r.Width * 0.08f;
+    drawAvatar(g, url, nick, r, rad);
+    if (dim) fillRound(g, withA(P.bg, 120), r, rad);
+    REAL F = frFrameSize(r.Width), cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
     InterpolationMode im = g.GetInterpolationMode();
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
     g.DrawImage(fb, RectF(cx - F / 2, cy - F / 2, F, F));
     g.SetInterpolationMode(im);
     return true;
+}
+// аватарка в рамке, если она есть и загружена: аватарка уменьшается (k), чтобы рамка поместилась на месте прежней аватарки
+static void frAvatarFm(Graphics& g, const Pal& P, const std::wstring& url, const std::wstring& nick, const RectF& r, const Color* ring, bool dim, const std::wstring& fmCode, REAL k) {
+    std::wstring u = fmUrlOf(fmCode);
+    if (u.empty() || !avGet(u)) { frAvatar(g, P, url, nick, r, ring, dim); return; }
+    REAL s = r.Width * k;
+    frFramed(g, P, url, nick, RectF(r.X + (r.Width - s) / 2, r.Y + (r.Height - s) / 2, s, s), nullptr, dim, u);
 }
 
 // ---------- профиль (свой и друга) ----------
@@ -761,7 +778,7 @@ static void frLayout(Graphics* g) {
             frHit(av, FA_PROFILE, L"me");  // профиль - только нажатием на аватарку
             if (g) {
                 if (frIsHot(FA_PROFILE, L"me")) fillRound(*g, withA(P.text, 30), RectF(av.X - FS(3), av.Y - FS(3), av.Width + FS(6), av.Height + FS(6)), FS(10));
-                frAvatar(*g, P, myAv, title, av, sub.empty() ? &sc : nullptr, false);
+                frAvatarFm(*g, P, myAv, title, av, sub.empty() ? &sc : nullptr, false, g_accFm, 0.9f);  // своя рамка
             }
             std::wstring myBd; accLock(); myBd = g_accBd; accUnlock();
             REAL bdW = bdList(myBd).size() * FS(26);
@@ -1055,7 +1072,7 @@ static void frLayout(Graphics* g) {
                     strokeRound(*g, withA(gold, 140), 1.0f, rr, FS(12));
                 } else if (hot) glassCard(*g, P, rr, FS(12), P.dark ? 150 : 220);
                 Color sc = r.same ? lSame : frRowColor(P, r);
-                frAvatar(*g, P, r.av, r.nick, RectF(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34)), r.st ? &sc : nullptr, !r.st);
+                frAvatarFm(*g, P, r.av, r.nick, RectF(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34)), r.st ? &sc : nullptr, !r.st, r.fm, 0.86f);  // рамка друга
                 REAL bw = frBadges(g, r.bd, ax, rr.Y + FS(16.5f), FS(22), r.id);
                 if (frIsFav(r.id)) {  // звездочка у избранных
                     REAL sx = ax + bw + FS(1);

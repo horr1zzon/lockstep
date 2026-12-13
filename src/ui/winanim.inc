@@ -36,7 +36,7 @@ static void CALLBACK waTick(HWND w, UINT, UINT_PTR, DWORD) {
 }
 // ---- место окон (12.12): каждое окно открывается там, где его оставили (config.ini [windows], ключ - класс окна).
 // Окна, которые тянут за края (профиль), помнят и размер. Окно вне экранов (монитор отключили) - подвигается в видимую область.
-static bool waSizable(HWND w) { wchar_t k[96]; GetClassNameW(w, k, 96); return !wcscmp(k, L"ArcSyncUserProfile_horr1zzon"); }
+static bool waSizable(HWND) { return false; }  // 13.12: профиль постоянного размера - размер не запоминается
 // окно, открытое над другим видимым окном («Мои стили», ввод названия, смена ника из настроек), встаёт по центру этого окна, место не запоминается
 static bool waOwned(HWND w) { HWND o = GetWindow(w, GW_OWNER); return o && o != g_hwnd && IsWindowVisible(o); }
 static int waDpi(HWND w) { UINT d = GetDpiForWindow(w); return d ? (int)d : 96; }

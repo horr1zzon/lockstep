@@ -1239,3 +1239,4 @@
 {L"Горное озеро", L"Bergsee"},
 {L"Млечный путь", L"Milchstraße"},
 {L"Осенний холм", L"Herbsthügel"},
+{L"Орбита", L"Orbit"},

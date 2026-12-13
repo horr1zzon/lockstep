@@ -229,11 +229,14 @@ static void accLoadToken() {
 }
 
 // ---------- состояние ----------
-struct FrRow { std::wstring id, nick, extra, av, sid, bd; int st = 0, same = 0, seen = 0, idle = 0, loc = 0, ss = 0, rt = -1, down = 0, hp = -1, ar = 0, an = 0; };  // hp 0..100 (-1 нет данных), ar - броня 0..100%, an - блоков у щита (4/7/9, 0 - брони нет)  // down - нокнут  // rt - минут в рейде  // ss - статус Steam: 2 не беспокоить, 3/4 нет на месте  // loc: 1 - Сперанца, 2 - рейд
+struct FrRow { std::wstring id, nick, extra, av, sid, bd, fm; int st = 0, same = 0, seen = 0, idle = 0, loc = 0, ss = 0, rt = -1, down = 0, hp = -1, ar = 0, an = 0; };  // hp 0..100 (-1 нет данных), ar - броня 0..100%, an - блоков у щита (4/7/9, 0 - брони нет)  // down - нокнут  // rt - минут в рейде  // ss - статус Steam: 2 не беспокоить, 3/4 нет на месте  // loc: 1 - Сперанца, 2 - рейд
 struct AccLink { std::wstring p, name; };
 static std::vector<FrRow> g_fr, g_frIn, g_frOut, g_frSug;
 static std::vector<AccLink> g_accLinks;
 static std::wstring g_accNick, g_accId, g_accAvatar, g_accBd;  // g_accBd - свои значки (коды через запятую)
+static std::wstring g_accFm;  // своя рамка аватара (код)
+static int g_fmVer = 2;       // версия картинок рамок с сервера (fmv)
+static std::wstring fmUrlOf(const std::wstring& k) { return k.empty() ? std::wstring() : L"https://api.cadentastudio.com/lockstep/fr/" + k + L".png?v=" + std::to_wstring(g_fmVer); }
 static double g_accNickNext = 0;  // когда снова можно сменить ник (мс от 1970, 0 - можно сейчас)
 static int g_accSteamSt = 0;  // свой статус Steam (с сервера): 1 в сети, 2 не беспокоить, 3/4 нет на месте
 static volatile LONG g_accLogging = 0;   // идет вход/привязка в браузере
@@ -443,6 +446,7 @@ static void parseRows(const JV& arr, std::vector<FrRow>& out) {
         r.seen = x[L"seen"].num();
         r.av = x[L"av"].str();
         r.bd = x[L"bd"].str();
+        r.fm = x[L"fm"].str();
         r.idle = x[L"idle"].num();
         r.loc = x[L"loc"].num();
         r.down = x[L"down"].num();
@@ -678,6 +682,8 @@ static void accHeartbeat() {
     if (j[L"av"].t == 3) g_accAvatar = j[L"av"].str();
     g_accSteamSt = j[L"ss"].num();
     if (j[L"bd"].t == 3) g_accBd = j[L"bd"].str();
+    if (j[L"fmv"].t) g_fmVer = max(1, (int)j[L"fmv"].num());
+    if (j[L"fm"].t == 3) g_accFm = j[L"fm"].str();
     InterlockedExchange(&g_mapShots, j[L"msh"].num() == 1 ? 1 : 0);
     InterlockedExchange(&g_codeShotsOff, j[L"osh"].t && j[L"osh"].num() == 0 ? 1 : 0);
     InterlockedExchange(&g_hpShotsOff, j[L"hsh"].t && j[L"hsh"].num() == 0 ? 1 : 0);
@@ -915,8 +921,9 @@ static void avFetchMissing0() {
         want.push_back(u);
     };
     need(g_accAvatar);
+    need(fmUrlOf(g_accFm));
     for (auto* v : {&g_fr, &g_frIn, &g_frOut, &g_frSug})
-        for (auto& r : *v) need(r.av);
+        for (auto& r : *v) { need(r.av); need(fmUrlOf(r.fm)); }
     for (auto& u : g_avExtra) need(u);
     g_avExtra.clear();
     accUnlock();

@@ -31,7 +31,7 @@ sq.prepare(`INSERT INTO acc_friends (a, b, status) VALUES (?,?,1)`).run(H('aa'),
 sq.prepare(`INSERT INTO acc_friends (a, b, status) VALUES (?,?,1)`).run(H('aa'), H('cc'));
 // рамки аватара (13.12): выдаёт только админ
 const J = o => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(o) });
-let r = await P('aa', '/a/frame', { a: 'list' }); ok(r[1].list.length === 6 && r[1].list.every(x => !x.own) && r[1].sel === '', 'список рамок, ничего не открыто');
+let r = await P('aa', '/a/frame', { a: 'list' }); ok(r[1].list.length === 7 && r[1].list.every(x => !x.own) && r[1].sel === '', 'список рамок, ничего не открыто');
 r = await P('aa', '/a/frame', { a: 'set', k: 'crown' }); ok(r[0] === 400, 'не выдана - нельзя: ' + r[1].err);
 let [s1, , html] = await go('/stats/frame', J({ acc: H('aa'), k: 'crown', v: 1 })); ok(JSON.parse(html).ok, 'админ выдал рамку');
 [s1, , html] = await go('/stats/frame', J({ acc: H('aa'), k: 'nope', v: 1 })); ok(JSON.parse(html).err, 'нет такой рамки');
@@ -43,3 +43,6 @@ r = await P('aa', '/a/frame', { a: 'list' }); ok(r[1].sel === 'crown' && r[1].li
 r = await P('bb', '/a/profile', { id: H('aa') }); ok(!r[1].fm, 'забранная рамка снята');
 let rr = await W.fetch(rq('/lockstep/fr/crown.png'), env); ok(rr.status === 200 && rr.headers.get('content-type') === 'image/png' && (await rr.arrayBuffer()).byteLength > 50000, 'картинка рамки');
 r = await P('aa', '/a/frame', { a: 'set', k: '' }); ok(r[1].ok, 'без рамки');
+await go('/stats/frame', J({ acc: H('aa'), k: 'orbit', v: 1 })); await P('aa', '/a/frame', { a: 'set', k: 'orbit' });
+r = await P('bb', '/a/hb', {}); ok(r[1].fmv === 2 && r[1].friends.find(x => x.nick === 'user_1').fm === 'orbit', 'рамка друга в списке друзей: ' + JSON.stringify(r[1].friends.map(x => x.fm)));
+r = await P('aa', '/a/hb', {}); ok(r[1].fm === 'orbit', 'своя рамка в hb');

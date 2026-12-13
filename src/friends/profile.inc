@@ -515,6 +515,7 @@ static void frShowAdd() {
 // ---------- окно профиля ----------
 // Отдельное большое окно: баннер, аватарка, ник и страна, "сейчас играет", часы в ARC Raiders (из Steam),
 // статистика Lockstep, активность за неделю, привязки. Свой профиль, друга или игрока из поиска.
+static const bool PF_FIXED = true;  // 13.12: профиль постоянного размера 1200x800 DIP (3:2, как фоны), не разворачивается и не тянется
 static int PF_W = 1060;  // размер по умолчанию (DIP); окно растягивается, не уже PF_MINW
 static const int PF_MINW = 940, PF_MINH = 540;
 static RECT g_pfRestore = {};  // размер до «развернуть»
@@ -800,11 +801,11 @@ static void pfLayout(Graphics* g) {
         if (edit) {  // правка: нажатие на аватарку - выбор рамки
             frHit(avr, PFA_FRAME);
             if (g && frIsHot(PFA_FRAME)) {
-                fillRound(*g, Color(150, 8, 9, 12), avr, fmOn ? avr.Width / 2 : avr.Width * 0.2f);
+                fillRound(*g, Color(150, 8, 9, 12), avr, fmOn ? avr.Width * 0.08f : avr.Width * 0.2f);
                 drawTextIn(*g, T(L"Рамка"), &fs, Color(255, 255, 255, 255), avr, 1);
             }
         }
-        REAL tx = (fmOn ? avr.X + avr.Width / 2 + avS * 0.5f * 1.02f / 0.29f / 2 + FS(10) : avr.GetRight() + FS(20)), tw = hc.GetRight() - tx - FS(20);
+        REAL tx = (fmOn ? avr.X + avr.Width / 2 + frFrameSize(avS) / 2 + FS(12) : avr.GetRight() + FS(20)), tw = hc.GetRight() - tx - FS(20);
         {   // ник и справа два значка: выданный вручную и автоматический (в режиме правки - места, на которые жмут)
             struct Sl { int slot; std::wstring k; };
             std::vector<Sl> sl;
@@ -955,15 +956,16 @@ static void pfLayout(Graphics* g) {
         RectF bc = cell(27, 26, 22, 12);
         tile(bc);
         label(bc.X + FS(20), bc.Y + FS(16), bc.Width - FS(40), L"ВИТРИНА ЗНАЧКОВ");
-        if (g) {
-            if (d.badges.empty()) drawTextIn(*g, T(L"Значков пока нет"), &fs, P.muted, RectF(bc.X + FS(20), bc.Y + FS(46), bc.Width - FS(40), FS(20)));
-            REAL n = 4, iw = (bc.Width - FS(40)) / n, is = min(FS(64), bc.Height - FS(40) - FS(40));
+        {   // 13.12: без подписей - название и описание в подсказке при наведении
+            if (g && d.badges.empty()) drawTextIn(*g, T(L"Значков пока нет"), &fs, P.muted, RectF(bc.X + FS(20), bc.Y + FS(46), bc.Width - FS(40), FS(20)));
+            REAL n = 4, iw = (bc.Width - FS(40)) / n, is = min(FS(72), bc.Height - FS(40) - FS(16));
             for (size_t i = 0; i < d.badges.size() && i < 4; ++i) {
                 REAL cx = bc.X + FS(20) + i * iw;
-                RectF ib(cx + (iw - is) / 2, bc.Y + FS(42), is, is);  // без подложки: у значков своя форма, снизу мягкая тень
+                RectF ib(cx + (iw - is) / 2, bc.Y + FS(40) + (bc.Height - FS(40) - FS(12) - is) / 2, is, is);  // без подложки: у значков своя форма, снизу мягкая тень
+                frHit(ib, FA_BADGE, d.badges[i].k + L"|sc" + std::to_wstring(i));
+                if (!g) continue;
                 bdShadow(*g, ib);
                 bdDraw(*g, d.badges[i].k, ib);
-                drawTextFit(*g, bdTitle(d.badges[i].k), &fchip, P.text, RectF(cx, ib.GetBottom() + FS(8), iw, FS(18)), 1);
             }
         }
     }
@@ -1255,9 +1257,9 @@ static void pfLayout(Graphics* g) {
     }
     // кнопки окна: развернуть и закрыть (как во всех окнах программы)
     {
-        RectF r(W0 - FS(44), FS(14), FS(30), FS(30)), m(W0 - FS(80), FS(14), FS(30), FS(30)), n(W0 - FS(116), FS(14), FS(30), FS(30));
+        RectF r(W0 - FS(44), FS(14), FS(30), FS(30)), m(W0 - FS(80), FS(14), FS(30), FS(30)), n(W0 - FS(PF_FIXED ? 80 : 116), FS(14), FS(30), FS(30));
         frHit(r, PFA_CLOSE);
-        frHit(m, PFA_MAX);
+        if (!PF_FIXED) frHit(m, PFA_MAX);
         frHit(n, PFA_MIN);
         if (!g_pfBack.empty() || !g_pfFwd.empty()) {  // назад / вперёд, как в браузере
             for (int k = 0; k < 2; ++k) {
@@ -1296,7 +1298,8 @@ static void pfLayout(Graphics* g) {
             g->DrawLine(&x, cx - c, cy + c, cx + c, cy - c);
             Pen q(mh ? P.text : P.muted, FS(1.4f));
             REAL mx = m.X + m.Width / 2, my = m.Y + m.Height / 2, s = FS(5);
-            if (pfMaxed()) {  // два квадрата - «вернуть размер»
+            if (PF_FIXED) {}  // кнопки «развернуть» нет
+            else if (pfMaxed()) {  // два квадрата - «вернуть размер»
                 g->DrawRectangle(&q, mx - s, my - s + FS(2), s * 2 - FS(2), s * 2 - FS(2));
                 g->DrawLine(&q, mx - s + FS(2), my - s, mx + s, my - s);
                 g->DrawLine(&q, mx + s, my - s, mx + s, my + s - FS(2));
@@ -1475,6 +1478,7 @@ static void pfFmSet(const std::wstring& k) {
             accLock();
             if (g_frProfId == L"me") { g_pf.fm = k; g_pf.fmUrl = j[L"url"].str(); }
             g_fmSel = k;
+            g_accFm = k;  // своя рамка в окне друзей
             g_miniCache.erase(g_accId);  // свой мини-профиль - с новой рамкой
             accUnlock();
         } else accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : (jParseUtf8(out, j) && j[L"err"].t == 3) ? srvT(j[L"err"].str()).c_str() : L"Не удалось сохранить", true);
@@ -1826,7 +1830,7 @@ static void pfContextMenu() {
     if (!me && friendOf) add(L"Написать", 0xE8BD, false, 7);
     if (me && !g_pfEdit) add(L"Редактировать профиль", 0xE70F, !loaded, 8);
     sep();
-    add(pfMaxed() ? L"Вернуть размер" : L"Развернуть", pfMaxed() ? 0xE73F : 0xE740, false, 9);
+    if (!PF_FIXED) add(pfMaxed() ? L"Вернуть размер" : L"Развернуть", pfMaxed() ? 0xE73F : 0xE740, false, 9);
     add(L"Закрыть", 0xE711, false, 10);
     g_pfHotAct = 0;
     int c = appMenu(g_pfWnd, items);
@@ -1938,7 +1942,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ENTERSIZEMOVE: g_pfMoving = false; GetWindowRect(w, &g_pfMoveStart); break;
     case WM_MOVING: g_pfMoving = true; break;
     case WM_EXITSIZEMOVE: {
-        if (!g_pfMoving || pfMaxed()) break;
+        if (PF_FIXED || !g_pfMoving || pfMaxed()) break;
         g_pfMoving = false;
         POINT c; GetCursorPos(&c);
         MONITORINFO mi = {sizeof(mi)};
@@ -1976,7 +1980,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ERASEBKGND: return 1;
     case WM_NCHITTEST: {  // своя рамка: тянуть за края и углы (не в развёрнутом виде)
         LRESULT hit = DefWindowProcW(w, msg, wp, lp);
-        if (hit != HTCLIENT || pfMaxed()) return hit;
+        if (PF_FIXED || hit != HTCLIENT || pfMaxed()) return hit;
         POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
         RECT r; GetWindowRect(w, &r);
         int b = (int)FS(6);
@@ -2068,7 +2072,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g_pfPressAct = g_pfHits[h].act;
             g_pfPressArg = g_pfHits[h].arg;
             SetCapture(w);
-        } else if (msg == WM_LBUTTONDBLCLK) {  // двойной щелчок по пустому месту - развернуть / вернуть, как у заголовка Windows
+        } else if (msg == WM_LBUTTONDBLCLK && !PF_FIXED) {  // двойной щелчок по пустому месту - развернуть / вернуть, как у заголовка Windows
             if (g_pfDragMax) { g_pfDragMax = false; ReleaseCapture(); }
             pfToggleMax();
         } else if (pfMaxed()) {  // развёрнуто: ждём, потянет ли мышью (тогда вернуть размер)
@@ -2159,7 +2163,7 @@ static void pfShow() {
     MONITORINFO mi = {sizeof(mi)};
     GetMonitorInfoW(MonitorFromRect(&fr, MONITOR_DEFAULTTONEAREST), &mi);
     PF_H = min(800, (int)((mi.rcWork.bottom - mi.rcWork.top) * 96.0 / g_frDpi) - 40);
-    PF_W = min(1060, (int)((mi.rcWork.right - mi.rcWork.left) * 96.0 / g_frDpi) - 40);
+    PF_W = min(1200, (int)((mi.rcWork.right - mi.rcWork.left) * 96.0 / g_frDpi) - 40);
     int ww = (int)FS(PF_W), wh = (int)FS(PF_H), gap = (int)FS(10);
     // рядом с окном друзей; если открыто окно поиска - рядом с ним
     RECT anchor = fr;

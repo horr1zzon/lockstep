@@ -2423,8 +2423,8 @@ const PBGS = { valley: { t: "Долина" }, coast: { t: "Побережье" }
 const PG_VER = 2;
 const pbgUrl = k => k && PBGS[k] && PG_IMG[k] ? `https://api.cadentastudio.com/lockstep/bn/${k}.jpg?v=${PG_VER}` : "";
 // рамки аватара (13.12): выдаёт только админ (acc_frames), выбранная - acc.frame. Картинки - worker_frames.js, /lockstep/fr/<код>.png
-const FRAMES = { wings: { t: "Хрустальные крылья" }, honey: { t: "Медовые соты" }, crown: { t: "Королевская корона" }, bloom: { t: "Цветущая ветвь" }, prism: { t: "Призма" }, amethyst: { t: "Аметистовые крылья" } };
-const FR_VER = 1;
+const FRAMES = { orbit: { t: "Орбита" }, crown: { t: "Королевская корона" }, bloom: { t: "Цветущая ветвь" }, prism: { t: "Призма" }, amethyst: { t: "Аметистовые крылья" }, wings: { t: "Хрустальные крылья" }, honey: { t: "Медовые соты" } };
+const FR_VER = 2;  // 13.12: квадратные рамки под квадратные аватарки
 const fmUrl = k => k && FRAMES[k] && FR_IMG[k] ? `https://api.cadentastudio.com/lockstep/fr/${k}.png?v=${FR_VER}` : "";
 async function fmOwned(db, id) { return new Set((((await db.prepare(`SELECT k FROM acc_frames WHERE acc = ?1`).bind(id).all()).results) || []).map(x => x.k).filter(k => FRAMES[k])); }
 async function aFrame(req, acc, db) {
@@ -3330,7 +3330,7 @@ async function aHeartbeat(req, acc, db, env) {
       await db.prepare(`UPDATE acc SET av_at = ?1 WHERE id = ?2`).bind(now, acc.id).run();
     }
   }
-  const rows = ((await db.prepare(`SELECT f.a, f.b, f.status, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.dnd,
+  const rows = ((await db.prepare(`SELECT f.a, f.b, f.status, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.dnd, a.frame,
       a.steam_st, a.steam_at, (${BD_SHOW("a")}) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM acc_friends f
       JOIN acc a ON a.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END WHERE f.a = ?1 OR f.b = ?1`).bind(acc.id).all()).results) || [];
@@ -3367,7 +3367,7 @@ async function aHeartbeat(req, acc, db, env) {
     const online = now - (r.seen || 0) < A_ONLINE_MS;
     const st = online ? (r.game ? 2 : 1) : 0;
     const same = online && raid && r.game && (r.loc === 2 || r.loc === 3) && r.raid === raid && now - (r.raid_at || 0) < A_RAID_TTL && now - myRaidAt < A_RAID_TTL ? 1 : 0;
-    return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", st, loc: st === 2 ? (r.loc || 0) : 0,
+    return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", ...(r.frame && FR_IMG[r.frame] ? { fm: r.frame } : {}), st, loc: st === 2 ? (r.loc || 0) : 0,
       rt: st === 2 && r.loc === 2 && r.raid && r.raid_at ? Math.max(0, Math.floor((now - r.raid_at) / 60000)) : -1,  // минут в рейде
       ss: online ? (r.dnd ? 2 : ssOf(r.id, r.steam_st)) : 0, ...(online && r.dnd ? { dnd: 1 } : {}), same, down: online && r.game && r.down ? 1 : 0, idle: online && r.idle ? 1 : 0, seen: online ? 0 : Math.round((now - (r.seen || 0)) / 60000),
       // здоровье и броня - только тем, кто с другом в одном рейде
@@ -3411,7 +3411,7 @@ async function aHeartbeat(req, acc, db, env) {
   const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
   const dp = await dmHbPart(db, acc, now, b);
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await shotFlagsGet(db); return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, fm: acc.frame && FR_IMG[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await shotFlagsGet(db); return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
 }
 
 // ================= Группы (docs/GROUPS.md) =================
@@ -4205,7 +4205,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 pbg-new";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 frames-square";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

@@ -287,14 +287,21 @@ static void shotUi() {
     g_shotSfx = L"_ru"; g_lang = cfg.lang = 0;
     strcpy(g_accTok, "x");
     SetCursorPos(2500, 1550);
-    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"user_1\",\"st\":2,\"loc\":1,\"bd\":\"beta\"},"
-                      L"{\"id\":\"" + shotId(4) + L"\",\"nick\":\"user_3\",\"st\":2,\"loc\":1},"
+    std::wstring fr = L"[{\"id\":\"" + shotId(2) + L"\",\"nick\":\"user_1\",\"st\":2,\"loc\":1,\"bd\":\"beta\",\"fm\":\"crown\"},"
+                      L"{\"id\":\"" + shotId(4) + L"\",\"nick\":\"user_3\",\"st\":2,\"loc\":1,\"fm\":\"orbit\"},"
                       L"{\"id\":\"" + shotId(3) + L"\",\"nick\":\"user_2\",\"st\":2,\"loc\":2,\"rt\":9},"
                       L"{\"id\":\"" + shotId(6) + L"\",\"nick\":\"user_5\",\"st\":2,\"loc\":1},"
                       L"{\"id\":\"" + shotId(7) + L"\",\"nick\":\"user_6\",\"st\":2,\"loc\":2,\"rt\":3},"
                       L"{\"id\":\"" + shotId(8) + L"\",\"nick\":\"user_7\",\"st\":1},"
                       L"{\"id\":\"" + shotId(5) + L"\",\"nick\":\"user_4\",\"st\":0,\"seen\":300}]";
-    accLock(); parseRows(shotJson(fr), g_fr); { DUnread u; u.n = 2; g_dmU[shotId(4)] = u; } accUnlock();
+    accLock(); parseRows(shotJson(fr), g_fr); { DUnread u; u.n = 2; g_dmU[shotId(4)] = u; }
+    for (const wchar_t* k : {L"crown", L"orbit", L"honey"}) {  // рамки из fr_<код>.png рядом с exe
+        std::string data; wchar_t fn[64]; swprintf(fn, 64, L"fr_%ls.png", k);
+        if (FILE* f = _wfopen(fn, L"rb")) { char b[8192]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) data.append(b, n); fclose(f); }
+        if (!data.empty()) g_av[fmUrlOf(k)] = avDecode(data, 4);
+    }
+    g_accFm = L"honey";
+    accUnlock();
     showFriends(); shotPump(1200);
     shotWnd(g_frWnd, L"ui_friends");
     {   // мини-профиль с баннером (как при наведении на аватарку user_1)
@@ -439,18 +446,18 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         g_pfScroll = 700; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_scroll"); g_pfScroll = 0;
         { PfNav n; n.id = L"x"; g_pfBack.push_back(n); g_pfHotAct = PFA_BACK; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_nav"); g_pfBack.clear(); g_pfHotAct = 0; }
         {   // рамки аватара (13.12): fr_<код>.png рядом с exe
-            const wchar_t* fk[6] = {L"wings", L"honey", L"crown", L"bloom", L"prism", L"amethyst"};
-            const wchar_t* ft[6] = {L"Хрустальные крылья", L"Медовые соты", L"Королевская корона", L"Цветущая ветвь", L"Призма", L"Аметистовые крылья"};
+            const wchar_t* fk[7] = {L"orbit", L"crown", L"bloom", L"prism", L"amethyst", L"wings", L"honey"};
+            const wchar_t* ft[7] = {L"Орбита", L"Королевская корона", L"Цветущая ветвь", L"Призма", L"Аметистовые крылья", L"Хрустальные крылья", L"Медовые соты"};
             accLock(); g_fmList.clear();
-            for (int i = 0; i < 6; i++) {
-                std::wstring u = std::wstring(L"https://api.cadentastudio.com/lockstep/fr/") + fk[i] + L".png?v=1";
+            for (int i = 0; i < 7; i++) {
+                std::wstring u = fmUrlOf(fk[i]);
                 std::string data; wchar_t fn[64]; swprintf(fn, 64, L"fr_%ls.png", fk[i]);
                 if (FILE* f = _wfopen(fn, L"rb")) { char b[8192]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) data.append(b, n); fclose(f); }
                 if (!data.empty()) g_av[u] = avDecode(data, 4);
-                BnItem b; b.k = fk[i]; b.how = ft[i]; b.url = u; b.own = i != 4; g_fmList.push_back(b);
+                BnItem b; b.k = fk[i]; b.how = ft[i]; b.url = u; b.own = i != 3; g_fmList.push_back(b);
             }
             g_fmSel = L"crown"; g_accAvatar = L""; 
-            ProfData f = d; f.fm = L"crown"; f.fmUrl = g_fmList[2].url; g_pf = f;
+            ProfData f = d; f.fm = L"crown"; f.fmUrl = g_fmList[1].url; g_pf = f;
             accUnlock();
             InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_frame");
             accLock(); g_pf.fmUrl = g_fmList[0].url; accUnlock();
