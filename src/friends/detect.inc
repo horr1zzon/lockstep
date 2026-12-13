@@ -2198,6 +2198,7 @@ static DWORD WINAPI raidThread(LPVOID) {
                     // Снимаем нок только когда подняли (в полосе снова есть здоровье - 2 проверки подряд) или рейд кончился.
                     // Пустая полоса, пауза в мигании, скрытый интерфейс (карта, инвентарь) нок не снимают.
                     static int okHits = 0;
+                    static ULONGLONG downRedAt = 0;  // когда последний раз видели красную (нок) полосу
                     LONG down = g_downed;
                     int hs = -1;  // -1 - строки отряда не видно (карта, инвентарь, меню)
                     if (!g_inMenu && g_raidHash[0]) {
@@ -2205,10 +2206,18 @@ static DWORD WINAPI raidThread(LPVOID) {
                         // строки отряда долго (30 с) не видно, хотя в рейде - возможно, масштаб интерфейса найден неверно
                         if (hs < 0) { if (++g_hudMiss > 60) { g_hudS = 0; g_hudMiss = 0; } }
                         else g_hudMiss = 0;
-                        if (hs == 2) { down = 1; okHits = 0; }
+                        if (hs == 2) { down = 1; okHits = 0; downRedAt = now; }
                         else if (hs == 0) { if (++okHits >= 2) down = 0; }
                         else okHits = 0;
-                    } else { down = 0; okHits = 0; }
+                        // нокнутого добили (13.12): красная полоса больше не мигает (экран смерти, наблюдение), а логотип
+                        // меню появится только через пару минут - всё это время друзья видели его «нокнутым в своём рейде».
+                        // Нок без красной полосы 30 с - выбыл из рейда: дальше как в Сперанце, пока снова не увидим компас
+                        if (down && downRedAt && now - downRedAt > 30000 && !comp) {
+                            down = 0; okHits = 0; downRedAt = 0;
+                            InterlockedExchange(&g_inMenu, 1);
+                            logLine(L"рейд: выбыл (нок без красной полосы 30 с) - код не отправляем");
+                        }
+                    } else { down = 0; okHits = 0; downRedAt = 0; }
                     if (InterlockedExchange(&g_downed, down) != down) {
                         logLine(down ? L"рейд: нокнут" : L"рейд: снова на ногах");
                         if (g_accEvt) SetEvent(g_accEvt);  // сразу сообщить друзьям
