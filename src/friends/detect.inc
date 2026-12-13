@@ -502,7 +502,7 @@ static bool isDash(const BYTE* px, int w, int y0, int y1, const Seg& s) {
     return gh * 4 <= bh && mid > y0 + bh / 4 && mid < y1 - bh / 6;
 }
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim);
-static std::wstring ocrCode(const BYTE* px, int w, int h) {
+static std::wstring ocrCodeAll(const BYTE* px, int w, int h) {
     // сначала как раньше; не вышло - светлый фон (песок 205), затем снег и голубой фон: строже по цвету, ниже по яркости
     struct P { int sat, thr; } pass[] = {{45, 190}, {45, 205}, {20, 180}, {20, 165}, {20, 150}, {45, 140}};
     for (bool trim : {false, true})
@@ -573,6 +573,15 @@ static std::wstring ocrCode(const BYTE* px, int w, int h) {
     t_inkMin = 190;
     t_satMax = 45;
     return L"";
+}
+// справа от кода бывают белые значки (микрофон, компас; снимки 13.12): не вышло - читаем ещё раз, закрыв правые 8% снимка
+static std::wstring ocrCode(const BYTE* px, int w, int h) {
+    std::wstring c = ocrCodeAll(px, w, h);
+    if (!c.empty() || w < 100 || h < 8) return c;
+    std::vector<BYTE> cp(px, px + (size_t)w * h * 4);
+    int x0 = w - w * 8 / 100;
+    for (int y = 0; y < h; ++y) for (int x = x0; x < w; ++x) { BYTE* q = &cp[((size_t)y * w + x) * 4]; q[0] = q[1] = q[2] = 0; }
+    return ocrCodeAll(cp.data(), w, h);
 }
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     int y0, y1;
@@ -1448,7 +1457,7 @@ static float mapScore(const MapMask& c, const MapTpl& t) {
     return min((float)hr / nr, (float)ht / nt);
 }
 static const wchar_t* mapMatch(const MapMask& c, int kind) {
-    const wchar_t* best = nullptr; float bs = 0.75f;
+    const wchar_t* best = nullptr; float bs = 0.88f;  // 0,75 пропускало «ПОТАЙНОЙ КАРМАН» (0,77) и путало Стеллу Монтис с Бурными потоками (0,83)
     for (auto& t : MAP_TPL) if (t.kind == kind) { float s = mapScore(c, t); if (s > bs) { bs = s; best = t.t; } }
     return best;
 }
@@ -1714,7 +1723,7 @@ static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
         int idx = 0;
         if (g_mapPanel.at && now - g_mapPanel.at < 600000) { mapSend(gw, "panel", idx++, g_mapPanel.px, g_mapPanel.w, g_mapPanel.h, g_mapPanel.cx, g_mapPanel.cy, false, g_mapPanel.read); }
         {   // нижняя строка: что в ней прочитано (карта или «Отправление»), карта из неё и сколько секунд от «Отправления» до рейда
-            std::wstring br = g_mapBarName.empty() ? L"" : g_mapBarName + L" (снизу)";
+            std::wstring br = g_mapBarName;  // карта из нижней строки - главная (решение 13.12), панель - запасная и условие
             if (g_mapDepartAt && now - g_mapDepartAt < 600000) {
                 wchar_t d[64]; swprintf(d, 64, L"Отправление за %u с до рейда", (unsigned)((now - g_mapDepartAt) / 1000));
                 br = br.empty() ? std::wstring(d) : br + L" · " + d;
@@ -2261,12 +2270,14 @@ static DWORD WINAPI raidThread(LPVOID) {
                             saveSample(px.data(), w, h, code.empty() ? L"unk" : code.substr(6).c_str());
                         }
                         if (!code.empty()) {
-                            if (code == cand) ++candN;
+                            // рейд определяют последние 5 символов: средняя часть (g68fs/g88fs) часто читается по-разному, это не сомнение
+                            auto tail5 = [](const std::wstring& c) { return c.size() >= 5 ? c.substr(c.size() - 5) : c; };
+                            if (tail5(code) == tail5(cand)) { ++candN; cand = code; }
                             else {
                                 if (!cand.empty() && candN < 2) ocrShot(gw, px.data(), w, h, cand + L" / " + code, "unsure");  // два прочтения подряд разные
                                 cand = code; candN = 1;
                             }
-                            if (candN >= 2 || (g_raidCode[0] && code == g_raidCode)) {
+                            if (candN >= 2 || (g_raidCode[0] && tail5(code) == tail5(std::wstring(g_raidCode)))) {
                                 char was[65]; accLock(); strcpy(was, g_raidHash); accUnlock();
                                 setRaidCode(code, false);
                                 accLock(); bool changed = strcmp(was, g_raidHash) != 0; accUnlock();

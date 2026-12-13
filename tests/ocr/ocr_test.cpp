@@ -493,7 +493,7 @@ static bool isDash(const BYTE* px, int w, int y0, int y1, const Seg& s) {
     return gh * 4 <= bh && mid > y0 + bh / 4 && mid < y1 - bh / 6;
 }
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim);
-static std::wstring ocrCode(const BYTE* px, int w, int h) {
+static std::wstring ocrCodeAll(const BYTE* px, int w, int h) {
     // сначала как раньше; не вышло - светлый фон (песок 205), затем снег и голубой фон: строже по цвету, ниже по яркости
     struct P { int sat, thr; } pass[] = {{45, 190}, {45, 205}, {20, 180}, {20, 165}, {20, 150}, {45, 140}};
     for (bool trim : {false, true})
@@ -564,6 +564,15 @@ static std::wstring ocrCode(const BYTE* px, int w, int h) {
     t_inkMin = 190;
     t_satMax = 45;
     return L"";
+}
+// справа от кода бывают белые значки (микрофон, компас; снимки 13.12): не вышло - читаем ещё раз, закрыв правые 8% снимка
+static std::wstring ocrCode(const BYTE* px, int w, int h) {
+    std::wstring c = ocrCodeAll(px, w, h);
+    if (!c.empty() || w < 100 || h < 8) return c;
+    std::vector<BYTE> cp(px, px + (size_t)w * h * 4);
+    int x0 = w - w * 8 / 100;
+    for (int y = 0; y < h; ++y) for (int x = x0; x < w; ++x) { BYTE* q = &cp[((size_t)y * w + x) * 4]; q[0] = q[1] = q[2] = 0; }
+    return ocrCodeAll(cp.data(), w, h);
 }
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     int y0, y1;

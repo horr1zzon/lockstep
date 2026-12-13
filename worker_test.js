@@ -4082,8 +4082,14 @@ async function handleMapPage(req, env, arch) {
 <textarea class="mkt" placeholder="Комментарий: какая карта на самом деле, что не так" rows="4">${esc(M.note || "")}</textarea><span class="s mks"></span></div>`;
     return `<div class="p" style="margin-bottom:12px;display:flex;gap:14px;align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap"><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}
 <span class="s" data-t="${first.at}"></span><span class="s">${esc(r.ver || "")} · ${r.gw && r.gh ? r.gw + "x" + r.gh : ""}${r.dpi ? " · " + r.dpi + "%" : ""}${first.x.lang ? " · Windows " + ({ 1049: "RU", 1033: "EN", 2057: "EN", 1031: "DE", 1058: "UK", 1087: "KK" }[first.x.lang] || first.x.lang) : ""}</span>
-${(() => { const bt = (items.find(i => i.why === "bar") || {}).txt; return bt ? `<span class="chip">Снизу: ${esc(bt)}</span> ` : ""; })()}${(() => { const rd = items.find(i => i.txt && i.why === "panel") || items.find(i => i.txt && i.why !== "bar"); const hasPanel = items.some(i => i.why === "panel"); const v = String(first.ver || "").split(".").map(Number), newer = v[0] > 2 || (v[0] === 2 && (v[1] > 8 || (v[1] === 8 && (v[2] > 6 || (v[2] === 6 && (v[3] || 0) >= 20)))));
-  return rd ? `<span class="chip vl">Карта: ${esc(rd.txt)}</span>` : !newer ? '<span class="chip">версия ещё не читает карту</span>' : hasPanel ? '<span class="chip" style="color:#f87171">карта не прочитана</span>' : '<span class="chip">панели нет</span>'; })()}<span class="s">${items.length} снимков</span></div>
+${(() => { const bt = ((items.find(i => i.why === "bar") || {}).txt) || "", pt = ((items.find(i => i.why === "panel") || {}).txt) || "";
+  const dep = (bt.match(/Отправление за \d+ с до рейда/) || [""])[0], barMap = bt.startsWith("Отправление") ? "" : bt.split(" · ")[0].replace(/ \(снизу\)$/, "");
+  const pMap = pt.split(" · ")[0], cond = pt.split(" · ")[1] || "", map = barMap || pMap;
+  const v = String(first.ver || "").split(".").map(Number), newer = v[0] > 2 || (v[0] === 2 && (v[1] > 8 || (v[1] === 8 && (v[2] > 6 || (v[2] === 6 && (v[3] || 0) >= 20)))));
+  const hasPanel = items.some(i => i.why === "panel");
+  const main = map ? `<span class="chip vl">Карта: ${esc(map)}${cond && (!barMap || barMap === pMap) ? " · " + esc(cond) : ""}</span> <span class="chip">${barMap ? "снизу" : "из панели"}${barMap && pMap && barMap !== pMap ? ", в панели: " + esc(pMap) : ""}</span>`
+    : !newer ? '<span class="chip">версия ещё не читает карту</span>' : hasPanel ? '<span class="chip" style="color:#f87171">карта не прочитана</span>' : '<span class="chip">панели нет</span>';
+  return main + (dep ? ` <span class="chip">${esc(dep)}</span>` : ""); })()}<span class="s">${items.length} снимков</span></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">${crops.map(i => img(i, 120)).join("") || '<span class="s">снимка панели нет</span>'}</div>
 ${deps.length ? `<div class="s" style="margin-top:10px">Отправление (после выхода из Сперанцы)</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${deps.map(i => img(i, 150)).join("")}</div>` : ""}
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${frames.map(i => img(i, 150)).join("") || '<span class="s">кадров ещё нет (через 2 минуты рейда)</span>'}</div></div>${mark}</div>`;
@@ -4250,7 +4256,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 map-bar";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 map-bar2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
