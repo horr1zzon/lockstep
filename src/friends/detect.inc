@@ -1345,7 +1345,7 @@ static void hpShot(HWND gw, const char* why, int hp, int arF, int arN, int hs) {
 // Кодирование и отправка - в фоновом потоке запросов. Не больше 12 отчётов в сутки (сервер), язык игры любой: текст пока не читаем.
 struct MapCrop { std::vector<BYTE> px; int w = 0, h = 0; ULONGLONG at = 0; int cx = 0, cy = 0; std::wstring read; };
 static MapCrop g_mapPanel, g_mapBar;
-struct MapRep { char rid[17] = {}; ULONGLONG armed = 0, raidAt = 0; int sent = 0; ULONGLONG nextAt = 0; };
+struct MapRep { char rid[17] = {}; ULONGLONG armed = 0, raidAt = 0; int sent = 0, idx0 = 2; ULONGLONG nextAt = 0; };
 static MapRep g_mapRep;
 static bool jpgClsid(CLSID* c) {
     UINT n = 0, sz = 0;
@@ -1560,6 +1560,44 @@ static void mapArm() {
     snprintf(g_mapRep.rid, sizeof(g_mapRep.rid), "%08x%08x", (unsigned)(now * 2654435761u) ^ GetCurrentProcessId(), (unsigned)rand() << 16 ^ (unsigned)rand() ^ (unsigned)(now >> 7));
     g_mapRep.armed = now; g_mapRep.raidAt = 0; g_mapRep.sent = 0; g_mapRep.nextAt = 0;
 }
+// кадр игры, сразу уменьшенный до 1280 по ширине (в памяти и в очереди отправки - ~3,5 МБ, а не весь кадр)
+static bool mapGrabSmall(HWND gw, std::vector<BYTE>& small, int& dw, int& dh) {
+    RECT rc = {};
+    if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return false;
+    std::vector<BYTE>* fr = nullptr;
+    if (!grabGameFrame(gw, rc.right, rc.bottom, fr) || !fr || fr->size() < (size_t)rc.right * rc.bottom * 4) return false;
+    int sw = rc.right, sh = rc.bottom;
+    dw = sw > 1280 ? 1280 : sw; dh = (int)((long long)sh * dw / sw);
+    small.assign((size_t)dw * dh * 4, 0);
+    Bitmap src(sw, sh, sw * 4, PixelFormat32bppRGB, fr->data());
+    Bitmap dst(dw, dh, dw * 4, PixelFormat32bppRGB, small.data());
+    Graphics g(&dst);
+    g.SetInterpolationMode(InterpolationModeHighQualityBilinear);
+    g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    g.DrawImage(&src, 0, 0, dw, dh);
+    return true;
+}
+// «Отправление» (13.12): экран между Сперанцей и рейдом - по нему потом будем отмечать начало рейда. Чтобы научиться
+// его узнавать, сначала собираем образцы: Сперанца пропала - 4 кадра (через 0,5, 3,5, 8,5 и 16,5 с), держим в памяти
+// и шлём вместе с панелью карты, когда компас подтвердил рейд. Снова Сперанца - кадры выбрасываются.
+struct MapDep { ULONGLONG leaveAt = 0, next = 0; int n = 0; std::vector<MapCrop> fr; };
+static MapDep g_mapDep;
+static void mapDepartTick(HWND gw, ULONGLONG now, bool logo) {
+    MapDep& D = g_mapDep;
+    if (logo) { if (D.leaveAt) D = MapDep(); return; }
+    if (!g_mapShots) return;
+    if (!D.leaveAt) {
+        if (!g_menuSeenAt || now - g_menuSeenAt > 3000) return;  // ушли из Сперанцы только что
+        D = MapDep(); D.leaveAt = now; D.next = now + 500;
+        return;
+    }
+    if (D.n >= 4 || now < D.next || now - D.leaveAt > 40000) return;
+    MapCrop c;
+    if (mapGrabSmall(gw, c.px, c.w, c.h)) { c.at = now; D.fr.push_back(std::move(c)); }
+    static const int step[] = {3000, 5000, 8000, 0};
+    D.next = now + step[min(D.n, 3)];
+    D.n++;
+}
 // каждый проход raidThread, когда игра на переднем плане
 static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
     MapRep& R = g_mapRep;
@@ -1571,7 +1609,11 @@ static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
         int idx = 0;
         if (g_mapPanel.at && now - g_mapPanel.at < 600000) { mapSend(gw, "panel", idx++, g_mapPanel.px, g_mapPanel.w, g_mapPanel.h, g_mapPanel.cx, g_mapPanel.cy, false, g_mapPanel.read); }
         if (g_mapBar.at && now - g_mapBar.at < 600000) { mapSend(gw, "bar", idx++, g_mapBar.px, g_mapBar.w, g_mapBar.h, g_mapBar.cx, g_mapBar.cy, false); }
+        for (auto& c : g_mapDep.fr)  // кадры «Отправления» (только свежие: ушли из Сперанцы не раньше 10 мин назад)
+            if (now - c.at < 600000) mapSend(gw, "depart", idx++, std::move(c.px), c.w, c.h, 0, 0, true);
+        g_mapDep = MapDep();
         g_mapPanel = MapCrop(); g_mapBar = MapCrop();
+        R.idx0 = idx < 2 ? 2 : idx;
         R.nextAt = now + 120000;
         return;
     }
@@ -1594,7 +1636,7 @@ static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
             g.SetPixelOffsetMode(PixelOffsetModeHalf);
             g.DrawImage(&src, 0, 0, dw, dh);
         }
-        mapSend(gw, "frame", 2 + R.sent, std::move(small), dw, dh, 0, 0, true);
+        mapSend(gw, "frame", R.idx0 + R.sent, std::move(small), dw, dh, 0, 0, true);
     }
     R.sent++;
     R.nextAt = now + 15000;  // 5 кадров раз в 15 с (решение 13.12)
@@ -1998,6 +2040,7 @@ static DWORD WINAPI raidThread(LPVOID) {
                     bool stash = !logo && !comp && (stashVisible(gw) || playButtonVisible(gw));  // хранилище или кнопка "Играть" - тоже Сперанца
                     if (stash && !logo && g_raidHash[0] && !g_inMenu) logLine(L"рейд: вижу хранилище - Сперанца");
                     logo = logo || stash;
+                    mapDepartTick(gw, now, logo);
                     if (logo) { g_menuSeenAt = now; mapLobbyTick(gw, now); }
                     else mapRaidTick(gw, now, true);
                     menuHits = logo ? menuHits + 1 : 0;

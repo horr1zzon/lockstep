@@ -3976,7 +3976,7 @@ function shotTabs(on) {
 }
 // ---- карты (12.12): в Сперанце программа держит последний снимок панели «Места назначения» и нижней строки поиска,
 // в начале рейда шлёт их, а через 2 минуты - 5 кадров игры раз в 15 с (с 2.8.6.20; раньше раз в 5 с). Один отчёт = один rid. Сбор включается здесь (meta.mapshots)
-const MAP_PART = { panel: "Панель назначения", bar: "Строка поиска", frame: "Кадр игры" };
+const MAP_PART = { panel: "Панель назначения", bar: "Строка поиска", depart: "Отправление", frame: "Кадр игры" };
 // сбор снимков (12.12): переключатели в админке. code и hp по умолчанию включены, map - выключен. meta: ocrshots, hpshots, mapshots
 const SHOT_KEYS = { code: ["ocrshots", 1], hp: ["hpshots", 1], map: ["mapshots", 0] };
 let shotFlags = { at: 0, v: null };
@@ -4012,7 +4012,7 @@ async function aMapShot(req, acc, db, env) {
   await ensureOcr(db);
   const day = (await db.prepare(`SELECT COUNT(DISTINCT json_extract(ex, '$.rid')) n FROM ocr_shots WHERE acc = ?1 AND at > ?2 AND kind = 'map'`).bind(acc.id, now - DAY).first()) || {};
   const inRid = ((await db.prepare(`SELECT COUNT(*) n FROM ocr_shots WHERE acc = ?1 AND kind = 'map' AND json_extract(ex, '$.rid') = ?2`).bind(acc.id, rid).first()) || {}).n || 0;
-  if (inRid >= 8 || (!inRid && (day.n || 0) >= 12)) return J({ ok: 0, skip: 1 });
+  if (inRid >= 12 || (!inRid && (day.n || 0) >= 12)) return J({ ok: 0, skip: 1 });  // панель, строка, до 4 «Отправление», 5 кадров
   const buf = new Uint8Array(await req.arrayBuffer());
   const png = buf[0] === 0x89 && buf[1] === 0x50, jpg = buf[0] === 0xff && buf[1] === 0xd8;
   if (buf.length < 8 || buf.length > 1536 * 1024 || !(png || jpg)) return J({ err: "bad img" }, 400);
@@ -4046,7 +4046,7 @@ async function handleMapPage(req, env, arch) {
   const B = "/stats/map";
   const cards = [...reps.values()].map(({ r, items }) => {
     items.sort((a, b) => (a.x.idx | 0) - (b.x.idx | 0));
-    const crops = items.filter(i => i.why !== "frame"), frames = items.filter(i => i.why === "frame");
+    const crops = items.filter(i => i.why === "panel" || i.why === "bar"), deps = items.filter(i => i.why === "depart"), frames = items.filter(i => i.why === "frame");
     const img = (i, h) => `<a href="/stats/ocr/img?id=${i.fid}" target="_blank" title="${esc(MAP_PART[i.why] || "")}${i.x.t ? " · " + i.x.t + " с от начала рейда" : ""}"><img src="/stats/ocr/img?id=${i.fid}" loading="lazy" style="max-height:${h}px;max-width:100%;border-radius:6px;background:#000"></a>`;
     const first = items[0];
     return `<div class="p" style="margin-bottom:12px"><div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap"><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}
@@ -4054,6 +4054,7 @@ async function handleMapPage(req, env, arch) {
 ${(() => { const rd = items.find(i => i.txt); const hasPanel = items.some(i => i.why === "panel"); const v = String(first.ver || "").split(".").map(Number), newer = v[0] > 2 || (v[0] === 2 && (v[1] > 8 || (v[1] === 8 && (v[2] > 6 || (v[2] === 6 && (v[3] || 0) >= 20)))));
   return rd ? `<span class="chip vl">Карта: ${esc(rd.txt)}</span>` : !newer ? '<span class="chip">версия ещё не читает карту</span>' : hasPanel ? '<span class="chip" style="color:#f87171">карта не прочитана</span>' : '<span class="chip">панели нет</span>'; })()}<span class="s">${items.length} снимков</span></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">${crops.map(i => img(i, 120)).join("") || '<span class="s">снимка панели нет</span>'}</div>
+${deps.length ? `<div class="s" style="margin-top:10px">Отправление (после выхода из Сперанцы)</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${deps.map(i => img(i, 150)).join("")}</div>` : ""}
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${frames.map(i => img(i, 150)).join("") || '<span class="s">кадров ещё нет (через 2 минуты рейда)</span>'}</div></div>`;
   }).join("");
   return page("Lockstep - карты", `${shotTabs(arch ? "mapa" : "map")}<div class="hd"><h1>${arch ? "Карты: архив" : "Карты"}</h1><span class="s">отчётов ${reps.size}</span></div>
@@ -4209,7 +4210,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 map-read";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 map-depart";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
