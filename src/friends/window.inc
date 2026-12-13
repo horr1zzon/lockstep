@@ -457,6 +457,7 @@ static int g_pfScroll = 0, g_pfContentH = 0;
 static std::map<std::wstring, std::pair<ULONGLONG, ProfData>> g_miniCache;
 struct PfNav { std::wstring id; int scroll = 0; ProfData d; };
 static std::vector<PfNav> g_pfBack, g_pfFwd;
+static ULONGLONG g_pfUpAt = 0; static int g_pfUpFrom = 0;  // подъём наверх после «назад/вперёд»
 static int g_pfNavScroll = -1;  // прокрутка, которую вернуть, когда данные загрузятся
 static void frOpenProfile(const std::wstring& id) {
     if (!g_pfWnd) { g_pfBack.clear(); g_pfFwd.clear(); }

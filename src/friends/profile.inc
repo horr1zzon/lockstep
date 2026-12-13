@@ -735,6 +735,15 @@ static void pfLayout(Graphics* g) {
     RECT crc = {0, 0, (LONG)FS(PF_W), (LONG)FS(PF_H)};
     if (g_pfWnd) GetClientRect(g_pfWnd, &crc);
     REAL W0 = (REAL)crc.right, H0 = (REAL)crc.bottom, pad = FS(28), gap = FS(16);
+    if (g && g_pfUpAt) {  // назад/вперёд: страница появилась на своей прокрутке и быстро уезжает наверх
+        float t = (GetTickCount64() - g_pfUpAt) / 340.0f - 0.12f;  // ~40 мс страница стоит, затем 340 мс подъём
+        if (t >= 1.0f) { g_pfScroll = 0; g_pfUpAt = 0; }
+        else {
+            float e = t <= 0 ? 0.0f : 1.0f - powf(1.0f - t, 4.0f);  // быстрый старт, мягкая остановка
+            g_pfScroll = (int)(g_pfUpFrom * (1.0f - e) + 0.5f);
+            if (g_pfWnd) SetTimer(g_pfWnd, 3, 15, nullptr);
+        }
+    }
     REAL so = -(REAL)g_pfScroll;
     if (g) drawAppBg(*g, (int)W0, (int)H0, P);
     accLock();
@@ -1319,7 +1328,7 @@ static void pfLayout(Graphics* g) {
     y = cell(1, 65, 36, 69).GetBottom() + gap;
     if (d.loaded && !d.err.empty() && g) drawTextWrap(*g, d.err.c_str(), &fb, P.bad, RectF(GX, y, GW, FS(40)));
     if (g && g_pfWnd) {
-        if (animating || g_pfNagAnim) SetTimer(g_pfWnd, 3, 16, nullptr);
+        if (animating || g_pfNagAnim || g_pfUpAt) SetTimer(g_pfWnd, 3, 16, nullptr);
         else KillTimer(g_pfWnd, 3);
     }
     g_pfContentH = (int)(y + FS(12) - so);
@@ -1921,8 +1930,9 @@ static void pfNav(int dir) {
     from.pop_back();
     g_frProfId = n.id;
     accLock(); g_pf = n.d; accUnlock();
-    g_pfScroll = 0;
-    g_pfNavScroll = n.scroll;
+    g_pfScroll = n.scroll;  // страница появляется там, где её оставили, и сразу уезжает наверх
+    g_pfUpFrom = n.scroll; g_pfUpAt = n.scroll > 0 ? GetTickCount64() : 0;
+    g_pfNavScroll = -1;
     g_pfHotAct = 0; g_pfHotArg.clear();
     InvalidateRect(g_pfWnd, nullptr, FALSE);
     pfReload();
@@ -2216,6 +2226,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEWHEEL: {
         RECT cr; GetClientRect(w, &cr);
         int maxS = max(0, (int)(g_pfContentH - cr.bottom));
+        g_pfUpAt = 0;  // колесо останавливает подъём
         g_pfScroll = max(0, min(maxS, g_pfScroll - GET_WHEEL_DELTA_WPARAM(wp) * (int)FS(48) / 120));
         InvalidateRect(w, nullptr, FALSE);
         return 0;
