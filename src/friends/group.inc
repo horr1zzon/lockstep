@@ -339,6 +339,13 @@ static void grpCall(const std::string& body, const std::wstring& okMsg) {
         JV j;
         bool parsed = jParseUtf8(r, j);
         GRes* res = nullptr;
+        if (body.find("\"a\":\"cd\"") != std::string::npos && body.find("\"sec\"") == std::string::npos) {
+            // старт/стоп отсчёта (13.12): момент старта берём из ответа сразу, не ждём сигнала - при сбоях связи сигнал
+            // приходил через минуту, и отсчёт к этому времени уже был на 0
+            double at = parsed ? jnum(j[L"at"]) : 0;
+            logLine(L"группа: отсчёт %hs - ответ %d%ls", body.find("cancel") != std::string::npos ? "стоп" : "старт", code, code == 0 ? L" (нет связи)" : L"");
+            if (code == 200 && at > 0) { accLock(); g_grp.cdAt = at; accUnlock(); }
+        }
         if (code == 0) { res = new GRes; res->kind = 1; res->msg = T(L"Нет связи с сервером"); }
         else if (parsed && !j[L"err"].str().empty()) { res = new GRes; res->kind = 1; res->msg = srvT(j[L"err"].str()); }
         else if (parsed && j[L"need"].str() == L"leave") {

@@ -141,6 +141,7 @@ static CRITICAL_SECTION g_accCs;
 static bool g_accCsInit = false;
 
 // method: L"GET" | L"POST"; path: L"/a/..."; возвращает HTTP-код (0 - нет связи)
+static volatile LONG g_apiErr = 0;  // код ошибки Windows последнего запроса без ответа (12002 тайм-аут, 12007 имя не найдено, 12029 нет соединения, 12175 TLS)
 static int apiCall(const wchar_t* method, const wchar_t* path, const std::string& body, std::string* out, bool auth = true) {
     if (!g_statsUrl[0]) return 0;
     std::wstring url = std::wstring(g_statsUrl) + path;
@@ -185,10 +186,11 @@ static int apiCall(const wchar_t* method, const wchar_t* path, const std::string
                     }
                 }
             }
+            if (!code) InterlockedExchange(&g_apiErr, (LONG)GetLastError());
             WinHttpCloseHandle(req);
-        }
+        } else InterlockedExchange(&g_apiErr, (LONG)GetLastError());
         WinHttpCloseHandle(con);
-    }
+    } else InterlockedExchange(&g_apiErr, (LONG)GetLastError());
     WinHttpCloseHandle(ses);
     return code;
 }
@@ -670,7 +672,8 @@ static void accHeartbeat() {
         if (code == 0 || code == 429 || code >= 500) {
             ++fails;
             g_hbPauseUntil = GetTickCount64() + (fails <= 1 ? 5000 : fails == 2 ? 15000 : 60000);
-            if (fails == 3) logLine(L"сервер: ошибка %d, сигнал реже (раз в минуту), пока не ответит", code);
+            if (fails == 3) logLine(L"сервер: ошибка %d (Windows %ld), сигнал реже (раз в минуту), пока не ответит", code, code ? 0L : (long)g_apiErr);
+            else if (code == 0) logLine(L"сервер: нет ответа, ошибка Windows %ld", (long)g_apiErr);
         } else { if (fails >= 3) logLine(L"сервер снова отвечает"); fails = 0; g_hbPauseUntil = 0; }
     }
     if (!accCheckAuth(code) || code != 200) return;
