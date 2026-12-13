@@ -4,7 +4,7 @@
 // Приглашение в группу, пришедшее во время рейда, показывается карточкой с кнопкой «Вступить».
 
 static const int DW_W = 460, DW_H = 640;
-enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG };
+enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG, DA_BADGE };
 static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
 static const BYTE DM_PIN_ALPHA = 217;  // 85%: прозрачнее на 15% (решение 13.12)
 static HWND g_dw, g_dwEd;
@@ -457,11 +457,11 @@ static void dwPaint(HWND w, Graphics& g) {
         frAvatar(g, P, haveRow ? fr.av : L"", g_dmNick, avr, on ? &sc : nullptr, !on);
         gHit(g_dHits, avr, DA_PROFILE);
         REAL nx = avr.GetRight() + FS(12);
-        REAL nwMax = W0 - nx - FS(184) - FS(44);  // справа четыре кнопки окна, значки после ника не наезжают на них
+        REAL nwMax = W0 - nx - FS(184) - FS(62);  // справа четыре кнопки окна, значки после ника не наезжают на них
         drawTextFit(g, g_dmNick.c_str(), &fh, P.text, RectF(nx, FS(16), nwMax, FS(22)), 0);
-        if (haveRow) {  // значки после ника
-            REAL bx2 = nx + min(nwMax, textW(g, g_dmNick.c_str(), &fh)) + FS(6);
-            for (auto& k : bdList(fr.bd)) { bdDraw(g, k, RectF(bx2, FS(18.5f), FS(17), FS(17))); bx2 += FS(21); }
+        if (haveRow) {  // значки после ника: 24 px с тенью, отступ 7 (выбор 13.12 по макету)
+            REAL bx2 = nx + min(nwMax, textW(g, g_dmNick.c_str(), &fh)) + FS(7);
+            for (auto& k : bdList(fr.bd)) { RectF br(bx2, FS(15), FS(24), FS(24)); bdShadow(g, br, false); bdDraw(g, k, br); gHit(g_dHits, br, DA_BADGE, k); bx2 += FS(29); }
         }
         std::wstring st = haveRow ? frStText(fr) : std::wstring(T(L"Не в друзьях"));
         fillCircle(g, on ? sc : withA(P.muted, 190), nx + FS(3.5f), FS(46), FS(3.2f));
@@ -690,6 +690,22 @@ static void dwPaint(HWND w, Graphics& g) {
         g.DrawLines(&ap, arr, 3);
     } else {
         drawTextIn(g, T(L"Переписка доступна только с друзьями"), &fs, P.muted, in, 1);
+    }
+    if (g_dHotH.act == DA_BADGE && !g_dHotH.arg.empty()) {  // подсказка у значка: название и описание
+        const std::wstring& k = g_dHotH.arg;
+        Font ft(g_ffSemi, FS(12), g_semiStyle, UnitPixel), fd(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+        std::wstring ds = bdDesc(k);
+        REAL tw = max(frMeasure(bdTitle(k), &ft), ds.empty() ? 0.0f : frMeasure(ds.c_str(), &fd)) + FS(24), th = ds.empty() ? FS(26) : FS(44);
+        RectF r = g_dHotH.r;
+        RectF b(max(FS(6), min(W0 - tw - FS(6), r.X + r.Width / 2 - tw / 2)), r.GetBottom() + FS(6), tw, th);
+        fillRound(g, Color(110, 0, 0, 0), RectF(b.X, b.Y + FS(2), b.Width, b.Height), FS(8));
+        fillRound(g, P.card, b, FS(8));
+        strokeRound(g, withA(Color(255, 255, 196, 46), 150), 1.0f, b, FS(8));
+        if (ds.empty()) drawTextIn(g, bdTitle(k), &ft, P.text, b, 1);
+        else {
+            drawTextFit(g, bdTitle(k), &ft, P.text, RectF(b.X + FS(12), b.Y + FS(5), b.Width - FS(24), FS(18)), 1);
+            drawTextFit(g, ds.c_str(), &fd, P.muted, RectF(b.X + FS(12), b.Y + FS(22), b.Width - FS(24), FS(17)), 1);
+        }
     }
 }
 static LRESULT CALLBACK dEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
