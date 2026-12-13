@@ -38,7 +38,7 @@ let [s1, , html] = await go('/stats/frame', J({ acc: H('aa'), k: 'crown', v: 1 }
 r = await P('aa', '/a/frame', { a: 'set', k: 'crown' }); ok(r[1].ok && /fr\/crown\.png/.test(r[1].url), 'рамка поставлена');
 r = await P('bb', '/a/profile', { id: H('aa') }); ok(r[1].fm === 'crown' && /lockstep\/fr\/crown\.png/.test(r[1].fmUrl), 'рамка видна другим');
 r = await P('aa', '/a/frame', { a: 'list' }); ok(r[1].sel === 'crown' && r[1].list.find(x => x.k === 'crown').own === 1, 'выбрана в списке');
-[s1, , html] = await go('/stats/awards?q=user_1'); ok(s1 === 200 && html.includes('Рамки аватара') && html.includes('/lockstep/fr/crown.png') && html.includes("'fm'"), 'плитки рамок в админке');
+[s1, , html] = await go('/stats/awards?q=user_1'); ok(s1 === 200 && html.includes('Рамки аватара') && html.includes('/lockstep/fr/crown.png?v=2') && html.includes("'fm'"), 'плитки рамок в админке');
 [s1, , html] = await go('/stats/frame', J({ acc: H('aa'), k: 'crown', v: 0 }));
 r = await P('bb', '/a/profile', { id: H('aa') }); ok(!r[1].fm, 'забранная рамка снята');
 let rr = await W.fetch(rq('/lockstep/fr/crown.png'), env); ok(rr.status === 200 && rr.headers.get('content-type') === 'image/png' && (await rr.arrayBuffer()).byteLength > 50000, 'картинка рамки');

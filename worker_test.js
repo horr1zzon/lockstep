@@ -2084,7 +2084,7 @@ async function awPanel(db, a, can) {
     if (x.how === "beta" && own.has(k) && !m) return tile("bn", k, x.t, bnUrl(k), true, "за значок «Бета-тестер»", true);
     return tile("bn", k, x.t, bnUrl(k), !!m, m ? gv(m) : x.how === "beta" ? "бета-тестерам, можно выдать" : "не выдан", false); }).join("");
   const pbs = Object.entries(PBGS).map(([k, x]) => { const m = pm.get(k); return tile("pb", k, x.t, pbgUrl(k), !!m, m ? gv(m) : "не выдан", false); }).join("");
-  const fms = Object.entries(FRAMES).map(([k, x]) => { const m = fmm.get(k); return tile("fm", k, x.t, `/lockstep/fr/${k}.png`, !!m, m ? gv(m) : "не выдана", false); }).join("");
+  const fms = Object.entries(FRAMES).map(([k, x]) => { const m = fmm.get(k); return tile("fm", k, x.t, `/lockstep/fr/${k}.png?v=${FR_VER}`, !!m, m ? gv(m) : "не выдана", false); }).join("");
   const n = (m, extra = 0) => `<span class="s awn">${m + extra}</span>`;
   return `<div class="p awp"><h3>Награды <span class="s">${esc(a.nick || "?")} #${a.num || "?"}</span><span class="rt s">${can ? "нажми на плитку: выдать или забрать" : "только просмотр"}</span></h3>
 <div class="lbl">Значки ${n(bd.size)}</div><div class="awg">${bds}</div>
@@ -4204,7 +4204,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 frames-square";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 frames-admin-ver";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
