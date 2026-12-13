@@ -221,6 +221,7 @@ static void shotUpd() {
         g_lang = cfg.lang = l; g_shotSfx = l == 0 ? L"_ru" : l == 1 ? L"_en" : L"_de"; makeOverlayFonts(); layout();
         g_updState = UPD_AVAILABLE; wcscpy(g_updVer, L"2.7.6"); updAvailSync(); g_updOverlay = 1;
         shotClock(25.3); wchar_t b[64]; shotName(b, L"upd_overlay"); shotOverlay(b);
+        if (l == 0) { bool lk = cfg.locked; cfg.locked = true; InterlockedExchange(&g_notifN, 2); shotName(b, L"upd_overlay_locked"); shotOverlay(b); cfg.locked = lk; InterlockedExchange(&g_notifN, 0); }
         utShow(); shotPump(700);
         if (g_ut) { KillTimer(g_ut, 1); shotWnd(g_ut, L"upd_toast"); DestroyWindow(g_ut); shotPump(100); }
     }

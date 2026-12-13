@@ -190,6 +190,15 @@ static void paintOverlay(Graphics& g) {
         REAL gr = X(10), gcy = X(18), fcx = W - X(19) - gr * 2 - X(5);
         drawNotifBadge(g, P, fcx, gcy, gr);
     }
+    // 13.12: так же о новой версии - золотая точка там, где шестерёнка (в рейде не показываем, как и строку «Доступна»)
+    if (cfg.locked && g_updOverlay) {
+        REAL gr = X(10), gcx = W - X(19), gcy = X(18);
+        REAL br = gr * 0.3f, bx = gcx + gr * 0.76f, by = gcy - gr * 0.76f;
+        fillCircle(g, Color(60, 233, 185, 73), bx, by, br * 1.8f);
+        fillCircle(g, Color(255, 10, 13, 18), bx, by, br + 1.5f);
+        fillCircle(g, Color(255, 255, 196, 46), bx, by, br);
+        fillCircle(g, Color(120, 255, 255, 255), bx - br * 0.3f, by - br * 0.3f, br * 0.35f);
+    }
     // шестеренка - только в режиме перемещения (закрепленный оверлей ее все равно не нажмет)
     if (!cfg.locked) {
         REAL gcx = W - X(19), gcy = X(18), gr = X(10);
