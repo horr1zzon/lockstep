@@ -1532,7 +1532,7 @@ static std::wstring mapRead(const BYTE* px, int w, int h) {
         for (int x = da - 1; x >= c0; --x) if (colOcc(x)) { le2 = x; break; }
         for (int x = dz + 1; x <= end; ++x) if (colOcc(x)) { rs = x; break; }
         if (le2 >= 0) name = mapMatch(sub(c0, le2), 0);
-        if (rs >= 0) cond = mapMatch(sub(rs, end), 1);
+        (void)rs;  // условие карты не читаем (решение 13.12: важно только название)
     }
     if (!name) return L"";
     std::wstring out = name;
