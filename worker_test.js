@@ -1659,7 +1659,7 @@ async function handleFeedback(req, env) {
 // Названия берем из справочника Steam Community; ответы кэшируются на неделю на стороне Cloudflare.
 async function steamLocQuery(path) {
   try {
-    const r = await fetch("https://steamcommunity.com/actions/QueryLocations/" + path, { cf: { cacheTtl: 604800, cacheEverything: true } });
+    const r = await xfetch("https://steamcommunity.com/actions/QueryLocations/" + path, { cf: { cacheTtl: 604800, cacheEverything: true } });
     if (!r.ok) return [];
     const j = await r.json();
     return Array.isArray(j) ? j : [];
@@ -1691,6 +1691,9 @@ async function testSchema(db) {
 // Тестовая версия: версия, сборка, ссылка и sha256 - из test/test.json в прод-репо; в админке:
 // «Доступ тестерам» (on), «Всем» (all: вкл - все тестеры, выкл - только владелец #1 и отмеченные списки).
 const testCache = { at: 0, v: null };
+// внешние запросы с тайм-аутом (13.12): Steam API или GitHub иногда висят, и сигнал (hb) ждал их дольше 8 с -
+// программа получала «нет связи», а неудачный запрос Steam повторялся в каждом следующем сигнале
+const xfetch = (u, o = {}) => fetch(u, { ...o, signal: o.signal || AbortSignal.timeout(3000) });
 const TEST_JSON = "https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/test/test.json";
 async function testRel(db) {
   const now = Date.now();
@@ -1699,7 +1702,7 @@ async function testRel(db) {
   let j = null;
   try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); j = r ? JSON.parse(r.j) : null; } catch {}
   try {
-    const r = await fetch(TEST_JSON + "?t=" + Math.floor(now / 60000), { cf: { cacheTtl: 60 } });
+    const r = await xfetch(TEST_JSON + "?t=" + Math.floor(now / 60000), { cf: { cacheTtl: 60 } });
     if (r.ok) { const f = await r.json(); if (f && f.v && f.url) j = { ...(j || {}), v: String(f.v), build: f.build | 0, url: String(f.url), sha256: String(f.sha256 || ""), notes: f.notes || "", file: 1 }; }
   } catch {}
   testCache.at = now; testCache.v = j;
@@ -2332,11 +2335,11 @@ async function latestVer() {
   updCache.at = now;
   const take = j => { if (j && j.version && /^https:\/\/(raw\.githubusercontent\.com|github\.com)\/horr1zzon\//.test(String(j.url || ""))) updCache.v = { v: String(j.version).replace(/^v/i, ""), url: String(j.url), build: Math.max(0, Math.min(999, parseInt(j.build) || 0)), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) ? { sha256: String(j.sha256).toLowerCase() } : {}), ...(/^[0-9a-f]{64}$/i.test(String(j.sha256 || "")) && j.vtClean === true ? { sha: String(j.sha256).toLowerCase() } : {}) }, updCache.notes = String(j.notes || "").slice(0, 600), updCache.stats = String(j.stats || ""); };
   try {
-    const r = now < updCache.apiOff ? null : await fetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
+    const r = now < updCache.apiOff ? null : await xfetch(UPD_SRC, { headers: { "user-agent": "lockstep-worker", accept: "application/vnd.github.raw+json", ...(updCache.etag ? { "if-none-match": updCache.etag } : {}) } });
     if (r && r.status === 304) return updCache.v;
     if (r && r.ok) { updCache.etag = r.headers.get("etag") || ""; take(await r.json()); return updCache.v; }
     if (r && (r.status === 403 || r.status === 429)) updCache.apiOff = now + 15 * 60000;  // лимит GitHub без ключа - 60 в час
-    const r2 = await fetch(UPD_RAW + "?t=" + now, { cf: { cacheTtl: 0 } });
+    const r2 = await xfetch(UPD_RAW + "?t=" + now, { cf: { cacheTtl: 0 } });
     if (r2.ok) take(await r2.json());
   } catch {}
   return updCache.v;
@@ -3151,7 +3154,7 @@ async function aSuggest(acc, env, db) {
   if (!me) return J({ list: [] });
   let ids = [];
   try {
-    const r = await fetch(`https://api.steampowered.com/ISteamUser/GetFriendList/v1/?key=${env.STEAM_API_KEY}&steamid=${me.ext_id}&relationship=friend`);
+    const r = await xfetch(`https://api.steampowered.com/ISteamUser/GetFriendList/v1/?key=${env.STEAM_API_KEY}&steamid=${me.ext_id}&relationship=friend`);
     const j = await r.json();
     ids = ((j.friendslist && j.friendslist.friends) || []).map(f => f.steamid).filter(s => /^\d{17}$/.test(s));
   } catch { return J({ list: [], private: 1 }); }
@@ -3349,7 +3352,7 @@ async function aHeartbeat(req, acc, db, env) {
     if (want.length) {
       try {
         const ids = want.slice(0, 100).map(w => w.sid).join(",");
-        const j = await (await fetch(`https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${env.STEAM_API_KEY}&steamids=${ids}`)).json();
+        const j = await (await xfetch(`https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${env.STEAM_API_KEY}&steamids=${ids}`)).json();
         const bySid = {};
         for (const pl of j.response?.players || []) bySid[pl.steamid] = pl.personastate | 0;
         const st = [];
@@ -3359,7 +3362,9 @@ async function aHeartbeat(req, acc, db, env) {
           st.push(db.prepare(`UPDATE acc SET steam_st = ?1, steam_at = ?2 WHERE id = ?3`).bind(v, now, w.id));
         }
         if (st.length) await db.batch(st);
-      } catch {}
+      } catch {  // Steam не ответил - следующая попытка через те же 2 мин, а не в каждом сигнале
+        try { await db.batch(want.slice(0, 100).map(w => db.prepare(`UPDATE acc SET steam_at = ?1 WHERE id = ?2`).bind(now, w.id))); } catch {}
+      }
     }
   }
   const ssOf = (id, stored) => (id in steamSt ? steamSt[id] : stored || 0);
@@ -4257,7 +4262,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 cd-after-anim";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 xfetch-timeout";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4576,7 +4581,7 @@ async function siteChangelog() {
   if (clCache.v && now - clCache.at < 600000) return clCache.v;
   clCache.at = now;
   try {
-    const r = await fetch("https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/changelog.json?t=" + Math.floor(now / 600000), { cf: { cacheTtl: 600 } });
+    const r = await xfetch("https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/changelog.json?t=" + Math.floor(now / 600000), { cf: { cacheTtl: 600 } });
     if (r.ok) { const j = await r.json(); if (Array.isArray(j) && j.length && j[0].v) clCache.v = j; }
   } catch {}
   return clCache.v || CHANGELOG;
