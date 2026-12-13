@@ -1826,7 +1826,7 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
     Font fh(g_ffSemi, FS(15), g_semiStyle, UnitPixel), fs(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel),
         fv(g_ffSemi, FS(15), g_semiStyle, UnitPixel);
     bool fmOk = !d.fmUrl.empty() && avGet(d.fmUrl);  // 13.12: рамка вокруг аватарки того же размера - карточка чуть выше, текст правее
-    REAL fy = fmOk ? FS(16) : 0, fx = fmOk ? FS(24) : 0;
+    REAL fy = FS(16), fx = FS(24);  // место под рамку всегда: аватарка и текст не прыгают, когда рамка появляется
     REAL w = FS(300), h = FS(156) + fy;
     REAL x = g_miniR.GetRight() + FS(10), y = g_miniR.Y - FS(8);
     if (x + w > W0 - FS(8)) {  // справа не помещается (узкое окно): под аватаркой или над ней, не наезжая на саму аватарку
@@ -1855,7 +1855,7 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
         g.ResetClip();
     }
     Color sc = r->st ? frRowColor(P, *r) : withA(P.muted, 190);
-    if (d.fmUrl.empty() || !avGet(d.fmUrl)) frAvatar(g, P, r->av, r->nick, RectF(c.X + FS(14), c.Y + FS(14), FS(54), FS(54)), r->st ? &sc : nullptr, !r->st);
+    if (!fmOk) frAvatar(g, P, r->av, r->nick, RectF(c.X + FS(22), c.Y + FS(22), FS(54), FS(54)), r->st ? &sc : nullptr, !r->st);
     else frFramed(g, P, r->av, r->nick, RectF(c.X + FS(22), c.Y + FS(22), FS(54), FS(54)), nullptr, !r->st, d.fmUrl);  // рамка вокруг аватарки
     REAL ty = c.Y + fy / 2, tx = c.X + fx;
     drawTextIn(g, r->nick.c_str(), &fh, P.text, RectF(tx + FS(80), ty + FS(16), w - FS(92) - fx, FS(22)));

@@ -795,7 +795,7 @@ static void pfLayout(Graphics* g) {
         std::wstring fmU = edit && g_pfPFm ? g_pfPFmUrl : d.fmUrl;  // рамка аватара (в правке - выбранная, ещё не применённая)
         bool fmOn = !fmU.empty() && avGet(fmU);
         REAL avS = FS(104);  // 13.12: в рамке аватарка того же размера, рамка вокруг
-        RectF avr(hc.X + (fmOn ? FS(28) + (frFrameSize(avS) - avS) / 2 : FS(28)), hc.Y + max(FS(24), (hc.Height - FS(62) - avS) / 2), avS, avS);  // по центру над кнопками
+        RectF avr(hc.X + FS(28) + (frFrameSize(avS) - avS) / 2, hc.Y + max(FS(24), (hc.Height - FS(62) - avS) / 2), avS, avS);  // по центру над кнопками
         if (fmOn) { if (g) frFramed(*g, P, av, nick, avr, nullptr, false, fmU); }
         else if (g) frAvatar(*g, P, av, nick, avr, (st.st && !stranger) ? &sc : nullptr, false);
         if (edit) {  // правка: нажатие на аватарку - выбор рамки
@@ -805,7 +805,7 @@ static void pfLayout(Graphics* g) {
                 drawTextIn(*g, T(L"Рамка"), &fs, Color(255, 255, 255, 255), avr, 1);
             }
         }
-        REAL tx = (fmOn ? avr.X + avr.Width / 2 + frFrameSize(avS) / 2 + FS(12) : avr.GetRight() + FS(20)), tw = hc.GetRight() - tx - FS(20);
+        REAL tx = avr.X + avr.Width / 2 + frFrameSize(avS) / 2 + FS(12), tw = hc.GetRight() - tx - FS(20);
         {   // ник и справа два значка: выданный вручную и автоматический (в режиме правки - места, на которые жмут)
             struct Sl { int slot; std::wstring k; };
             std::vector<Sl> sl;
