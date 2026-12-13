@@ -438,6 +438,26 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile");
         g_pfScroll = 700; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_scroll"); g_pfScroll = 0;
         { PfNav n; n.id = L"x"; g_pfBack.push_back(n); g_pfHotAct = PFA_BACK; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_nav"); g_pfBack.clear(); g_pfHotAct = 0; }
+        {   // рамки аватара (13.12): fr_<код>.png рядом с exe
+            const wchar_t* fk[6] = {L"wings", L"honey", L"crown", L"bloom", L"prism", L"amethyst"};
+            const wchar_t* ft[6] = {L"Хрустальные крылья", L"Медовые соты", L"Королевская корона", L"Цветущая ветвь", L"Призма", L"Аметистовые крылья"};
+            accLock(); g_fmList.clear();
+            for (int i = 0; i < 6; i++) {
+                std::wstring u = std::wstring(L"https://api.cadentastudio.com/lockstep/fr/") + fk[i] + L".png?v=1";
+                std::string data; wchar_t fn[64]; swprintf(fn, 64, L"fr_%ls.png", fk[i]);
+                if (FILE* f = _wfopen(fn, L"rb")) { char b[8192]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) data.append(b, n); fclose(f); }
+                if (!data.empty()) g_av[u] = avDecode(data, 4);
+                BnItem b; b.k = fk[i]; b.how = ft[i]; b.url = u; b.own = i != 4; g_fmList.push_back(b);
+            }
+            g_fmSel = L"crown"; g_accAvatar = L""; 
+            ProfData f = d; f.fm = L"crown"; f.fmUrl = g_fmList[2].url; g_pf = f;
+            accUnlock();
+            InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_frame");
+            accLock(); g_pf.fmUrl = g_fmList[0].url; accUnlock();
+            InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_frame2");
+            pkShow(4); shotPump(500); if (g_pkWnd) { shotWnd(g_pkWnd, L"look_pick_frame"); DestroyWindow(g_pkWnd); }
+            accLock(); g_pf = d; accUnlock();
+        }
         {   // чужой профиль со скрытыми блоками
             ProfData h = d; h.hid[0] = h.hid[1] = h.hid[2] = true; h.rel = 0; accLock(); g_pf = h; accUnlock();
             g_pfScroll = 400; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_hidden"); g_pfScroll = 0;

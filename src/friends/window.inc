@@ -285,6 +285,21 @@ static void frAvatar(Graphics& g, const Pal& P, const std::wstring& url, const s
     }
 }
 
+// аватарка в рамке (13.12): аватарка круглая, рамка поверх; отверстие рамки - 0.29 ширины картинки (подогнано при подготовке PNG).
+// Рамки нет или ещё не загрузилась - обычная аватарка. Возвращает true, если рамка нарисована
+static bool frFramed(Graphics& g, const Pal& P, const std::wstring& url, const std::wstring& nick, const RectF& r, const Color* ring, bool dim, const std::wstring& fmUrl) {
+    Bitmap* fb = fmUrl.empty() ? nullptr : avGet(fmUrl);
+    if (!fb) { frAvatar(g, P, url, nick, r, ring, dim); return false; }
+    drawAvatar(g, url, nick, r, r.Width / 2);
+    if (dim) fillRound(g, withA(P.bg, 120), r, r.Width / 2);
+    REAL F = r.Width * 0.5f * 1.02f / 0.29f, cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+    InterpolationMode im = g.GetInterpolationMode();
+    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    g.DrawImage(fb, RectF(cx - F / 2, cy - F / 2, F, F));
+    g.SetInterpolationMode(im);
+    return true;
+}
+
 // ---------- профиль (свой и друга) ----------
 struct ProfLink { std::wstring p, name, url; };
 struct ProfData {
@@ -313,6 +328,7 @@ struct ProfData {
     std::wstring bds;                    // значки у ника: "ручной,авто"
     // 13.12: фон профиля, приватность, напарники, друзья, комментарии
     std::wstring pbg, pbgUrl;
+    std::wstring fm, fmUrl;             // рамка аватара (выдаёт админ)
     int pv[5] = {1, 1, 1, 0, 1};        // fr, ac, mt, cm, cw (кто пишет комментарии): 0 все, 1 друзья, 2 никто (только свой профиль)
     bool hid[4] = {};                    // блок скрыт приватностью
     struct Pm { std::wstring id, nick, av; int n = 0, st = 0; double seen = 0; };
@@ -367,6 +383,8 @@ static ProfData frParseProfile(int code, const std::string& out) {
         d.bds = j[L"bds"].str();
         d.pbg = j[L"pbg"].str();
         d.pbgUrl = j[L"pbgUrl"].str();
+        d.fm = j[L"fm"].str();
+        d.fmUrl = j[L"fmUrl"].str();
         static const wchar_t* pk[5] = {L"fr", L"ac", L"mt", L"cm", L"cw"};
         for (int i = 0; i < 5; ++i) {
             if (j[L"pv"][pk[i]].t) d.pv[i] = j[L"pv"][pk[i]].num();
@@ -397,7 +415,7 @@ static ProfData frParseProfile(int code, const std::string& out) {
 // картинки профиля в очередь загрузки (под accLock): баннер, фон, аватарки напарников, друзей, комментаторов
 static void pfWantImages(const ProfData& d) {
     auto add = [](const std::wstring& u) { if (!u.empty() && g_avExtra.size() < 120) g_avExtra.push_back(u); };
-    add(d.bnUrl); add(d.pbgUrl);
+    add(d.bnUrl); add(d.pbgUrl); add(d.fmUrl);
     for (auto& m : d.mates) add(m.av);
     for (auto& m : d.fr) add(m.av);
     for (auto& c : d.cm) add(c.av);
@@ -492,6 +510,7 @@ static void frMiniFetch(const std::wstring& id, bool prefetch = false) {
         auto it2 = g_miniCache.find(id);
         if (d.loaded || it2 == g_miniCache.end() || !it2->second.second.loaded) g_miniCache[id] = {GetTickCount64(), d};  // ошибка сети - старое не стираем
         if (!d.bnUrl.empty()) g_avExtra.push_back(bnThumb(d.bnUrl, 3));
+        if (!d.fmUrl.empty()) g_avExtra.push_back(d.fmUrl);
         accUnlock();
         accNotify();  // данные - сразу, баннер следом
         if (!d.bnUrl.empty()) { avFetchMissing(); accNotify(); }
@@ -1817,7 +1836,8 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
         g.ResetClip();
     }
     Color sc = r->st ? frRowColor(P, *r) : withA(P.muted, 190);
-    frAvatar(g, P, r->av, r->nick, RectF(c.X + FS(14), c.Y + FS(14), FS(54), FS(54)), r->st ? &sc : nullptr, !r->st);
+    if (d.fmUrl.empty() || !avGet(d.fmUrl)) frAvatar(g, P, r->av, r->nick, RectF(c.X + FS(14), c.Y + FS(14), FS(54), FS(54)), r->st ? &sc : nullptr, !r->st);
+    else frFramed(g, P, r->av, r->nick, RectF(c.X + FS(19), c.Y + FS(19), FS(44), FS(44)), nullptr, !r->st, d.fmUrl);  // в рамке аватарка меньше: рамка не выходит за карточку
     drawTextIn(g, r->nick.c_str(), &fh, P.text, RectF(c.X + FS(80), c.Y + FS(16), w - FS(92), FS(22)));
     {  // значки после ника
         REAL bx = c.X + FS(80) + min(w - FS(120), frMeasure(r->nick, &fh)) + FS(6);

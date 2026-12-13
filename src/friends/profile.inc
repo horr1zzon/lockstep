@@ -526,11 +526,13 @@ static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 // g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
-       PFA_PBG, PFA_CMADD, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD };
+       PFA_PBG, PFA_CMADD, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME };
 static bool g_pfEdit = false;  // свой профиль в режиме правки: кисточка у баннера, значки у ника нажимаются
 // выбранное в режиме правки - только показывается, на сервер уходит по «Применить» (12.12)
 static bool g_pfPBn = false, g_pfPBd[3] = {};
 static std::wstring g_pfPBnK, g_pfPBnUrl, g_pfPBdK[3];
+static bool g_pfPFm = false;               // рамка аватара выбрана, ещё не применена
+static std::wstring g_pfPFmK, g_pfPFmUrl;
 static bool g_pfPBg = false;               // фон профиля выбран, ещё не применён
 static std::wstring g_pfPBgK, g_pfPBgUrl;
 static int g_pfPPv[5] = {-1, -1, -1, -1, -1};  // приватность в правке: fr, ac, mt, cm, cw (-1 - без изменений)
@@ -538,6 +540,7 @@ static void pfPendReset() {
     g_pfPBn = false; g_pfPBnK.clear(); g_pfPBnUrl.clear();
     for (int i = 0; i < 3; ++i) { g_pfPBd[i] = false; g_pfPBdK[i].clear(); }
     g_pfPBg = false; g_pfPBgK.clear(); g_pfPBgUrl.clear();
+    g_pfPFm = false; g_pfPFmK.clear(); g_pfPFmUrl.clear();
     for (int i = 0; i < 5; ++i) g_pfPPv[i] = -1;
 }
 // фон профиля: картинка «по размеру окна» (обрезается по краям), сверху светлее, снизу темнее; готовый кадр кэшируется по размеру окна
@@ -776,10 +779,20 @@ static void pfLayout(Graphics* g) {
                 g->ResetClip();
             }
         }
-        REAL avS = FS(104);
-        RectF avr(hc.X + FS(28), hc.Y + max(FS(24), (hc.Height - FS(62) - avS) / 2), avS, avS);  // по центру над кнопками
-        if (g) frAvatar(*g, P, av, nick, avr, (st.st && !stranger) ? &sc : nullptr, false);
-        REAL tx = avr.GetRight() + FS(20), tw = hc.GetRight() - tx - FS(20);
+        std::wstring fmU = edit && g_pfPFm ? g_pfPFmUrl : d.fmUrl;  // рамка аватара (в правке - выбранная, ещё не применённая)
+        bool fmOn = !fmU.empty() && avGet(fmU);
+        REAL avS = fmOn ? FS(92) : FS(104);
+        RectF avr(hc.X + (fmOn ? FS(34) : FS(28)), hc.Y + max(FS(24), (hc.Height - FS(62) - avS) / 2), avS, avS);  // по центру над кнопками
+        if (fmOn) { avr.Y += (FS(104) - avS) / 2; if (g) frFramed(*g, P, av, nick, avr, nullptr, false, fmU); }
+        else if (g) frAvatar(*g, P, av, nick, avr, (st.st && !stranger) ? &sc : nullptr, false);
+        if (edit) {  // правка: нажатие на аватарку - выбор рамки
+            frHit(avr, PFA_FRAME);
+            if (g && frIsHot(PFA_FRAME)) {
+                fillRound(*g, Color(150, 8, 9, 12), avr, fmOn ? avr.Width / 2 : avr.Width * 0.2f);
+                drawTextIn(*g, T(L"Рамка"), &fs, Color(255, 255, 255, 255), avr, 1);
+            }
+        }
+        REAL tx = (fmOn ? avr.X + avr.Width / 2 + avS * 0.5f * 1.02f / 0.29f / 2 + FS(10) : avr.GetRight() + FS(20)), tw = hc.GetRight() - tx - FS(20);
         {   // ник и справа два значка: выданный вручную и автоматический (в режиме правки - места, на которые жмут)
             struct Sl { int slot; std::wstring k; };
             std::vector<Sl> sl;
@@ -868,7 +881,8 @@ static void pfLayout(Graphics* g) {
             frBtn(g, P, RectF(br.X + FS(148), br.Y, FS(110), br.Height), L"Отмена", PFA_EDCANCEL, L"", 0, &fbtn);
             frBtn(g, P, RectF(br.X + FS(266), br.Y, FS(110), br.Height), L"О себе", PFA_ABOUT, L"", 0, &fbtn);
             frBtn(g, P, RectF(br.X + FS(384), br.Y, FS(150), br.Height), L"Фон профиля", PFA_PBG, L"", 0, &fbtn);
-            if (g && br.Width > FS(860)) drawTextFit(*g, T(L"Кисточка - баннер, значок у ника - сменить значок. Кто видит блоки - на самих блоках"), &fs, P.muted, RectF(br.X + FS(550), br.Y, br.Width - FS(550), br.Height), 0);
+            frBtn(g, P, RectF(br.X + FS(542), br.Y, FS(110), br.Height), L"Рамка", PFA_FRAME, L"", 0, &fbtn);
+            if (g && br.Width > FS(980)) drawTextFit(*g, T(L"Кисточка - баннер, значок у ника - сменить значок. Кто видит блоки - на самих блоках"), &fs, P.muted, RectF(br.X + FS(668), br.Y, br.Width - FS(668), br.Height), 0);
         }
         else if (stranger && !d.blk) {
             RectF b1(br.X, br.Y, FS(200), br.Height);
@@ -1418,6 +1432,44 @@ static void pfPbgSet(const std::wstring& k) {
         if (g_pfWnd) PostMessageW(g_pfWnd, WM_ACC_UPDATE, 0, 0);
     });
 }
+// ---- рамка аватара (13.12): выдаёт админ, выбор в окне с картинками, применяется по «Применить»
+static std::vector<BnItem> g_fmList;
+static std::wstring g_fmSel;
+static void pfFmAsk() {
+    accPush([]() {
+        std::string out;
+        int code = apiCall(L"POST", L"/a/frame", "{\"a\":\"list\"}", &out);
+        JV j;
+        if (code != 200 || !jParseUtf8(out, j)) { accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : L"Не удалось загрузить рамки", true); return; }
+        accLock();
+        g_fmList.clear();
+        for (auto& x : j[L"list"].a) {
+            BnItem b; b.k = x[L"k"].str(); b.how = x[L"t"].str(); b.url = x[L"url"].str(); b.own = x[L"own"].num() != 0;
+            g_fmList.push_back(b);
+            if (!b.url.empty()) g_avExtra.push_back(b.url);
+        }
+        g_fmSel = j[L"sel"].str();
+        accUnlock();
+        avFetchMissing();
+        if (g_pfWnd) PostMessageW(g_pfWnd, WM_PF_BNMENU, 4, 0);
+    });
+}
+static void pfFmSet(const std::wstring& k) {
+    accPush([k]() {
+        std::string out;
+        int code = apiCall(L"POST", L"/a/frame", "{\"a\":\"set\",\"k\":\"" + u8(k) + "\"}", &out);
+        JV j;
+        if (code == 200 && jParseUtf8(out, j) && j[L"ok"].t) {
+            accLock();
+            if (g_frProfId == L"me") { g_pf.fm = k; g_pf.fmUrl = j[L"url"].str(); }
+            g_fmSel = k;
+            g_miniCache.erase(g_accId);  // свой мини-профиль - с новой рамкой
+            accUnlock();
+        } else accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : (jParseUtf8(out, j) && j[L"err"].t == 3) ? srvT(j[L"err"].str()).c_str() : L"Не удалось сохранить", true);
+        accNotify();
+        if (g_pfWnd) PostMessageW(g_pfWnd, WM_ACC_UPDATE, 0, 0);
+    });
+}
 static void pfPvSave(const int* pv) {  // приватность: только изменённое
     std::string b = "{";
     static const char* pk[5] = {"fr", "ac", "mt", "cm", "cw"};
@@ -1514,6 +1566,7 @@ static std::vector<RectF> g_pkRects;
 static void pkLayout(int& cols, REAL& cw, REAL& ch, REAL& pad, REAL& top) {
     pad = FS(18); top = FS(52);
     if (g_pkMode == 0 || g_pkMode == 3) { cols = 3; cw = FS(236); ch = FS(79) + FS(30); }
+    else if (g_pkMode == 4) { cols = 3; cw = FS(158); ch = FS(150); }
     else { cols = 4; cw = FS(118); ch = FS(118); }
 }
 static void pkPick(int i) {
@@ -1522,7 +1575,9 @@ static void pkPick(int i) {
     if (!it.own) return;
     int mode = g_pkMode;
     if (g_pkWnd) waClose(g_pkWnd);
-    if (mode == 3) {
+    if (mode == 4) {
+        g_pfPFm = true; g_pfPFmK = it.k; g_pfPFmUrl = it.url;
+    } else if (mode == 3) {
         g_pfPBg = true; g_pfPBgK = it.k; g_pfPBgUrl = it.url;
         if (!it.url.empty()) { std::wstring u = it.url; accPush([u]() { accLock(); g_avExtra.push_back(u); accUnlock(); avFetchMissing(); accNotify(); }); }
     } else if (mode == 0) {
@@ -1550,7 +1605,7 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Font ft(g_ffSemi, FS(15), g_semiStyle, UnitPixel), fn(g_ffUI, FS(12), FontStyleRegular, UnitPixel), fs(g_ffUI, FS(11), FontStyleRegular, UnitPixel);
             int cols; REAL cw, ch, pad, top;
             pkLayout(cols, cw, ch, pad, top);
-            drawTextIn(g, g_pkMode == 3 ? T(L"Фон профиля") : g_pkMode == 0 ? T(L"Баннер профиля") : g_pkMode == 1 ? T(L"Значок у ника: выданные") : T(L"Значок у ника: за достижения"), &ft, P.text, RectF(pad, FS(14), rc.right - pad * 2, FS(24)));
+            drawTextIn(g, g_pkMode == 4 ? T(L"Рамка аватара") : g_pkMode == 3 ? T(L"Фон профиля") : g_pkMode == 0 ? T(L"Баннер профиля") : g_pkMode == 1 ? T(L"Значок у ника: выданные") : T(L"Значок у ника: за достижения"), &ft, P.text, RectF(pad, FS(14), rc.right - pad * 2, FS(24)));
             for (size_t i = 0; i < g_pkItems.size() && i < g_pkRects.size(); ++i) {
                 const PkIt& it = g_pkItems[i];
                 RectF r = g_pkRects[i];
@@ -1574,13 +1629,19 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     drawTextFit(g, it.title.c_str(), &fn, it.own ? P.text : P.muted, RectF(r.X + FS(8), ir.GetBottom() + FS(4), r.Width - FS(16), FS(18)), 0);
                     if (!it.sub.empty()) drawTextFit(g, it.sub.c_str(), &fs, P.muted, RectF(ir.X + FS(6), ir.GetBottom() - FS(22), ir.Width - FS(12), FS(18)), 0);
                 } else {
-                    REAL s2 = FS(60);
-                    RectF ir(r.X + (r.Width - s2) / 2, r.Y + FS(12), s2, s2);
-                    if (it.k == L"-") {
+                    REAL s2 = g_pkMode == 4 ? FS(100) : FS(60);
+                    RectF ir(r.X + (r.Width - s2) / 2, r.Y + (g_pkMode == 4 ? FS(6) : FS(12)), s2, s2);
+                    if (g_pkMode == 4) {  // своя аватарка в рамке
+                        std::wstring myAv, myNick;
+                        accLock(); myAv = g_accAvatar; myNick = g_accNick; accUnlock();
+                        RectF ar(ir.X + ir.Width * 0.21f, ir.Y + ir.Height * 0.21f, ir.Width * 0.58f, ir.Height * 0.58f);
+                        if (it.url.empty()) frAvatar(g, P, myAv, myNick, ar, nullptr, !it.own);
+                        else if (!frFramed(g, P, myAv, myNick, ar, nullptr, !it.own, it.url)) drawTextIn(g, T(L"загрузка"), &fs, P.muted, RectF(ir.X, ir.GetBottom() - FS(14), ir.Width, FS(14)), 1);
+                    } else if (it.k == L"-") {
                         Pen pl(withA(P.text, 120), FS(1.4f)); pl.SetDashStyle(DashStyleDash);
                         g.DrawEllipse(&pl, ir.X + FS(8), ir.Y + FS(8), ir.Width - FS(16), ir.Height - FS(16));
                     } else bdDraw(g, it.k, ir);
-                    drawTextFit(g, it.title.c_str(), &fn, P.text, RectF(r.X + FS(6), ir.GetBottom() + FS(10), r.Width - FS(12), FS(18)), 1);
+                    drawTextFit(g, it.title.c_str(), &fn, it.own ? P.text : P.muted, RectF(r.X + FS(6), ir.GetBottom() + FS(10), r.Width - FS(12), FS(18)), 1);
                 }
                 if (it.sel) strokeRound(g, P.accent, FS(2), RectF(r.X + FS(1), r.Y + FS(1), r.Width - FS(2), r.Height - FS(2)), FS(11));
                 else if (hot) strokeRound(g, withA(P.accent, 160), FS(1.2f), r, FS(12));
@@ -1619,7 +1680,15 @@ static void pkShow(int mode) {
     g_pkMode = mode; g_pkHot = -1;
     g_pkItems.clear();
     accLock();
-    if (mode == 3) {
+    if (mode == 4) {
+        std::wstring fsel = g_pfPFm ? g_pfPFmK : g_fmSel;
+        PkIt none; none.k = L""; none.title = T(L"Без рамки"); none.sel = fsel.empty();
+        g_pkItems.push_back(none);
+        for (auto& b : g_fmList) {
+            PkIt it; it.k = b.k; it.title = T(b.how.c_str()); it.url = b.url; it.own = b.own; it.sel = b.k == fsel;
+            g_pkItems.push_back(it);
+        }
+    } else if (mode == 3) {
         std::wstring bsel = g_pfPBg ? g_pfPBgK : g_pbgSel;
         PkIt none; none.k = L""; none.title = T(L"Без фона"); none.sel = bsel.empty();
         g_pkItems.push_back(none);
@@ -1666,7 +1735,7 @@ static void pkShow(int mode) {
     y = max((int)mi.rcWork.top, min(y, (int)mi.rcWork.bottom - H));
     g_pkWnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"LockstepPicker", L"", WS_POPUP, x, y, W, H, g_pfWnd, nullptr, g_inst, nullptr);
     if (!g_pkWnd) return;
-    if (mode == 0 || mode == 3) SetTimer(g_pkWnd, 1, 300, nullptr);
+    if (mode == 0 || mode == 3 || mode == 4) SetTimer(g_pkWnd, 1, 300, nullptr);
     waIn(g_pkWnd);
     ShowWindow(g_pkWnd, SW_SHOW);
     SetForegroundWindow(g_pkWnd);
@@ -1807,6 +1876,7 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_ABOUT: pfAboutStart(); return;
     case PFA_BANNER: pfBannerAsk(); return;
     case PFA_PBG: pfPbgAsk(); return;
+    case PFA_FRAME: pfFmAsk(); return;
     case PFA_CMADD: pfCommentAdd(); return;
     case PFA_CMDEL: pfCommentDel(arg); return;
     case PFA_OPENPF: if (!arg.empty()) { std::wstring id = arg == g_accId ? std::wstring(L"me") : arg; g_pfEdit = false; pfPendReset(); frOpenProfile(id); } return;
@@ -1816,6 +1886,7 @@ static void pfClick(int act, const std::wstring& arg) {
         if (g_pfPBn && g_pfPBnK != g_bnSel) pfBannerSet(g_pfPBnK);
         for (int s2 = 1; s2 <= 2; ++s2) if (g_pfPBd[s2] && g_pfPBdK[s2] != g_bdSelS[s2]) pfBadgeSet(g_pfPBdK[s2], s2);
         if (g_pfPBg) { accLock(); std::wstring cur = g_pf.pbg; accUnlock(); if (g_pfPBgK != cur) pfPbgSet(g_pfPBgK); }
+        if (g_pfPFm) { accLock(); std::wstring cur = g_pf.fm; accUnlock(); if (g_pfPFmK != cur) pfFmSet(g_pfPFmK); }
         {
             int ch[5]; bool any = false;
             accLock();
@@ -1850,7 +1921,7 @@ static void pfClick(int act, const std::wstring& arg) {
 
 static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-    case WM_PF_BNMENU: if (wp == 0) pkShow(0); else if (wp == 1 || wp == 2 || wp == 3) pkShow((int)wp); else InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_PF_BNMENU: if (wp == 0) pkShow(0); else if (wp >= 1 && wp <= 4) pkShow((int)wp); else InvalidateRect(w, nullptr, FALSE); return 0;
     // как в Windows: окно дотащили курсором до верхнего края экрана и отпустили - развернуть
     case WM_ENTERSIZEMOVE: g_pfMoving = false; GetWindowRect(w, &g_pfMoveStart); break;
     case WM_MOVING: g_pfMoving = true; break;

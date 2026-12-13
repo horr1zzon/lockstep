@@ -1,4 +1,5 @@
 import { BN_IMG, BD_IMG } from "./worker_banners.js";
+import { FR_IMG } from "./worker_frames.js";
 // Lockstep - сервер статистики (Cloudflare Worker + D1). ТЕСТОВАЯ ВЕРСИЯ: + аккаунты и друзья (/a/...).
 // POST /e  {"id":"<32 hex>","d":"<32 hex>","e":"install|start|update|uninstall|profile","v":"2.3.2","l":"ru|en","n":"имя","k":"ник"}
 //   id - номер установки (новый после переустановки), d - номер компьютера (постоянный).
@@ -663,7 +664,7 @@ const can = (req, p) => !!(req.adm && req.adm.perms.has(p));
 const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
-  ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"], ["POST", "/stats/pbg", "badge"], ["GET", "/stats/awards", "badge"],
+  ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"], ["POST", "/stats/pbg", "badge"], ["POST", "/stats/frame", "badge"], ["GET", "/stats/awards", "badge"],
   ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/shots", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
@@ -2037,6 +2038,20 @@ async function handleBannerAdm(req, env) {
   await alog(db, req, b.v ? "banner" : "unbanner", a.id, `${a.nick || "?"} · «${BANNERS[k].t}»`);
   return J2({ ok: 1 });
 }
+async function handleFrameAdm(req, env) {
+  const db = env.DB, b = await readJson(req);
+  const J2 = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
+  await ensureAcc(db);
+  const k = String(b.k || "");
+  if (!FRAMES[k]) return J2({ err: "Нет такой рамки" }, 400);
+  const a = HEX.test(String(b.acc || "")) ? await db.prepare(`SELECT id, nick FROM acc WHERE id = ?1`).bind(b.acc).first() : null;
+  if (!a) return J2({ err: "Нет аккаунта" }, 400);
+  if (b.v) await db.prepare(`INSERT OR IGNORE INTO acc_frames (acc, k, at, by) VALUES (?1, ?2, ?3, ?4)`).bind(a.id, k, Date.now(), req.adm ? req.adm.login : null).run();
+  else await db.batch([db.prepare(`DELETE FROM acc_frames WHERE acc = ?1 AND k = ?2`).bind(a.id, k), db.prepare(`UPDATE acc SET frame = NULL WHERE id = ?1 AND frame = ?2`).bind(a.id, k)]);
+  await db.batch(awPush(db, a.id, { k: "rev" }));
+  await alog(db, req, b.v ? "frame" : "unframe", a.id, `${a.nick || "?"} · рамка «${FRAMES[k].t}»`);
+  return J2({ ok: 1 });
+}
 async function handlePbgAdm(req, env) {
   const db = env.DB, b = await readJson(req);
   const J2 = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
@@ -2057,6 +2072,7 @@ async function awPanel(db, a, can) {
   const own = await bnOwned(db, a.id);
   const bm = new Map((((await db.prepare(`SELECT bn, at, by FROM acc_banners WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.bn, x]));
   const pm = new Map((((await db.prepare(`SELECT k, at, by FROM acc_pbgs WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.k, x]));
+  const fmm = new Map((((await db.prepare(`SELECT k, at, by FROM acc_frames WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.k, x]));
   const fmtD = ts => new Date(ts).toLocaleDateString("ru-RU", { timeZone: "Asia/Almaty", day: "2-digit", month: "2-digit", year: "numeric" });
   const gv = m => m ? "выдан " + fmtD(m.at) + (m.by ? " · " + m.by : "") : "";
   const tile = (kind, k, t, img, on, sub, lock) => `<button type="button" class="awt ${kind}${on ? " on" : ""}${lock ? " awl" : ""}" data-v="${on ? 0 : 1}" data-t="${esc(t)}"${can && !lock ? ` onclick="awT(this,'${kind}','${a.id}','${k}')"` : ""}>
@@ -2067,11 +2083,13 @@ async function awPanel(db, a, can) {
     if (x.how === "beta" && own.has(k) && !m) return tile("bn", k, x.t, bnUrl(k), true, "за значок «Бета-тестер»", true);
     return tile("bn", k, x.t, bnUrl(k), !!m, m ? gv(m) : x.how === "beta" ? "бета-тестерам, можно выдать" : "не выдан", false); }).join("");
   const pbs = Object.entries(PBGS).map(([k, x]) => { const m = pm.get(k); return tile("pb", k, x.t, pbgUrl(k), !!m, m ? gv(m) : "не выдан", false); }).join("");
+  const fms = Object.entries(FRAMES).map(([k, x]) => { const m = fmm.get(k); return tile("fm", k, x.t, `/lockstep/fr/${k}.png`, !!m, m ? gv(m) : "не выдана", false); }).join("");
   const n = (m, extra = 0) => `<span class="s awn">${m + extra}</span>`;
   return `<div class="p awp"><h3>Награды <span class="s">${esc(a.nick || "?")} #${a.num || "?"}</span><span class="rt s">${can ? "нажми на плитку: выдать или забрать" : "только просмотр"}</span></h3>
 <div class="lbl">Значки ${n(bd.size)}</div><div class="awg">${bds}</div>
 <div class="lbl">Баннеры шапки ${n(own.size)}</div><div class="awg wide">${bns}</div>
-<div class="lbl">Фоны профиля ${n(pm.size)}</div><div class="awg wide">${pbs}</div></div>`;
+<div class="lbl">Фоны профиля ${n(pm.size)}</div><div class="awg wide">${pbs}</div>
+<div class="lbl">Рамки аватара ${n(fmm.size)}</div><div class="awg">${fms}</div></div>`;
 }
 const AW_CSS = `<style>.awp .lbl{margin:14px 0 8px}.awg{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}.awg.wide{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
 .awt{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 8px 9px;border-radius:12px;background:linear-gradient(180deg,#1e2027,#191a1f);border:1px solid #2b2e35;color:var(--text);font:inherit;cursor:pointer;text-align:center;min-width:0;opacity:.62;transition:opacity .15s,border-color .15s,transform .1s}
@@ -2085,7 +2103,7 @@ const AW_CSS = `<style>.awp .lbl{margin:14px 0 8px}.awg{display:grid;grid-templa
 .awr{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}.awr a{padding:6px 11px;border-radius:9px;background:var(--tr);border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:13px}.awr a.on{border-color:#3b82f6;background:rgba(59,130,246,.14)}</style>
 <script>async function awT(b,kind,acc,k){if(b.classList.contains("busy"))return;const v=+b.dataset.v;
  if(!v&&!await uiConfirm(kind==="bd"?"Значок пропадёт у игрока в профиле и у ника.":kind==="bn"?"Баннер закроется и снимется с профиля, если стоит.":"Фон закроется и снимется с профиля, если стоит.",{title:"Забрать «"+b.dataset.t+"»?",ok:"Забрать",danger:1}))return;
- b.classList.add("busy");try{const j=await post(kind==="bd"?"/stats/badge":kind==="bn"?"/stats/banner":"/stats/pbg",{acc,k,v});if(j&&j.err)throw new Error(j.err);
+ b.classList.add("busy");try{const j=await post(kind==="bd"?"/stats/badge":kind==="bn"?"/stats/banner":kind==="fm"?"/stats/frame":"/stats/pbg",{acc,k,v});if(j&&j.err)throw new Error(j.err);
   b.classList.toggle("on",!!v);b.dataset.v=v?0:1;b.querySelector("i").textContent=v?"выдан только что":"не выдан";
   const c=b.parentElement.previousElementSibling.querySelector(".awn");if(c)c.textContent=Math.max(0,+c.textContent+(v?1:-1));toast((v?"Выдано: ":"Забрано: ")+b.dataset.t)}
  catch(e){toast("Ошибка: "+e.message)}finally{b.classList.remove("busy")}}</script>`;
@@ -2259,6 +2277,7 @@ async function ensureAcc(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS acc_aw_acc ON acc_aw (acc)`),
     // фоны профиля (13.12): выдаёт админ
     db.prepare(`CREATE TABLE IF NOT EXISTS acc_pbgs (acc TEXT, k TEXT, at INTEGER, by TEXT, PRIMARY KEY (acc, k))`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS acc_frames (acc TEXT, k TEXT, at INTEGER, by TEXT, PRIMARY KEY (acc, k))`),
     // комментарии в профиле (13.12)
     db.prepare(`CREATE TABLE IF NOT EXISTS pf_cm (id INTEGER PRIMARY KEY AUTOINCREMENT, to_acc TEXT, frm TEXT, at INTEGER, t TEXT)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS pf_cm_to ON pf_cm (to_acc, id)`),
@@ -2273,7 +2292,7 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0", "bd_sel TEXT", "bd_sel2 TEXT", "pv TEXT", "pbg TEXT"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0", "bd_sel TEXT", "bd_sel2 TEXT", "pv TEXT", "pbg TEXT", "frame TEXT"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
@@ -2400,6 +2419,22 @@ async function aBanner(req, acc, db) {
 const PBGS = { sunset: { t: "Закат" }, dam: { t: "Плотина" }, giant: { t: "Упавший гигант" }, observ: { t: "Обсерватория" }, sphere: { t: "Затопленный город" },
   works: { t: "Цех" }, radar: { t: "Радары в снегу" }, overpass: { t: "Эстакада" }, launch: { t: "Стартовая площадка" }, speranza: { t: "Сперанца" } };
 const pbgUrl = k => k && PBGS[k] && BANNERS[k] ? bnUrl(k) : "";
+// рамки аватара (13.12): выдаёт только админ (acc_frames), выбранная - acc.frame. Картинки - worker_frames.js, /lockstep/fr/<код>.png
+const FRAMES = { wings: { t: "Хрустальные крылья" }, honey: { t: "Медовые соты" }, crown: { t: "Королевская корона" }, bloom: { t: "Цветущая ветвь" }, prism: { t: "Призма" }, amethyst: { t: "Аметистовые крылья" } };
+const FR_VER = 1;
+const fmUrl = k => k && FRAMES[k] && FR_IMG[k] ? `https://api.cadentastudio.com/lockstep/fr/${k}.png?v=${FR_VER}` : "";
+async function fmOwned(db, id) { return new Set((((await db.prepare(`SELECT k FROM acc_frames WHERE acc = ?1`).bind(id).all()).results) || []).map(x => x.k).filter(k => FRAMES[k])); }
+async function aFrame(req, acc, db) {
+  const b = await readJson(req);
+  const own = await fmOwned(db, acc.id);
+  if (b.a === "set") {
+    const k = String(b.k || "");
+    if (k && !own.has(k)) return J({ err: FRAMES[k] ? "Эта рамка ещё не открыта" : "Нет такой рамки" }, 400);
+    await db.prepare(`UPDATE acc SET frame = ?1 WHERE id = ?2`).bind(k || null, acc.id).run();
+    return J({ ok: true, sel: k, url: fmUrl(k) });
+  }
+  return J({ sel: acc.frame && own.has(acc.frame) ? acc.frame : "", list: Object.keys(FRAMES).map(k => ({ k, t: FRAMES[k].t, own: own.has(k) ? 1 : 0, url: fmUrl(k) })) });
+}
 async function pbgOwned(db, id) { return new Set((((await db.prepare(`SELECT k FROM acc_pbgs WHERE acc = ?1`).bind(id).all()).results) || []).map(x => x.k).filter(k => PBGS[k])); }
 async function aPbg(req, acc, db) {
   const b = await readJson(req);
@@ -3199,6 +3234,7 @@ async function aProfile(req, acc, db, env) {
   if (id !== acc.id) { await ensureBlk(db); if (await db.prepare(`SELECT 1 FROM acc_blocks WHERE acc = ?1 AND who = ?2`).bind(acc.id, id).first()) out.blk = 1; }
   // фон профиля: только если ещё выдан
   if (u.pbg && PBGS[u.pbg] && (await pbgOwned(db, id)).has(u.pbg)) { out.pbg = u.pbg; out.pbgUrl = pbgUrl(u.pbg); }
+  if (u.frame && FRAMES[u.frame] && (await fmOwned(db, id)).has(u.frame)) { out.fm = u.frame; out.fmUrl = fmUrl(u.frame); }
   if (id === acc.id) out.pv = pv;
   const avOf = a => a.avatar || "";
   // частые напарники: больше всего рейдов вместе (от 10 минут в одном рейде)
@@ -4136,6 +4172,7 @@ async function handleAccounts(req, env, url) {
   if (req.method === "POST" && p === "/a/about") return aAbout(req, acc, db);
   if (req.method === "POST" && p === "/a/banner") return aBanner(req, acc, db);
   if (req.method === "POST" && p === "/a/pbg") return aPbg(req, acc, db);
+  if (req.method === "POST" && p === "/a/frame") return aFrame(req, acc, db);
   if (req.method === "POST" && p === "/a/pv") return aPv(req, acc, db);
   if (req.method === "POST" && p === "/a/pfc") return aPfc(req, acc, db);
   if (req.method === "POST" && p === "/a/badge") return aBadgeSel(req, acc, db);
@@ -4165,7 +4202,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 card-scripts";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 frames";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4622,6 +4659,7 @@ async function siteHandle(req, env, url, ctx) {
   if (/^\/(lockstep\/)?download(\/\d+\.\d+\.\d+)?$/.test(p)) return siteDownload(req, env, url, ctx);
   { const im = p.match(/^\/img\/([a-z0-9_]+)\.webp$/); if (im && SITE_IMG[im[1]]) { const b = Uint8Array.from(atob(SITE_IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/webp", "cache-control": "public, max-age=604800" } }); } }
   { const dm = p.match(/^\/lockstep\/bd\/([a-z]+)\.png$/); if (dm && BD_IMG[dm[1]]) { const b = Uint8Array.from(atob(BD_IMG[dm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } }); } }
+  { const fm = p.match(/^\/lockstep\/fr\/([a-z]+)\.png$/); if (fm && FR_IMG[fm[1]]) { const b = Uint8Array.from(atob(FR_IMG[fm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/png", "cache-control": "public, max-age=2592000, immutable" } }); } }
   { const bm = p.match(/^\/lockstep\/bn\/([a-z]+)\.jpg$/); if (bm && BN_IMG[bm[1]]) { const b = Uint8Array.from(atob(BN_IMG[bm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=2592000, immutable" } }); } }
   if (p === "/favicon.ico") return Response.redirect(`${url.origin}/favicon.svg`, 301);
   if (p === "/favicon.svg") return new Response(siteLogo(64, "f").replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
@@ -4768,6 +4806,7 @@ export default {
       if (req.method === "POST" && url.pathname === "/stats/badge") return await handleBadge(req, env);
       if (req.method === "POST" && url.pathname === "/stats/banner") return await handleBannerAdm(req, env);
       if (req.method === "POST" && url.pathname === "/stats/pbg") return await handlePbgAdm(req, env);
+      if (req.method === "POST" && url.pathname === "/stats/frame") return await handleFrameAdm(req, env);
       if (req.method === "GET" && url.pathname === "/stats/awards") return await handleAwardsPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/acc") return await handleAccAdmin(req, env, url);
       if (req.method === "GET" && url.pathname === "/stats/bans") return await handleBansPage(req, env);

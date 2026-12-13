@@ -765,7 +765,8 @@ static std::vector<std::wstring> g_avExtra;         // аватарки, кот�
 static bool avUrlOk(const std::wstring& u) {
     return u.size() < 300 && u.compare(0, 8, L"https://") == 0 &&
            (u.find(L".steamstatic.com/") != std::wstring::npos || u.find(L"steamcdn-a.akamaihd.net/") != std::wstring::npos ||
-            u.compare(0, 42, L"https://api.cadentastudio.com/lockstep/bn/") == 0);  // баннеры профиля
+            u.compare(0, 42, L"https://api.cadentastudio.com/lockstep/bn/") == 0 ||   // баннеры профиля
+            u.compare(0, 42, L"https://api.cadentastudio.com/lockstep/fr/") == 0);   // рамки аватара
 }
 static bool httpGetAbs(const std::wstring& url, std::string& out) {
     URL_COMPONENTS uc = {};
@@ -807,7 +808,8 @@ static bool httpGetAbs(const std::wstring& url, std::string& out) {
 static bool avIsBanner(const std::wstring& u) { return u.find(L"/lockstep/bn/") != std::wstring::npos; }
 // уменьшенные баннеры (12.12): тот же файл, но в памяти меньше - выбор баннера 480, мини-профиль 640 по ширине (полный 1920 - 4,9 МБ)
 static std::wstring bnThumb(const std::wstring& u, int kind) { return u.empty() ? u : u + (kind == 2 ? L"&th=2" : L"&th=3"); }
-static int avBigKind(const std::wstring& u) { return !avIsBanner(u) ? 0 : u.find(L"&th=2") != std::wstring::npos ? 2 : u.find(L"&th=3") != std::wstring::npos ? 3 : 1; }
+static bool avIsFrame(const std::wstring& u) { return u.find(L"/lockstep/fr/") != std::wstring::npos; }  // рамка аватара: 384x384 с прозрачностью
+static int avBigKind(const std::wstring& u) { return avIsFrame(u) ? 4 : !avIsBanner(u) ? 0 : u.find(L"&th=2") != std::wstring::npos ? 2 : u.find(L"&th=3") != std::wstring::npos ? 3 : 1; }
 static std::wstring avBase(const std::wstring& u) { size_t p = u.find(L"&th="); return p == std::wstring::npos ? u : u.substr(0, p); }
 static Bitmap* avDecode(const std::string& data, int big = 0) {
     IStream* s = SHCreateMemStream((const BYTE*)data.data(), (UINT)data.size());
@@ -817,7 +819,7 @@ static Bitmap* avDecode(const std::string& data, int big = 0) {
         Bitmap src(s);
         if (src.GetLastStatus() == Ok && src.GetWidth() > 0) {
             int w = 64, h = 64;
-            if (big) { w = (int)min(big == 2 ? 480u : big == 3 ? 640u : 1920u, src.GetWidth()); h = (int)((double)src.GetHeight() * w / src.GetWidth()); }
+            if (big) { w = (int)min(big == 2 ? 480u : big == 3 ? 640u : big == 4 ? 384u : 1920u, src.GetWidth()); h = (int)((double)src.GetHeight() * w / src.GetWidth()); }
             out = new Bitmap(w, h, PixelFormat32bppPARGB);
             Graphics g(out);
             g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
