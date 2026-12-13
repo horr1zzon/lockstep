@@ -1236,7 +1236,7 @@ static void pfLayout(Graphics* g) {
         if (!g_pfBack.empty() || !g_pfFwd.empty()) {  // назад / вперёд, как в браузере
             for (int k = 0; k < 2; ++k) {
                 bool on = k == 0 ? !g_pfBack.empty() : !g_pfFwd.empty();
-                RectF b(W0 - FS(k == 0 ? 194 : 158), FS(14), FS(30), FS(30));
+                RectF b(FS(k == 0 ? 14 : 50), FS(14), FS(30), FS(30));  // слева вверху, как в браузере
                 if (on) frHit(b, k == 0 ? PFA_BACK : PFA_FWD);
                 if (!g) continue;
                 bool bh = on && frIsHot(k == 0 ? PFA_BACK : PFA_FWD);
