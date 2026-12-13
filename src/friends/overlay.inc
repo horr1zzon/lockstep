@@ -1301,6 +1301,18 @@ static void stripTick(ULONGLONG now) {
         total = (int)g_fr.size();
         for (auto& r : g_fr)
             if (r.st > 0 && rows.size() < 8) rows.push_back(r);
+        // участник группы не из друзей, но в одном рейде со мной - тоже в золотой рамке (13.12)
+        if (g_grp.in)
+            for (auto& m : g_grp.mem) {
+                if (m.me || !m.same || m.st <= 0) continue;
+                bool fr = false;
+                for (auto& r : g_fr) if (r.id == m.id) { fr = true; break; }
+                if (fr) continue;
+                FrRow r = m;
+                if (rows.size() >= 8) rows.pop_back();  // в рамке важнее, чем друг не в рейде
+                rows.push_back(r);
+                ++total;
+            }
         accUnlock();
     }
     // видно, когда включено, вошли в аккаунт и оверлей сейчас может показываться (игра на переднем плане и т.д.)

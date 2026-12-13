@@ -4121,7 +4121,9 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
   if (notes.length) { out.gnote = notes.map(n => n.txt); await db.prepare(`DELETE FROM grp_note WHERE acc = ?1 AND rowid <= ?2`).bind(acc.id, notes[notes.length - 1].rowid).run(); }
   const g = await gOf(db, acc.id);
   if (!g) return out;
-  const memSame = !full && lite && lite.gv === g.ver;  // группа не менялась - участников не шлем (программа оставит прежних)
+  // группа не менялась - участников не шлем (программа оставит прежних); в рейде шлём всегда: «в одном рейде», ХП и броня
+  // нужны и у тех, кто не в друзьях (оверлей друзей показывает их в золотой рамке, 13.12)
+  const memSame = !full && lite && lite.gv === g.ver && !(acc.raid || lite.raid);
   const mem = memSame ? null : (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, (${BD_SHOW("a")}) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 ORDER BY m.joined`).bind(g.id).all()).results || [];
   const since = Math.max(0, gm | 0);
@@ -4210,7 +4212,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 map-depart";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 grp-same";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

@@ -696,7 +696,7 @@ static void accHeartbeat() {
     }
     if (awAny && g_hwnd) PostMessageW(g_hwnd, WM_AWARD, 0, 0);
     parseRows(j[L"friends"], g_fr);
-    { bool any = false; for (auto& f : g_fr) if (f.same) any = true; g_frAnySame = any; }
+    { bool any = false; for (auto& f : g_fr) if (f.same) any = true; for (auto& m : g_grp.mem) if (m.same && !m.me) any = true; g_frAnySame = any; }  // и участник группы не из друзей
     parseRows(j[L"inc"], g_frIn);
     parseRows(j[L"out"], g_frOut);
     std::vector<std::wstring> gNotes;
