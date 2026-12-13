@@ -31,6 +31,37 @@ static void drawNotifBadge(Graphics& g, const Pal& P, REAL cx, REAL cy, REAL gr)
     fillCircle(g, g_dmInv > 0 ? Color(255, 255, 196, 46) : P.bad, bx, by, br);
     fillCircle(g, Color(120, 255, 255, 255), bx - br * 0.3f, by - br * 0.3f, br * 0.35f);  // блик
 }
+// 13.12: значки закреплённого оверлея (кнопок там нет): цветной круг с рисунком. kind 0 - загрузка (новая версия,
+// золотой, стрелка покачивается), 1 - конверт (новые сообщения и заявки, красный)
+static void ovBadgeIcon(Graphics& g, REAL cx, REAL cy, REAL r, int kind, REAL px) {
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    Color top = kind ? Color(255, 255, 118, 118) : Color(255, 255, 214, 102), bot = kind ? Color(255, 214, 54, 62) : Color(255, 214, 148, 28);
+    fillCircle(g, Color(45, top.GetR(), top.GetG(), top.GetB()), cx, cy, r * 1.4f);  // мягкое свечение
+    fillCircle(g, Color(255, 10, 13, 18), cx, cy, r + px * 1.2f);                     // тёмная кромка
+    GraphicsPath cp; cp.AddEllipse(cx - r, cy - r, r * 2, r * 2);
+    LinearGradientBrush gb(PointF(cx, cy - r), PointF(cx, cy + r), top, bot);
+    g.FillPath(&gb, &cp);
+    Pen hl(Color(110, 255, 255, 255), max(1.0f, px * 0.8f));
+    g.DrawArc(&hl, cx - r + px, cy - r + px, r * 2 - px * 2, r * 2 - px * 2, 200, 140);  // блик сверху
+    Color ic = kind ? Color(255, 255, 255, 255) : Color(255, 34, 24, 6);
+    Pen ap(ic, px * 1.6f);
+    ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound); ap.SetLineJoin(LineJoinRound);
+    if (kind == 0) {
+        REAL bob = px * 0.8f * sinf((REAL)(GetTickCount64() % 1600) / 1600.0f * 6.2832f);
+        REAL ay = cy - r * 0.48f + bob, by = cy + r * 0.16f + bob, aw = r * 0.34f;
+        g.DrawLine(&ap, cx, ay, cx, by);
+        g.DrawLine(&ap, cx - aw, by - aw, cx, by);
+        g.DrawLine(&ap, cx + aw, by - aw, cx, by);
+        g.DrawLine(&ap, cx - r * 0.42f, cy + r * 0.48f, cx + r * 0.42f, cy + r * 0.48f);  // полка
+    } else {
+        REAL w = r * 1.0f, h = r * 0.72f, x0 = cx - w / 2, y0 = cy - h / 2;
+        GraphicsPath ep; ep.AddRectangle(RectF(x0, y0, w, h));
+        Pen ep2(ic, px * 1.4f); ep2.SetLineJoin(LineJoinRound);
+        g.DrawRectangle(&ep2, x0, y0, w, h);
+        PointF v[3] = {PointF(x0 + px * 0.4f, y0 + px * 0.4f), PointF(cx, cy + h * 0.08f), PointF(x0 + w - px * 0.4f, y0 + px * 0.4f)};
+        g.DrawLines(&ep2, v, 3);
+    }
+}
 static void drawFriendsIcon(Graphics& g, REAL cx, REAL cy, REAL r, Color c) {
     auto person = [&](REAL x, REAL y, REAL s, Color col) {
         SolidBrush b(col);
@@ -186,19 +217,19 @@ static void paintOverlay(Graphics& g) {
     }
 
     // закреплённый оверлей: кнопок нет, но о новом (заявки, сообщения, приглашения) говорит точка там, где кнопка друзей
-    if (cfg.locked && g_notifN > 0) {
+    if (cfg.locked && g_notifN > 0) {  // 13.12: красный конверт на месте кнопки друзей; новое - расходятся кольца
         REAL gr = X(10), gcy = X(18), fcx = W - X(19) - gr * 2 - X(5);
-        drawNotifBadge(g, P, fcx, gcy, gr);
+        REAL dt = g_notifT0 ? (REAL)(GetTickCount64() - g_notifT0) / 1000.0f : 99.0f;
+        if (dt < 4.0f) for (int i = 0; i < 2; ++i) {
+            REAL t = fmodf(dt + i * 0.5f, 1.0f);
+            if (dt + i * 0.5f > 4.0f) continue;
+            REAL rr = gr * (1.0f + 0.7f * t);
+            Pen rp(Color((BYTE)(170 * (1 - t)), 255, 93, 93), 2.0f * (1 - t) + 0.6f);
+            g.DrawEllipse(&rp, fcx - rr, gcy - rr, rr * 2, rr * 2);
+        }
+        ovBadgeIcon(g, fcx, gcy, gr * 0.8f, 1, X(1));
     }
-    // 13.12: так же о новой версии - золотая точка там, где шестерёнка (в рейде не показываем, как и строку «Доступна»)
-    if (cfg.locked && g_updOverlay) {
-        REAL gr = X(10), gcx = W - X(19), gcy = X(18);
-        REAL br = gr * 0.3f, bx = gcx + gr * 0.76f, by = gcy - gr * 0.76f;
-        fillCircle(g, Color(60, 233, 185, 73), bx, by, br * 1.8f);
-        fillCircle(g, Color(255, 10, 13, 18), bx, by, br + 1.5f);
-        fillCircle(g, Color(255, 255, 196, 46), bx, by, br);
-        fillCircle(g, Color(120, 255, 255, 255), bx - br * 0.3f, by - br * 0.3f, br * 0.35f);
-    }
+    if (cfg.locked && g_updOverlay) ovBadgeIcon(g, W - X(19), X(18), X(10) * 0.8f, 0, X(1));  // 13.12: новая версия - значок загрузки на месте шестерёнки (в рейде не виден)
     // шестеренка - только в режиме перемещения (закрепленный оверлей ее все равно не нажмет)
     if (!cfg.locked) {
         REAL gcx = W - X(19), gcy = X(18), gr = X(10);
