@@ -1240,3 +1240,4 @@
 {L"Млечный путь", L"Milchstraße"},
 {L"Осенний холм", L"Herbsthügel"},
 {L"Орбита", L"Orbit"},
+{L"НЕДОСТУПНЫ", L"GESPERRT"},

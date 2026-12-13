@@ -1579,6 +1579,7 @@ static HWND g_pkWnd = nullptr;
 static int g_pkMode = 0, g_pkHot = -1;
 static std::vector<PkIt> g_pkItems;
 static std::vector<RectF> g_pkRects;
+static REAL g_pkSepY = -1;  // где подпись «Недоступны» (-1 - нет)
 static void pkLayout(int& cols, REAL& cw, REAL& ch, REAL& pad, REAL& top) {
     pad = FS(18); top = FS(52);
     if (g_pkMode == 0 || g_pkMode == 3) { cols = 3; cw = FS(236); ch = FS(79) + FS(30); }
@@ -1622,6 +1623,13 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             int cols; REAL cw, ch, pad, top;
             pkLayout(cols, cw, ch, pad, top);
             drawTextIn(g, g_pkMode == 4 ? T(L"Рамка аватара") : g_pkMode == 3 ? T(L"Фон профиля") : g_pkMode == 0 ? T(L"Баннер профиля") : g_pkMode == 1 ? T(L"Значок у ника: выданные") : T(L"Значок у ника: за достижения"), &ft, P.text, RectF(pad, FS(14), rc.right - pad * 2, FS(24)));
+            if (g_pkSepY >= 0) {  // раздел недоступных: линия и подпись
+                Font fl(g_ffSemi, FS(11), g_semiStyle, UnitPixel);
+                REAL lw = frMeasure(T(L"НЕДОСТУПНЫ"), &fl);
+                drawTextIn(g, T(L"НЕДОСТУПНЫ"), &fl, P.muted, RectF(pad, g_pkSepY, lw + FS(4), FS(18)));
+                Pen ln(withA(P.text, 30), 1.0f);
+                g.DrawLine(&ln, pad + lw + FS(12), g_pkSepY + FS(9), rc.right - pad, g_pkSepY + FS(9));
+            }
             for (size_t i = 0; i < g_pkItems.size() && i < g_pkRects.size(); ++i) {
                 const PkIt& it = g_pkItems[i];
                 RectF r = g_pkRects[i];
@@ -1732,11 +1740,26 @@ static void pkShow(int mode) {
     int cols; REAL cw, ch, pad, top;
     pkLayout(cols, cw, ch, pad, top);
     REAL gap = FS(10);
+    // 13.12: доступные сверху, недоступные снизу отдельным разделом (порядок внутри каждого - как пришёл с сервера)
+    std::stable_partition(g_pkItems.begin(), g_pkItems.end(), [](const PkIt& a) { return a.own; });
+    size_t nOwn = 0;
+    while (nOwn < g_pkItems.size() && g_pkItems[nOwn].own) ++nOwn;
     g_pkRects.clear();
-    for (size_t i = 0; i < g_pkItems.size(); ++i)
-        g_pkRects.push_back(RectF(pad + (i % cols) * (cw + gap), top + (i / cols) * (ch + gap), cw, ch));
-    int rows = ((int)g_pkItems.size() + cols - 1) / cols;
-    int W = (int)(pad * 2 + cols * cw + (cols - 1) * gap), H = (int)(top + rows * ch + (rows - 1) * gap + pad);
+    g_pkSepY = -1;
+    REAL y0 = top;
+    for (size_t i = 0; i < nOwn; ++i)
+        g_pkRects.push_back(RectF(pad + (i % cols) * (cw + gap), y0 + (i / cols) * (ch + gap), cw, ch));
+    REAL bottom = nOwn ? y0 + ((nOwn + cols - 1) / cols) * (ch + gap) - gap : y0;
+    if (nOwn < g_pkItems.size()) {
+        g_pkSepY = bottom + FS(14);
+        REAL y1 = g_pkSepY + FS(28);
+        for (size_t i = nOwn; i < g_pkItems.size(); ++i) {
+            size_t j = i - nOwn;
+            g_pkRects.push_back(RectF(pad + (j % cols) * (cw + gap), y1 + (j / cols) * (ch + gap), cw, ch));
+        }
+        bottom = y1 + ((g_pkItems.size() - nOwn + cols - 1) / cols) * (ch + gap) - gap;
+    }
+    int W = (int)(pad * 2 + cols * cw + (cols - 1) * gap), H = (int)(bottom + pad);
     static bool reg = false;
     if (!reg) {
         WNDCLASSW wc = {}; wc.lpfnWndProc = pkProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepPicker";
