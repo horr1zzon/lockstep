@@ -543,7 +543,7 @@ function page(title, body, opt = {}) {
   const nfb = opt.unread || 0, nb = opt.bans || 0;
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["load", "/stats/load", "▦", "Нагрузка", "Нагрузка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
-    ["awards", "/stats/awards", "★", "Награды", "Награды", 0, "badge"], ["reports", "/stats/reports", "⚠", "Жалобы", "Жалобы", opt.reps || 0, "rep"], ["ublocks", "/stats/ublocks", "⊘", "Блокировки игроков", "Блок. игроков", 0, "rep"],
+    ["awards", "/stats/awards", "★", "Награды", "Награды", 0, "badge"], ["reports", "/stats/reports", "⚠", "Жалобы", "Жалобы", opt.reps || 0, "rep"], ["ublocks", "/stats/ublocks", "⊘", "Блокировки игроков", "Блок. игроков", 0, "rep"], ["groups", "/stats/groups", "◎", "Группы", "Группы", 0, "ban"],
     ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["shots", "/stats/ocr", "▤", "Скрины (ТЕСТ)", "Скрины", 0, "ocr", [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"]]], ["shotsa", "/stats/ocr/arch", "▥", "Скрины (АРХИВ)", "Архив скринов", 0, "ocr", [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]]], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
@@ -668,7 +668,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"], ["POST", "/stats/pbg", "badge"], ["POST", "/stats/frame", "badge"], ["GET", "/stats/awards", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -3092,6 +3092,53 @@ async function handleReportsPost(req, env) {
   await alog(db, req, "report", String(id), b.a);
   return J({ ok: 1, msg: b.a === "done" ? "Отмечено как рассмотренное" : b.a === "open" ? "Возвращено в новые" : "Заметка сохранена" });
 }
+// группы в админке (13.12): кто в какой группе, исключить участника, расформировать
+async function handleGroupsPage(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db; await ensureGrp(db);
+  const now = Date.now();
+  const gs = (await db.prepare(`SELECT * FROM grp ORDER BY created DESC LIMIT 300`).all()).results || [];
+  const ms = (await db.prepare(`SELECT m.gid, m.acc, m.joined, m.ready, a.nick, a.num, a.seen, a.device, a.uid FROM grp_mem m JOIN acc a ON a.id = m.acc ORDER BY m.joined`).all()).results || [];
+  const by = {}; for (const m of ms) (by[m.gid] = by[m.gid] || []).push(m);
+  const card = g => {
+    const mem = by[g.id] || [];
+    const rows = mem.map(m => {
+      const on = now - (m.seen || 0) < A_ONLINE_MS;
+      return `<tr id="gm_${esc(g.id)}_${esc(m.acc)}"><td>${accLink(m, m.acc)}${m.acc === g.leader ? ' <span class="chip vl">лидер</span>' : ""}</td>
+<td>${on ? '<span class="chip on">в сети</span>' : `<span class="chip">не в сети ${m.seen ? fmt(m.seen) : ""}</span>`}</td><td class="s">с ${fmt(m.joined)}</td>
+<td><button class="btn" onclick="grpAct(this,'kick','${esc(g.id)}','${esc(m.acc)}')">Исключить</button></td></tr>`;
+    }).join("");
+    return `<div class="p" id="g_${esc(g.id)}"><div class="ft"><h3 style="margin:0">${esc(g.name)} <span class="s">код ${esc(g.code || "-")} · создана ${fmt(g.created)} · участников ${mem.length}</span></h3>
+<button class="btn ban" onclick="grpAct(this,'disband','${esc(g.id)}','')">Расформировать</button></div>
+<div style="overflow-x:auto"><table>${rows || '<tr><td class="empty">участников нет</td></tr>'}</table></div></div>`;
+  };
+  return page("Lockstep - группы", `<div class="hd"><h1>Группы</h1><span class="s">сейчас: ${gs.length}</span></div>
+${gs.map(card).join("") || '<div class="p"><div class="empty">групп нет</div></div>'}
+<script>async function grpAct(btn,a,g,u){if(!confirm(a==="disband"?"Расформировать группу? Всем участникам придёт уведомление.":"Исключить игрока из группы?"))return;btn.disabled=true;
+try{const r=await fetch("/stats/groups",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({a,g,u})});const j=await r.json();if(j.err)throw new Error(j.err);toast(j.msg||"Готово");
+if(a==="disband"||j.gone){const e=document.getElementById("g_"+g);if(e)e.remove()}else{const e=document.getElementById("gm_"+g+"_"+u);if(e)e.remove()}}catch(e){toast("Ошибка: "+e.message);btn.disabled=false}}</script>`, { ...c.nav, tab: "groups" });
+}
+async function handleGroupsPost(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db; await ensureGrp(db);
+  const b = await readJson(req);
+  const g = await db.prepare(`SELECT * FROM grp WHERE id = ?1`).bind(String(b.g || "")).first();
+  if (!g) return J({ err: "Группа не найдена (возможно, уже расформирована)" }, 404);
+  if (b.a === "disband") {
+    await gDisband(db, g, `Группа «${g.name}» расформирована администратором`);
+    await alog(db, req, "grp_disband", g.id, g.name);
+    return J({ ok: 1, msg: "Группа расформирована" });
+  }
+  if (b.a === "kick") {
+    const t = await db.prepare(`SELECT a.id, a.nick FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.acc = ?1 AND m.gid = ?2`).bind(String(b.u || ""), g.id).first();
+    if (!t) return J({ err: "Игрок уже не в этой группе" }, 404);
+    await gRemove(db, g, t, `${t.nick} исключён(а) из группы`, `Вас исключили из группы «${g.name}»`);
+    await alog(db, req, "grp_kick", t.id, `${t.nick} из «${g.name}»`);
+    const left = await db.prepare(`SELECT 1 FROM grp WHERE id = ?1`).bind(g.id).first();
+    return J({ ok: 1, msg: left ? `${t.nick} исключён(а)` : "Остался один человек: группа расформирована", gone: left ? 0 : 1 });
+  }
+  return J({ err: "Неизвестное действие" }, 400);
+}
 async function handleUBlocksPage(req, env) {
   const c = await adminCtxLite(req, env);
   const db = c.db; await ensureBlk(db);
@@ -4263,7 +4310,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 xfetch-timeout";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 adm-groups";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4874,6 +4921,7 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/reports") return await handleReportsPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/reports") return await handleReportsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ublocks") return await handleUBlocksPage(req, env);
+      if (url.pathname === "/stats/groups") return req.method === "POST" ? await handleGroupsPost(req, env) : await handleGroupsPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/admins") return await handleAdminsPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/admins") return await handleAdminsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
