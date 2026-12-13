@@ -1405,6 +1405,7 @@ void grpShow() {
     g_gw = gMakeWnd(L"LockstepGroup_horr1zzon", gwProc, T(L"Lockstep - группа"), GW_W, GW_H, nullptr);
     if (!g_gw) return;
     g_gEd = gMakeEdit(g_gw, 300, gEdProc);
+    emoEditAttach(g_gEd);
     g_gInvEd = gMakeEdit(g_gw, 24, gInvEdProc);
     SendMessageW(g_gInvEd, EM_SETCUEBANNER, TRUE, (LPARAM)T(L"Поиск по нику"));
     ShowWindow(g_gInvEd, SW_HIDE);

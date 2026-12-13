@@ -454,6 +454,7 @@ static void pfReload() {
 }
 // история переходов в окне профиля, как в браузере: страница = id, место прокрутки и данные (назад - сразу, затем обновление)
 static int g_pfScroll = 0, g_pfContentH = 0;
+static std::map<std::wstring, std::pair<ULONGLONG, ProfData>> g_miniCache;
 struct PfNav { std::wstring id; int scroll = 0; ProfData d; };
 static std::vector<PfNav> g_pfBack, g_pfFwd;
 static int g_pfNavScroll = -1;  // прокрутка, которую вернуть, когда данные загрузятся
@@ -472,6 +473,10 @@ static void frOpenProfile(const std::wstring& id) {
     g_frScroll = 0;
     accLock();
     g_pf = ProfData();
+    {   // 13.12: есть свежие данные мини-профиля (наводили на друга) - показываем сразу, полные догружаются
+        auto mc = g_miniCache.find(id == L"me" ? g_accId : id);
+        if (mc != g_miniCache.end() && mc->second.second.loaded && mc->second.second.err.empty()) g_pf = mc->second.second;
+    }
     accUnlock();
     std::wstring sid = id == L"me" ? L"" : id;
     accPush([sid]() {
@@ -503,7 +508,6 @@ static void pfReloadMe() {
 }
 
 // мини-профиль при наведении на аватарку: данные профиля кэшируются на минуту
-static std::map<std::wstring, std::pair<ULONGLONG, ProfData>> g_miniCache;
 static std::wstring g_miniId;
 static RectF g_miniR;
 static bool g_frMovePress = false;  // нажали на пустое место окна друзей, ждём сдвига мыши

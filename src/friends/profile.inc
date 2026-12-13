@@ -521,6 +521,8 @@ static const int PF_MINW = 940, PF_MINH = 540;
 static RECT g_pfRestore = {};  // размер до «развернуть»
 static int PF_H = 720;
 static HWND g_pfAboutEd;  // поле "О себе" (только пока редактируем)
+static ULONGLONG g_pfAboutNag = 0;  // 13.12: «Применить» при несохранённом «О себе» - блок трясётся, «Сохранить» пульсирует
+static bool g_pfNagAnim = false;
 static RectF g_pfAboutR;
 static std::vector<FrHit> g_pfHits;
 static int g_pfHotAct = 0, g_pfPressAct = 0;
@@ -919,7 +921,11 @@ static void pfLayout(Graphics* g) {
     bool editing = g_pfAboutEd != nullptr;
     {
         RectF ac = cell(1, 26, 25, 12);
+        REAL nagT = g_pfAboutNag ? (REAL)(GetTickCount64() - g_pfAboutNag) / 1000.0f : 99.0f;
+        g_pfNagAnim = editing && nagT < 1.6f;
+        if (g_pfNagAnim && nagT < 0.5f) ac.X += sinf(nagT * 6.2832f * 7) * FS(7) * (1 - nagT / 0.5f);  // тряска, как при ошибке
         tile(ac);
+        if (g && g_pfNagAnim && nagT < 0.5f) strokeRound(*g, withA(P.bad, (BYTE)(220 * (1 - nagT / 0.5f))), FS(1.5f), ac, FS(14));
         label(ac.X + FS(20), ac.Y + FS(16), ac.Width - FS(40), L"О СЕБЕ");
         REAL aw = ac.Width - FS(40);
         const wchar_t* ph = T(L"Расскажите о себе: роль в отряде, когда обычно играете, ваш Discord...");
@@ -948,7 +954,16 @@ static void pfLayout(Graphics* g) {
             SetWindowPos(g_pfAboutEd, nullptr, (int)at.X, (int)at.Y, (int)at.Width, (int)at.Height, SWP_NOZORDER | SWP_NOACTIVATE | (vis ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
             REAL bw = FS(120), by = ac.GetBottom() - FS(14) - FS(32);
             frBtn(g, P, RectF(ac.GetRight() - FS(20) - bw * 2 - FS(8), by, bw, FS(32)), L"Отмена", PFA_ABOUT_CANCEL, L"", 2, &fbtn);
-            frBtn(g, P, RectF(ac.GetRight() - FS(20) - bw, by, bw, FS(32)), L"Сохранить", PFA_ABOUT_SAVE, L"", 1, &fbtn);
+            RectF sb(ac.GetRight() - FS(20) - bw, by, bw, FS(32));
+            if (g && g_pfNagAnim) {  // пульс «Сохранить»: два расходящихся контура
+                for (int k = 0; k < 2; ++k) {
+                    REAL t = nagT - k * 0.55f;
+                    if (t < 0 || t > 0.9f) continue;
+                    REAL q = t / 0.9f, ex = FS(2) + FS(10) * q;
+                    strokeRound(*g, withA(P.accent, (BYTE)(230 * (1 - q))), FS(2.2f) * (1 - q) + FS(0.6f), RectF(sb.X - ex, sb.Y - ex, sb.Width + ex * 2, sb.Height + ex * 2), FS(9) + ex);
+                }
+            }
+            frBtn(g, P, sb, L"Сохранить", PFA_ABOUT_SAVE, L"", 1, &fbtn);
         }
     }
     // ---------- витрина значков
@@ -1241,7 +1256,7 @@ static void pfLayout(Graphics* g) {
     y = cell(1, 65, 36, 69).GetBottom() + gap;
     if (d.loaded && !d.err.empty() && g) drawTextWrap(*g, d.err.c_str(), &fb, P.bad, RectF(GX, y, GW, FS(40)));
     if (g && g_pfWnd) {
-        if (animating) SetTimer(g_pfWnd, 3, 16, nullptr);
+        if (animating || g_pfNagAnim) SetTimer(g_pfWnd, 3, 16, nullptr);
         else KillTimer(g_pfWnd, 3);
     }
     g_pfContentH = (int)(y + FS(12) - so);
@@ -1254,6 +1269,20 @@ static void pfLayout(Graphics* g) {
     if (g && g_pfContentH > H0) {
         REAL th = max(FS(40), H0 * H0 / g_pfContentH), ty = (H0 - th) * g_pfScroll / max(1.0f, (REAL)g_pfContentH - H0);
         fillRound(*g, withA(P.muted, 110), RectF(W0 - FS(8), ty, FS(4), th), FS(2));
+    }
+    if (!d.loaded) {  // 13.12: пока профиль грузится - окно загрузки поверх (блоки без данных не мелькают)
+        g_frHits.clear();
+        if (g) {
+            drawAppBg(*g, (int)W0, (int)H0, P);
+            REAL cx = W0 / 2, cy = H0 / 2 - FS(10), r = FS(22);
+            REAL a = (REAL)(GetTickCount64() % 1100) / 1100.0f * 360.0f;
+            Pen bgp(withA(P.text, 30), FS(3.2f));
+            g->DrawEllipse(&bgp, cx - r, cy - r, r * 2, r * 2);
+            Pen sp(P.accent, FS(3.2f)); sp.SetStartCap(LineCapRound); sp.SetEndCap(LineCapRound);
+            g->DrawArc(&sp, cx - r, cy - r, r * 2, r * 2, a, 100.0f);
+            drawTextIn(*g, T(L"Загрузка профиля"), &fb, P.text, RectF(0, cy + r + FS(14), W0, FS(24)), 1);
+            if (g_pfWnd) SetTimer(g_pfWnd, 3, 16, nullptr);
+        }
     }
     // кнопки окна: развернуть и закрыть (как во всех окнах программы)
     {
@@ -1922,6 +1951,20 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_PV: { int v = _wtoi(arg.c_str()); if (v / 10 >= 0 && v / 10 < 5) g_pfPPv[v / 10] = v % 10; break; }
     case PFA_EDIT:  // войти в правку; в правке - «Применить»: выбранное уходит на сервер
         if (!g_pfEdit) { pfPendReset(); g_pfEdit = true; pfBadgeLoad(0); break; }
+        if (g_pfAboutEd) {  // «О себе» открыто: изменено - не применяем, пока не сохранят или не отменят; не изменено - просто закрыть
+            int n = GetWindowTextLengthW(g_pfAboutEd);
+            std::wstring t(n + 1, L'\0'); GetWindowTextW(g_pfAboutEd, &t[0], n + 1); t.resize(n);
+            accLock(); std::wstring cur = g_pf.about; accUnlock();
+            if (t != cur) {
+                g_pfAboutNag = GetTickCount64();
+                MessageBeep(MB_ICONWARNING);
+                SetFocus(g_pfAboutEd);
+                InvalidateRect(g_pfWnd, nullptr, FALSE);
+                SetTimer(g_pfWnd, 3, 16, nullptr);
+                return;
+            }
+            pfAboutEnd();
+        }
         if (g_pfPBn && g_pfPBnK != g_bnSel) pfBannerSet(g_pfPBnK);
         for (int s2 = 1; s2 <= 2; ++s2) if (g_pfPBd[s2] && g_pfPBdK[s2] != g_bdSelS[s2]) pfBadgeSet(g_pfPBdK[s2], s2);
         if (g_pfPBg) { accLock(); std::wstring cur = g_pf.pbg; accUnlock(); if (g_pfPBgK != cur) pfPbgSet(g_pfPBgK); }

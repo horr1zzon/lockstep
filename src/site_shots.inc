@@ -362,7 +362,7 @@ static void shotUi() {
     g_dToast.clear();
     shotWnd(g_dw, L"ui_dm");
     dmPinSet(true); shotPump(600); KillTimer(g_dw, 7); g_dmPinT0 = GetTickCount64() - 160; InvalidateRect(g_dw, nullptr, FALSE); UpdateWindow(g_dw); shotWnd(g_dw, L"ui_dm_pin_anim"); g_dmPinT0 = 0; shotPump(600); shotWnd(g_dw, L"ui_dm_pin"); dmPinSet(false, false);
-    g_cbKey = L"town"; g_cbDim = 0; InvalidateRect(g_dw, nullptr, FALSE); shotPump(300); shotWnd(g_dw, L"ui_dm_bg");
+    g_cbKey = L"town"; g_cbDim = 0; InvalidateRect(g_dw, nullptr, FALSE); shotPump(300); shotWnd(g_dw, L"ui_dm_bg"); if (g_dwEd) { SetWindowTextW(g_dwEd, L"привет \U0001F602\U0001F44D ок \U0001F525"); SetFocus(g_dwEd); SendMessageW(g_dwEd, EM_SETSEL, 99, 99); shotPump(400); shotWnd(g_dw, L"ui_dm_emoji"); SetWindowTextW(g_dwEd, L""); }
     {   // окошко выбора фона
         RectF br(FS(DW_W) - FS(18) - FS(32) - FS(38) * 3, FS(18), FS(32), FS(32));
         g_cbClosedAt = 0; cbShow(br); shotPump(400); if (g_cbWnd) { shotWnd(g_cbWnd, L"ui_dm_bgpick"); DestroyWindow(g_cbWnd); }

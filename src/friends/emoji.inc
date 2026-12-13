@@ -174,3 +174,83 @@ static std::vector<int> emoRecent() {  // часто используемые с
     for (int i : EMO_RECENT0) if (r.size() < 32 && std::find(r.begin(), r.end(), i) == r.end()) r.push_back(i);
     return r;
 }
+
+// 13.12: смайлики в строке ввода цветные, как в панели. EDIT рисует их одноцветными шрифтом - поверх них
+// после отрисовки кладём картинку из атласа (на фон поля). Выделенные не трогаем (видно выделение).
+// EDIT при наборе рисует себя сам, без WM_PAINT, поэтому после ввода и движения курсора просим перерисовку.
+static LRESULT CALLBACK emoEditSub(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (m == WM_PAINT) {
+        int n = GetWindowTextLengthW(e);
+        std::wstring t;
+        bool any = false;
+        if (n > 0 && n <= 400) {
+            t.assign(n + 1, L'\0');
+            GetWindowTextW(e, &t[0], n + 1);
+            t.resize(n);
+            for (size_t i = 0; i < t.size() && !any; ++i) { size_t l = 0; if (emoMatch(t.c_str() + i, t.size() - i, &l) >= 0) any = true; }
+        }
+        if (!any) return DefSubclassProc(e, m, wp, lp);
+        // поле рисуется в память (WM_PRINTCLIENT), поверх - цветные смайлики, затем одним куском на экран
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(e, &ps);
+        RECT cr; GetClientRect(e, &cr);
+        HDC md = CreateCompatibleDC(dc);
+        HBITMAP bm = CreateCompatibleBitmap(dc, max(1L, cr.right), max(1L, cr.bottom));
+        HGDIOBJ ob = SelectObject(md, bm);
+        HBRUSH bg = (HBRUSH)SendMessageW(GetParent(e), WM_CTLCOLOREDIT, (WPARAM)md, (LPARAM)e);
+        if (bg) FillRect(md, &cr, bg);
+        DefSubclassProc(e, WM_PRINTCLIENT, (WPARAM)md, PRF_CLIENT);
+        DWORD s0 = 0, s1 = 0;
+        SendMessageW(e, EM_GETSEL, (WPARAM)&s0, (LPARAM)&s1);
+        HFONT f = (HFONT)SendMessageW(e, WM_GETFONT, 0, 0);
+        HGDIOBJ of = SelectObject(md, f);
+        TEXTMETRICW tm; GetTextMetricsW(md, &tm);
+        {
+            Graphics g(md);
+            for (size_t i = 0; i < t.size();) {
+                size_t l = 0;
+                int k = emoMatch(t.c_str() + i, t.size() - i, &l);
+                if (k < 0) { ++i; continue; }
+                bool sel = s1 > s0 && i < s1 && i + l > s0;
+                LRESULT p = SendMessageW(e, EM_POSFROMCHAR, (WPARAM)i, 0);
+                if (p != -1 && !sel) {
+                    int x = (short)LOWORD(p), y = (short)HIWORD(p), x2;
+                    LRESULT p2 = i + l < t.size() ? SendMessageW(e, EM_POSFROMCHAR, (WPARAM)(i + l), 0) : -1;
+                    if (p2 != -1 && (short)HIWORD(p2) == y) x2 = (short)LOWORD(p2);
+                    else { SIZE sz; GetTextExtentPoint32W(md, t.c_str() + i, (int)l, &sz); x2 = x + sz.cx; }
+                    if (x2 > x && x < cr.right && x2 > cr.left) {
+                        RECT rr = {x, y, x2, y + tm.tmHeight};
+                        IntersectRect(&rr, &rr, &cr);
+                        if (bg) FillRect(md, &rr, bg);
+                        REAL sz = (REAL)min(tm.tmHeight, (LONG)((x2 - x) * 1.15f)) * 0.92f;
+                        emoDraw(g, k, RectF((x + x2) / 2.0f - sz / 2, y + tm.tmHeight / 2.0f - sz / 2, sz, sz));
+                    }
+                }
+                i += l;
+            }
+        }
+        SelectObject(md, of);
+        BitBlt(dc, 0, 0, cr.right, cr.bottom, md, 0, 0, SRCCOPY);
+        SelectObject(md, ob); DeleteObject(bm); DeleteDC(md);
+        EndPaint(e, &ps);
+        return 0;
+    }
+    LRESULT r = DefSubclassProc(e, m, wp, lp);
+    auto hasEmo = [&]() {  // перерисовываем, только если в строке есть символы смайликов
+        int n = GetWindowTextLengthW(e);
+        if (n <= 0 || n > 400) return false;
+        std::wstring t(n + 1, L'\0'); GetWindowTextW(e, &t[0], n + 1);
+        for (wchar_t c : t) if (c >= 0x2000 && c != 0x2014) return true;
+        return false;
+    };
+    if (m != WM_MOUSEMOVE || (wp & MK_LBUTTON)) switch (m) {  // EDIT перерисовал строку сам - накладываем смайлики заново
+    case WM_CHAR: case WM_KEYDOWN: case WM_KEYUP: case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
+    case WM_SETTEXT: case EM_REPLACESEL: case EM_SETSEL: case WM_PASTE: case WM_CUT: case WM_CLEAR: case WM_UNDO:
+    case WM_SETFOCUS: case WM_KILLFOCUS: case WM_HSCROLL:
+    case WM_MOUSEMOVE:
+        if (hasEmo()) InvalidateRect(e, nullptr, FALSE);
+        break;
+    }
+    return r;
+}
+static void emoEditAttach(HWND e) { if (e) SetWindowSubclass(e, emoEditSub, 9, 0); }

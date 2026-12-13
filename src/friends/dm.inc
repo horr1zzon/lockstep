@@ -845,6 +845,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
         if (x >= wa.left) SetWindowPos(g_dw, nullptr, x, fr.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     }
     g_dwEd = gMakeEdit(g_dw, 300, dEdProc);
+    emoEditAttach(g_dwEd);  // смайлики в поле ввода цветные
     {   // поле - шрифтом Segoe UI: Windows подставит смайлики
         static HFONT ef = CreateFontW(-(int)FS(15), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         SendMessageW(g_dwEd, WM_SETFONT, (WPARAM)ef, TRUE);

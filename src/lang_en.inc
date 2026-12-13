@@ -1248,3 +1248,4 @@
 {L"Медная броня", L"Copper Armor"},
 {L"Турбина", L"Turbine"},
 {L"Чёрное золото", L"Black Gold"},
+{L"Загрузка профиля", L"Loading profile"},

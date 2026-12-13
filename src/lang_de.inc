@@ -1248,3 +1248,4 @@
 {L"Медная броня", L"Kupferpanzer"},
 {L"Турбина", L"Turbine"},
 {L"Чёрное золото", L"Schwarzgold"},
+{L"Загрузка профиля", L"Profil wird geladen"},
