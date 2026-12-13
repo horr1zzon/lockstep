@@ -169,6 +169,44 @@ static std::wstring g_cbKey;  // фон открытого чата ("" - без
 static int g_cbDim = 0;       // затемнение 0..80 %
 static HWND g_cbWnd = nullptr;
 static ULONGLONG g_cbClosedAt = 0;
+// окошко фона примагничено к правому краю чата (нет места справа - к левому): не двигается само, едет за чатом,
+// выезжает из-под края и заезжает обратно; закрылся чат - пропадает сразу
+static ULONGLONG g_cbAnimAt = 0;
+static bool g_cbClosing = false, g_cbLeft = false;
+static const int CB_IN_MS = 240, CB_OUT_MS = 170;
+static float cbAnimE() {  // 0 - спрятано за краем чата, 1 - выехало целиком
+    if (!g_cbAnimAt) return g_cbClosing ? 0.0f : 1.0f;
+    float t = (GetTickCount64() - g_cbAnimAt) / (float)(g_cbClosing ? CB_OUT_MS : CB_IN_MS);
+    if (t > 1) t = 1;
+    return g_cbClosing ? 1.0f - t * t * t : 1.0f - powf(1.0f - t, 3.0f);
+}
+static void cbApplyRgn(HWND w) {
+    RECT rc; GetClientRect(w, &rc);
+    int W = rc.right, H = rc.bottom, vis = max(1, (int)(W * cbAnimE() + 0.5f));
+    HRGN rg = g_cbLeft ? CreateRoundRectRgn(W - vis, 0, W + 1, H + 1, (int)FS(24), (int)FS(24)) : CreateRoundRectRgn(0, 0, vis + 1, H + 1, (int)FS(24), (int)FS(24));
+    SetWindowRgn(w, rg, TRUE);
+}
+static void cbFollow() {  // место окошка у края чата
+    if (!g_cbWnd || !g_dw) return;
+    RECT cr, wr; GetWindowRect(g_dw, &cr); GetWindowRect(g_cbWnd, &wr);
+    int W = wr.right - wr.left, H = wr.bottom - wr.top, gap = (int)FS(8);
+    MONITORINFO mi = {sizeof(mi)};
+    GetMonitorInfoW(MonitorFromWindow(g_dw, MONITOR_DEFAULTTONEAREST), &mi);
+    g_cbLeft = cr.right + gap + W > mi.rcWork.right && cr.left - gap - W >= mi.rcWork.left;
+    int x = g_cbLeft ? cr.left - gap - W : cr.right + gap;
+    int y = cr.top + (int)FS(58);
+    y = max((int)mi.rcWork.top, min(y, (int)mi.rcWork.bottom - H));
+    SetWindowPos(g_cbWnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+static void cbHide() {  // заехать обратно, затем закрыться
+    if (!g_cbWnd || g_cbClosing) return;
+    float e = cbAnimE();
+    g_cbClosing = true;
+    // продолжить с текущего места: подобрать время так, чтобы 1 - t^3 = e
+    float t = powf(max(0.0f, 1.0f - e), 1.0f / 3.0f);
+    g_cbAnimAt = GetTickCount64() - (ULONGLONG)(t * CB_OUT_MS);
+    SetTimer(g_cbWnd, 77, 15, nullptr);
+}
 static int cbIdx(const std::wstring& k) { for (int i = 0; i < CB_N; ++i) if (k == CB_DEF[i].k) return i; return -1; }
 static Bitmap* cbSrc(int i) {
     if (i < 0 || i >= CB_N) return nullptr;
@@ -268,6 +306,10 @@ static LRESULT CALLBACK cbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
         {
             Graphics g(mdc);
+            {   // выезд: содержимое едет вместе с краем
+                float e = cbAnimE();
+                if (e < 1.0f) g.TranslateTransform((g_cbLeft ? 1.0f : -1.0f) * (1.0f - e) * rc.right, 0);
+            }
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
             const Pal& P = pal();
@@ -355,43 +397,46 @@ static LRESULT CALLBACK cbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_CAPTURECHANGED: g_cbDrag = false; return 0;
-    case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
-    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) PostMessageW(w, WM_CLOSE, 0, 0); return 0;
-    case WM_CLOSE: DestroyWindow(w); return 0;
+    case WM_KEYDOWN: if (wp == VK_ESCAPE) cbHide(); return 0;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;  // окошко - часть чата: фокус остаётся в чате
+    case WM_TIMER:
+        if (wp == 77) {
+            bool done = g_cbAnimAt && GetTickCount64() - g_cbAnimAt >= (ULONGLONG)(g_cbClosing ? CB_OUT_MS : CB_IN_MS);
+            if (done && g_cbClosing) { DestroyWindow(w); return 0; }
+            if (done) { g_cbAnimAt = 0; KillTimer(w, 77); }
+            cbApplyRgn(w);
+            InvalidateRect(w, nullptr, FALSE);
+        }
+        return 0;
+    case WM_CLOSE: cbHide(); return 0;
     case WM_DESTROY:
-        if (g_cbWnd == w) { g_cbWnd = nullptr; g_cbClosedAt = GetTickCount64(); }
+        if (g_cbWnd == w) { g_cbWnd = nullptr; g_cbClosedAt = GetTickCount64(); g_cbClosing = false; g_cbAnimAt = 0; }
         if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
         return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
-static void cbShow(const RectF& btn) {  // btn - кисточка в координатах окна чата
-    if (g_cbWnd) { DestroyWindow(g_cbWnd); return; }
-    if (!g_dw || GetTickCount64() - g_cbClosedAt < 250) return;  // нажатие на кисточку при открытом окошке: оно уже закрылось от потери фокуса
+static void cbShow(const RectF& btn) {  // btn - кисточка в координатах окна чата (окошко встаёт у края чата)
+    (void)btn;
+    if (g_cbWnd) { if (g_cbClosing) { g_cbClosing = false; g_cbAnimAt = GetTickCount64(); SetTimer(g_cbWnd, 77, 15, nullptr); } else cbHide(); return; }
+    if (!g_dw) return;
     static bool reg = false;
     if (!reg) {
         WNDCLASSW wc = {}; wc.lpfnWndProc = cbProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepChatBg";
-        wc.style = CS_DROPSHADOW;
         RegisterClassW(&wc); reg = true;
     }
     REAL pad, top, tw, th, gap, lab; cbGeom(pad, top, tw, th, gap, lab);
     int W = (int)(pad * 2 + CB_COLS * tw + (CB_COLS - 1) * gap);
     RectF s = cbSlider((REAL)W);
     int H = (int)(s.GetBottom() + FS(12));
-    POINT p = {(LONG)(btn.X + btn.Width / 2), (LONG)btn.GetBottom()};
-    ClientToScreen(g_dw, &p);
-    MONITORINFO mi = {sizeof(mi)};
-    GetMonitorInfoW(MonitorFromWindow(g_dw, MONITOR_DEFAULTTONEAREST), &mi);
-    int x = p.x - W / 2, y = p.y + (int)FS(8);
-    x = max((int)mi.rcWork.left + 4, min(x, (int)mi.rcWork.right - W - 4));
-    if (y + H > mi.rcWork.bottom - 4) y = max((int)mi.rcWork.top + 4, (int)mi.rcWork.bottom - H - 4);
-    g_cbHot = -2; g_cbDrag = false;
-    g_cbWnd = CreateWindowExW(WS_EX_TOOLWINDOW, L"LockstepChatBg", L"", WS_POPUP, x, y, W, H, g_dw, nullptr, g_inst, nullptr);
+    g_cbHot = -2; g_cbDrag = false; g_cbClosing = false;
+    g_cbWnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"LockstepChatBg", L"", WS_POPUP, 0, 0, W, H, g_dw, nullptr, g_inst, nullptr);
     if (!g_cbWnd) return;
-    HRGN rg = CreateRoundRectRgn(0, 0, W + 1, H + 1, (int)FS(24), (int)FS(24));
-    SetWindowRgn(g_cbWnd, rg, FALSE);
-    ShowWindow(g_cbWnd, SW_SHOW);
-    SetForegroundWindow(g_cbWnd);
+    cbFollow();
+    g_cbAnimAt = GetTickCount64();
+    cbApplyRgn(g_cbWnd);
+    ShowWindow(g_cbWnd, SW_SHOWNOACTIVATE);
+    SetTimer(g_cbWnd, 77, 15, nullptr);
 }
 // значок закрепа (Tabler pin, 24x24): игла и шляпка, линии с закруглёнными концами
 static void dmPinIcon(Graphics& g, const RectF& r, const Color& c, REAL rot = 0, REAL sc = 1) {
@@ -721,7 +766,7 @@ static LRESULT CALLBACK dEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, 
 }
 static void dAct(const GHit& h) {
     switch (h.act) {
-    case DA_CLOSE: waClose(g_dw); return;
+    case DA_CLOSE: if (g_cbWnd) DestroyWindow(g_cbWnd); waClose(g_dw); return;  // окошко фона пропадает сразу, без ожидания анимации чата
     case DA_MIN: waMin(g_dw); return;
     case DA_PIN: dmPinSet(!g_dmPin); return;
     case DA_BG: cbShow(h.r); InvalidateRect(g_dw, nullptr, FALSE); return;
@@ -805,7 +850,9 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN: if (wp == VK_ESCAPE) ShowWindow(w, SW_MINIMIZE); return 0;
+    case WM_MOVE: cbFollow(); break;
     case WM_DESTROY:
+        if (g_cbWnd) DestroyWindow(g_cbWnd);
         if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
         g_dw = g_dwEd = nullptr;
         g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)

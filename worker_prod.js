@@ -3976,7 +3976,7 @@ function shotTabs(on) {
 <style>.shtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.shtabs a{padding:7px 12px;border-radius:8px;background:rgba(255,255,255,.05);color:inherit;text-decoration:none;font-size:13px}.shtabs a.on{background:rgba(255,255,255,.14);font-weight:600}</style>`;
 }
 // ---- карты (12.12): в Сперанце программа держит последний снимок панели «Места назначения» и нижней строки поиска,
-// в начале рейда шлёт их, а через 2 минуты - 5 кадров игры раз в 5 с. Один отчёт = один rid. Сбор включается здесь (meta.mapshots)
+// в начале рейда шлёт их, а через 2 минуты - 5 кадров игры раз в 15 с (с 2.8.6.20; раньше раз в 5 с). Один отчёт = один rid. Сбор включается здесь (meta.mapshots)
 const MAP_PART = { panel: "Панель назначения", bar: "Строка поиска", frame: "Кадр игры" };
 // сбор снимков (12.12): переключатели в админке. code и hp по умолчанию включены, map - выключен. meta: ocrshots, hpshots, mapshots
 const SHOT_KEYS = { code: ["ocrshots", 1], hp: ["hpshots", 1], map: ["mapshots", 0] };
@@ -4052,12 +4052,13 @@ async function handleMapPage(req, env, arch) {
     const first = items[0];
     return `<div class="p" style="margin-bottom:12px"><div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap"><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}
 <span class="s" data-t="${first.at}"></span><span class="s">${esc(r.ver || "")} · ${r.gw && r.gh ? r.gw + "x" + r.gh : ""}${r.dpi ? " · " + r.dpi + "%" : ""}${first.x.lang ? " · Windows " + ({ 1049: "RU", 1033: "EN", 2057: "EN", 1031: "DE", 1058: "UK", 1087: "KK" }[first.x.lang] || first.x.lang) : ""}</span>
-${first.txt ? `<span class="chip vl">прочитано: ${esc(first.txt)}</span>` : '<span class="chip">не читаем, только собираем</span>'}<span class="s">${items.length} снимков</span></div>
+${(() => { const rd = items.find(i => i.txt); const hasPanel = items.some(i => i.why === "panel"); const v = String(first.ver || "").split(".").map(Number), newer = v[0] > 2 || (v[0] === 2 && (v[1] > 8 || (v[1] === 8 && (v[2] > 6 || (v[2] === 6 && (v[3] || 0) >= 20)))));
+  return rd ? `<span class="chip vl">Карта: ${esc(rd.txt)}</span>` : !newer ? '<span class="chip">версия ещё не читает карту</span>' : hasPanel ? '<span class="chip" style="color:#f87171">карта не прочитана</span>' : '<span class="chip">панели нет</span>'; })()}<span class="s">${items.length} снимков</span></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">${crops.map(i => img(i, 120)).join("") || '<span class="s">снимка панели нет</span>'}</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${frames.map(i => img(i, 150)).join("") || '<span class="s">кадров ещё нет (через 2 минуты рейда)</span>'}</div></div>`;
   }).join("");
   return page("Lockstep - карты", `${shotTabs(arch ? "mapa" : "map")}<div class="hd"><h1>${arch ? "Карты: архив" : "Карты"}</h1><span class="s">отчётов ${reps.size}</span></div>
-${arch ? "" : shotToggle("map", on, "Сбор снимков карт", "Перед рейдом программа запоминает панель «Места назначения» и строку поиска, в начале рейда шлёт их, через 2 минуты - 5 кадров игры (раз в 5 с). Не больше 12 отчётов в сутки на человека.")}
+${arch ? "" : shotToggle("map", on, "Сбор снимков карт", "В Сперанце программа раз в 4 с снимает панель «Места назначения» и держит последний снимок, где видна карта (с 2.8.6.20 читает её название). На «Отправлении» этот снимок и строка поиска уходят на сервер, через 2 минуты - 5 кадров игры раз в 15 с. Не больше 12 отчётов в сутки на человека.")}
 <div class="p" style="margin-bottom:12px"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px"><input name="q" value="${esc(q)}" placeholder="ник" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}">Скачать архив</a>` : ""}</form></div>
 ${cards || '<div class="p s">Пока пусто</div>'}
 <script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: arch ? "mapa" : "map" });
@@ -4209,7 +4210,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 adm-perf";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 map-read";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

@@ -512,6 +512,64 @@ static std::wstring ocrCode(const BYTE* px, int w, int h) {
             std::wstring c = ocrCode1(px, w, h, trim);
             if (!c.empty()) { t_inkMin = 190; t_satMax = 45; return c; }
         }
+    // светлый фон (снег, небо, песок, 13.12): текст почти той же яркости, что фон, но у него тёмная обводка.
+    // Чернила = светлая серая точка, рядом с которой (до 2 точек) есть точка темнее на D; дальше обычное чтение по этой маске
+    if (w > 0 && h > 0 && (size_t)w * h <= 4000000) {
+        std::vector<BYTE> L((size_t)w * h), S((size_t)w * h);
+        for (size_t i = 0; i < (size_t)w * h; ++i) {
+            const BYTE* q = px + i * 4;
+            int mx = max(q[0], max(q[1], q[2])), mn = min(q[0], min(q[1], q[2]));
+            L[i] = (BYTE)((q[0] + q[1] + q[2]) / 3); S[i] = (BYTE)(mx - mn);
+        }
+        struct O { int lb, d; } op[] = {{170, 70}, {150, 60}, {190, 80}, {140, 50}};
+        std::vector<BYTE> m((size_t)w * h * 4);
+        for (auto& o : op) {
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    size_t i = (size_t)y * w + x;
+                    bool ink = false;
+                    if (L[i] >= o.lb && S[i] <= 60) {
+                        int lim = L[i] - o.d;
+                        for (int dy = -2; dy <= 2 && !ink; ++dy) {
+                            int yy = y + dy; if (yy < 0 || yy >= h) continue;
+                            for (int dx = -2; dx <= 2; ++dx) {
+                                int xx = x + dx; if (xx < 0 || xx >= w) continue;
+                                if (L[(size_t)yy * w + xx] <= lim) { ink = true; break; }
+                            }
+                        }
+                    }
+                    BYTE v = ink ? 255 : 0;
+                    BYTE* d = &m[i * 4]; d[0] = d[1] = d[2] = v; d[3] = 255;
+                }
+            {   // убрать крошки шума (до 12 точек, кроме вытянутого дефиса): они прилипают к буквам и растягивают строку вниз
+                std::vector<int> st, comp; std::vector<char> seen((size_t)w * h, 0);
+                for (size_t i0 = 0; i0 < (size_t)w * h; ++i0) {
+                    if (seen[i0] || !m[i0 * 4]) continue;
+                    st.assign(1, (int)i0); comp.clear(); seen[i0] = 1;
+                    while (!st.empty()) {
+                        int i = st.back(); st.pop_back(); comp.push_back(i);
+                        int x = i % w, y = i / w;
+                        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                            int xx = x + dx, yy = y + dy;
+                            if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                            size_t j = (size_t)yy * w + xx;
+                            if (!seen[j] && m[j * 4]) { seen[j] = 1; st.push_back((int)j); }
+                        }
+                    }
+                    int bx0 = w, bx1 = -1, by0 = h, by1 = -1;
+                    for (int i : comp) { bx0 = min(bx0, i % w); bx1 = max(bx1, i % w); by0 = min(by0, i / w); by1 = max(by1, i / w); }
+                    int bw = bx1 - bx0 + 1, bhh = by1 - by0 + 1;
+                    bool dash = bw >= 3 && bw >= bhh * 2;  // дефис - вытянутый по горизонтали, его не трогаем
+                    if (comp.size() <= 12 && !dash) for (int i : comp) { BYTE* d = &m[(size_t)i * 4]; d[0] = d[1] = d[2] = 0; }
+                }
+            }
+            t_inkMin = 128; t_satMax = 255;
+            for (bool trim : {false, true}) {
+                std::wstring c = ocrCode1(m.data(), w, h, trim);
+                if (!c.empty()) { t_inkMin = 190; t_satMax = 45; return c; }
+            }
+        }
+    }
     t_inkMin = 190;
     t_satMax = 45;
     return L"";
@@ -1283,9 +1341,9 @@ static void hpShot(HWND gw, const char* why, int hp, int arF, int arN, int hs) {
 // ---- карты (12.12, сбор снимков для распознавания, только если сервер включил: g_mapShots) ----
 // В Сперанце раз в 4 с держим в памяти последний снимок правой панели «Места назначения» и нижней строки поиска
 // (две небольшие области кадра игры, без кодирования). Новый код рейда - отчёт взведён; когда компас подтвердил рейд,
-// шлём эти два снимка (PNG), а через 2 мин - 5 кадров игры раз в 5 с (уменьшены до 1280 по ширине, JPEG).
+// шлём эти два снимка (PNG), а через 2 мин - 5 кадров игры раз в 15 с (уменьшены до 1280 по ширине, JPEG).
 // Кодирование и отправка - в фоновом потоке запросов. Не больше 12 отчётов в сутки (сервер), язык игры любой: текст пока не читаем.
-struct MapCrop { std::vector<BYTE> px; int w = 0, h = 0; ULONGLONG at = 0; int cx = 0, cy = 0; };
+struct MapCrop { std::vector<BYTE> px; int w = 0, h = 0; ULONGLONG at = 0; int cx = 0, cy = 0; std::wstring read; };
 static MapCrop g_mapPanel, g_mapBar;
 struct MapRep { char rid[17] = {}; ULONGLONG armed = 0, raidAt = 0; int sent = 0; ULONGLONG nextAt = 0; };
 static MapRep g_mapRep;
@@ -1338,15 +1396,15 @@ static std::string jpgBytes(const BYTE* px, int w, int h, int maxW, int q, size_
     st->Release();
     return out;
 }
-static void mapSend(HWND gw, const char* part, int idx, std::vector<BYTE> px, int w, int h, int cx, int cy, bool jpg) {
+static void mapSend(HWND gw, const char* part, int idx, std::vector<BYTE> px, int w, int h, int cx, int cy, bool jpg, const std::wstring& read = L"") {
     RECT rc = {};
     GetClientRect(gw, &rc);
     UINT dpi = GetDpiForWindow(gw);
     char raid[65]; accLock(); strcpy(raid, g_raidHash); accUnlock();
     int t = g_mapRep.raidAt ? (int)((GetTickCount64() - g_mapRep.raidAt) / 1000) : 0;
     char m[512];
-    snprintf(m, sizeof(m), "{\"rid\":\"%s\",\"part\":\"%s\",\"idx\":%d,\"t\":%d,\"raid\":\"%s\",\"v\":\"%s.%d\",\"w\":%d,\"h\":%d,\"gw\":%ld,\"gh\":%ld,\"cx\":%d,\"cy\":%d,\"dpi\":%u,\"lang\":%u}",
-             g_mapRep.rid, part, idx, t, raid, u8(APP_VERSION + 1).c_str(), APP_BUILD, w, h, rc.right, rc.bottom, cx, cy, dpi ? dpi * 100 / 96 : 0, (unsigned)GetUserDefaultUILanguage());
+    snprintf(m, sizeof(m), "{\"rid\":\"%s\",\"part\":\"%s\",\"idx\":%d,\"t\":%d,\"raid\":\"%s\",\"v\":\"%s.%d\",\"w\":%d,\"h\":%d,\"gw\":%ld,\"gh\":%ld,\"cx\":%d,\"cy\":%d,\"dpi\":%u,\"lang\":%u,\"read\":\"%s\"}",
+             g_mapRep.rid, part, idx, t, raid, u8(APP_VERSION + 1).c_str(), APP_BUILD, w, h, rc.right, rc.bottom, cx, cy, dpi ? dpi * 100 / 96 : 0, (unsigned)GetUserDefaultUILanguage(), u8(read).c_str());
     std::string q;
     for (const char* c = m; *c; ++c) {
         unsigned char ch = (unsigned char)*c;
@@ -1361,6 +1419,117 @@ static void mapSend(HWND gw, const char* part, int idx, std::vector<BYTE> px, in
     });
     logLine(L"карта: снимок %hs %d", part, idx);
 }
+// ---- какая карта выбрана: строка под «ПОСМОТРЕТЬ МЕСТА НАЗНАЧЕНИЯ» в панели справа («СИНИЕ ВОРОТА - ЗАМОРОЗКИ»).
+// Панель приводится к ширине 652, ищется строка белого текста на тёмной плашке, делится по дефису на карту и условие,
+// каждая часть сравнивается с образцами (MAP_TPL) с допуском в 1 точку. Пока только русский язык игры.
+#include "map_tpl.inc"
+static const int MAP_NW = 652, MAP_TH = 13;
+struct MapMask { int w = 0; std::vector<char> b; char at(int r, int c) const { return b[(size_t)r * w + c]; } };
+static float mapScore(const MapMask& c, const MapTpl& t) {
+    int tw = t.w;
+    if (abs(c.w - tw) > max(3.0f, 0.08f * tw)) return 0;
+    std::vector<char> r((size_t)MAP_TH * tw);
+    for (int y = 0; y < MAP_TH; ++y) for (int x = 0; x < tw; ++x) r[(size_t)y * tw + x] = c.at(y, (x * c.w) / tw);
+    auto T = [&](int y, int x) { return t.bits[(size_t)y * tw + x] == '1'; };
+    auto nearOn = [&](bool tpl, int y, int x) {
+        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+            int yy = y + dy, xx = x + dx;
+            if (yy < 0 || yy >= MAP_TH || xx < 0 || xx >= tw) continue;
+            if (tpl ? T(yy, xx) : r[(size_t)yy * tw + xx] != 0) return true;
+        }
+        return false;
+    };
+    int nr = 0, nt = 0, hr = 0, ht = 0;
+    for (int y = 0; y < MAP_TH; ++y) for (int x = 0; x < tw; ++x) {
+        if (r[(size_t)y * tw + x]) { ++nr; if (nearOn(true, y, x)) ++hr; }
+        if (T(y, x)) { ++nt; if (nearOn(false, y, x)) ++ht; }
+    }
+    if (!nr || !nt) return 0;
+    return min((float)hr / nr, (float)ht / nt);
+}
+static const wchar_t* mapMatch(const MapMask& c, int kind) {
+    const wchar_t* best = nullptr; float bs = 0.75f;
+    for (auto& t : MAP_TPL) if (t.kind == kind) { float s = mapScore(c, t); if (s > bs) { bs = s; best = t.t; } }
+    return best;
+}
+// px - BGRA w x h (панель как в mapLobbyTick). Пустая строка - не прочитано
+static std::wstring mapRead(const BYTE* px, int w, int h) {
+    if (w < 200 || h < 40) return L"";
+    double sc = (double)w / MAP_NW;
+    int H = (int)((long long)h * MAP_NW / w);
+    std::vector<char> m((size_t)H * MAP_NW);
+    std::vector<BYTE> mx((size_t)H * MAP_NW);
+    for (int Y = 0; Y < H; ++Y) {
+        int sy = min(h - 1, (int)(Y * sc));
+        for (int X = 0; X < MAP_NW; ++X) {
+            int sx = min(w - 1, (int)(X * sc));
+            const BYTE* p = px + ((size_t)sy * w + sx) * 4;
+            int lo = min(p[0], min(p[1], p[2])), hi = max(p[0], max(p[1], p[2]));
+            m[(size_t)Y * MAP_NW + X] = lo > 200 && hi - lo < 40;
+            mx[(size_t)Y * MAP_NW + X] = (BYTE)hi;
+        }
+    }
+    const int x0 = (int)(MAP_NW * 0.34), x1 = (int)(MAP_NW * 0.92), xs1 = (int)(MAP_NW * 0.97);
+    int ls = -1, le = -1, run = 0;
+    std::vector<BYTE> row(x1 - x0);
+    for (int y = 0; y <= H && ls < 0; ++y) {
+        bool ok = false;
+        if (y < H) {
+            int cnt = 0;
+            for (int x = x0; x < x1; ++x) { cnt += m[(size_t)y * MAP_NW + x]; row[x - x0] = mx[(size_t)y * MAP_NW + x]; }
+            if (cnt >= 25) {
+                // медиана яркости строки (как np.median при чётном числе: среднее двух средних)
+                std::vector<BYTE> v(row);
+                size_t n = v.size(), k = n / 2;
+                std::nth_element(v.begin(), v.begin() + k, v.end());
+                double med = v[k];
+                if (n % 2 == 0) { BYTE lo2 = *std::max_element(v.begin(), v.begin() + k); med = (med + lo2) / 2.0; }
+                ok = med < 70;
+            }
+        }
+        if (ok) ++run;
+        else { if (run >= 9 && run <= 18) { ls = y - run; le = y - 1; } run = 0; }
+    }
+    if (ls < 0) return L"";
+    // полоса строки: 13 рядов, от первой белой точки до разрыва больше 14 точек
+    int SW = xs1 - x0;
+    std::vector<char> b((size_t)MAP_TH * SW);
+    for (int r = 0; r < MAP_TH; ++r) {
+        int y = ls + (r * (le - ls + 1)) / MAP_TH;
+        for (int x = 0; x < SW; ++x) b[(size_t)r * SW + x] = m[(size_t)y * MAP_NW + x0 + x];
+    }
+    auto colOcc = [&](int x) { for (int r = 0; r < MAP_TH; ++r) if (b[(size_t)r * SW + x]) return true; return false; };
+    int c0 = -1;
+    for (int x = 0; x < SW; ++x) if (colOcc(x)) { c0 = x; break; }
+    if (c0 < 0) return L"";
+    int end = c0, gap = 0;
+    for (int x = c0; x < SW; ++x) { if (colOcc(x)) { end = x; gap = 0; } else if (++gap > 14) break; }
+    auto sub = [&](int a, int z) { MapMask mm; mm.w = z - a + 1; mm.b.resize((size_t)MAP_TH * mm.w);
+        for (int r = 0; r < MAP_TH; ++r) for (int x = a; x <= z; ++x) mm.b[(size_t)r * mm.w + x - a] = b[(size_t)r * SW + x]; return mm; };
+    // дефис: узкий кусок (3-12) из 1-4 рядов в середине строки
+    int da = -1, dz = -1;
+    for (int x = c0; x <= end;) {
+        if (!colOcc(x)) { ++x; continue; }
+        int a = x; while (x <= end && colOcc(x)) ++x; int z = x - 1;
+        int rmin = 99, rmax = -1, rn = 0;
+        for (int r = 0; r < MAP_TH; ++r) { bool any = false; for (int xx = a; xx <= z; ++xx) if (b[(size_t)r * SW + xx]) any = true; if (any) { rmin = min(rmin, r); rmax = max(rmax, r); ++rn; } }
+        int wd = z - a + 1;
+        if (wd >= 3 && wd <= 12 && rn <= 4 && rmin >= 4 && rmax <= 9 && a - c0 > 20) { da = a; dz = z; break; }
+    }
+    const wchar_t* name = nullptr; const wchar_t* cond = nullptr;
+    if (da < 0) name = mapMatch(sub(c0, end), 0);
+    else {
+        int le2 = -1, rs = -1;
+        for (int x = da - 1; x >= c0; --x) if (colOcc(x)) { le2 = x; break; }
+        for (int x = dz + 1; x <= end; ++x) if (colOcc(x)) { rs = x; break; }
+        if (le2 >= 0) name = mapMatch(sub(c0, le2), 0);
+        if (rs >= 0) cond = mapMatch(sub(rs, end), 1);
+    }
+    if (!name) return L"";
+    std::wstring out = name;
+    if (cond) out += std::wstring(L" · ") + cond;
+    return out;
+}
 // в Сперанце: запомнить панель назначения и строку поиска (раз в 4 с)
 static void mapLobbyTick(HWND gw, ULONGLONG now) {
     static ULONGLONG at = 0;
@@ -1371,7 +1540,17 @@ static void mapLobbyTick(HWND gw, ULONGLONG now) {
     // панель справа над кнопкой «Играть» (2560x1440: x 1995-2440, y 990-1040) с запасом; строка поиска - низ по центру
     const double PX = 0.66, PY = 0.60, PW = 0.34, PH = 0.18, BX = 0.25, BY = 0.90, BW = 0.50, BH = 0.10;
     MapCrop a, b;
-    if (grabPart(gw, PX, PY, PW, PH, 40, a.px, a.w, a.h)) { a.at = now; a.cx = (int)(PX * rc.right); a.cy = (int)(PY * rc.bottom); g_mapPanel = std::move(a); }
+    if (grabPart(gw, PX, PY, PW, PH, 40, a.px, a.w, a.h)) {
+        a.at = now; a.cx = (int)(PX * rc.right); a.cy = (int)(PY * rc.bottom);
+        a.read = mapRead(a.px.data(), a.w, a.h);
+        // держим только последний снимок, где видна карта: пока не ушли на «Отправление», он заменяется свежим,
+        // а снимок без карты (инвентарь, чёрный экран) прочитанный не затирает. Пока карта ни разу не прочиталась
+        // (другой язык игры) - держим последний снимок как есть, чтобы собрать образцы
+        if (!a.read.empty() || g_mapPanel.read.empty()) {
+            if (a.read != g_mapPanel.read && !a.read.empty()) logLine(L"карта: %ls", a.read.c_str());
+            g_mapPanel = std::move(a);
+        }
+    }
     if (grabPart(gw, BX, BY, BW, BH, 30, b.px, b.w, b.h)) { b.at = now; b.cx = (int)(BX * rc.right); b.cy = (int)(BY * rc.bottom); g_mapBar = std::move(b); }
 }
 // новый код рейда: взвести отчёт
@@ -1390,7 +1569,7 @@ static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
         if (g_inMenu || !g_compLast || g_compLast < R.armed || !front) return;
         R.raidAt = now;  // компас: в рейде. Снимки из Сперанцы - если свежие (до 10 мин)
         int idx = 0;
-        if (g_mapPanel.at && now - g_mapPanel.at < 600000) { mapSend(gw, "panel", idx++, g_mapPanel.px, g_mapPanel.w, g_mapPanel.h, g_mapPanel.cx, g_mapPanel.cy, false); }
+        if (g_mapPanel.at && now - g_mapPanel.at < 600000) { mapSend(gw, "panel", idx++, g_mapPanel.px, g_mapPanel.w, g_mapPanel.h, g_mapPanel.cx, g_mapPanel.cy, false, g_mapPanel.read); }
         if (g_mapBar.at && now - g_mapBar.at < 600000) { mapSend(gw, "bar", idx++, g_mapBar.px, g_mapBar.w, g_mapBar.h, g_mapBar.cx, g_mapBar.cy, false); }
         g_mapPanel = MapCrop(); g_mapBar = MapCrop();
         R.nextAt = now + 120000;
@@ -1418,7 +1597,7 @@ static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
         mapSend(gw, "frame", 2 + R.sent, std::move(small), dw, dh, 0, 0, true);
     }
     R.sent++;
-    R.nextAt = now + 5000;
+    R.nextAt = now + 15000;  // 5 кадров раз в 15 с (решение 13.12)
 }
 
 // Нокнут: своя полоса здоровья внизу слева (самая нижняя строка отряда) без белого, мигает красным/пустым.

@@ -140,6 +140,10 @@ static void waClose(HWND w) {
     g_waClosing.push_back(w);
     HWND owner = GetWindow(w, GW_OWNER);
     if (owner && !IsWindowEnabled(owner)) { EnableWindow(owner, TRUE); }
+    EnumThreadWindows(GetCurrentThreadId(), [](HWND c, LPARAM lp) -> BOOL {  // прикреплённые к окну (фон чата, выбор) пропадают сразу
+        if (GetWindow(c, GW_OWNER) == (HWND)lp && IsWindowVisible(c)) ShowWindow(c, SW_HIDE);
+        return TRUE;
+    }, (LPARAM)w);
     waOut(w);
     g_waClosing.erase(std::remove(g_waClosing.begin(), g_waClosing.end(), w), g_waClosing.end());
     if (IsWindow(w)) DestroyWindow(w);

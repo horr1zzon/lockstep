@@ -503,6 +503,64 @@ static std::wstring ocrCode(const BYTE* px, int w, int h) {
             std::wstring c = ocrCode1(px, w, h, trim);
             if (!c.empty()) { t_inkMin = 190; t_satMax = 45; return c; }
         }
+    // светлый фон (снег, небо, песок, 13.12): текст почти той же яркости, что фон, но у него тёмная обводка.
+    // Чернила = светлая серая точка, рядом с которой (до 2 точек) есть точка темнее на D; дальше обычное чтение по этой маске
+    if (w > 0 && h > 0 && (size_t)w * h <= 4000000) {
+        std::vector<BYTE> L((size_t)w * h), S((size_t)w * h);
+        for (size_t i = 0; i < (size_t)w * h; ++i) {
+            const BYTE* q = px + i * 4;
+            int mx = max(q[0], max(q[1], q[2])), mn = min(q[0], min(q[1], q[2]));
+            L[i] = (BYTE)((q[0] + q[1] + q[2]) / 3); S[i] = (BYTE)(mx - mn);
+        }
+        struct O { int lb, d; } op[] = {{170, 70}, {150, 60}, {190, 80}, {140, 50}};
+        std::vector<BYTE> m((size_t)w * h * 4);
+        for (auto& o : op) {
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    size_t i = (size_t)y * w + x;
+                    bool ink = false;
+                    if (L[i] >= o.lb && S[i] <= 60) {
+                        int lim = L[i] - o.d;
+                        for (int dy = -2; dy <= 2 && !ink; ++dy) {
+                            int yy = y + dy; if (yy < 0 || yy >= h) continue;
+                            for (int dx = -2; dx <= 2; ++dx) {
+                                int xx = x + dx; if (xx < 0 || xx >= w) continue;
+                                if (L[(size_t)yy * w + xx] <= lim) { ink = true; break; }
+                            }
+                        }
+                    }
+                    BYTE v = ink ? 255 : 0;
+                    BYTE* d = &m[i * 4]; d[0] = d[1] = d[2] = v; d[3] = 255;
+                }
+            {   // убрать крошки шума (до 12 точек, кроме вытянутого дефиса): они прилипают к буквам и растягивают строку вниз
+                std::vector<int> st, comp; std::vector<char> seen((size_t)w * h, 0);
+                for (size_t i0 = 0; i0 < (size_t)w * h; ++i0) {
+                    if (seen[i0] || !m[i0 * 4]) continue;
+                    st.assign(1, (int)i0); comp.clear(); seen[i0] = 1;
+                    while (!st.empty()) {
+                        int i = st.back(); st.pop_back(); comp.push_back(i);
+                        int x = i % w, y = i / w;
+                        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                            int xx = x + dx, yy = y + dy;
+                            if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                            size_t j = (size_t)yy * w + xx;
+                            if (!seen[j] && m[j * 4]) { seen[j] = 1; st.push_back((int)j); }
+                        }
+                    }
+                    int bx0 = w, bx1 = -1, by0 = h, by1 = -1;
+                    for (int i : comp) { bx0 = min(bx0, i % w); bx1 = max(bx1, i % w); by0 = min(by0, i / w); by1 = max(by1, i / w); }
+                    int bw = bx1 - bx0 + 1, bhh = by1 - by0 + 1;
+                    bool dash = bw >= 3 && bw >= bhh * 2;  // дефис - вытянутый по горизонтали, его не трогаем
+                    if (comp.size() <= 12 && !dash) for (int i : comp) { BYTE* d = &m[(size_t)i * 4]; d[0] = d[1] = d[2] = 0; }
+                }
+            }
+            t_inkMin = 128; t_satMax = 255;
+            for (bool trim : {false, true}) {
+                std::wstring c = ocrCode1(m.data(), w, h, trim);
+                if (!c.empty()) { t_inkMin = 190; t_satMax = 45; return c; }
+            }
+        }
+    }
     t_inkMin = 190;
     t_satMax = 45;
     return L"";
