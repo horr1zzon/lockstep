@@ -140,7 +140,7 @@ static const wchar_t* G_EMOJI[] = {L"\U0001F44D", L"\u2764\uFE0F", L"\U0001F602"
     L"\U0001F60A", L"\U0001F605", L"\U0001F923", L"\U0001F610", L"\U0001F634", L"\U0001F92F", L"\U0001F440", L"\U0001F44B"};
 static const int G_QUICK = 4;  // первые 4 - быстрые реакции при наведении
 enum { GA_NONE, GA_CLOSE, GA_MIN, GA_SETTINGS, GA_CODE, GA_SEND, GA_REPLY, GA_REACT, GA_UNREPLY, GA_INVITE, GA_READY, GA_RCHECK, GA_LEAVE, GA_DISBAND,
-       GA_MEMBER, GA_EMOJI, GA_CDM, GA_CDP, GA_CDGO, GA_INVCLOSE, GA_INVADD, GA_INVUN, GA_INVROW, GA_CDEDIT,
+       GA_MEMBER, GA_EMOJI, GA_PIN, GA_CDM, GA_CDP, GA_CDGO, GA_INVCLOSE, GA_INVADD, GA_INVUN, GA_INVROW, GA_CDEDIT,
        GS_OK, GS_CANCEL, GS_INV0, GS_INV1, GS_CHAT0, GS_CHAT1, GS_RD0, GS_RD1,
        GI_ACCEPT, GI_DECLINE };
 static HWND g_gw, g_gEd;                 // окно группы, поле чата
@@ -180,6 +180,58 @@ static void cdFlush() {
     int v; accLock(); v = g_grp.cd; accUnlock();
     g_cdPendAt = GetTickCount64();
     grpCall("{\"a\":\"cd\",\"sec\":" + std::to_string(v) + "}", L"");
+}
+// значок закрепа (Tabler pin, 24x24): игла и шляпка, линии с закруглёнными концами
+static void dmPinIcon(Graphics& g, const RectF& r, const Color& c, REAL rot = 0, REAL sc = 1) {
+    GraphicsState gs = g.Save();
+    REAL cxr = r.X + r.Width / 2, cyr = r.Y + r.Height / 2;
+    g.TranslateTransform(cxr, cyr); g.RotateTransform(rot); g.ScaleTransform(sc, sc); g.TranslateTransform(-cxr, -cyr);
+    struct Rst { Graphics& g; GraphicsState s; ~Rst() { g.Restore(s); } } rst{g, gs};
+    REAL s = FS(16), k = s / 24, x0 = r.X + (r.Width - s) / 2, y0 = r.Y + (r.Height - s) / 2;
+    auto P = [&](REAL x, REAL y) { return PointF(x0 + x * k, y0 + y * k); };
+    Pen pn(c, FS(1.5f)); pn.SetStartCap(LineCapRound); pn.SetEndCap(LineCapRound); pn.SetLineJoin(LineJoinRound);
+    PointF body[] = {P(15, 4.5f), P(11, 8.5f), P(7, 10), P(5.5f, 11.5f), P(12.5f, 18.5f), P(14, 17), P(15.5f, 13), P(19.5f, 9)};
+    g.DrawLines(&pn, body, 8);
+    g.DrawLine(&pn, P(9, 15), P(4.5f, 19.5f));
+    g.DrawLine(&pn, P(14.5f, 4), P(20, 9.5f));
+}
+// закреп окна группы (13.12, как в личном чате): поверх всех окон и 85%, анимация та же
+static bool g_gPin = false;
+static ULONGLONG g_gPinT0 = 0;
+static BYTE g_gPinFrom = 255;
+static const BYTE G_PIN_ALPHA = 217;
+static const int G_PIN_MS = 260, G_PIN_FX_MS = 480;
+static void gPinTick() {
+    if (!g_gw) return;
+    double t = min(1.0, (double)(GetTickCount64() - g_gPinT0) / G_PIN_MS), e = 1 - pow(1 - t, 3);
+    BYTE to = g_gPin ? G_PIN_ALPHA : 255;
+    waSetAlpha(g_gw, (BYTE)lround(g_gPinFrom + (to - g_gPinFrom) * e));
+    InvalidateRect(g_gw, nullptr, FALSE);
+    if (GetTickCount64() - g_gPinT0 >= (ULONGLONG)max(G_PIN_MS, G_PIN_FX_MS)) { KillTimer(g_gw, 7); waSetAlpha(g_gw, to); }
+}
+static void gPinSet(bool on) {
+    g_gPin = on;
+    if (!g_gw) return;
+    SetWindowPos(g_gw, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    BYTE cur = 255;
+    { BYTE a = 255; DWORD fl = 0; if ((GetWindowLongPtrW(g_gw, GWL_EXSTYLE) & WS_EX_LAYERED) && GetLayeredWindowAttributes(g_gw, nullptr, &a, &fl) && (fl & LWA_ALPHA)) cur = a; }
+    g_gPinFrom = cur; g_gPinT0 = GetTickCount64();
+    SetTimer(g_gw, 7, 15, nullptr);
+    gPinTick();
+}
+// кнопка закрепа: включён - синяя плитка, булавка наклоняется с пружинкой, кольцо от кнопки
+static void pinBtnDraw(Graphics& g, const RectF& pr, bool on, ULONGLONG t0, bool hot) {
+    REAL pt = t0 ? min(1.0f, (REAL)(GetTickCount64() - t0) / 480) : 1.0f;
+    if (on && pt < 1) {
+        REAL rr = FS(16) + FS(14) * pt;
+        Pen rp(Color((BYTE)(170 * (1 - pt)), 104, 162, 255), FS(2) * (1 - pt) + FS(0.5f));
+        g.DrawEllipse(&rp, pr.X + pr.Width / 2 - rr, pr.Y + pr.Height / 2 - rr, rr * 2, rr * 2);
+    }
+    Color tc = goldBtn(g, pr, FS(9), on ? 1 : 6, hot ? 1.0f : 0.0f);
+    REAL q = min(1.0f, pt / 0.75f), ease = 1 - (1 - q) * (1 - q) * (1 - q);
+    REAL rot = on ? -45 * ease + 10 * sinf(q * 3.14159f) * (1 - q) : -45 * (1 - ease);
+    REAL sc = on && pt < 1 ? 1 - 0.18f * sinf(min(1.0f, pt / 0.5f) * 3.14159f) : 1;
+    dmPinIcon(g, pr, on ? Color(255, 255, 255, 255) : tc, rot, sc);
 }
 static void gToast(const std::wstring& t) { g_gToast = t; g_gToastAt = GetTickCount64(); if (g_gw) InvalidateRect(g_gw, nullptr, FALSE); }
 static double gNowMs() {
@@ -854,6 +906,7 @@ static void gwPaint(HWND w, Graphics& g) {
     }
     REAL bx = W0 - pad - FS(32);
     gBtn(g, P, g_gHits, g_gHotH, RectF(bx, FS(16), FS(32), FS(32)), L"✕", GA_CLOSE, 0, &fb); bx -= FS(38);
+    { RectF pr(bx, FS(16), FS(32), FS(32)); gHit(g_gHits, pr, GA_PIN); pinBtnDraw(g, pr, g_gPin, g_gPinT0, g_gHotH.act == GA_PIN); bx -= FS(38); }
     gBtn(g, P, g_gHits, g_gHotH, RectF(bx, FS(16), FS(32), FS(32)), L"—", GA_MIN, 0, &fb); bx -= FS(38);
     if (lead) gBtn(g, P, g_gHits, g_gHotH, RectF(bx - FS(80), FS(16), FS(112), FS(32)), T(L"Настройки"), GA_SETTINGS, 0, &fb);
     REAL top = FS(80), bot = H0 - pad, rw = FS(270), lx = pad, lw = W0 - pad * 3 - rw, rx = lx + lw + pad;
@@ -1258,6 +1311,7 @@ static void gAct(const GHit& h) {
         }
         return;
     case GA_MIN: waMin(g_gw); return;
+    case GA_PIN: gPinSet(!g_gPin); return;
     case GA_SETTINGS: grpShowSettings(false); return;
     case GA_CODE: frCopyText(g_grp.code); gToast(T(L"Код группы скопирован")); return;
     case GA_SEND: gSendChat(); return;
@@ -1323,6 +1377,7 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_APP + 71: gCdEditEnd(wp != 0); return 0;
     case WM_TIMER: if (wp == 2) { cdFlush(); return 0; }
+    if (wp == 7) { gPinTick(); return 0; }
     if (wp == 3) {  // переворот «Участники» <-> «Пригласить друга»
         if ((!g_gInvT || GetTickCount64() - g_gInvT >= G_FLIP_MS + 20) && GetTickCount64() > g_gPopUntil) KillTimer(w, 3);
         InvalidateRect(w, nullptr, FALSE);
@@ -1390,7 +1445,7 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN: if (wp == VK_ESCAPE) { if (g_gInvOpen) gInvToggle(false); else ShowWindow(w, SW_MINIMIZE); } return 0;
-    case WM_DESTROY: g_gw = g_gEd = g_gInvEd = nullptr; g_gReply = 0; g_gWasIn = false; g_gInvOpen = false; g_gInvT = 0; return 0;
+    case WM_DESTROY: g_gPin = false; g_gPinT0 = 0; g_gw = g_gEd = g_gInvEd = nullptr; g_gReply = 0; g_gWasIn = false; g_gInvOpen = false; g_gInvT = 0; return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
@@ -1583,15 +1638,20 @@ static void cdStartStop() {
     bool in, lead; double at, sec;
     accLock(); in = g_grp.in; lead = in && g_grp.lead == g_grp.me; at = g_grp.cdAt; sec = g_grp.cd; accUnlock();
     double now = clockNow() * 1000.0;
-    if (!(g_cdFadeT0 ? g_cdFadeTo : g_cdShow)) cdToggleView();  // старт - сразу показать отсчёт
+    // старт с экрана таймера: сначала смена экрана, отсчёт - после конца анимации (13.12: раньше шёл во время «Наночастиц»,
+    // и к концу анимации было уже не то число или 0). В группе участники меняют экран через 1 с после лидера - ждём и их
+    bool toggle = !(g_cdFadeT0 ? g_cdFadeTo : g_cdShow);
+    if (in && !lead) { if (toggle) cdToggleView(); flash(T(L"отсчёт запускает лидер группы"), 2000); return; }
+    double animLeft = g_cdFadeT0 ? max(0.0, (double)CD_ANIM_MS - (double)(GetTickCount64() - g_cdFadeT0)) : 0;  // уже идёт смена экрана
+    if (toggle) cdToggleView();
     if (in) {
-        if (!lead) { flash(T(L"отсчёт запускает лидер группы"), 2000); return; }
         bool running = at > 0 && now < at + sec * 1000.0 + 500;
-        grpCall(running ? "{\"a\":\"cd\",\"cancel\":1}" : "{\"a\":\"cd\",\"start\":1}");
+        int dl = toggle ? (int)(CD_ANIM_MS + 1000 + CD_ANIM_MS) : animLeft > 0 ? (int)(animLeft + 1000 + CD_ANIM_MS) : 0;
+        grpCall(running ? std::string("{\"a\":\"cd\",\"cancel\":1}") : "{\"a\":\"cd\",\"start\":1,\"dl\":" + std::to_string(dl) + "}");
         return;
     }
     bool running = g_cdSoloAt > 0 && now < g_cdSoloAt + cdSoloSec() * 1000.0 + 500;
-    g_cdSoloAt = running ? 0 : now + 300;
+    g_cdSoloAt = running ? 0 : now + 300 + (toggle ? CD_ANIM_MS : animLeft);
     g_cdLastSec = -1;
     renderOverlay();
 }

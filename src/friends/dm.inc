@@ -438,20 +438,6 @@ static void cbShow(const RectF& btn) {  // btn - кисточка в коорд�
     ShowWindow(g_cbWnd, SW_SHOWNOACTIVATE);
     SetTimer(g_cbWnd, 77, 15, nullptr);
 }
-// значок закрепа (Tabler pin, 24x24): игла и шляпка, линии с закруглёнными концами
-static void dmPinIcon(Graphics& g, const RectF& r, const Color& c, REAL rot = 0, REAL sc = 1) {
-    GraphicsState gs = g.Save();
-    REAL cxr = r.X + r.Width / 2, cyr = r.Y + r.Height / 2;
-    g.TranslateTransform(cxr, cyr); g.RotateTransform(rot); g.ScaleTransform(sc, sc); g.TranslateTransform(-cxr, -cyr);
-    struct Rst { Graphics& g; GraphicsState s; ~Rst() { g.Restore(s); } } rst{g, gs};
-    REAL s = FS(16), k = s / 24, x0 = r.X + (r.Width - s) / 2, y0 = r.Y + (r.Height - s) / 2;
-    auto P = [&](REAL x, REAL y) { return PointF(x0 + x * k, y0 + y * k); };
-    Pen pn(c, FS(1.5f)); pn.SetStartCap(LineCapRound); pn.SetEndCap(LineCapRound); pn.SetLineJoin(LineJoinRound);
-    PointF body[] = {P(15, 4.5f), P(11, 8.5f), P(7, 10), P(5.5f, 11.5f), P(12.5f, 18.5f), P(14, 17), P(15.5f, 13), P(19.5f, 9)};
-    g.DrawLines(&pn, body, 8);
-    g.DrawLine(&pn, P(9, 15), P(4.5f, 19.5f));
-    g.DrawLine(&pn, P(14.5f, 4), P(20, 9.5f));
-}
 // анимация закрепа (13.12): прозрачность плавно 100% <-> 85% за 260 мс, булавка наклоняется и «втыкается», от кнопки расходится кольцо
 static ULONGLONG g_dmPinT0 = 0;
 static BYTE g_dmPinFrom = 255;

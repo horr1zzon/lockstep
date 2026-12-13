@@ -3629,7 +3629,8 @@ async function aGroup(req, acc, db) {
     case "cd": {  // обратный отсчет: значение (с), старт, отмена
       const e = need(isLead, "Отсчёт задаёт лидер", 403); if (e) return e;
       if (b.sec !== undefined) { const sec = Math.max(1, Math.min(600, b.sec | 0)); await db.prepare(`UPDATE grp SET cd = ?1, cd_at = 0, ver = ver + 1 WHERE id = ?2`).bind(sec, g.id).run(); return J({ ok: 1, sec }); }
-      if (b.start) { const at = now + 800; await db.prepare(`UPDATE grp SET cd_at = ?1, ver = ver + 1 WHERE id = ?2`).bind(at, g.id).run(); return J({ ok: 1, at, now }); }
+      if (b.start) { const at = now + 800 + Math.max(0, Math.min(9000, b.dl | 0));  // dl - ждать конца смены экрана у всех (13.12)
+         await db.prepare(`UPDATE grp SET cd_at = ?1, ver = ver + 1 WHERE id = ?2`).bind(at, g.id).run(); return J({ ok: 1, at, now }); }
       await db.prepare(`UPDATE grp SET cd_at = 0, ver = ver + 1 WHERE id = ?1`).bind(g.id).run(); return J({ ok: 1 });
     }
     case "view": {  // экран таймер (0) / отсчет (1): у остальных - через 1 с после конца анимации у лидера
@@ -4257,7 +4258,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 map-nocond";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 cd-after-anim";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
