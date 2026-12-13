@@ -379,7 +379,15 @@ static void shotSet() {
         const int pg[6] = {PG_ACCOUNT, PG_LOOK, PG_KEYS, PG_TIMER, PG_SOUND, PG_GENERAL};
         const wchar_t* nm[6] = {L"set_account", L"set_look", L"set_keys", L"set_timer", L"set_sound", L"set_general"};
         for (int i = 0; i < (l ? 3 : 6); i++) { setPage(pg[l ? 2 + (i == 2 ? 2 : i == 1 ? 0 : -2) : i]); shotPump(900); shotWnd(g_set, nm[l ? 2 + (i == 2 ? 2 : i == 1 ? 0 : -2) : i]); }
-        if (!l) { setPage(PG_LOOK); shotPump(600); g_lookScroll = lookMaxScroll(); layoutControls(); InvalidateRect(g_set, nullptr, FALSE); shotPump(600); shotWnd(g_set, L"set_look_scrolled"); }
+        if (!l) { setPage(PG_LOOK); shotPump(600); g_lookScroll = lookMaxScroll(); layoutControls(); InvalidateRect(g_set, nullptr, FALSE); shotPump(600); shotWnd(g_set, L"set_look_scrolled");
+            {   // полоса прокрутки тянется мышью: схватить внизу и протянуть вверх
+                int x = (int)g_lsbX, y0 = (int)(g_lsbTop + g_lsbH - g_lsbVis / 2), y1 = (int)(g_lsbTop + 5);
+                SendMessageW(g_set, WM_MOUSEMOVE, 0, MAKELPARAM(x, y0));
+                SendMessageW(g_set, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y0));
+                SendMessageW(g_set, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(x, (y0 + y1) / 2)); shotPump(300); shotWnd(g_set, L"set_look_drag_mid");
+                SendMessageW(g_set, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(x, y1));
+                SendMessageW(g_set, WM_LBUTTONUP, 0, MAKELPARAM(x, y1)); shotPump(300); shotWnd(g_set, L"set_look_drag_top");
+            } }
         setPage(PG_KEYS); g_kOpen = 2; InvalidateRect(g_set, nullptr, FALSE); shotPump(500); shotWnd(g_set, L"set_keys_open");
         SetWindowTextW(g_edKeys, l ? L"hide" : L"скрыть"); shotPump(500); shotWnd(g_set, L"set_keys_search");
         SetWindowTextW(g_edKeys, L""); g_kOpen = 0;

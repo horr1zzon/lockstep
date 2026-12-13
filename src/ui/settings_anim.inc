@@ -79,6 +79,9 @@ static REAL g_lookScroll = 0;  // насколько пролистана вкл
 static const int LOOK_TOP = 94, LOOK_SHIFT = 34, LOOK_CARD_H = 676, LOOK_NY_Y = 64 + 676 + 12, LOOK_BOTTOM = 64 + 676 + 12 + 80 + 34 + 14;  // карточки ниже переключателя темы; низ содержимого (DIP)
 static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) - SF(SET_H - 62)); }
 static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
+// полоса прокрутки «Внешнего вида»: место запоминается при рисовании, тянется левой кнопкой (13.12)
+static REAL g_lsbX = 0, g_lsbTop = 0, g_lsbH = 0, g_lsbVis = 0, g_lsbGrab = -1;  // g_lsbGrab - где схватили бегунок (-1 - не тянем)
+static bool g_lsbHot = false;
 static bool uiRegion(UI& u, int id, const RectF& r) {
     if (u.mode == UI_HIT && r.Contains((REAL)u.pt.x, (REAL)u.pt.y - g_uiDy) && (g_uiClipB <= 0 || (u.pt.y < g_uiClipB && u.pt.y >= g_uiClipT))) u.hit = id;
     if (u.mode == UI_PAINT) wxBtn(RectF(r.X, r.Y + g_uiDy, r.Width, r.Height));  // новогоднее оформление: с этого места при нажатии осыпается снег
@@ -925,7 +928,9 @@ static void pageLook(UI& u) {
     if (u.mode == UI_PAINT && lookMaxScroll() > 0) {  // полоса прокрутки справа
         REAL top = clipT, h = clipB - top - SF(6), vis = h * clipB / (clipB + lookMaxScroll());
         REAL y = top + (h - vis) * (g_lookScroll / lookMaxScroll());
-        fillRound(g, withA(P.text, 40), RectF(SF(CX + CWID + 6), y, SF(4), vis), SF(2));
+        g_lsbX = SF(CX + CWID + 8); g_lsbTop = top; g_lsbH = h; g_lsbVis = vis;
+        bool on = g_lsbHot || g_lsbGrab >= 0;  // наведение или перетаскивание - шире и ярче
+        fillRound(g, withA(P.text, on ? 90 : 40), RectF(g_lsbX - SF(on ? 3 : 2), y, SF(on ? 6 : 4), vis), SF(on ? 3 : 2));
     }
 }
 

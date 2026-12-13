@@ -1345,6 +1345,19 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEMOVE: {
         POINT pt = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        if (g_lsbGrab >= 0) {  // тянем полосу прокрутки «Внешнего вида»
+            REAL mx = lookMaxScroll(), span = g_lsbH - g_lsbVis;
+            if (mx > 0 && span > 0) {
+                REAL was = g_lookScroll;
+                g_lookScroll = max(0.0f, min(mx, ((REAL)pt.y - g_lsbGrab - g_lsbTop) / span * mx));
+                if (g_lookScroll != was) { layoutControls(); InvalidateRect(w, nullptr, FALSE); }
+            }
+            return 0;
+        }
+        {   // наведение на полосу прокрутки
+            bool hot = g_page == PG_LOOK && g_tut < 0 && lookMaxScroll() > 0 && g_lsbH > 0 && fabsf((REAL)pt.x - g_lsbX) <= SF(9) && pt.y >= g_lsbTop && pt.y <= g_lsbTop + g_lsbH;
+            if (hot != g_lsbHot) { g_lsbHot = hot; InvalidateRect(w, nullptr, FALSE); }
+        }
         if (g_drag) {
             dragUpdate(pt);
             return 0;
@@ -1374,6 +1387,19 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_LBUTTONDOWN: {
         POINT pt = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        if (g_page == PG_LOOK && g_tut < 0 && lookMaxScroll() > 0 && g_lsbH > 0 && fabsf((REAL)pt.x - g_lsbX) <= SF(9) && pt.y >= g_lsbTop && pt.y <= g_lsbTop + g_lsbH) {
+            // полоса прокрутки: за бегунок - тянем с места захвата, мимо бегунка - бегунок встаёт серединой под курсор
+            REAL mx = lookMaxScroll(), span = g_lsbH - g_lsbVis;
+            REAL ty = g_lsbTop + (span > 0 ? span * g_lookScroll / mx : 0);
+            if (pt.y >= ty && pt.y <= ty + g_lsbVis) g_lsbGrab = (REAL)pt.y - ty;
+            else {
+                g_lsbGrab = g_lsbVis / 2;
+                if (span > 0) { g_lookScroll = max(0.0f, min(mx, ((REAL)pt.y - g_lsbGrab - g_lsbTop) / span * mx)); layoutControls(); }
+            }
+            SetCapture(w);
+            InvalidateRect(w, nullptr, FALSE);
+            return 0;
+        }
         int id = settingsHit(w, pt);
         if (id != W_NONE && id != W_TUTBLOCK && id != W_SCALE && id != W_OPAC && id != W_ELSIZE && id != W_WHEEL && id != W_VAL && id != W_ALPHA && id != W_VOLUME) wxBurstAt(w, pt, nullptr);  // снег с кнопки (не с ползунков и круга цвета)
         if (id == W_NONE || id == W_TUTBLOCK) {
@@ -1405,6 +1431,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONUP:
+        if (g_lsbGrab >= 0) { g_lsbGrab = -1; ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); return 0; }
         if (g_stepHold) {
             g_stepHold = 0;
             KillTimer(w, 4);
@@ -1434,6 +1461,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_CAPTURECHANGED:
         g_drag = W_NONE;
+        g_lsbGrab = -1;
         if (g_stepHold) {
             g_stepHold = 0;
             KillTimer(w, 4);
