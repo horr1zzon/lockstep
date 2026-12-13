@@ -45,12 +45,12 @@ r = await P('cc', '/a/pfc', { to: H('aa'), t: 'ещё' }); ok(r[1].err, 'не ч
 r = await P('cc', '/a/pfc', { to: H('bb'), t: 'спам' }); ok(r[1].err, 'не друг не может: ' + r[1].err);
 r = await P('aa', '/a/profile', {}); ok(r[1].cm.length === 1 && r[1].cm[0].nick === 'user_3' && r[1].cm[0].del === 1, 'комментарий виден, владелец может удалить');
 r = await P('aa', '/a/pfc', { a: 'del', id: r[1].cm[0].id }); ok(r[1].ok === 1, 'удалён владельцем');
-r = await P('aa', '/a/pbg', { a: 'set', k: 'dam' }); ok(r[0] === 400, 'фон не выдан - нельзя');
-let [s1, , html] = await go('/stats/pbg', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acc: H('aa'), k: 'dam', v: 1 }) }); ok(JSON.parse(html).ok, 'админ выдал фон');
-r = await P('aa', '/a/pbg', { a: 'list' }); ok(r[1].list.find(x => x.k === 'dam').own === 1, 'фон в списке открыт');
-r = await P('aa', '/a/pbg', { a: 'set', k: 'dam' }); ok(r[1].ok, 'фон поставлен');
-r = await P('cc', '/a/profile', { id: H('aa') }); ok(r[1].pbg === 'dam' && /bn\/dam\.jpg/.test(r[1].pbgUrl), 'фон виден другим');
-[s1, , html] = await go('/stats/pbg', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acc: H('aa'), k: 'dam', v: 0 }) });
+r = await P('aa', '/a/pbg', { a: 'set', k: 'valley' }); ok(r[0] === 400, 'фон не выдан - нельзя');
+let [s1, , html] = await go('/stats/pbg', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acc: H('aa'), k: 'valley', v: 1 }) }); ok(JSON.parse(html).ok, 'админ выдал фон');
+r = await P('aa', '/a/pbg', { a: 'list' }); ok(r[1].list.find(x => x.k === 'valley').own === 1, 'фон в списке открыт');
+r = await P('aa', '/a/pbg', { a: 'set', k: 'valley' }); ok(r[1].ok, 'фон поставлен');
+r = await P('cc', '/a/profile', { id: H('aa') }); ok(r[1].pbg === 'valley' && /bn\/valley\.jpg\?v=2/.test(r[1].pbgUrl), 'фон виден другим');
+[s1, , html] = await go('/stats/pbg', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acc: H('aa'), k: 'valley', v: 0 }) });
 r = await P('cc', '/a/profile', { id: H('aa') }); ok(!r[1].pbg, 'забранный фон снят');
 [s1, , html] = await go('/stats/awards?q=user'); ok(s1 === 200 && html.includes('user_1') && html.includes('Найти'), 'страница наград: поиск ' + s1);
 [s1, , html] = await go('/stats/awards?q=user_1'); ok(s1 === 200 && html.includes('Фоны профиля') && html.includes('/lockstep/bd/beta.png') && html.includes('awT('), 'панель наград ' + s1);
@@ -60,3 +60,5 @@ r = await P('bb', '/a/pv', { cw: 0 }); ok(r[1].pv.cw === 0, 'cw = все');
 r = await P('cc', '/a/profile', { id: H('bb') }); ok(r[1].cmCan === 1, 'не друг может писать при cw=0');
 r = await P('cc', '/a/pfc', { to: H('bb'), t: 'привет от не друга' }); ok(r[1].ok, 'не друг оставил комментарий при cw=0');
 r = await P('bb', '/a/pv', { cw: 2 }); r = await P('aa', '/a/pfc', { to: H('bb'), t: 'друг' }); ok(r[1].err, 'cw=2 - даже друг не может: ' + r[1].err);
+{ const rr = await W.fetch(rq('/lockstep/bn/valley.jpg'), env); ok(rr.status === 200 && rr.headers.get('content-type') === 'image/jpeg' && (await rr.arrayBuffer()).byteLength > 100000, 'картинка нового фона'); }
+{ const r2 = await P('aa', '/a/pbg', { a: 'list' }); ok(r2[1].list.length === 16 && !r2[1].list.find(x => x.k === 'dam'), 'старые фоны убраны, новых 16'); }

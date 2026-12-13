@@ -556,6 +556,17 @@ static void pfDrawBg(Graphics& g, Bitmap* src, const std::wstring& url, int W, i
         g_pfBgCache = new Bitmap(max(1, W), max(1, H), PixelFormat32bppPARGB);
         Graphics cg(g_pfBgCache);
         REAL iw = (REAL)src->GetWidth(), ih = (REAL)src->GetHeight();
+        bool full = ih / iw > 0.45f;  // 13.12: новые фоны - целые сцены 3:2, рисуются чётко на всё окно (обрезка по краям)
+        if (full) {
+            REAL k = max(W / iw, H / ih), dw = iw * k, dh = ih * k;
+            cg.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+            cg.SetPixelOffsetMode(PixelOffsetModeHighQuality);
+            ImageAttributes ia; ia.SetWrapMode(WrapModeTileFlipXY);
+            cg.DrawImage(src, RectF((W - dw) / 2, -(dh - H) * 0.3f, dw, dh), 0, 0, iw, ih, UnitPixel, &ia);  // главное в сцене сверху: снизу режем больше
+            LinearGradientBrush ov(PointF(0, -1), PointF(0, (REAL)H + 1), Color(45, 10, 11, 14), Color(190, 10, 11, 14));
+            cg.FillRectangle(&ov, 0, 0, W, H);
+            g_pfBgKey = key;
+        } else {
         {   // 1) размытое на всё окно: уменьшить до крошечного и растянуть сглаженно
             int sw = max(8, (int)(iw / 24)), sh = max(4, (int)(ih / 24));
             Bitmap tiny(sw, sh, PixelFormat32bppPARGB);
@@ -593,6 +604,7 @@ static void pfDrawBg(Graphics& g, Bitmap* src, const std::wstring& url, int W, i
         LinearGradientBrush ov(PointF(0, -1), PointF(0, (REAL)H + 1), Color(70, 10, 11, 14), Color(215, 10, 11, 14));
         cg.FillRectangle(&ov, 0, 0, W, H);
         g_pfBgKey = key;
+        }
     }
     g.DrawImage(g_pfBgCache, 0, 0);
 }
@@ -1693,7 +1705,7 @@ static void pkShow(int mode) {
         PkIt none; none.k = L""; none.title = T(L"Без фона"); none.sel = bsel.empty();
         g_pkItems.push_back(none);
         for (auto& b : g_pbgList) {
-            PkIt it; it.k = b.k; it.title = b.how; it.url = b.url; it.own = b.own; it.sel = b.k == bsel;
+            PkIt it; it.k = b.k; it.title = T(b.how.c_str()); it.url = b.url; it.own = b.own; it.sel = b.k == bsel;
             if (!b.own) it.sub = T(L"пока не открыт");
             g_pkItems.push_back(it);
         }

@@ -1,5 +1,6 @@
 import { BN_IMG, BD_IMG } from "./worker_banners.js";
 import { FR_IMG } from "./worker_frames.js";
+import { PG_IMG } from "./worker_pbg.js";
 // Lockstep - сервер статистики (Cloudflare Worker + D1). ТЕСТОВАЯ ВЕРСИЯ: + аккаунты и друзья (/a/...).
 // POST /e  {"id":"<32 hex>","d":"<32 hex>","e":"install|start|update|uninstall|profile","v":"2.3.2","l":"ru|en","n":"имя","k":"ник"}
 //   id - номер установки (новый после переустановки), d - номер компьютера (постоянный).
@@ -2071,7 +2072,7 @@ async function awPanel(db, a, can) {
   const bd = new Map((((await db.prepare(`SELECT badge, at, by FROM acc_badges WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.badge, x]));
   const own = await bnOwned(db, a.id);
   const bm = new Map((((await db.prepare(`SELECT bn, at, by FROM acc_banners WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.bn, x]));
-  const pm = new Map((((await db.prepare(`SELECT k, at, by FROM acc_pbgs WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.k, x]));
+  const pm = new Map((((await db.prepare(`SELECT k, at, by FROM acc_pbgs WHERE acc = ?1`).bind(a.id).all()).results) || []).filter(x => PBGS[x.k]).map(x => [x.k, x]));
   const fmm = new Map((((await db.prepare(`SELECT k, at, by FROM acc_frames WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.k, x]));
   const fmtD = ts => new Date(ts).toLocaleDateString("ru-RU", { timeZone: "Asia/Almaty", day: "2-digit", month: "2-digit", year: "numeric" });
   const gv = m => m ? "выдан " + fmtD(m.at) + (m.by ? " · " + m.by : "") : "";
@@ -2416,9 +2417,10 @@ async function aBanner(req, acc, db) {
     list: Object.keys(BANNERS).map(k => ({ k, t: BANNERS[k].t, how: BANNERS[k].how, own: own.has(k) ? 1 : 0, url: bnUrl(k) })) });
 }
 // фоны профиля (13.12): только выданные админом (acc_pbgs); картинки - те же, что у баннеров
-const PBGS = { sunset: { t: "Закат" }, dam: { t: "Плотина" }, giant: { t: "Упавший гигант" }, observ: { t: "Обсерватория" }, sphere: { t: "Затопленный город" },
-  works: { t: "Цех" }, radar: { t: "Радары в снегу" }, overpass: { t: "Эстакада" }, launch: { t: "Стартовая площадка" }, speranza: { t: "Сперанца" } };
-const pbgUrl = k => k && PBGS[k] && BANNERS[k] ? bnUrl(k) : "";
+// 13.12: старые фоны (картинки баннеров, пикселили) убраны; новые - свои картинки 3:2 в worker_pbg.js
+const PBGS = { valley: { t: "Долина" }, coast: { t: "Побережье" }, city: { t: "Городок на холме" }, storm: { t: "Перед грозой" }, snowpass: { t: "Перевал" }, canyon: { t: "Каньон" }, forest: { t: "Лесной робот" }, harbor: { t: "Ночной порт" }, lab: { t: "Северное сияние" }, field: { t: "Подсолнухи" }, tunnel: { t: "Тоннель" }, rain: { t: "Дождь" }, dunes: { t: "Дюны" }, lake: { t: "Горное озеро" }, night: { t: "Млечный путь" }, autumnhill: { t: "Осенний холм" } };
+const PG_VER = 2;
+const pbgUrl = k => k && PBGS[k] && PG_IMG[k] ? `https://api.cadentastudio.com/lockstep/bn/${k}.jpg?v=${PG_VER}` : "";
 // рамки аватара (13.12): выдаёт только админ (acc_frames), выбранная - acc.frame. Картинки - worker_frames.js, /lockstep/fr/<код>.png
 const FRAMES = { wings: { t: "Хрустальные крылья" }, honey: { t: "Медовые соты" }, crown: { t: "Королевская корона" }, bloom: { t: "Цветущая ветвь" }, prism: { t: "Призма" }, amethyst: { t: "Аметистовые крылья" } };
 const FR_VER = 1;
@@ -4202,7 +4204,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 frames";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-13 pbg-new";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4660,7 +4662,7 @@ async function siteHandle(req, env, url, ctx) {
   { const im = p.match(/^\/img\/([a-z0-9_]+)\.webp$/); if (im && SITE_IMG[im[1]]) { const b = Uint8Array.from(atob(SITE_IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/webp", "cache-control": "public, max-age=604800" } }); } }
   { const dm = p.match(/^\/lockstep\/bd\/([a-z]+)\.png$/); if (dm && BD_IMG[dm[1]]) { const b = Uint8Array.from(atob(BD_IMG[dm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } }); } }
   { const fm = p.match(/^\/lockstep\/fr\/([a-z]+)\.png$/); if (fm && FR_IMG[fm[1]]) { const b = Uint8Array.from(atob(FR_IMG[fm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/png", "cache-control": "public, max-age=2592000, immutable" } }); } }
-  { const bm = p.match(/^\/lockstep\/bn\/([a-z]+)\.jpg$/); if (bm && BN_IMG[bm[1]]) { const b = Uint8Array.from(atob(BN_IMG[bm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=2592000, immutable" } }); } }
+  { const bm = p.match(/^\/lockstep\/bn\/([a-z]+)\.jpg$/); if (bm && (BN_IMG[bm[1]] || PG_IMG[bm[1]])) { const b = Uint8Array.from(atob(BN_IMG[bm[1]] || PG_IMG[bm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=2592000, immutable" } }); } }
   if (p === "/favicon.ico") return Response.redirect(`${url.origin}/favicon.svg`, 301);
   if (p === "/favicon.svg") return new Response(siteLogo(64, "f").replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
   if (p === "/lockstep/r2") {  // проверка хранилища установщиков
