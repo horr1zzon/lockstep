@@ -294,7 +294,7 @@ static void frAvatar(Graphics& g, const Pal& P, const std::wstring& url, const s
 // аватарка в рамке (13.12): рамки квадратные под квадратные аватарки. В картинке рамки (384x384) отверстие - квадрат
 // по центру со стороной FR_HOLE ширины; аватарка чуть больше отверстия (края уходят под рамку). Рамки нет или
 // не загрузилась - обычная аватарка. Возвращает true, если рамка нарисована
-static const REAL FR_HOLE = 0.60f, FR_AV = 1.04f;
+static const REAL FR_HOLE = 0.60f, FR_AV = 1.0f;  // 13.12: аватарка ровно по отверстию - рамка вокруг, не наезжает
 static REAL frFrameSize(REAL av) { return av / (FR_HOLE * FR_AV); }
 static bool frFramed(Graphics& g, const Pal& P, const std::wstring& url, const std::wstring& nick, const RectF& r, const Color* ring, bool dim, const std::wstring& fmUrl) {
     Bitmap* fb = fmUrl.empty() ? nullptr : avGet(fmUrl);
@@ -778,7 +778,7 @@ static void frLayout(Graphics* g) {
             frHit(av, FA_PROFILE, L"me");  // профиль - только нажатием на аватарку
             if (g) {
                 if (frIsHot(FA_PROFILE, L"me")) fillRound(*g, withA(P.text, 30), RectF(av.X - FS(3), av.Y - FS(3), av.Width + FS(6), av.Height + FS(6)), FS(10));
-                frAvatarFm(*g, P, myAv, title, av, sub.empty() ? &sc : nullptr, false, g_accFm, 0.9f);  // своя рамка
+                frAvatarFm(*g, P, myAv, title, av, sub.empty() ? &sc : nullptr, false, g_accFm, 1.0f);  // своя рамка
             }
             std::wstring myBd; accLock(); myBd = g_accBd; accUnlock();
             REAL bdW = bdList(myBd).size() * FS(26);
@@ -1072,7 +1072,7 @@ static void frLayout(Graphics* g) {
                     strokeRound(*g, withA(gold, 140), 1.0f, rr, FS(12));
                 } else if (hot) glassCard(*g, P, rr, FS(12), P.dark ? 150 : 220);
                 Color sc = r.same ? lSame : frRowColor(P, r);
-                frAvatarFm(*g, P, r.av, r.nick, RectF(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34)), r.st ? &sc : nullptr, !r.st, r.fm, 0.86f);  // рамка друга
+                frAvatarFm(*g, P, r.av, r.nick, RectF(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34)), r.st ? &sc : nullptr, !r.st, r.fm, 1.0f);  // рамка друга
                 REAL bw = frBadges(g, r.bd, ax, rr.Y + FS(16.5f), FS(22), r.id);
                 if (frIsFav(r.id)) {  // звездочка у избранных
                     REAL sx = ax + bw + FS(1);
@@ -1825,7 +1825,9 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
     accUnlock();
     Font fh(g_ffSemi, FS(15), g_semiStyle, UnitPixel), fs(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel),
         fv(g_ffSemi, FS(15), g_semiStyle, UnitPixel);
-    REAL w = FS(300), h = FS(156);
+    bool fmOk = !d.fmUrl.empty() && avGet(d.fmUrl);  // 13.12: рамка вокруг аватарки того же размера - карточка чуть выше, текст правее
+    REAL fy = fmOk ? FS(16) : 0, fx = fmOk ? FS(24) : 0;
+    REAL w = FS(300), h = FS(156) + fy;
     REAL x = g_miniR.GetRight() + FS(10), y = g_miniR.Y - FS(8);
     if (x + w > W0 - FS(8)) {  // справа не помещается (узкое окно): под аватаркой или над ней, не наезжая на саму аватарку
         x = max(FS(8), min(g_miniR.X - FS(4), W0 - FS(8) - w));
@@ -1854,18 +1856,19 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
     }
     Color sc = r->st ? frRowColor(P, *r) : withA(P.muted, 190);
     if (d.fmUrl.empty() || !avGet(d.fmUrl)) frAvatar(g, P, r->av, r->nick, RectF(c.X + FS(14), c.Y + FS(14), FS(54), FS(54)), r->st ? &sc : nullptr, !r->st);
-    else frFramed(g, P, r->av, r->nick, RectF(c.X + FS(19), c.Y + FS(19), FS(44), FS(44)), nullptr, !r->st, d.fmUrl);  // в рамке аватарка меньше: рамка не выходит за карточку
-    drawTextIn(g, r->nick.c_str(), &fh, P.text, RectF(c.X + FS(80), c.Y + FS(16), w - FS(92), FS(22)));
+    else frFramed(g, P, r->av, r->nick, RectF(c.X + FS(22), c.Y + FS(22), FS(54), FS(54)), nullptr, !r->st, d.fmUrl);  // рамка вокруг аватарки
+    REAL ty = c.Y + fy / 2, tx = c.X + fx;
+    drawTextIn(g, r->nick.c_str(), &fh, P.text, RectF(tx + FS(80), ty + FS(16), w - FS(92) - fx, FS(22)));
     {  // значки после ника
-        REAL bx = c.X + FS(80) + min(w - FS(120), frMeasure(r->nick, &fh)) + FS(6);
-        for (auto& k : bdList(r->bd)) { RectF br(bx, c.Y + FS(15), FS(22), FS(22)); bdShadow(g, br, true); bdDraw(g, k, br); bx += FS(28); }  // на баннере - с тенью
+        REAL bx = tx + FS(80) + min(w - FS(120) - fx, frMeasure(r->nick, &fh)) + FS(6);
+        for (auto& k : bdList(r->bd)) { RectF br(bx, ty + FS(15), FS(22), FS(22)); bdShadow(g, br, true); bdDraw(g, k, br); bx += FS(28); }  // на баннере - с тенью
     }
-    fillCircle(g, sc, c.X + FS(84), c.Y + FS(46), FS(3.3f));
-    drawTextIn(g, frStText(*r).c_str(), &fs, sc, RectF(c.X + FS(92), c.Y + FS(38), w - FS(104), FS(16)));
+    fillCircle(g, sc, tx + FS(84), ty + FS(46), FS(3.3f));
+    drawTextIn(g, frStText(*r).c_str(), &fs, sc, RectF(tx + FS(92), ty + FS(38), w - FS(104) - fx, FS(16)));
     if (d.loaded && d.since > 0)
-        drawTextIn(g, (std::wstring(T(L"в друзьях с ")) + frDate(d.since)).c_str(), &fs, P.muted, RectF(c.X + FS(80), c.Y + FS(54), w - FS(92), FS(16)));
+        drawTextIn(g, (std::wstring(T(L"в друзьях с ")) + frDate(d.since)).c_str(), &fs, P.muted, RectF(tx + FS(80), ty + FS(54), w - FS(92) - fx, FS(16)));
     // нижняя строка: рейды вместе / часы вместе / рейдов всего
-    REAL cy = c.Y + FS(84), cw = (w - FS(28) - FS(12)) / 3;
+    REAL cy = c.Y + FS(84) + fy, cw = (w - FS(28) - FS(12)) / 3;
     wchar_t b1[16], b3[16];
     swprintf(b1, 16, L"%d", d.loaded ? max(0, d.together) : 0);
     swprintf(b3, 16, L"%d", d.loaded ? d.raids : 0);
