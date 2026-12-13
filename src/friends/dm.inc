@@ -335,6 +335,7 @@ static LRESULT CALLBACK cbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         for (int n = 0; n <= CB_N; ++n) if (cbTile(n).Contains(x, y)) {
             std::wstring k = n == 0 ? std::wstring() : std::wstring(CB_DEF[n - 1].k);
             if (k != g_cbKey) {
+                if (g_cbKey.empty() && !k.empty() && g_cbDim == 0) g_cbDim = 40;  // фоны яркие: сразу затемнение 40%, ползунком можно убрать
                 g_cbKey = k;
                 std::wstring peer; accLock(); peer = g_dmPeer; accUnlock();
                 cbSave(peer);
@@ -597,6 +598,7 @@ static void dwPaint(HWND w, Graphics& g) {
             RectF c(view.X + FS(2), y + FS(6), min(view.Width - FS(4), FS(320)), h - FS(12));
             bool raid = m.txt == L"r";
             REAL bandH = raid ? FS(30) : 0, oy = raid ? bandH : 0;  // в рейде - сверху полоса с пояснением, текст ниже
+            if (cbOn) fillRound(g, Color(214, 16, 18, 23), c, FS(12));  // на фоне - плотная подложка, иначе картинка просвечивает
             glassCard(g, P, c, FS(12));  // серое стекло, как карточки программы
             {   // всё, что у края, - по скруглению карточки, внутри рамки
                 GraphicsPath cp; roundPath(cp, c.X + 0.5f, c.Y + 0.5f, c.Width - 1, c.Height - 1, FS(12) - 0.5f);
