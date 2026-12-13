@@ -4,11 +4,11 @@
 // редкие пики выше 85% мягко прижимаются. Каждый звук в своём потоке, Windows смешивает их сама.
 // Громкость у каждого типа своя (config.ini [sounds]), 0% - звук выключен. В «Не беспокоить» звуков нет.
 
-enum { SN_KNOCK, SN_MESSAGE, SN_INVITE, SN_UPDATE, SN_AWARD, SN_COUNT };
-static const int SN_RES[SN_COUNT] = {460, 461, 462, 463, 464};
-static const wchar_t* SN_KEY[SN_COUNT] = {L"knock", L"message", L"invite", L"update", L"award"};
+enum { SN_KNOCK, SN_MESSAGE, SN_INVITE, SN_UPDATE, SN_AWARD, SN_COUNT, SN_ERROR = SN_COUNT, SN_ALL };  // SN_ERROR - свой звук ошибки (тройной тик), без ползунка
+static const int SN_RES[SN_ALL] = {460, 461, 462, 463, 464, 465};
+static const wchar_t* SN_KEY[SN_ALL] = {L"knock", L"message", L"invite", L"update", L"award", L"error"};
 struct SnData { const short* pcm = nullptr; size_t n = 0; int rate = 22050; bool tried = false; };
-static SnData g_sn[SN_COUNT];
+static SnData g_sn[SN_ALL];
 
 static bool snLoad(int k) {
     SnData& d = g_sn[k];
@@ -59,7 +59,7 @@ static DWORD WINAPI snThread(LPVOID arg) {
     return 0;
 }
 static void snPlay(int k, int volPct) {
-    if (k < 0 || k >= SN_COUNT || volPct <= 0 || !snLoad(k)) return;
+    if (k < 0 || k >= SN_ALL || volPct <= 0 || !snLoad(k)) return;
     const SnData& d = g_sn[k];
     float v = min(200, volPct) / 100.0f;
     SnJob* j = new SnJob{new short[d.n], d.n, d.rate};
@@ -129,7 +129,7 @@ static DWORD WINAPI snPrevThread(LPVOID arg) {
 }
 static void snPreview(int k, int volPct) {  // прежний звук «Послушать» обрывается, новый - с начала
     LONG gen = InterlockedIncrement(&g_prevGen);
-    if (k < 0 || k >= SN_COUNT || !snLoad(k)) return;
+    if (k < 0 || k >= SN_ALL || !snLoad(k)) return;
     InterlockedExchange(&g_prevVol, volPct);
     InterlockedExchange(&g_prevKind, k);
     HANDLE t = CreateThread(nullptr, 0, snPrevThread, new SnPrevJob{k, gen}, 0, nullptr);

@@ -2032,7 +2032,7 @@ static void pfClick(int act, const std::wstring& arg) {
             accLock(); std::wstring cur = g_pf.about; accUnlock();
             if (t != cur) {
                 g_pfAboutNag = GetTickCount64();
-                MessageBeep(MB_ICONWARNING);
+                snPlay(SN_ERROR, 100);  // свой звук ошибки: тройной тик
                 SetFocus(g_pfAboutEd);
                 InvalidateRect(g_pfWnd, nullptr, FALSE);
                 SetTimer(g_pfWnd, 3, 16, nullptr);
