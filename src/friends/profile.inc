@@ -1,3 +1,8 @@
+static HDC g_dwDC;  // буфер окна, которое сейчас рисуется (текст DirectWrite)
+static RECT g_dwRc;
+// DirectWrite-текст со смайликами (определены в group.inc)
+static REAL dwHeight(const std::wstring& t, REAL px, REAL w, bool bold);
+static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, const Color& c, bool wrap, int align, bool bold, const RectF* clip, int valign);
 // ---------- окно "Добавить друга": поиск игроков по нику ----------
 // Ищет среди всех игроков Lockstep, кроме тех, кто уже в друзьях. Самые подходящие - сверху (сортирует сервер).
 // Аватарка, ник или кнопка с человечком - открыть профиль игрока в окне друзей, не добавляя его.
@@ -521,6 +526,20 @@ static const int PF_MINW = 940, PF_MINH = 540;
 static RECT g_pfRestore = {};  // размер до «развернуть»
 static int PF_H = 720;
 static HWND g_pfAboutEd;  // поле "О себе" (только пока редактируем)
+static HWND g_pfCmEd;     // поле комментария прямо в блоке «Комментарии»
+static bool g_pfCmSending = false;
+static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed);  // group.inc
+static void gSmileIcon(Graphics& g, const RectF& r, bool hot);
+static void emoEditAttach(HWND e);
+static void pfCommentSend();
+static LRESULT CALLBACK pfCmEdProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_KEYDOWN && wp == VK_RETURN) { pfCommentSend(); return 0; }
+    if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { SetWindowTextW(e, L""); SetFocus(GetParent(e)); return 0; }
+    if (msg == WM_KEYDOWN && wp == 'A' && GetKeyState(VK_CONTROL) < 0) { SendMessageW(e, EM_SETSEL, 0, -1); return 0; }
+    if (msg == WM_CHAR && (wp == L'\r' || wp == 27 || wp == 1)) return 0;
+    if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) InvalidateRect(GetParent(e), nullptr, FALSE);
+    return DefSubclassProc(e, msg, wp, lp);
+}
 static ULONGLONG g_pfAboutNag = 0;  // 13.12: «Применить» при несохранённом «О себе» - блок трясётся, «Сохранить» пульсирует
 static bool g_pfNagAnim = false;
 static RectF g_pfAboutR;
@@ -529,7 +548,7 @@ static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 // g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
-       PFA_PBG, PFA_CMADD, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME };
+       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME };
 static bool g_pfEdit = false;  // свой профиль в режиме правки: кисточка у баннера, значки у ника нажимаются
 // выбранное в режиме правки - только показывается, на сервер уходит по «Применить» (12.12)
 static bool g_pfPBn = false, g_pfPBd[3] = {};
@@ -1135,6 +1154,7 @@ static void pfLayout(Graphics* g) {
     // ---------- комментарии
     {
         RectF cc = cell(1, 65, 36, 69);
+        bool cmEdShown = false;
         tile(cc);
         std::wstring cl = std::wstring(T(L"КОММЕНТАРИИ"));
         if (!d.hid[3] && d.cmN > 0) cl += L"  " + std::to_wstring(d.cmN);
@@ -1143,23 +1163,65 @@ static void pfLayout(Graphics* g) {
         if (d.hid[3]) hiddenTxt(cc);
         else {
             REAL ly = cc.Y + FS(46);
-            if (d.cmCan) {  // строка «написать»: как поле ввода, по нажатию - окно ввода
-                RectF ib(cc.X + FS(16), ly, cc.Width - FS(32), FS(38));
-                frHit(ib, PFA_CMADD);
-                if (g) {
-                    bool hot = frIsHot(PFA_CMADD);
-                    fillRound(*g, Color((BYTE)(bgOn ? 90 : 150), 20, 22, 27), ib, FS(10));
-                    strokeRound(*g, hot ? withA(P.accent, 200) : Color(255, 44, 47, 55), 1.0f, ib, FS(10));
-                    drawTextIn(*g, T(L"Написать комментарий..."), &fs, hot ? P.text : P.muted, RectF(ib.X + FS(14), ib.Y, ib.Width - FS(28), ib.Height));
+            if (d.cmCan) {  // поле ввода прямо в блоке, под ним справа - кнопка «Отправить»
+                RectF ib(cc.X + FS(16), ly, cc.Width - FS(32), FS(40));
+                if (g && !g_pfCmEd && g_pfWnd) {
+                    g_pfCmEd = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, g_pfWnd, nullptr, g_inst, nullptr);
+                    edMenu(g_pfCmEd);
+                    SendMessageW(g_pfCmEd, WM_SETFONT, (WPARAM)g_frFont, TRUE);
+                    SendMessageW(g_pfCmEd, EM_LIMITTEXT, 300, 0);
+                    SendMessageW(g_pfCmEd, EM_SETCUEBANNER, TRUE, (LPARAM)T(L"Написать комментарий..."));
+                    SetWindowSubclass(g_pfCmEd, pfCmEdProc, 4, 0);
+                    emoEditAttach(g_pfCmEd);
                 }
-                ly += FS(38) + FS(14);
+                RectF eb(ib.GetRight() - FS(38), ib.Y + FS(4), FS(32), FS(32));
+                frHit(ib, PFA_CMADD);
+                frHit(eb, PFA_CMEMO);
+                int len = g_pfCmEd ? GetWindowTextLengthW(g_pfCmEd) : 0;
+                RectF sb(ib.GetRight() - FS(150), ib.GetBottom() + FS(8), FS(150), FS(36));  // плитка «Отправить» + самолётик
+                bool canSend = len > 0 && !g_pfCmSending;
+                if (canSend) frHit(sb, PFA_CMSEND);
+                if (g) {
+                    bool foc = g_pfCmEd && GetFocus() == g_pfCmEd;
+                    fillRound(*g, P.chip, ib, FS(10));
+                    strokeRound(*g, foc ? withA(P.accent, 220) : frIsHot(PFA_CMADD) ? withA(P.accent, 140) : Color(255, 44, 47, 55), 1.0f, ib, FS(10));
+                    bool he = frIsHot(PFA_CMEMO);
+                    if (he) fillRound(*g, Color(255, 37, 45, 59), eb, FS(8));
+                    gSmileIcon(*g, eb, he);
+                    if (g_pfCmEd) {
+                        cmEdShown = true;
+                        bool vis = ib.Y > 0 && ib.GetBottom() < H0;
+                        SetWindowPos(g_pfCmEd, nullptr, (int)(ib.X + FS(14)), (int)(ib.Y + FS(10)), (int)(ib.Width - FS(14) - FS(44)), (int)FS(27),
+                                     SWP_NOZORDER | SWP_NOACTIVATE | (vis ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+                    }
+                    if (len > 250) {
+                        wchar_t c[16]; swprintf(c, 16, L"%d", 300 - len);
+                        drawTextIn(*g, c, &fs, len >= 300 ? P.bad : P.muted, RectF(sb.X - FS(60), sb.Y, FS(52), sb.Height), 2);
+                    }
+                    bool hs = canSend && frIsHot(PFA_CMSEND);
+                    premiumBtn(*g, P, sb, FS(9), canSend ? 1 : 0, hs ? 1.0f : 0.0f);
+                    Color tc = canSend ? Color(255, 255, 255, 255) : withA(P.muted, 200);
+                    const wchar_t* lb = T(L"Отправить");
+                    REAL lw = textW(*g, lb, &fbtn), iw = FS(15), gap = FS(8);
+                    REAL x0 = sb.X + (sb.Width - lw - gap - iw) / 2, cy = sb.Y + sb.Height / 2;
+                    drawTextIn(*g, lb, &fbtn, tc, RectF(x0, sb.Y, lw + FS(2), sb.Height), 0);
+                    {   // значок «отправить» (Tabler send): бумажный самолётик
+                        REAL ix = x0 + lw + gap, iy = cy - iw / 2, k = iw / 24.0f;
+                        Pen ap(tc, FS(1.7f)); ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound); ap.SetLineJoin(LineJoinRound);
+                        PointF pl[5] = {PointF(ix + 10 * k, iy + 14 * k), PointF(ix + 21 * k, iy + 3 * k), PointF(ix + 14.5f * k, iy + 21 * k),
+                                        PointF(ix + 10 * k, iy + 14 * k), PointF(ix + 3 * k, iy + 9.5f * k)};
+                        g->DrawLines(&ap, pl, 5);
+                        g->DrawLine(&ap, ix + 3 * k, iy + 9.5f * k, ix + 21 * k, iy + 3 * k);
+                    }
+                }
+                ly += FS(40) + FS(8) + FS(36) + FS(14);
             }
             if (d.cm.empty()) { if (g) drawTextIn(*g, d.loaded ? T(L"Комментариев пока нет") : T(L"Загружаем..."), &fs, P.muted, RectF(cc.X + FS(20), ly, cc.Width - FS(40), FS(20))); }
             clipOn(cc);
             REAL tw = cc.Width - FS(32) - FS(44) - FS(30);
             for (auto& c : d.cm) {
                 if (ly > cc.GetBottom() - FS(30)) break;
-                REAL th = measure(c.t.c_str(), &fs, tw);
+                REAL th = dwHeight(c.t, FS(12.5f), tw, false);  // смайлики в комментариях цветные
                 RectF row(cc.X + FS(10), ly - FS(6), cc.Width - FS(20), FS(22) + th + FS(12));
                 if (g) {
                     frAvatar(*g, P, c.av, c.nick, RectF(cc.X + FS(18), ly, FS(34), FS(34)), nullptr, false);
@@ -1167,7 +1229,7 @@ static void pfLayout(Graphics* g) {
                     REAL nw2 = textW(*g, c.nick.c_str(), &fn);
                     drawTextFit(*g, c.nick.c_str(), &fn, P.text, RectF(nx, ly - FS(1), min(nw2 + FS(2), tw), FS(20)), 0);
                     drawTextFit(*g, frAgo(c.at / 1000.0).c_str(), &fx, P.muted, RectF(nx + min(nw2, tw) + FS(10), ly + FS(1), FS(160), FS(18)), 0);
-                    drawTextWrap(*g, c.t.c_str(), &fs, P.text, RectF(nx, ly + FS(21), tw, th + FS(4)));
+                    dwDraw(*g, c.t, RectF(nx, ly + FS(21), tw, th + FS(4)), FS(12.5f), P.text, true, 0, false, &cc, 0);
                 }
                 if (c.del) {  // удалить: свой комментарий или в своём профиле
                     RectF xb(cc.GetRight() - FS(16) - FS(26), ly, FS(26), FS(26));
@@ -1186,6 +1248,7 @@ static void pfLayout(Graphics* g) {
             }
             clipOff();
         }
+        if (g && !cmEdShown && g_pfCmEd) ShowWindow(g_pfCmEd, SW_HIDE);
     }
     // ---------- друзья
     {
@@ -1535,22 +1598,30 @@ static void pfPvSave(const int* pv) {  // приватность: только �
         if (g_pfWnd) PostMessageW(g_pfWnd, WM_ACC_UPDATE, 0, 0);
     });
 }
-static void pfCommentAdd() {
-    std::wstring to, nick;
+static void pfCommentSend() {  // текст из поля в блоке «Комментарии»; при ошибке текст возвращается в поле
+    if (!g_pfCmEd || g_pfCmSending) return;
+    int n = GetWindowTextLengthW(g_pfCmEd);
+    std::wstring t(n + 1, L'\0'); GetWindowTextW(g_pfCmEd, &t[0], n + 1); t.resize(n);
+    while (!t.empty() && iswspace(t.back())) t.pop_back();
+    size_t p0 = 0; while (p0 < t.size() && iswspace(t[p0])) ++p0;
+    t = t.substr(p0);
+    if (t.empty()) return;
+    std::wstring to;
     accLock();
-    to = g_frProfId == L"me" ? g_accId : g_frProfId; nick = g_pf.nick;
+    to = g_frProfId == L"me" ? g_accId : g_frProfId;
     accUnlock();
-    std::wstring sub = to == g_accId ? std::wstring(T(L"Комментарий появится в вашем профиле")) : std::wstring(T(L"Комментарий увидят в профиле игрока ")) + nick;
-    std::wstring t;
-    g_tdOkText = L"Отправить";
-    bool ok = textDialog(g_pfWnd, 2, L"Комментарий", sub.c_str(), L"Напишите комментарий", L"", 300, &t);
-    g_tdOkText = nullptr;
-    if (!ok || t.empty()) return;
+    g_pfCmSending = true;
+    SetWindowTextW(g_pfCmEd, L"");
+    InvalidateRect(g_pfWnd, nullptr, FALSE);
     accPush([to, t]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/pfc", "{\"to\":\"" + u8(to) + "\",\"t\":\"" + jEsc(t) + "\"}", &out);
         JV j;
-        if (code == 200 && jParseUtf8(out, j) && j[L"ok"].t) { pfReload(); return; }
+        bool ok = code == 200 && jParseUtf8(out, j) && j[L"ok"].t;
+        g_pfCmSending = false;
+        if (ok) { pfReload(); return; }
+        std::wstring* back = new std::wstring(t);
+        if (g_pfWnd) PostMessageW(g_pfWnd, WM_PF_CMBACK, 0, (LPARAM)back); else delete back;
         accSetMsg(code == 0 ? L"Нет связи с сервером Lockstep" : (jParseUtf8(out, j) && j[L"err"].t == 3) ? srvT(j[L"err"].str()).c_str() : L"Не удалось отправить", true);
         accNotify();
     });
@@ -1945,7 +2016,11 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_BANNER: pfBannerAsk(); return;
     case PFA_PBG: pfPbgAsk(); return;
     case PFA_FRAME: pfFmAsk(); return;
-    case PFA_CMADD: pfCommentAdd(); return;
+    case PFA_CMADD: if (g_pfCmEd) SetFocus(g_pfCmEd); return;
+    case PFA_CMSEND: pfCommentSend(); return;
+    case PFA_CMEMO:
+        for (auto& h : g_frHits) if (h.act == PFA_CMEMO) { gEmojiPanel(h.r, g_pfWnd, g_pfCmEd); break; }
+        return;
     case PFA_CMDEL: pfCommentDel(arg); return;
     case PFA_OPENPF: if (!arg.empty()) { std::wstring id = arg == g_accId ? std::wstring(L"me") : arg; g_pfEdit = false; pfPendReset(); frOpenProfile(id); } return;
     case PFA_PV: { int v = _wtoi(arg.c_str()); if (v / 10 >= 0 && v / 10 < 5) g_pfPPv[v / 10] = v % 10; break; }
@@ -2034,7 +2109,9 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Graphics g(mdc);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            g_dwDC = mdc; g_dwRc = rc;  // комментарии - DirectWrite (цветные смайлики)
             pfLayout(&g);
+            g_dwDC = nullptr;
         }
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
         SelectObject(mdc, old);
@@ -2115,9 +2192,20 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETCURSOR:
         if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE;
         break;
+    case WM_PF_CMBACK: {  // комментарий не ушёл: текст обратно в поле, если там пусто
+        std::wstring* t = (std::wstring*)lp;
+        if (g_pfCmEd && GetWindowTextLengthW(g_pfCmEd) == 0) { SetWindowTextW(g_pfCmEd, t->c_str()); SendMessageW(g_pfCmEd, EM_SETSEL, t->size(), t->size()); }
+        delete t;
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    }
     case WM_CTLCOLOREDIT: {
         const Pal& P = pal();
         HDC dc = (HDC)wp;
+        static HBRUSH br = nullptr; static COLORREF brc = 0;
+        COLORREF want = RGB(P.chip.GetR(), P.chip.GetG(), P.chip.GetB());
+        if (!br || brc != want) { if (br) DeleteObject(br); br = CreateSolidBrush(want); brc = want; }
+        if (!g_frBrush) { SetTextColor(dc, RGB(P.text.GetR(), P.text.GetG(), P.text.GetB())); SetBkColor(dc, want); return (LRESULT)br; }
         SetTextColor(dc, RGB(P.text.GetR(), P.text.GetG(), P.text.GetB()));
         SetBkColor(dc, RGB(P.chip.GetR(), P.chip.GetG(), P.chip.GetB()));
         return (LRESULT)g_frBrush;
@@ -2190,7 +2278,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DESTROY:
         g_pfWnd = nullptr;
         g_pfEdit = false; pfPendReset();
-        g_pfAboutEd = nullptr;
+        g_pfAboutEd = nullptr; g_pfCmEd = nullptr;
         SetRectEmpty(&g_pfRestore);
         g_frProfId.clear();
         g_pfBack.clear(); g_pfFwd.clear(); g_pfNavScroll = -1;
@@ -2204,6 +2292,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 static void pfShow() {
     g_pfScroll = 0;
     if (g_pfAboutEd) { DestroyWindow(g_pfAboutEd); g_pfAboutEd = nullptr; }
+    if (g_pfCmEd) SetWindowTextW(g_pfCmEd, L"");  // другой профиль - поле комментария пустое
     if (g_pfWnd) {
         ShowWindow(g_pfWnd, SW_SHOWNORMAL);
         SetForegroundWindow(g_pfWnd);

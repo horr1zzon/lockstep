@@ -525,6 +525,7 @@ static void dwPaint(HWND w, Graphics& g) {
         if (m.k == 9) { items.push_back({6, (int)i, L"", dwHeight(m.txt, FS(12), view.Width - FS(60)) + FS(14), 0}); lastMe = -1; continue; }
         if (m.k == 1 && !m.me) { items.push_back({4, (int)i, L"", m.txt == L"r" ? FS(142) : FS(132), 0}); lastMe = -1; continue; }
         if (m.k == 1) { items.push_back({5, (int)i, L"", dwHeight(m.txt.empty() ? L"x" : m.txt, FS(12), view.Width - FS(60)) + FS(18), 0}); lastMe = -1; continue; }
+        EmoK ek(emoMsgK(m.txt, tPx));  // смайлики в сообщении 24, одни смайлики 40
         REAL tw = dwWidth(m.txt, tPx);
         REAL inner = min(bubMax - tPad * 2, max(tw, m.me ? FS(60) : FS(40)));  // у своих справа время и галочки
         REAL th = dwHeight(m.txt, tPx, inner);
@@ -578,7 +579,7 @@ static void dwPaint(HWND w, Graphics& g) {
                 strokeRound(g, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, b, FS(12));
             }
             Color tc(255, 236, 238, 242);  // текст сообщений - светлый в обоих пузырях
-            dwDraw(g, m.txt, RectF(b.X + tPad, b.Y + FS(7), b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view);
+            { EmoK ek(emoMsgK(m.txt, tPx)); dwDraw(g, m.txt, RectF(b.X + tPad, b.Y + FS(7), b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view); }
             std::wstring tm = m.id < 0 ? std::wstring(L"…") : gTime(m.at);
             REAL ckW = m.me ? FS(17) : 0;
             drawTextIn(g, tm.c_str(), &ft, Color(178, 236, 238, 242), RectF(b.X + tPad, b.GetBottom() - FS(17), b.Width - tPad * 2 - ckW, FS(14)), 2);
@@ -665,7 +666,7 @@ static void dwPaint(HWND w, Graphics& g) {
     bool canWrite = haveRow;
     if (g_dwEd) {
         ShowWindow(g_dwEd, canWrite ? SW_SHOW : SW_HIDE);
-        MoveWindow(g_dwEd, (int)(in.X + FS(14)), (int)(in.Y + FS(12)), (int)(in.Width - FS(60)), (int)FS(20), TRUE);
+        MoveWindow(g_dwEd, (int)(in.X + FS(14)), (int)(in.Y + FS(12)), (int)(in.Width - FS(60)), (int)FS(27), TRUE);
     }
     if (canWrite) {
         RectF eb(in.GetRight() - FS(40), in.Y + FS(7), FS(32), FS(30));

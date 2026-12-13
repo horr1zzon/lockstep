@@ -390,7 +390,12 @@ static const wchar_t* g_tdOkText = nullptr;  // подпись главной к
 static HFONT g_tdFont;
 static HBRUSH g_tdBrush;
 static const int TD_W = 540, TD_H = 300;
-enum { TB_OK = 1, TB_CLOSE, TB_X };
+enum { TB_OK = 1, TB_CLOSE, TB_X, TB_EMO };
+// смайлики в окне комментария (mode 2): панель, значок и цветная отрисовка в поле - из group.inc/emoji.inc
+static void (*g_tdEmoPanel)(const RectF&, HWND, HWND) = nullptr;
+static void (*g_tdEmoIcon)(Graphics&, const RectF&, bool) = nullptr;
+static void (*g_tdEmoAttach)(HWND) = nullptr;
+static RectF tdEmoRect();
 static RectF tdBtn(int b) {
     return b == TB_OK ? RectF(PS(TD_W - 24 - 150), PS(TD_H - 24 - 38), PS(150), PS(38))
                       : RectF(PS(TD_W - 24 - 150 - 12 - 120), PS(TD_H - 24 - 38), PS(120), PS(38));
@@ -452,6 +457,12 @@ static LRESULT CALLBACK tdProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             RectF box(PS(24), PS(124), PS(TD_W - 48), PS(38));
             fillRound(g, P.chip, box, PS(8));
             strokeRound(g, g_tdStatusBad && !g_tdStatus.empty() ? P.bad : (GetFocus() == g_tdEd ? P.accent : P.chipEdge), 1.5f, box, PS(8));
+            if (g_tdMode == 2 && g_tdEmoIcon) {
+                RectF eb = tdEmoRect();
+                bool he = g_tdHover == TB_EMO;
+                if (he) fillRound(g, Color(255, 37, 45, 59), eb, PS(8));
+                g_tdEmoIcon(g, eb, he);
+            }
             if (!g_tdStatus.empty())
                 drawTextWrap(g, g_tdStatus.c_str(), &fe, g_tdStatusBad ? P.bad : P.go, RectF(PS(26), PS(170), PS(TD_W - 52), PS(40)));
             RectF bc = tdBtn(TB_CLOSE), bo = tdBtn(TB_OK);
@@ -480,7 +491,7 @@ static LRESULT CALLBACK tdProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEMOVE: {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
-        int h = tdBtn(TB_OK).Contains(x, y) ? TB_OK : tdBtn(TB_CLOSE).Contains(x, y) ? TB_CLOSE : dlgCloseRect(TD_W).Contains(x, y) ? TB_X : 0;
+        int h = g_tdMode == 2 && g_tdEmoPanel && tdEmoRect().Contains(x, y) ? TB_EMO : tdBtn(TB_OK).Contains(x, y) ? TB_OK : tdBtn(TB_CLOSE).Contains(x, y) ? TB_CLOSE : dlgCloseRect(TD_W).Contains(x, y) ? TB_X : 0;
         if (h != g_tdHover) { g_tdHover = h; InvalidateRect(w, nullptr, FALSE); }
         if (h) { TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t); }
         SetCursor(LoadCursorW(nullptr, h ? IDC_HAND : IDC_ARROW));
@@ -491,7 +502,8 @@ static LRESULT CALLBACK tdProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_LBUTTONDOWN: {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
-        if (tdBtn(TB_OK).Contains(x, y)) tdSubmit();
+        if (g_tdMode == 2 && g_tdEmoPanel && tdEmoRect().Contains(x, y)) g_tdEmoPanel(tdEmoRect(), w, g_tdEd);
+        else if (tdBtn(TB_OK).Contains(x, y)) tdSubmit();
         else if (tdBtn(TB_CLOSE).Contains(x, y) || dlgCloseRect(TD_W).Contains(x, y)) { g_tdDone = true; waClose(w); }
         else { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }
         return 0;
@@ -511,6 +523,7 @@ static LRESULT CALLBACK tdEditProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_
     return DefSubclassProc(e, msg, wp, lp);
 }
 // модальное окно; возвращает true, если нажали "Сохранить" (mode 1) или хоть раз успешно применили код (mode 0)
+static RectF tdEmoRect() { return RectF(PS(TD_W - 24 - 40), PS(124 + 3), PS(36), PS(32)); }
 static bool textDialog(HWND owner, int mode, const wchar_t* title, const wchar_t* sub, const wchar_t* cue, const wchar_t* init, int limit,
                        std::wstring* out) {
     if (g_td) { SetForegroundWindow(g_td); return false; }
@@ -553,13 +566,14 @@ static bool textDialog(HWND owner, int mode, const wchar_t* title, const wchar_t
     if (!g_td) return false;
     dlgFrame(g_td, P);
     g_tdEd = CreateWindowExW(0, L"EDIT", init ? init : L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | WS_TABSTOP, (int)PS(36),
-                             (int)(PS(124) + (PS(38) - PS(20)) / 2), (int)PS(TD_W - 72), (int)PS(20), g_td, nullptr, g_inst, nullptr);
+                             (int)(PS(124) + (PS(38) - PS(20)) / 2), (int)PS(TD_W - 72 - (mode == 2 ? 44 : 0)), (int)PS(mode == 2 ? 27 : 20), g_td, nullptr, g_inst, nullptr);
     SendMessageW(g_tdEd, WM_SETFONT, (WPARAM)g_tdFont, TRUE);
     SendMessageW(g_tdEd, EM_LIMITTEXT, limit, 0);
     if (cue) SendMessageW(g_tdEd, EM_SETCUEBANNER, TRUE, (LPARAM)T(cue));
     SendMessageW(g_tdEd, EM_SETSEL, 0, -1);
     SetWindowSubclass(g_tdEd, tdEditProc, 3, 0);
     edMenu(g_tdEd);
+    if (mode == 2 && g_tdEmoAttach) g_tdEmoAttach(g_tdEd);  // цветные смайлики в поле
     g_tdDone = false;
     if (owner) EnableWindow(owner, FALSE);
     waIn(g_td);

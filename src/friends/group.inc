@@ -12,8 +12,6 @@ static ID2D1DCRenderTarget* g_dcrt;
 #ifdef SITE_SHOTS
 static void shotLog(const char*);
 #endif
-static HDC g_dwDC;  // буфер окна, которое сейчас рисуется
-static RECT g_dwRc;
 static bool dwInit() {
     if (g_dcrt) return true;
     if (!g_d2f && FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &g_d2f))) return false;
@@ -60,7 +58,7 @@ static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, 
     {   // строка - один смайлик (панель, реакции): сразу картинкой
         int ei = emoWhole(t);
         if (ei >= 0) {
-            REAL s = px * 1.22f;
+            REAL s = px * g_emoK;
             REAL x = align == 1 ? r.X + (r.Width - s) / 2 : align == 2 ? r.GetRight() - s : r.X;
             REAL y = valign == 1 ? r.Y + (r.Height - s) / 2 : r.Y + px * 0.08f;
             emoDraw(g, ei, RectF(x, y, s, s));
@@ -876,7 +874,7 @@ static void gwPaint(HWND w, Graphics& g) {
         RectF bb;
         (void)bb;
         if (m.sys) hs[i] = dwHeight(m.txt, FS(12), view.Width - FS(40)) + FS(12);
-        else hs[i] = FS(22) + dwHeight(m.txt, FS(14), view.Width - FS(8)) + FS(10) + (m.reply ? FS(18) : 0) + (m.react.empty() ? 0 : FS(26));
+        else hs[i] = FS(22) + [&] { EmoK ek(emoMsgK(m.txt, FS(14))); return dwHeight(m.txt, FS(14), view.Width - FS(8)); }() + FS(10) + (m.reply ? FS(18) : 0) + (m.react.empty() ? 0 : FS(26));
         total += hs[i];
     }
     g_gTotal = total;
@@ -935,7 +933,7 @@ static void gwPaint(HWND w, Graphics& g) {
             dwDraw(g, q, RectF(view.X + FS(12), ty, view.Width - FS(16), FS(16)), FS(11.5f), P.muted, false, 0, false, &view);
             ty += FS(18);
         }
-        dwDraw(g, m.txt, RectF(view.X + FS(4), ty, view.Width - FS(8), 10000), FS(14), P.text, true, 0, false, &view);
+        { EmoK ek(emoMsgK(m.txt, FS(14))); dwDraw(g, m.txt, RectF(view.X + FS(4), ty, view.Width - FS(8), 10000), FS(14), P.text, true, 0, false, &view); }
         if (!m.react.empty()) {
             REAL rx2 = view.X + FS(4), ry = y + h - FS(28);
             for (auto& r : m.react) {
@@ -972,7 +970,7 @@ static void gwPaint(HWND w, Graphics& g) {
     fillRound(g, P.chip, in, FS(10));
     if (g_gEd) {
         ShowWindow(g_gEd, canWrite ? SW_SHOW : SW_HIDE);
-        MoveWindow(g_gEd, (int)(in.X + FS(12)), (int)(in.Y + FS(11)), (int)(in.Width - FS(108)), (int)FS(20), TRUE);
+        MoveWindow(g_gEd, (int)(in.X + FS(12)), (int)(in.Y + FS(11)), (int)(in.Width - FS(108)), (int)FS(27), TRUE);
         if (canWrite) {
             RectF eb(in.GetRight() - FS(96), in.Y + FS(7), FS(30), FS(28));
             bool he = g_gHotH.act == GA_EMOJI || g_gEmo;
@@ -1246,6 +1244,8 @@ static void gEmojiPanel(const RectF& anchor, HWND owner = nullptr, HWND ed = nul
     ShowWindow(g_gEmo, SW_SHOW);
     SetForegroundWindow(g_gEmo);
 }
+static bool g_tdEmoInit = (g_tdEmoPanel = [](const RectF& r, HWND o, HWND e) { gEmojiPanel(r, o, e); }, g_tdEmoIcon = gSmileIcon,
+                           g_tdEmoAttach = emoEditAttach, true);  // смайлики в окне комментария
 static void gAct(const GHit& h) {
     switch (h.act) {
     case GA_CLOSE: case GA_LEAVE:

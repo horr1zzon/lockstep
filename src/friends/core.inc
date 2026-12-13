@@ -379,7 +379,7 @@ static const wchar_t* bnTitle(const std::wstring& k) {
 // уведомления о наградах из сигнала (aw): значок, открытые баннеры; rev - только обновить профиль
 struct AwNote { std::wstring kind, code; std::vector<std::wstring> bn; };
 static std::vector<AwNote> g_awQ;
-enum { WM_AWARD = WM_APP + 90, WM_PF_BNMENU = WM_APP + 91 };
+enum { WM_AWARD = WM_APP + 90, WM_PF_BNMENU = WM_APP + 91, WM_PF_CMBACK = WM_APP + 93 };
 static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"Особый значок Lockstep") : k == L"dev" ? T(L"Разработчик Lockstep") : k == L"creator" ? T(L"Делает видео и стримы о Lockstep") : k == L"wprism" ? T(L"Уникальный значок, выданный Основателем Cadenta Studio") : L""; }
 static Bitmap* bdBmp(int kind, int px) {  // наименьший размер не меньше нужного (уменьшаем качественно)
     static Bitmap* cacheAll[16][16] = {};

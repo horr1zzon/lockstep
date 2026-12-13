@@ -92,9 +92,12 @@ static ID2D1Bitmap* emoD2(ID2D1RenderTarget* rt) {
     g_emoD2rt = rt;
     return g_emoD2;
 }
+// размер смайлика в тексте = px * g_emoK; в сообщениях чата - 24 DIP, сообщение только из смайликов - 40 DIP (выбор 13.12)
+static float g_emoK = 1.22f;
+struct EmoK { float o; explicit EmoK(float k) : o(g_emoK) { g_emoK = k; } ~EmoK() { g_emoK = o; } };
 struct EmoInline : IDWriteInlineObject {
-    LONG ref = 1; int idx; float px;
-    EmoInline(int i, float p) : idx(i), px(p) {}
+    LONG ref = 1; int idx; float px, k;
+    EmoInline(int i, float p) : idx(i), px(p), k(g_emoK) {}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** o) override {
         if (id == __uuidof(IUnknown) || id == __uuidof(IDWriteInlineObject)) { *o = this; AddRef(); return S_OK; }
         *o = nullptr; return E_NOINTERFACE;
@@ -105,13 +108,13 @@ struct EmoInline : IDWriteInlineObject {
         ID2D1Bitmap* b = emoD2(g_dcrt);
         if (!b) return S_OK;
         RectF s = emoSrc(idx);
-        float sz = px * 1.22f;
-        g_dcrt->DrawBitmap(b, D2D1::RectF(x + px * 0.06f, y, x + px * 0.06f + sz, y + sz), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+        float sz = px * k, pad = sz * 0.05f;
+        g_dcrt->DrawBitmap(b, D2D1::RectF(x + pad, y, x + pad + sz, y + sz), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                            D2D1::RectF(s.X, s.Y, s.X + s.Width, s.Y + s.Height));
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE GetMetrics(DWRITE_INLINE_OBJECT_METRICS* m) override {
-        m->width = px * 1.34f; m->height = px * 1.22f; m->baseline = px * 1.0f; m->supportsSideways = FALSE;
+        float sz = px * k; m->width = sz * 1.1f; m->height = sz; m->baseline = sz * 0.82f; m->supportsSideways = FALSE;
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE GetOverhangMetrics(DWRITE_OVERHANG_METRICS* o) override { *o = {}; return S_OK; }
@@ -164,6 +167,18 @@ static void emoUsed(int i) {
     for (auto& x : v) { if (!s.empty()) s += L","; s += emoKey(x.first) + L":" + std::to_wstring(x.second); }
     WritePrivateProfileStringW(L"emoji", L"use", s.c_str(), g_cfgPath);
 }
+static bool emoOnly(const std::wstring& t) {  // в строке только смайлики (и пробелы), хотя бы один
+    bool any = false;
+    for (size_t i = 0; i < t.size();) {
+        size_t l = 0;
+        if (emoMatch(t.c_str() + i, t.size() - i, &l) >= 0) { any = true; i += l; continue; }
+        if (t[i] == L' ' || t[i] == L'\n' || t[i] == L'\r' || t[i] == 0xFE0F || t[i] == 0x200D) { ++i; continue; }
+        return false;
+    }
+    return any;
+}
+// множитель для текста сообщения размером px: смайлики 24 DIP, одни смайлики - 40 DIP
+static float emoMsgK(const std::wstring& t, float px) { return (emoOnly(t) ? FS(40) : FS(24)) / max(1.0f, px); }
 static void emoUsedStr(const std::wstring& t) { int i = emoWhole(t); if (i >= 0) emoUsed(i); }
 static std::vector<int> emoRecent() {  // часто используемые сначала, дальше - набор по умолчанию, всего 32
     emoUseLoad();
@@ -222,8 +237,9 @@ static LRESULT CALLBACK emoEditSub(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PT
                         RECT rr = {x, y, x2, y + tm.tmHeight};
                         IntersectRect(&rr, &rr, &cr);
                         if (bg) FillRect(md, &rr, bg);
-                        REAL sz = (REAL)min(tm.tmHeight, (LONG)((x2 - x) * 1.15f)) * 0.92f;
-                        emoDraw(g, k, RectF((x + x2) / 2.0f - sz / 2, y + tm.tmHeight / 2.0f - sz / 2, sz, sz));
+                        REAL sz = min(min((REAL)FS(24), (REAL)cr.bottom), (x2 - x) * 1.2f);  // 24 DIP; поле ввода выше текста, смайлик чуть ниже середины строки
+                        REAL cy = min(y + tm.tmHeight / 2.0f + FS(2), (REAL)cr.bottom - sz / 2);
+                        emoDraw(g, k, RectF((x + x2) / 2.0f - sz / 2, cy - sz / 2, sz, sz));
                     }
                 }
                 i += l;
