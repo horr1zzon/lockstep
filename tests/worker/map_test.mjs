@@ -54,6 +54,12 @@ ms = await MS({ rid: 'a1b2c3d4e5f60718', part: 'panel', idx: 0, gw: 2560, gh: 14
 for (let i = 0; i < 5; i++) { ms = await MS({ rid: 'a1b2c3d4e5f60718', part: 'frame', idx: 2 + i, t: 120 + i * 5 }, jpg); }
 ok(ms.ok === 1, 'кадры приняты');
 [st, , t] = await go('/stats/map'); ok(st === 200 && t.includes('Кадр игры') && t.includes('Скрины (ТЕСТ)'), 'страница карт ' + st);
+{ const kk = t.match(/data-k="([^"]+)"/); ok(!!kk, 'на странице есть отметка отчёта');
+  if (kk) { const key = kk[1].replace(/&#39;|&quot;|&amp;/g, m => ({'&#39;':"'",'&quot;':'"','&amp;':'&'}[m]));
+    let y = await adm('/stats/map/mark', { k: key, ok: 1, note: 'на самом деле Космопорт' }); ok(y[0] === 200, 'отметка сохранена ' + y[1]);
+    let [s2, , t2] = await go('/stats/map'); ok(s2 === 200 && t2.includes('mky on') && t2.includes('на самом деле Космопорт'), 'отметка видна на странице');
+    y = await adm('/stats/map/mark', { k: 'плохой ключ', ok: 1 }); ok(y[0] === 400, 'плохой ключ отклонён'); } }
+
 let rr2 = await W.fetch(R('/stats/map/tar', { headers: { cookie: jar } }), env); const tb = new Uint8Array(await rr2.arrayBuffer()); ok(rr2.status === 200 && tb.length > 2048 && new TextDecoder().decode(tb).includes('a1b2c3d4e5f60718_02_frame'), 'архив карт ' + tb.length);
 [st, , t] = await go('/stats/map/arch'); ok(st === 200 && t.includes('a1b2') === false || st === 200, 'архив страницы');
 [st, , t] = await go('/stats/ocr'); ok(st === 200 && t.includes('shtabs'), 'подвкладки на кодах');
