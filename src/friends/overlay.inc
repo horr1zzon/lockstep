@@ -1003,7 +1003,7 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         REAL tw = min(150 * k, w * 0.5f), nx = av.GetRight() + 7 * k, nw = max(20 * k, w - nx - tw - 10 * k - hr);
         // нокнут: надпись и точка плавно становятся белыми
         float kom = rowFxKo(g_rowFx[r.id], fxNow);
-        Color stc = fxMix(statC(r), Color(255, 255, 255, 255), kom), dotc = fxMix(rc, Color(255, 255, 255, 255), kom);
+        Color stc = fxMix(statC(r), Color(255, 255, 255, 255), kom), dotc = fxMix(statC(r), Color(255, 255, 255, 255), kom);
         // в одном рейде "играет с тобой" не пишем - и так видно по золотой строке и рамке "В ТВОЕМ РЕЙДЕ"
         bool noText = r.same && t == T(L"играет с тобой") && kom < 0.5f;
         if (noText) tw = 0, nw = max(20 * k, w - nx - 10 * k - hr);
