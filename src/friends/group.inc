@@ -254,6 +254,14 @@ static REAL gGlyphW(Graphics& g, const std::wstring& t, REAL px) {
     RectF b; g.MeasureString(t.c_str(), -1, &f, PointF(0, 0), &b); return b.Width;
 }
 // ник + корона лидера (золотом, символом) + приписка
+// цвет ника в чате группы (14.12): у каждого участника свой, случайный, но постоянный внутри группы (хеш id + группы)
+static Color gNickColor(const std::wstring& id, const std::wstring& gid) {
+    static const Color pal[] = {Color(255, 255, 120, 120), Color(255, 255, 169, 77), Color(255, 255, 212, 59), Color(255, 105, 219, 124), Color(255, 56, 217, 169),
+                                Color(255, 102, 178, 255), Color(255, 164, 132, 255), Color(255, 240, 112, 160), Color(255, 99, 230, 190), Color(255, 222, 160, 255)};
+    unsigned h = 2166136261u;
+    for (wchar_t c : gid + L"|" + id) { h ^= (unsigned)c; h *= 16777619u; }
+    return pal[h % 10];
+}
 static void gNick(Graphics& g, const std::wstring& nick, bool crown, const std::wstring& tail, Font* f, const Color& c, const RectF& r) {
     REAL nw = min(r.Width - (crown ? FS(22) : 0), textW(g, nick.c_str(), f));
     drawTextIn(g, nick.c_str(), f, c, RectF(r.X, r.Y, nw + FS(2), r.Height), 0);
@@ -983,18 +991,27 @@ static void gwPaint(HWND w, Graphics& g) {
             y += h; continue;
         }
         RectF row(view.X, y, view.Width, h);
+        bool mine = m.from == G.me;  // своё сообщение - справа (14.12)
+        if (mine) fillRound(g, withA(P.accent, 16), row, FS(8));
         bool mention = !myNick.empty() && m.from != G.me && m.txt.find(L"@" + myNick) != std::wstring::npos;
         if (mention) fillRound(g, withA(P.accent, 34), row, FS(8));
         if (m.id == g_gHoverMsg) fillRound(g, withA(P.text, 10), row, FS(8));
         gHit(g_gHits, row, GA_NONE, std::to_wstring(m.id));  // наведение - кнопки ответа и реакции
         bool isLeadMsg = m.from == G.lead;
-        Color nc = m.from == G.me ? P.accent : isLeadMsg ? FR_GOLD : P.text;
+        Color nc = gNickColor(m.from, G.id);
         RectF nr(view.X + FS(4), y + FS(4), view.Width - FS(120), FS(18));
-        gNick(g, m.nick, isLeadMsg, L"", &fn, nc, nr);
         RectF nb(0, 0, min(nr.Width - FS(22), textW(g, m.nick.c_str(), &fn)) + (isLeadMsg ? FS(24) : 0), 0);
-        drawTextIn(g, gTime(m.at).c_str(), &ft, P.muted, RectF(nr.X + nb.Width + FS(6), y + FS(6), FS(60), FS(16)), 0);
+        if (mine) {  // справа: время, затем ник
+            REAL nx = view.GetRight() - FS(4) - nb.Width - FS(2);
+            gNick(g, m.nick, isLeadMsg, L"", &fn, nc, RectF(nx, nr.Y, nb.Width + FS(4), nr.Height));
+            drawTextIn(g, gTime(m.at).c_str(), &ft, P.muted, RectF(nx - FS(66), y + FS(6), FS(60), FS(16)), 2);
+        } else {
+            gNick(g, m.nick, isLeadMsg, L"", &fn, nc, nr);
+            drawTextIn(g, gTime(m.at).c_str(), &ft, P.muted, RectF(nr.X + nb.Width + FS(6), y + FS(6), FS(60), FS(16)), 0);
+        }
         if (m.id == g_gHoverMsg && G.in && m.id > 0) {  // у неотправленного (id < 0) кнопок нет  // кнопки: быстрые реакции и «ответить»
             REAL bx2 = view.GetRight() - FS(30);
+            if (mine) bx2 = view.X + FS(4) + G_QUICK * FS(30);  // у своих кнопки слева (справа ник)
             RectF r1(bx2, y + FS(2), FS(26), FS(22));
             bool h1 = g_gHotH.act == GA_REPLY && g_gHotH.arg == std::to_wstring(m.id);
             fillRound(g, h1 ? P.hover : P.chip, r1, FS(6));
@@ -1018,13 +1035,19 @@ static void gwPaint(HWND w, Graphics& g) {
             StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
             SolidBrush qb(P.muted);
             Pen ql(withA(P.accent, 160), FS(2));
-            g.DrawLine(&ql, view.X + FS(6), ty + FS(2), view.X + FS(6), ty + FS(14));
-            dwDraw(g, q, RectF(view.X + FS(12), ty, view.Width - FS(16), FS(16)), FS(11.5f), P.muted, false, 0, false, &view);
+            REAL qx = mine ? view.GetRight() - FS(6) : view.X + FS(6);
+            g.DrawLine(&ql, qx, ty + FS(2), qx, ty + FS(14));
+            dwDraw(g, q, RectF(view.X + FS(12), ty, view.Width - FS(24), FS(16)), FS(11.5f), P.muted, false, mine ? 2 : 0, false, &view);
             ty += FS(18);
         }
-        { EmoK ek(emoMsgK(m.txt, FS(14))); dwDraw(g, m.txt, RectF(view.X + FS(4), ty, view.Width - FS(8), 10000), FS(14), P.text, true, 0, false, &view); }
+        { EmoK ek(emoMsgK(m.txt, FS(14))); dwDraw(g, m.txt, RectF(view.X + FS(4), ty, view.Width - FS(8), 10000), FS(14), P.text, true, mine ? 2 : 0, false, &view); }
         if (!m.react.empty()) {
             REAL rx2 = view.X + FS(4), ry = y + h - FS(28);
+            if (mine) {  // у своих реакции прижаты вправо
+                REAL tw2 = 0;
+                for (auto& r : m.react) tw2 += dwWidth(r.first, FS(13)) + textW(g, std::to_wstring(r.second.size()).c_str(), &fs) + FS(16) + FS(6);
+                rx2 = view.GetRight() - FS(4) - tw2 + FS(6);
+            }
             for (auto& r : m.react) {
                 bool mine = std::find(r.second.begin(), r.second.end(), G.me) != r.second.end();
                 std::wstring cnt = std::to_wstring(r.second.size());
@@ -1458,9 +1481,11 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         for (auto& t : g_gHits) if (t.act == GA_NONE && !t.arg.empty() && t.r.Contains(x, y)) hm = _wtoi64(t.arg.c_str());
         GHit nh = h >= 0 ? g_gHits[h] : GHit{RectF(), -1, L""};
         if (nh.act != g_gHotH.act || nh.arg != g_gHotH.arg || hm != g_gHoverMsg) { g_gHot = h; g_gHotH = nh; g_gHoverMsg = hm; InvalidateRect(w, nullptr, FALSE); }
+        SetCursor(LoadCursorW(nullptr, h >= 0 && nh.act > GA_NONE ? IDC_HAND : IDC_ARROW));  // 14.12: над кнопками (смайлики и др.) - рука
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
         return 0;
     }
+    case WM_SETCURSOR: if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE; break;  // курсор ставит WM_MOUSEMOVE; над полем ввода - его курсор
     case WM_MOUSELEAVE: g_gHot = -1; g_gHotH.act = -1; g_gHoverMsg = 0; InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_MOUSEWHEEL: {
         if (g_gInvOpen) {  // колесо над списком друзей - прокрутка списка
