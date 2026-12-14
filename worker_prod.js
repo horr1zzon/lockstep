@@ -2526,6 +2526,75 @@ async function authAcc(req, db) {
   return s;
 }
 
+// ---------- «звонок» (14.12): постоянное соединение WebSocket, по нему сервер шлёт только толчок «у тебя новое» ----------
+// Durable Object Bell - один на аккаунт (idFromName(acc.id)), держит его WebSocket'ы (до 4: несколько ПК). Hibernation API:
+// пока толчков нет, объект спит и не стоит денег; пинг программы "p" отвечается "q" без пробуждения.
+// Получив "r", программа сразу делает обычный сигнал (/a/hb). Нет соединения - всё работает по-прежнему, опросом.
+export class Bell {
+  constructor(state, env) {
+    this.state = state;
+    try { state.setWebSocketAutoResponse(new WebSocketRequestResponsePair("p", "q")); } catch (e) {}
+  }
+  async fetch(req) {
+    const u = new URL(req.url);
+    if (u.pathname === "/ring") {
+      let n = 0;
+      for (const ws of this.state.getWebSockets()) { try { ws.send("r"); n++; } catch (e) {} }
+      return new Response(String(n));
+    }
+    if (req.headers.get("upgrade") !== "websocket") return new Response("websocket only", { status: 426 });
+    const old = this.state.getWebSockets();
+    if (old.length >= 4) { try { old[0].close(1000, "replaced"); } catch (e) {} }
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.state.acceptWebSocket(server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  webSocketMessage(ws, msg) {}
+  webSocketClose(ws, code) { try { ws.close(code === 1005 ? 1000 : code, "bye"); } catch (e) {} }
+  webSocketError(ws) {}
+}
+async function bellConnect(req, env, acc) {
+  if (!env.BELL) return J({ err: "no bell" }, 503);
+  if (req.headers.get("upgrade") !== "websocket") return J({ err: "websocket only" }, 426);
+  return env.BELL.get(env.BELL.idFromName(acc.id)).fetch(req);
+}
+// толкнуть игроков (кроме себя) - после ответа, не задерживая его
+function bellRing(env, ctx, ids, self) {
+  if (!env.BELL || !ctx) return;
+  const uniq = [...new Set(ids.filter(x => x && x !== self))].slice(0, 30);
+  if (!uniq.length) return;
+  ctx.waitUntil(Promise.all(uniq.map(id => env.BELL.get(env.BELL.idFromName(id)).fetch("https://bell/ring", { method: "POST" }).catch(() => null))));
+}
+async function bellGroupMembers(db, accId) {
+  try {
+    const r = await db.prepare(`SELECT m2.acc FROM grp_mem m1 JOIN grp_mem m2 ON m2.gid = m1.gid WHERE m1.acc = ?1`).bind(accId).all();
+    return (r.results || []).map(x => x.acc);
+  } catch (e) { return []; }
+}
+// действие игрока, после которого другим нужно узнать сразу: группа, личное сообщение, друзья
+async function bellAfter(req, env, ctx, acc, db, kind, fn) {
+  if (!env.BELL) return fn(req, acc, db);
+  let b = {};
+  try { b = JSON.parse(await req.clone().text() || "{}"); } catch (e) {}
+  const before = kind === "grp" ? await bellGroupMembers(db, acc.id) : [];
+  const res = await fn(req, acc, db);
+  if (res.status !== 200) return res;
+  const ids = [...before];
+  if (kind === "grp") {
+    ids.push(...await bellGroupMembers(db, acc.id));
+    if (b.to) ids.push(String(b.to));  // приглашённый, исключённый, новый лидер
+    if (b.a === "answer" && b.gid) { try { const r = await db.prepare(`SELECT acc FROM grp_mem WHERE gid = ?1`).bind(String(b.gid)).all(); ids.push(...(r.results || []).map(x => x.acc)); } catch (e) {} }
+  } else if (kind === "dm") {
+    if (b.peer) ids.push(String(b.peer));
+  } else if (kind === "friends") {
+    if (b.id) ids.push(String(b.id));
+    else if (b.nick) { try { const r = await db.prepare(`SELECT id FROM acc WHERE nick_lc = ?1`).bind(String(b.nick).toLowerCase()).first(); if (r) ids.push(r.id); } catch (e) {} }
+  }
+  bellRing(env, ctx, ids, acc.id);
+  return res;
+}
+
 async function links(db, accId) {
   const r = (await db.prepare(`SELECT provider p, name FROM acc_links WHERE acc = ?1`).bind(accId).all()).results || [];
   return r.map(x => ({ p: x.p, name: x.name || "" }));
@@ -4273,7 +4342,7 @@ h1{font-size:22px;margin:0 0 8px}p{margin:0;color:#9aa6b6}</style></head><body><
 <h1>${esc(title)}</h1><p>${esc(text)}</p></div></body></html>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
-async function handleAccounts(req, env, url) {
+async function handleAccounts(req, env, url, ctx) {
   const db = env.DB;
   await ensureAcc(db);
   const origin = url.origin;
@@ -4294,7 +4363,8 @@ async function handleAccounts(req, env, url) {
   if (req.method === "GET" && p === "/a/me") return aMe(acc, db);
   if (req.method === "POST" && p === "/a/nick") return aNick(req, acc, db);
   if (req.method === "POST" && p === "/a/unlink") return aUnlink(req, acc, db);
-  if (req.method === "POST" && p === "/a/friends") return aFriends(req, acc, db);
+  if (req.method === "GET" && p === "/a/ws") return bellConnect(req, env, acc);
+  if (req.method === "POST" && p === "/a/friends") return bellAfter(req, env, ctx, acc, db, "friends", aFriends);
   if (req.method === "GET" && p === "/a/suggest") return aSuggest(acc, env, db);
   if (req.method === "POST" && p === "/a/hb") return aHeartbeat(req, acc, db, env);
   if (req.method === "POST" && p === "/a/profile") return aProfile(req, acc, db, env);
@@ -4306,8 +4376,8 @@ async function handleAccounts(req, env, url) {
   if (req.method === "POST" && p === "/a/pv") return aPv(req, acc, db);
   if (req.method === "POST" && p === "/a/pfc") return aPfc(req, acc, db);
   if (req.method === "POST" && p === "/a/badge") return aBadgeSel(req, acc, db);
-  if (req.method === "POST" && p === "/a/grp") return aGroup(req, acc, db);
-  if (req.method === "POST" && p === "/a/dm") return aDm(req, acc, db);
+  if (req.method === "POST" && p === "/a/grp") return bellAfter(req, env, ctx, acc, db, "grp", aGroup);
+  if (req.method === "POST" && p === "/a/dm") return bellAfter(req, env, ctx, acc, db, "dm", aDm);
   if (req.method === "POST" && p === "/a/block") return aBlock(req, acc, db);
   if (req.method === "POST" && p === "/a/report") return aReport(req, acc, db);
   if (req.method === "POST" && p === "/a/ocr") return aOcr(req, acc, db, env);
@@ -4332,7 +4402,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-14 ocr-filter";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-14 bell";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4903,7 +4973,7 @@ export default {
         const r = await siteHandle(req, env, url, ctx);
         if (r) return r;
       }
-      if (url.pathname.startsWith("/a/")) return await handleAccounts(req, env, url);
+      if (url.pathname.startsWith("/a/")) return await handleAccounts(req, env, url, ctx);
       if (url.pathname === "/stats" || url.pathname.startsWith("/stats/")) {
         req.adm = await admAuth(req, env);
         if (url.pathname === "/stats/login") return await handleLogin(req, env);

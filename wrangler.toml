@@ -37,3 +37,12 @@ cpu_ms = 1000
 # шёл 150-250 мс туда-обратно. Рядом с базой - единицы мс. Включается за ~15 мин после деплоя, по мере трафика.
 [placement]
 mode = "smart"
+
+# «звонок» (14.12.2026): Durable Object на аккаунт держит WebSocket программы, сервер шлёт по нему толчок «у тебя новое»
+[[durable_objects.bindings]]
+name = "BELL"
+class_name = "Bell"
+
+[[migrations]]
+tag = "bell-v1"
+new_sqlite_classes = ["Bell"]
