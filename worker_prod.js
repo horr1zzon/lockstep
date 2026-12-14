@@ -3384,6 +3384,13 @@ async function aHeartbeat(req, acc, db, env) {
       await db.prepare(`UPDATE acc SET av_at = ?1 WHERE id = ?2`).bind(now, acc.id).run();
     }
   }
+  // независимые чтения (14.12) - сразу, параллельно со списком друзей; раньше шли по очереди после всего остального
+  const pLv = b.v ? latestVer().catch(() => null) : null;
+  const pTv = b.v ? testFor(db, acc.id, acc.device).catch(() => null) : null;
+  const pSf = shotFlagsGet(db).catch(() => ({ code: 1, hp: 1, map: 0 }));
+  const banDue = now - (hbBanAt.get(acc.id) || 0) > 30000 && (acc.device || acc.uid);
+  if (banDue) { hbBanAt.set(acc.id, now); if (hbBanAt.size > 5000) hbBanAt.clear(); }
+  const pBan = banDue ? findBan(db, acc.uid || "", acc.device || "", { u: null, m: null, v: null }, netOf(req).ip).catch(() => null) : null;
   const rows = ((await db.prepare(`SELECT f.a, f.b, f.status, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.dnd, a.frame,
       a.steam_st, a.steam_at, (${BD_SHOW("a")}) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM acc_friends f
@@ -3436,13 +3443,7 @@ async function aHeartbeat(req, acc, db, env) {
   friends.sort((x, y) => y.same - x.same || y.st - x.st || x.nick.localeCompare(y.nick));
   // блокировка ПК: проверяем не чаще раза в 15 с на аккаунт - программа покажет окно сразу, а не через 5 минут
   let ban = null;
-  const bk = hbBanAt.get(acc.id) || 0;
-  if (now - bk > 30000 && (acc.device || acc.uid)) {
-    hbBanAt.set(acc.id, now);
-    if (hbBanAt.size > 5000) hbBanAt.clear();
-    const bn = await findBan(db, acc.uid || "", acc.device || "", { u: null, m: null, v: null }, netOf(req).ip);
-    if (bn) ban = banJson(bn).ban;
-  }
+  if (pBan) { const bn = await pBan; if (bn) ban = banJson(bn).ban; }
   let myBd = hbBdCache.get(acc.id);  // свои значки меняются редко - раз в минуту
   if (!myBd || now - myBd.at > 60000) {
     myBd = { at: now, v: ((await db.prepare(`SELECT ${BD_SHOW("a")} b FROM acc a WHERE a.id = ?1`).bind(acc.id).first()) || {}).b || "" };
@@ -3462,12 +3463,12 @@ async function aHeartbeat(req, acc, db, env) {
   }
   // новая версия: только тем, у кого старее (сравнение по номеру)
   let upd = null;
-  if (b.v) { const lv = await latestVer(); if (lv && verK(lv.v, lv.build) > verK(b.v, b.b)) upd = lv; }
-  if (b.v) { const tv = await testFor(db, acc.id, acc.device); if (tv && verK(tv.v, tv.build) > (upd ? verK(upd.v, upd.build) : verK(b.v, b.b))) upd = { v: tv.v, build: tv.build || 0, url: tv.url, sha256: tv.sha256, test: 1 }; }  // тестерам - тестовая версия
+  if (b.v) { const lv = await pLv; if (lv && verK(lv.v, lv.build) > verK(b.v, b.b)) upd = lv; }
+  if (b.v) { const tv = await pTv; if (tv && verK(tv.v, tv.build) > (upd ? verK(upd.v, upd.build) : verK(b.v, b.b))) upd = { v: tv.v, build: tv.build || 0, url: tv.url, sha256: tv.sha256, test: 1 }; }  // тестерам - тестовая версия
   const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
   const dp = await dmHbPart(db, acc, now, b);
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, fm: acc.frame && FR_IMG[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await shotFlagsGet(db); return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, fm: acc.frame && FR_IMG[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await pSf; return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
 }
 
 // ================= Группы (docs/GROUPS.md) =================
@@ -4312,7 +4313,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-14 dl-stub2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-14 hb-par";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
