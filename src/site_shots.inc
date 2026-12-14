@@ -234,7 +234,8 @@ static void shotNt() {
         accLock(); g_grpInv.clear(); g_grpInv.push_back(v); accUnlock();
         auto keep = []() { for (auto* t : g_nt) t->life = 600000; for (auto* t : g_ntQ) t->life = 600000; };  // снимок: не закрывать по времени
         ntInvite(v); keep();
-        NToast d; d.kind = NT_DM; d.key = L"dm|x"; d.peer = shotId(2); d.nick = L"user_1"; d.title = L"user_1"; d.text = L"идём на Плотину? жду у лифта"; d.n = 2; d.life = 600000; ntPush(d); keep();
+        NToast d; d.kind = NT_DM; d.key = L"dm|x"; d.peer = shotId(2); d.nick = L"user_1"; d.title = L"user_1"; d.text = L"идём на Плотину? жду у лифта"; d.n = 2; d.h = 112; d.life = 600000; ntPush(d); keep();
+        { NToast gm; gm.kind = NT_GROUP; gm.key = L"grp"; gm.nick = L"user_2"; gm.title = std::wstring(T(L"Чат группы")) + L" «Трио #1»"; gm.text = L"user_2: стартуем через минуту"; gm.h = 112; gm.life = 600000; ntPush(gm); keep(); }
         ntFriendReq(L"Rasta_Kid"); keep();
         ntNote(T(L"Группа")); keep();
         shotPump(900);

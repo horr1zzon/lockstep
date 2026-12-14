@@ -1252,3 +1252,6 @@
 {L"Загрузка профиля", L"Loading profile"},
 {L"Открыть список друзей", L"Open friends list"},
 {L"Открывает окно со списком друзей. Если оно уже открыто - выводит его на передний план.", L"Opens the friends list window. If it is already open, brings it to the front."},
+{L"Ответить", L"Reply"},
+{L"Чат группы", L"Group chat"},
+{L"Участников: ", L"Members: "},

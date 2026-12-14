@@ -40,6 +40,19 @@ static RectF ntInvBtn(const NToast* t, int i) {
     REAL k = g_ntK, W = NT_W * k, H = t->h * k, bw = (W - 70 * k - 16 * k - 8 * k) / 2, by = H - 14 * k - 30 * k;
     return RectF(70 * k + i * (bw + 8 * k), by, bw, 30 * k);
 }
+// «Ответить» у сообщений (личка, чат группы; 14.12): справа внизу, открывает чат с курсором в поле ввода
+static bool ntHasReply(const NToast* t) { return t->kind == NT_DM || t->kind == NT_GROUP; }
+static RectF ntReplyBtn(const NToast* t) {
+    REAL k = g_ntK, W = NT_W * k, H = t->h * k, bw = 112 * k;
+    return RectF(W - 14 * k - bw, H - 12 * k - 28 * k, bw, 28 * k);
+}
+static void ntReply(const NToast& c) {
+    if (c.kind == NT_DM) { dmOpen(c.peer, c.nick); if (g_dwEd) SetFocus(g_dwEd); return; }
+    bool in; accLock(); in = g_grp.in; accUnlock();
+    if (!in) { showFriends(); return; }
+    grpShow();
+    if (g_gEd) SetFocus(g_gEd);
+}
 static void ntPaint(NToast* t, Graphics& g) {
     REAL k = g_ntK, W = NT_W * k, H = t->h * k;
     g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -60,6 +73,10 @@ static void ntPaint(NToast* t, Graphics& g) {
         RectF ar(14 * k, 14 * k, 48 * k, 48 * k);
         if (bdKnown(t->peer)) bdDraw(g, t->peer, ar);
         else if (g_logo) g.DrawImage(g_logo, av, 0, 0, (REAL)LOGO_SRC, (REAL)LOGO_SRC, UnitPixel);
+    } else if (t->kind == NT_GROUP) {  // чат группы: значок группы, а не аватарка (сразу видно, что это группа)
+        SolidBrush cb(Color(70, acc.GetR(), acc.GetG(), acc.GetB())); g.FillEllipse(&cb, av);
+        Pen cp(Color(150, acc.GetR(), acc.GetG(), acc.GetB()), 1.2f * k); g.DrawEllipse(&cp, av);
+        if (g_ffIcon) { Font fi(g_ffIcon, 18 * k, FontStyleRegular, UnitPixel); wchar_t gi[2] = {0xE716, 0}; drawTextIn(g, gi, &fi, Color(255, 236, 240, 247), av, 1); }
     } else if (t->kind == NT_NOTE || (t->av.empty() && t->nick.empty())) {
         if (g_logo) g.DrawImage(g_logo, av, 0, 0, (REAL)LOGO_SRC, (REAL)LOGO_SRC, UnitPixel);
     } else drawAvatar(g, t->av, t->nick, av, 20 * k);
@@ -102,6 +119,15 @@ static void ntPaint(NToast* t, Graphics& g) {
             Color tc = goldBtnClassic(g, b, 7 * k, i == 0 ? 1 : 2, t->hot == 2 + i ? 1.0f : 0.0f);
             drawTextIn(g, i == 0 ? T(L"Принять") : T(L"Отклонить"), &fb, tc, b, 1);
         }
+    }
+    if (ntHasReply(t)) {  // [↩ Ответить]
+        RectF b = ntReplyBtn(t);
+        bool hh = t->hot == 4;
+        fillRound(g, hh ? Color(255, 64, 136, 248) : Color(60, 77, 163, 255), b, 7 * k);
+        strokeRound(g, hh ? Color(255, 120, 176, 255) : Color(120, 77, 163, 255), 1.0f, b, 7 * k);
+        Font fb(g_ffSemi, 12.5f * k, g_semiStyle, UnitPixel);
+        std::wstring lab = t->kind == NT_GROUP ? T(L"Открыть") : T(L"Ответить");
+        drawTextIn(g, lab.c_str(), &fb, Color(255, 236, 240, 247), b, 1);
     }
     if (t->kind == NT_INVITE) {  // полоса: сколько осталось до конца приглашения (5 мин)
         double left = t->inv.exp - (double)GetTickCount64();
@@ -168,6 +194,7 @@ static LRESULT CALLBACK ntProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp), k = g_ntK;
         int h = (x >= NT_W * k - 30 * k && y <= 30 * k) ? 1 : 0;
         if (t->kind == NT_INVITE) for (int i = 0; i < 2; ++i) if (ntInvBtn(t, i).Contains(x, y)) h = 2 + i;
+        if (ntHasReply(t) && ntReplyBtn(t).Contains(x, y)) h = 4;
         if (h != t->hot) { t->hot = h; InvalidateRect(w, nullptr, FALSE); }
         TRACKMOUSEEVENT tm = {sizeof(tm), TME_LEAVE, w, 0}; TrackMouseEvent(&tm);
         return 0;
@@ -177,6 +204,7 @@ static LRESULT CALLBACK ntProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONUP:
         if (!t) return 0;
         if (t->hot == 1) ntClose(t);
+        else if (t->hot == 4 && ntHasReply(t)) { NToast c = *t; ntClose(t); ntReply(c); }
         else if (t->kind == NT_INVITE && (t->hot == 2 || t->hot == 3)) {  // ответ прямо с карточки
             GInv v = t->inv;
             bool ok = t->hot == 2, alive = ntInvAlive(t), in;
@@ -334,9 +362,10 @@ static void ntGroupMsg(int cnt) {  // новые сообщения в чате 
     accUnlock();
     if (!have) return;
     NToast n; n.kind = NT_GROUP; n.key = L"grp"; n.n = cnt; n.nick = last.nick; n.av = av;
-    n.title = gname.empty() ? std::wstring(T(L"Группа")) : gname;
+    n.title = std::wstring(T(L"Чат группы")) + (gname.empty() ? L"" : L" «" + gname + L"»");
     n.text = last.nick + L": " + last.txt;
     n.life = 8000;
+    n.h = 112;  // текст в 2 строки + «Ответить» справа внизу
     ntPush(n);
 }
 static std::map<std::wstring, long long> g_ntDmSeen;  // последнее сообщение от друга, о котором уже было уведомление
@@ -354,6 +383,7 @@ static void ntDmCheck() {
         accLock(); for (auto& f : g_fr) if (f.id == p.id) { n.nick = f.nick; n.av = f.av; } accUnlock();
         if (n.nick.empty()) continue;
         n.title = n.nick; n.text = p.t; n.life = 9000;
+        n.h = 112;  // текст в 2 строки + «Ответить» справа внизу
         ntPush(n);
     }
 }

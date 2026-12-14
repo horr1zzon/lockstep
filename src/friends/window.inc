@@ -1037,6 +1037,37 @@ static void frLayout(Graphics* g) {
     }
     if (!in.empty()) ly += FS(4);
 
+    // 14.12: своя группа - строкой-диалогом в начале списка (как у друзей): нажатие открывает окно группы,
+    // справа число непрочитанных - чтобы было видно, откуда цифра на кнопке друзей у таймера
+    {
+        bool gin; std::wstring gname, prev; int gmem = 0;
+        accLock();
+        gin = g_grp.in; gname = g_grp.name; gmem = (int)g_grp.mem.size();
+        for (auto it = g_grpMsgs.rbegin(); it != g_grpMsgs.rend(); ++it) if (!it->sys) { prev = it->nick + L": " + it->txt; break; }
+        accUnlock();
+        if (gin && filter.empty()) {
+            RectF rr(pad, ly, W, FS(52));
+            if (vis(rr)) {
+                frHit(clipHit(rr), FA_GROUP, L"row");
+                if (g) {
+                    bool hot = frIsHot(FA_GROUP, L"row");
+                    fillRound(*g, withA(P.accent, (BYTE)(hot ? 34 : 18)), rr, FS(12));
+                    strokeRound(*g, withA(P.accent, hot ? 120 : 60), 1.0f, rr, FS(12));
+                    RectF ic(rr.X + FS(10), rr.Y + FS(9), FS(34), FS(34));
+                    SolidBrush cb(withA(P.accent, 70)); g->FillEllipse(&cb, ic);
+                    if (g_ffIcon) { Font fi(g_ffIcon, FS(15), FontStyleRegular, UnitPixel); wchar_t gi[2] = {0xE716, 0}; drawTextIn(*g, gi, &fi, P.text, ic, 1); }
+                    std::wstring nm = std::wstring(T(L"Группа")) + (gname.empty() ? L"" : L" «" + gname + L"»");
+                    REAL tx = rr.X + FS(54), tw = rr.Width - FS(54) - FS(50);
+                    drawTextIn(*g, nm.c_str(), &fn, P.text, RectF(tx, rr.Y + FS(7), tw, FS(20)));
+                    std::wstring sub = prev.empty() ? std::wstring(T(L"Участников: ")) + std::to_wstring(gmem) : prev;
+                    drawTextIn(*g, sub.c_str(), &fs, g_grpUnread ? P.text : P.muted, RectF(tx, rr.Y + FS(27), tw, FS(17)));
+                    if (g_grpUnread > 0) frChatBadge(*g, P, RectF(rr.GetRight() - FS(42), rr.Y + FS(12), FS(32), FS(28)), g_grpUnread, false, false);
+                }
+            }
+            ly += FS(60);
+        }
+    }
+
     // строка друга: аватарка - профиль, "⋯" (или правая кнопка) - меню, строку можно перетащить в избранные
     auto row = [&](const FrRow& r) {
         RectF rr(pad, ly, W, FS(52));
