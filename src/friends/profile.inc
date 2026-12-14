@@ -1850,6 +1850,8 @@ static void pkShow(int mode) {
     pkLayout(cols, cw, ch, pad, top);
     REAL gap = FS(10);
     // 13.12: доступные сверху, недоступные снизу отдельным разделом (порядок внутри каждого - как пришёл с сервера)
+    // 14.12 (решение пользователя): недоступные баннеры, рамки и фоны не показываем вовсе (раздел «Недоступны» ниже остаётся пустым)
+    g_pkItems.erase(std::remove_if(g_pkItems.begin(), g_pkItems.end(), [](const PkIt& a) { return !a.own; }), g_pkItems.end());
     std::stable_partition(g_pkItems.begin(), g_pkItems.end(), [](const PkIt& a) { return a.own; });
     size_t nOwn = 0;
     while (nOwn < g_pkItems.size() && g_pkItems[nOwn].own) ++nOwn;
