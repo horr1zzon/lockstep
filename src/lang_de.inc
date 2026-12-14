@@ -1250,3 +1250,5 @@
 {L"Турбина", L"Turbine"},
 {L"Чёрное золото", L"Schwarzgold"},
 {L"Загрузка профиля", L"Profil wird geladen"},
+{L"Открыть список друзей", L"Freundesliste öffnen"},
+{L"Открывает окно со списком друзей. Если оно уже открыто - выводит его на передний план.", L"Öffnet das Fenster mit der Freundesliste. Ist es schon offen, wird es nach vorne geholt."},

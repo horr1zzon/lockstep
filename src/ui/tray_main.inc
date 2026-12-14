@@ -83,6 +83,7 @@ static void doAction(int a) {
     case A_CDVIEW: cdToggleView(); break;
     case A_CDSTART: cdStartStop(); break;
     case A_DND: dndSet(!g_dnd); return;
+    case A_FRWIN: showFriends(); return;
     case A_SETTINGS:
         openSettings();
         return;
@@ -134,6 +135,21 @@ static REAL tmHeight() {
     return h + TM_PAD;
 }
 // плитка в стиле «Плитки»: графит с тонкой рамкой, включённая - залита синим
+static Color tmLerp(const Color& a, const Color& b, float t) {
+    return Color((BYTE)(a.GetA() + (b.GetA() - a.GetA()) * t), (BYTE)(a.GetR() + (b.GetR() - a.GetR()) * t), (BYTE)(a.GetG() + (b.GetG() - a.GetG()) * t), (BYTE)(a.GetB() + (b.GetB() - a.GetB()) * t));
+}
+static void tileDraw(Graphics& g, const RectF& r, bool on, bool hot, REAL rad);
+// плитка с долей включения k: под ней выключенная, сверху включённая с прозрачностью k
+static void tileDrawK(Graphics& g, const RectF& r, float k, bool hot, REAL rad) {
+    if (k <= 0.01f) { tileDraw(g, r, false, hot, rad); return; }
+    if (k >= 0.99f) { tileDraw(g, r, true, hot, rad); return; }
+    tileDraw(g, r, false, hot, rad);
+    BYTE a = (BYTE)(255 * k);
+    fillRound(g, Color((BYTE)(60 * k), 59, 130, 246), RectF(r.X, r.Y + PS(3), r.Width, r.Height), rad);
+    LinearGradientBrush b(PointF(r.X, r.Y - 1), PointF(r.GetRight(), r.GetBottom() + 1), Color(a, 64, 136, 248), Color(a, 40, 92, 192));
+    GraphicsPath p; roundPath(p, r.X, r.Y, r.Width, r.Height, rad); g.FillPath(&b, &p);
+    strokeRound(g, Color((BYTE)((hot ? 255 : 220) * k), 96, 156, 255), 1.0f, r, rad);
+}
 static void tileDraw(Graphics& g, const RectF& r, bool on, bool hot, REAL rad) {
     if (on) {
         fillRound(g, Color(60, 59, 130, 246), RectF(r.X, r.Y + PS(3), r.Width, r.Height), rad);  // мягкое свечение снизу
@@ -146,6 +162,23 @@ static void tileDraw(Graphics& g, const RectF& r, bool on, bool hot, REAL rad) {
         GraphicsPath p; roundPath(p, r.X, r.Y, r.Width, r.Height, rad); g.FillPath(&b, &p);
         strokeRound(g, hot ? Color(255, 56, 60, 68) : Color(255, 40, 43, 50), 1.0f, r, rad);
     }
+}
+// анимация плиток (14.12): цвет включения переливается ~180 мс, нажатие - плитка проседает и пружинит обратно
+static float g_tmOnK[24];             // текущая доля «включено» 0..1 по строке
+static int g_tmPressRow = -1;         // какая плитка нажата
+static ULONGLONG g_tmPressAt = 0, g_tmRelAt = 0;
+static bool tmOn(int cmd);
+static float tmPressK(int row) {      // 0 - обычный размер, 1 - сильнее всего вдавлена
+    if (row != g_tmPressRow) return 0;
+    ULONGLONG now = GetTickCount64();
+    if (!g_tmRelAt) return min(1.0f, (now - g_tmPressAt) / 70.0f);
+    float t = (now - g_tmRelAt) / 260.0f;
+    if (t >= 1) return 0;
+    return (float)(cos(t * 3.14159265 * 1.5) * (1 - t));  // отпустили: возвращается с лёгким перелётом
+}
+static bool tmAnimating() {
+    for (int i = 0; i < g_tmRows; ++i) if (g_tmRow[i].kind == MK_TILE && fabsf(g_tmOnK[i] - (tmOn(g_tmRow[i].cmd) ? 1.0f : 0.0f)) > 0.001f) return true;
+    return g_tmPressRow >= 0 && (!g_tmRelAt || GetTickCount64() - g_tmRelAt < 260);
 }
 static bool tmOn(int cmd) {
     switch (cmd) {
@@ -227,13 +260,20 @@ static void tmLayout(Graphics* g) {
                 int hi = g_tmHits;
                 if (g_tmHits < 40) g_tmHit[g_tmHits++] = {tr, t.cmd, i + k};
                 if (!g) continue;
-                bool on = tmOn(t.cmd), hh = g_tmHot == hi;
-                tileDraw(*g, tr, on, hh, PS(10));
-                Color tc = on ? Color(255, 255, 255, 255) : P.text, sc = on ? Color(255, 212, 227, 255) : Color(255, 108, 113, 123);
+                bool hh = g_tmHot == hi;
+                float kk = g_tmOnK[i + k];
+                bool on = kk >= 0.5f; (void)on;
+                {   // нажатие: плитка чуть уменьшается к центру
+                    float pk = tmPressK(i + k);
+                    REAL dx = tr.Width * 0.035f * pk, dy = tr.Height * 0.035f * pk;
+                    tr = RectF(tr.X + dx, tr.Y + dy, tr.Width - 2 * dx, tr.Height - 2 * dy);
+                }
+                tileDrawK(*g, tr, kk, hh, PS(10));
+                Color tc = tmLerp(P.text, Color(255, 255, 255, 255), kk), sc = tmLerp(Color(255, 108, 113, 123), Color(255, 212, 227, 255), kk);
                 if (g_ffIcon && t.icon) {
                     Font fi2(g_ffIcon, PS(14), FontStyleRegular, UnitPixel);
                     wchar_t ic2[2] = {t.icon, 0};
-                    drawTextIn(*g, ic2, &fi2, on ? tc : withA(P.text, 200), RectF(tr.X + PS(8), tr.Y + PS(6), PS(20), PS(18)), 0);
+                    drawTextIn(*g, ic2, &fi2, tmLerp(withA(P.text, 200), tc, kk), RectF(tr.X + PS(8), tr.Y + PS(6), PS(20), PS(18)), 0);
                 }
                 REAL bottomH = 0;
                 if (t.act >= 0 && g_act[t.act].vk) {
@@ -395,6 +435,16 @@ static LRESULT CALLBACK tmProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g_tmAlpha = min(255, g_tmAlpha + 45);
             SetLayeredWindowAttributes(w, 0, (BYTE)g_tmAlpha, LWA_ALPHA);
             if (g_tmAlpha >= 255) KillTimer(w, 1);
+        } else if (wp == 3) {  // анимация плиток
+            bool any = false;
+            for (int i = 0; i < g_tmRows; ++i) {
+                if (g_tmRow[i].kind != MK_TILE) continue;
+                float tgt = tmOn(g_tmRow[i].cmd) ? 1.0f : 0.0f, d = tgt - g_tmOnK[i];
+                if (fabsf(d) > 0.001f) { g_tmOnK[i] += d > 0 ? min(d, 15.0f / 180) : max(d, -15.0f / 180); any = true; }
+            }
+            if (g_tmPressRow >= 0 && g_tmRelAt && GetTickCount64() - g_tmRelAt >= 260) g_tmPressRow = -1;
+            InvalidateRect(w, nullptr, FALSE);
+            if (!any && !tmAnimating()) KillTimer(w, 3);
         } else {
             InvalidateRect(w, nullptr, FALSE);  // точность времени в шапке
         }
@@ -414,10 +464,19 @@ static LRESULT CALLBACK tmProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_tmHot = -1;
         InvalidateRect(w, nullptr, FALSE);
         return 0;
+    case WM_LBUTTONDOWN: {
+        int h = tmHitAt((short)LOWORD(lp), (short)HIWORD(lp));
+        if (h >= 0 && g_tmRow[g_tmHit[h].row].kind == MK_TILE) {
+            g_tmPressRow = g_tmHit[h].row; g_tmPressAt = GetTickCount64(); g_tmRelAt = 0;
+            SetTimer(w, 3, 15, nullptr);
+        }
+        return 0;
+    }
     case WM_LBUTTONUP: {
         int h = tmHitAt((short)LOWORD(lp), (short)HIWORD(lp));
+        if (g_tmPressRow >= 0 && !g_tmRelAt) { g_tmRelAt = GetTickCount64(); SetTimer(w, 3, 15, nullptr); }
         if (h >= 0 && tmExec(g_tmHit[h].cmd)) tmClose();
-        else InvalidateRect(w, nullptr, FALSE);
+        else { SetTimer(w, 3, 15, nullptr); InvalidateRect(w, nullptr, FALSE); }
         return 0;
     }
     case WM_KEYDOWN: {
@@ -437,7 +496,9 @@ static LRESULT CALLBACK tmProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             int n = h + (wp == VK_RIGHT ? 1 : -1);
             if (n >= 0 && n < g_tmHits && g_tmHit[n].row == g_tmHit[h].row) g_tmHot = n;
         } else if ((wp == VK_RETURN || wp == VK_SPACE) && h >= 0) {
+            if (g_tmRow[g_tmHit[h].row].kind == MK_TILE) { g_tmPressRow = g_tmHit[h].row; g_tmPressAt = g_tmRelAt = GetTickCount64(); SetTimer(w, 3, 15, nullptr); }
             if (tmExec(g_tmHit[h].cmd)) { tmClose(); return 0; }
+            SetTimer(w, 3, 15, nullptr);
         }
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -464,9 +525,13 @@ static void showMenu() {
         add(MK_ITEM, ID_UPDATE, -1, updLabel, 0xE896);
         add(MK_SEP, 0, -1, nullptr, 0);
     }
-    add(MK_ITEM, ID_SETTINGS, A_SETTINGS, L"Настройки программы", 0xE713);
-    add(MK_ITEM, ID_FRIENDS, -1, L"Друзья", 0xE716);
+    // 14.12 (пользователь): Мой профиль, Друзья | Настройки, Обратная связь | плитки
+    add(MK_ITEM, ID_MYPROFILE, -1, L"Мой профиль", 0xE77B);
+    add(MK_ITEM, ID_FRIENDS, A_FRWIN, L"Друзья", 0xE716);
+    add(MK_SEP, 0, -1, nullptr, 0);
+    add(MK_ITEM, ID_SETTINGS, A_SETTINGS, L"Настройки", 0xE713);
     add(MK_ITEM, ID_FEEDBACK, -1, L"Обратная связь", 0xE8BD);
+    add(MK_SEP, 0, -1, nullptr, 0);
     add(MK_LABEL, 0, -1, L"Быстрые переключатели", 0);
     add(MK_TILE, ID_LOCK, A_LOCK, L"Свободное перемещение", 0xE7C2);
     add(MK_TILE, ID_HIDE, A_HIDE, L"Скрыть все оверлеи", 0xED1A);
@@ -523,6 +588,8 @@ static void showMenu() {
     g_tmHot = -1;
     g_tmCmd = 0;
     g_tmDone = false;
+    g_tmPressRow = -1;
+    for (int i = 0; i < g_tmRows; ++i) g_tmOnK[i] = g_tmRow[i].kind == MK_TILE && tmOn(g_tmRow[i].cmd) ? 1.0f : 0.0f;  // при открытии - без анимации
     ShowWindow(g_tm, SW_SHOW);
     SetForegroundWindow(g_tm);
     SetFocus(g_tm);
@@ -538,6 +605,7 @@ static void showMenu() {
     case ID_SETTINGS: doAction(A_SETTINGS); break;
     case ID_FEEDBACK: showFeedbackDialog(nullptr); break;
     case ID_FRIENDS: showFriends(); break;
+    case ID_MYPROFILE: if (accLoggedIn()) frOpenProfile(L"me"); else showFriends(); break;  // без входа - окно друзей (там вход)
     case ID_RESYNC: doAction(A_RESYNC); break;
     case ID_QUIT: if (grpQuitAsk()) quitApp(); break;
     case ID_UPDATE: updStart(); break;

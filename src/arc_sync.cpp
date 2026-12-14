@@ -54,12 +54,12 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.1";
-static const int APP_BUILD = 2;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 3;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
 static bool g_updTest = false;  // найденная версия - тестовая (только для тестеров)
-static const wchar_t* updVerShow(const wchar_t* v, int b) { static wchar_t o[48]; if (b > 0 && g_updTest) swprintf(o, 48, L"%ls.%d", v, b); else swprintf(o, 48, L"%ls", v); return o; }
+static const wchar_t* updVerShow(const wchar_t* v, int b) { static wchar_t o[48]; if (b > 0 && (g_updTest || !wcscmp(v, APP_VERSION + (APP_VERSION[0] == L'v')) || !wcscmp(v, APP_VERSION))) swprintf(o, 48, L"%ls.%d", v, b); else swprintf(o, 48, L"%ls", v); return o; }
 static const wchar_t* WND_CLASS = L"ArcSyncOverlay_horr1zzon";
 static const wchar_t* SET_CLASS = L"ArcSyncSettings_horr1zzon";
 static const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -79,7 +79,7 @@ static const int BASE_W = 240, BASE_H = 126, COMPACT_W = 150, COMPACT_H = 62;
 enum { WM_TRAY = WM_APP + 1, WM_OPEN_SETTINGS = WM_APP + 2, WM_UPD_RESULT = WM_APP + 3, WM_UPD_READY = WM_APP + 4 };
 enum { TIMER_FRAME = 1, TIMER_HOLD = 2, TIMER_HKRETRY = 3 };
 enum { EDGE_L = 1, EDGE_R = 2, EDGE_T = 4, EDGE_B = 8 };
-enum { ID_FRIENDS = 160, ID_HIDETIMER, ID_HIDEFR, ID_DND };
+enum { ID_FRIENDS = 160, ID_HIDETIMER, ID_HIDEFR, ID_DND, ID_MYPROFILE };
 enum { ID_SETTINGS = 100, ID_FEEDBACK = 150, ID_LOCK, ID_HIDE, ID_SOUND, ID_RESYNC, ID_AUTOSTART, ID_QUIT, ID_UPDATE, ID_TARGET = 200, ID_POS0 = 300 };
 
 // палитры
@@ -127,7 +127,7 @@ static void accStart();
 
 enum {
     A_LOCK, A_HIDE, A_HIDETIMER, A_SOUND, A_RESYNC, A_BIGGER, A_SMALLER,
-    A_FAINTER, A_STRONGER, A_FRIENDS, A_CDVIEW, A_CDSTART, A_SETTINGS, A_QUIT, A_DND, A_COUNT
+    A_FAINTER, A_STRONGER, A_FRIENDS, A_CDVIEW, A_CDSTART, A_SETTINGS, A_QUIT, A_DND, A_FRWIN, A_COUNT
 };
 
 struct Action {
@@ -154,6 +154,7 @@ static Action g_act[A_COUNT] = {
     {L"settings", L"Настройки программы", CA, 'O', 0, 0},
     {L"quit", L"Закрыть программу", CA, 'Q', 0, 0},
     {L"dnd", L"Не беспокоить", CA, 'D', 0, 0},
+    {L"frwin", L"Открыть список друзей", CA, 'U', 0, 0},
 };
 
 static const wchar_t* HELP_TARGET =
@@ -188,6 +189,7 @@ static const wchar_t* HELP_ACT[A_COUNT] = {
     L"Полностью закрывает Lockstep, значок в трее тоже исчезнет.",
     L"Включает и выключает статус «Не беспокоить»: уведомления справа снизу не появляются, друзья видят статус у ника "
     L"и не могут пригласить тебя в группу. Сообщения приходят как обычно и ждут в чате.",
+    L"Открывает окно со списком друзей. Если оно уже открыто - выводит его на передний план.",
 };
 
 static const wchar_t* HELP_HOTKEYS =
