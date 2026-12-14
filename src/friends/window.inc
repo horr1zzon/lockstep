@@ -440,7 +440,7 @@ static void pfWantImages(const ProfData& d) {
 // перечитать открытый профиль без сброса (после комментария, правки)
 static void pfReload() {
     std::wstring sid = g_frProfId == L"me" ? L"" : g_frProfId;
-    accPush([sid]() {
+    accPushLoad([sid]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/profile", "{\"id\":\"" + u8(sid) + "\"}", &out);
         ProfData d = frParseProfile(code, out);
@@ -480,7 +480,7 @@ static void frOpenProfile(const std::wstring& id) {
     }
     accUnlock();
     std::wstring sid = id == L"me" ? L"" : id;
-    accPush([sid]() {
+    accPushLoad([sid]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/profile", "{\"id\":\"" + u8(sid) + "\"}", &out);
         ProfData d = frParseProfile(code, out);
@@ -495,7 +495,7 @@ static void frOpenProfile(const std::wstring& id) {
 
 // свой профиль открыт: перечитать без мигания (после выдачи/забора награды, смены баннера)
 static void pfReloadMe() {
-    accPush([]() {
+    accPushLoad([]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/profile", "{\"id\":\"\"}", &out);
         ProfData d = frParseProfile(code, out);
@@ -1800,7 +1800,7 @@ static void frBlockUser(HWND owner, const std::wstring& id, const std::wstring& 
             accUnlock();
             accSetMsg(block ? L"Игрок заблокирован" : L"Игрок разблокирован", false);
         } else { std::wstring em = p && !j[L"err"].str().empty() ? std::wstring(srvT(j[L"err"].str())) : std::wstring(T(L"Нет связи с сервером")); accSetMsg(em.c_str(), true); }
-        accHeartbeat();
+        hbKick();
         accNotify();
     });
 }
@@ -1939,8 +1939,8 @@ static void frClick(int idx) {
         g_frTab = h.act - FA_TAB0;
         g_frScroll = 0;
         break;
-    case FA_LOGIN_STEAM: accPush([]() { accBrowserFlow(L"steam", false); }); break;
-    case FA_LOGIN_DISCORD: accPush([]() { accBrowserFlow(L"discord", false); }); break;
+    case FA_LOGIN_STEAM: accPushLong([]() { accBrowserFlow(L"steam", false); }); break;
+    case FA_LOGIN_DISCORD: accPushLong([]() { accBrowserFlow(L"discord", false); }); break;
     case FA_CANCEL: InterlockedExchange(&g_accCancel, 1); break;
     case FA_ADD: frAddToggle(!g_frAddMode); return;  // список друзей переворачивается в поиск игроков и обратно
     case AD_PROF: g_miniId.clear(); frOpenProfile(h.arg); break;
@@ -1997,9 +1997,9 @@ static void frClick(int idx) {
         break;
     }
     case FA_PLINK: if (!h.arg.empty()) ShellExecuteW(nullptr, L"open", h.arg.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
-    case FA_PLINKADD: { auto p = h.arg; accPush([p]() { accBrowserFlow(p, true); }); break; }
+    case FA_PLINKADD: { auto p = h.arg; accPushLong([p]() { accBrowserFlow(p, true); }); break; }
     case FA_CODE: frDoCode(); break;
-    case FA_LINK: { auto p = h.arg; accPush([p]() { accBrowserFlow(p, true); }); break; }
+    case FA_LINK: { auto p = h.arg; accPushLong([p]() { accBrowserFlow(p, true); }); break; }
     case FA_UNLINK: { auto p = h.arg; accPush([p]() { accSimple(L"/a/unlink", "{\"p\":\"" + u8(p) + "\"}", true); }); break; }
     case FA_LOGOUT:
         accPush([]() {
@@ -2353,7 +2353,7 @@ static void showFriends() {
     ShowWindow(g_frWnd, SW_SHOWNORMAL);
     bringFront(g_frWnd);
     if (accLoggedIn()) {
-        accPush([]() { accFetchMe(); accHeartbeat(); accFetchSuggest(); accNotify(); });
+        accPushLoad([]() { accFetchMe(); accFetchSuggest(); accNotify(); }); hbKick();
     }
 }
 

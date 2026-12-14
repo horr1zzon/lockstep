@@ -354,7 +354,7 @@ static void grpCall(const std::string& body, const std::wstring& okMsg) {
         else if (code == 200 && !okMsg.empty()) { res = new GRes; res->kind = 3; res->msg = okMsg; }
         if (res && g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res);
         else delete res;
-        accHeartbeat();  // сразу забрать новое состояние группы
+        hbKick();  // сразу забрать новое состояние группы (поток сигнала)
         accNotify();
     });
 }
@@ -743,7 +743,7 @@ static void gInvToggle(bool open) {
     // повернуть с того места, где остановились
     double back = open ? ph : 1 - ph;
     g_gInvT = GetTickCount64() - (ULONGLONG)(back * G_FLIP_MS * 0.5);
-    if (open) { g_gInvScroll = 0; if (g_gInvEd) SetWindowTextW(g_gInvEd, L""); g_grpForceFull = true; accPush([]() { accHeartbeat(); accNotify(); }); }
+    if (open) { g_gInvScroll = 0; if (g_gInvEd) SetWindowTextW(g_gInvEd, L""); g_grpForceFull = true; hbKick(); }
     if (g_gInvEd) ShowWindow(g_gInvEd, SW_HIDE);
     if (!open && g_gEd) SetFocus(g_gEd);
     if (g_gw) InvalidateRect(g_gw, nullptr, FALSE);
@@ -1481,7 +1481,7 @@ void grpShow() {
     waIn(g_gw);
     ShowWindow(g_gw, SW_SHOWNORMAL);
     SetForegroundWindow(g_gw);
-    accPush([]() { accHeartbeat(); accNotify(); });
+    hbKick();
 }
 // вход в группу по коду (код видно в окне группы; лидер может дать его кому угодно, не только друзьям)
 static void grpJoinByCode() {
@@ -1551,7 +1551,7 @@ static void grpFriendMenuDo(const FrRow& r, int code) {
                 res = new GRes; res->kind = 1; res->msg = c1 == 0 ? T(L"Нет связи с сервером") : p && !j[L"err"].str().empty() ? srvT(j[L"err"].str()) : T(L"Не удалось создать группу");
             }
             if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res;
-            accHeartbeat();
+            hbKick();
             accNotify();
         });
     }

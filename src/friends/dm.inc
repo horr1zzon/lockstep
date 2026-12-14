@@ -44,7 +44,7 @@ static std::wstring dDay(double ms, int* key) {
     return out;
 }
 static void dmLoad(const std::wstring& peer, long long before) {
-    accPush([peer, before]() {
+    accPushLoad([peer, before]() {
         std::string r;
         std::string body = "{\"a\":\"hist\",\"peer\":\"" + u8(peer) + "\"" + (before ? ",\"before\":" + std::to_string(before) : std::string()) + "}";
         int code = apiCall(L"POST", L"/a/dm", body, &r);
@@ -124,7 +124,7 @@ static void dmSend() {
             GRes* res = new GRes; res->kind = 1; res->msg = err; res->dm = true; res->code = t; res->gid = peer;
             if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res;
         }
-        accHeartbeat();
+        hbKick();
         accNotify();
         if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, 0, 0);
     });
@@ -153,7 +153,7 @@ static void dmJoinCall(const std::string& body) {
         else if (parsed && j[L"need"].str() == L"leave") { res = new GRes; res->kind = 2; res->cur = j[L"cur"].str(); res->to = j[L"to"].str(); res->body = body; }
         else if (code == 200) g_gOpenOnJoin = true;
         if (res) { res->dm = true; if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res; }
-        accHeartbeat();
+        hbKick();
         accNotify();
     });
 }

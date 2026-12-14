@@ -44,7 +44,7 @@ static void adSearchNow() {
         return;
     }
     g_adBusy = true;
-    accPush([q, seq]() {
+    accPushLoad([q, seq]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/search", "{\"q\":\"" + jEsc(q) + "\"}", &out);
         std::vector<AdUser> res;
@@ -1477,7 +1477,7 @@ struct BnItem { std::wstring k, how, url; bool own = false; };
 static std::vector<BnItem> g_bnList;
 static std::wstring g_bnSel;
 static void pfBannerAsk() {  // сначала свежий список (что открыто - решает сервер)
-    accPush([]() {
+    accPushLoad([]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/banner", "{\"a\":\"list\"}", &out);
         JV j;
@@ -1515,7 +1515,7 @@ static void pfBannerSet(const std::wstring& k) {
 static std::vector<BnItem> g_pbgList;
 static std::wstring g_pbgSel;
 static void pfPbgAsk() {
-    accPush([]() {
+    accPushLoad([]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/pbg", "{\"a\":\"list\"}", &out);
         JV j;
@@ -1552,7 +1552,7 @@ static void pfPbgSet(const std::wstring& k) {
 static std::vector<BnItem> g_fmList;
 static std::wstring g_fmSel;
 static void pfFmAsk() {
-    accPush([]() {
+    accPushLoad([]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/frame", "{\"a\":\"list\"}", &out);
         JV j;
@@ -1648,7 +1648,7 @@ static void pfCommentDel(const std::wstring& id) {
 // ---- значки у ника (12.12): два места - выданные вручную и автоматические, в каждом свой список (сервер /a/badge)
 static std::wstring g_bdSelS[3];
 static void pfBadgeLoad(int openSlot) {  // openSlot: 1/2 - после загрузки открыть выбор этого места, 0 - только список
-    accPush([openSlot]() {
+    accPushLoad([openSlot]() {
         std::string out;
         int code = apiCall(L"POST", L"/a/badge", "{\"a\":\"list\"}", &out);
         JV j;
@@ -1705,10 +1705,10 @@ static void pkPick(int i) {
         g_pfPFm = true; g_pfPFmK = it.k; g_pfPFmUrl = it.url;
     } else if (mode == 3) {
         g_pfPBg = true; g_pfPBgK = it.k; g_pfPBgUrl = it.url;
-        if (!it.url.empty()) { std::wstring u = it.url; accPush([u]() { accLock(); g_avExtra.push_back(u); accUnlock(); avFetchMissing(); accNotify(); }); }
+        if (!it.url.empty()) { std::wstring u = it.url; accPushLoad([u]() { accLock(); g_avExtra.push_back(u); accUnlock(); avFetchMissing(); accNotify(); }); }
     } else if (mode == 0) {
         g_pfPBn = true; g_pfPBnK = it.k; g_pfPBnUrl = it.url;
-        if (!it.url.empty()) { std::wstring u = it.url; accPush([u]() { accLock(); g_avExtra.push_back(u); accUnlock(); avFetchMissing(); accNotify(); }); }
+        if (!it.url.empty()) { std::wstring u = it.url; accPushLoad([u]() { accLock(); g_avExtra.push_back(u); accUnlock(); avFetchMissing(); accNotify(); }); }
     } else { g_pfPBd[mode] = true; g_pfPBdK[mode] = it.k; }
     if (g_pfWnd) InvalidateRect(g_pfWnd, nullptr, FALSE);
 }
@@ -2077,7 +2077,7 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_ABOUT_CANCEL: pfAboutEnd(); return;
     case FA_COPYNICK: frCopyText(arg); break;
     case FA_PLINK: if (!arg.empty()) ShellExecuteW(nullptr, L"open", arg.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
-    case FA_PLINKADD: { auto p = arg; accPush([p]() { accBrowserFlow(p, true); }); break; }
+    case FA_PLINKADD: { auto p = arg; accPushLong([p]() { accBrowserFlow(p, true); }); break; }
     case FA_PADD: frSendAdd(arg); break;
     case FA_PACCEPT: frSendAccept(arg); break;
     case FA_PCANCEL: frSendCancel(arg); break;
@@ -2164,7 +2164,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == 4) {  // раз в 30 секунд - свежие данные (во что играет, часы)
             if (!g_frProfId.empty()) {
                 std::wstring sid = g_frProfId == L"me" ? L"" : g_frProfId;
-                accPush([sid]() {
+                accPushLoad([sid]() {
                     std::string out;
                     int code = apiCall(L"POST", L"/a/profile", "{\"id\":\"" + u8(sid) + "\"}", &out);
                     ProfData d = frParseProfile(code, out);

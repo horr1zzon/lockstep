@@ -140,8 +140,90 @@ static char g_accTok[65];  // токен сессии (64 hex), пустой - �
 static CRITICAL_SECTION g_accCs;
 static bool g_accCsInit = false;
 
-// method: L"GET" | L"POST"; path: L"/a/..."; возвращает HTTP-код (0 - нет связи)
+// ---------- общее соединение (14.12) ----------
+// Раньше каждый запрос открывал свою сессию WinHTTP: новое TCP + TLS рукопожатие на каждый сигнал, сообщение, приглашение
+// (до Cloudflare это 3-4 круга по сети вместо одного). Теперь одна сессия на всю программу: соединения переиспользуются (keep-alive),
+// HTTP/2 (несколько запросов в одном соединении), HTTP/3 на Windows 11 (QUIC поверх UDP, обходит обрывы TCP у провайдера,
+// при сбое WinHTTP сам откатывается на TCP), ответы сжаты gzip (Cloudflare сжимает JSON сам, WinHTTP распаковывает).
+// config.ini [net] h3=0 - выключить HTTP/3, gz=0 - выключить сжатие (на случай проблем у конкретного игрока)
+#ifndef WINHTTP_PROTOCOL_FLAG_HTTP2
+#define WINHTTP_PROTOCOL_FLAG_HTTP2 0x1
+#endif
+#ifndef WINHTTP_PROTOCOL_FLAG_HTTP3
+#define WINHTTP_PROTOCOL_FLAG_HTTP3 0x2
+#endif
 static volatile LONG g_apiErr = 0;  // код ошибки Windows последнего запроса без ответа (12002 тайм-аут, 12007 имя не найдено, 12029 нет соединения, 12175 TLS)
+static INIT_ONCE g_httpOnce = INIT_ONCE_STATIC_INIT;
+static HINTERNET g_httpSes = nullptr;
+static CRITICAL_SECTION g_httpCs;
+static std::map<std::wstring, HINTERNET> g_httpCon;  // host:port -> соединение (WinHttpConnect, живёт всю программу)
+static volatile LONG g_httpProto = -1;               // последний протокол ответа: 0 - HTTP/1.1, 1 - HTTP/2, 2 - HTTP/3
+static BOOL CALLBACK httpInitOnce(PINIT_ONCE, PVOID, PVOID*) {
+    InitializeCriticalSection(&g_httpCs);
+    HINTERNET ses = WinHttpOpen(L"Lockstep", 4 /* WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY */, nullptr, nullptr, 0);
+    if (!ses) ses = WinHttpOpen(L"Lockstep", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+    if (!ses) return TRUE;
+    WinHttpSetTimeouts(ses, 5000, 5000, 6000, 8000);
+    DWORD v = 8;
+    WinHttpSetOption(ses, WINHTTP_OPTION_MAX_CONNS_PER_SERVER, &v, sizeof(v));  // HTTP/1.1: не 2 соединения, а до 8 (сигнал не ждёт снимки)
+    bool h3 = GetPrivateProfileIntW(L"net", L"h3", 1, g_cfgPath) != 0, gz = GetPrivateProfileIntW(L"net", L"gz", 1, g_cfgPath) != 0;
+    if (gz) { v = WINHTTP_DECOMPRESSION_FLAG_ALL; if (!WinHttpSetOption(ses, WINHTTP_OPTION_DECOMPRESSION, &v, sizeof(v))) logLine(L"сеть: сжатие ответов недоступно"); }
+    v = WINHTTP_PROTOCOL_FLAG_HTTP2 | (h3 ? WINHTTP_PROTOCOL_FLAG_HTTP3 : 0);
+    if (!WinHttpSetOption(ses, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &v, sizeof(v))) {  // HTTP/3 есть только в Windows 11
+        v = WINHTTP_PROTOCOL_FLAG_HTTP2;
+        WinHttpSetOption(ses, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &v, sizeof(v));
+    }
+    g_httpSes = ses;
+    return TRUE;
+}
+static HINTERNET httpCon(const wchar_t* host, INTERNET_PORT port) {
+    InitOnceExecuteOnce(&g_httpOnce, httpInitOnce, nullptr, nullptr);
+    if (!g_httpSes) return nullptr;
+    std::wstring k = std::wstring(host) + L":" + std::to_wstring(port);
+    EnterCriticalSection(&g_httpCs);
+    HINTERNET c = g_httpCon[k];
+    if (!c) c = g_httpCon[k] = WinHttpConnect(g_httpSes, host, port, 0);
+    LeaveCriticalSection(&g_httpCs);
+    return c;
+}
+static void httpNoteProto(HINTERNET req) {
+    DWORD p = 0, l = sizeof(p);
+    if (!WinHttpQueryOption(req, WINHTTP_OPTION_HTTP_PROTOCOL_USED, &p, &l)) return;
+    LONG k = (p & WINHTTP_PROTOCOL_FLAG_HTTP3) ? 2 : (p & WINHTTP_PROTOCOL_FLAG_HTTP2) ? 1 : 0;
+    if (InterlockedExchange(&g_httpProto, k) != k) logLine(k == 2 ? L"сеть: HTTP/3" : k == 1 ? L"сеть: HTTP/2" : L"сеть: HTTP/1.1");
+}
+// один запрос по общему соединению. sendFailed - запрос не ушёл (тогда его можно безопасно повторить: сервер его не видел)
+static int httpDo(HINTERNET con, const wchar_t* method, const wchar_t* path, bool secure, const std::wstring& hdr, const std::string* body,
+                  std::string* out, size_t maxOut, bool& sendFailed) {
+    sendFailed = false;
+    int code = 0;
+    HINTERNET req = WinHttpOpenRequest(con, method, path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
+    if (!req) { InterlockedExchange(&g_apiErr, (LONG)GetLastError()); return 0; }
+    bool post = body != nullptr;
+    if (!WinHttpSendRequest(req, hdr.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : hdr.c_str(), hdr.empty() ? 0 : (DWORD)-1,
+                            post ? (LPVOID)body->data() : nullptr, post ? (DWORD)body->size() : 0, post ? (DWORD)body->size() : 0, 0)) {
+        sendFailed = true;
+    } else if (WinHttpReceiveResponse(req, nullptr)) {
+        DWORD sc = 0, sl = sizeof(sc);
+        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &sc, &sl, nullptr);
+        code = (int)sc;
+        httpNoteProto(req);
+        if (out) {
+            char buf[16384];
+            for (;;) {
+                DWORD n = 0;
+                if (!WinHttpReadData(req, buf, sizeof(buf), &n) || !n) break;
+                out->append(buf, n);
+                if (out->size() > maxOut) break;
+            }
+        }
+    }
+    if (!code) InterlockedExchange(&g_apiErr, (LONG)GetLastError());
+    WinHttpCloseHandle(req);
+    return code;
+}
+
+// method: L"GET" | L"POST"; path: L"/a/..."; возвращает HTTP-код (0 - нет связи)
 static int apiCall(const wchar_t* method, const wchar_t* path, const std::string& body, std::string* out, bool auth = true) {
     if (!g_statsUrl[0]) return 0;
     std::wstring url = std::wstring(g_statsUrl) + path;
@@ -155,43 +237,21 @@ static int apiCall(const wchar_t* method, const wchar_t* path, const std::string
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return 0;
     std::wstring fullPath = upath;
     if (uc.dwExtraInfoLength) fullPath += std::wstring(uc.lpszExtraInfo, uc.dwExtraInfoLength);
-    HINTERNET ses = WinHttpOpen(L"Lockstep", 4, nullptr, nullptr, 0);
-    if (!ses) ses = WinHttpOpen(L"Lockstep", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
-    if (!ses) return 0;
-    WinHttpSetTimeouts(ses, 5000, 5000, 6000, 8000);
+    HINTERNET con = httpCon(host, uc.nPort);
+    if (!con) { InterlockedExchange(&g_apiErr, (LONG)GetLastError()); return 0; }
+    std::wstring hdr = L"Content-Type: application/json\r\n";
+    if (auth && g_accTok[0]) {
+        wchar_t t[80];
+        swprintf(t, 80, L"%hs", g_accTok);
+        hdr += L"Authorization: Bearer " + std::wstring(t) + L"\r\n";
+    }
+    bool post = wcscmp(method, L"POST") == 0, sendFailed = false;
     int code = 0;
-    if (HINTERNET con = WinHttpConnect(ses, host, uc.nPort, 0)) {
-        if (HINTERNET req = WinHttpOpenRequest(con, method, fullPath.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                               uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)) {
-            std::wstring hdr = L"Content-Type: application/json\r\n";
-            if (auth && g_accTok[0]) {
-                wchar_t t[80];
-                swprintf(t, 80, L"%hs", g_accTok);
-                hdr += L"Authorization: Bearer " + std::wstring(t) + L"\r\n";
-            }
-            bool post = wcscmp(method, L"POST") == 0;
-            if (WinHttpSendRequest(req, hdr.c_str(), (DWORD)-1, post ? (LPVOID)body.data() : nullptr, post ? (DWORD)body.size() : 0,
-                                   post ? (DWORD)body.size() : 0, 0) &&
-                WinHttpReceiveResponse(req, nullptr)) {
-                DWORD sc = 0, sl = sizeof(sc);
-                WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &sc, &sl, nullptr);
-                code = (int)sc;
-                if (out) {
-                    char buf[8192];
-                    for (;;) {
-                        DWORD n = 0;
-                        if (!WinHttpReadData(req, buf, sizeof(buf), &n) || !n) break;
-                        out->append(buf, n);
-                        if (out->size() > 256 * 1024) break;
-                    }
-                }
-            }
-            if (!code) InterlockedExchange(&g_apiErr, (LONG)GetLastError());
-            WinHttpCloseHandle(req);
-        } else InterlockedExchange(&g_apiErr, (LONG)GetLastError());
-        WinHttpCloseHandle(con);
-    } else InterlockedExchange(&g_apiErr, (LONG)GetLastError());
-    WinHttpCloseHandle(ses);
+    for (int attempt = 0; attempt < 2; ++attempt) {  // повтор - только если запрос не ушёл (старое соединение закрыто сервером)
+        if (out) out->clear();
+        code = httpDo(con, method, fullPath.c_str(), uc.nScheme == INTERNET_SCHEME_HTTPS, hdr, post ? &body : nullptr, out, 256 * 1024, sendFailed);
+        if (code || !sendFailed) break;
+    }
     return code;
 }
 
@@ -250,7 +310,6 @@ static ULONGLONG g_accMsgAt = 0;
 static ULONGLONG g_accLastHb = 0;
 static bool g_accOffline = false;        // последний запрос не дошел до сервера
 static HANDLE g_accEvt;                  // разбудить поток аккаунта
-static std::deque<std::function<void()>> g_accJobs;
 static HWND g_frWnd, g_frStrip;
 static int g_frCfgStrip = 1, g_frCfgRaid = 1, g_frCfgSamples = 1;
 
@@ -297,10 +356,72 @@ static void accSetMsg(const wchar_t* m, bool bad) {
     accUnlock();
     accNotify();
 }
-static void accPush(std::function<void()> f) {
-    accLock();
-    g_accJobs.push_back(std::move(f));
-    accUnlock();
+// очереди работы с сервером (14.12). Раньше всё шло одной очередью в потоке сигнала: отправка сообщения ждала сигнал
+// (при плохой сети до 8 с), загрузку профиля и аватарок, а привязка аккаунта (ожидание входа в браузере до 10 мин) держала
+// вообще все действия. Теперь:
+//  accPush     - действия игрока (сообщение, приглашение, «Готов», отсчёт, друзья): свой поток, по порядку, ничего не ждут
+//  accPushLoad - загрузки (профиль, история чата, поиск, списки баннеров/значков): свой поток, действия не задерживают
+//  accPushLong - долгое (вход и привязка через браузер): каждый раз отдельный поток
+// После действия свежее состояние забирает поток сигнала (hbKick), а не само действие: следующее сообщение не ждёт ответа сигнала
+struct JobQ {
+    CRITICAL_SECTION cs;
+    HANDLE evt = nullptr;
+    std::deque<std::function<void()>> q;
+};
+static DWORD WINAPI jobQThread(LPVOID p) {
+    JobQ* j = (JobQ*)p;
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    for (;;) {
+        WaitForSingleObject(j->evt, INFINITE);
+        for (;;) {
+            std::function<void()> f;
+            EnterCriticalSection(&j->cs);
+            if (!j->q.empty()) { f = std::move(j->q.front()); j->q.pop_front(); }
+            LeaveCriticalSection(&j->cs);
+            if (!f) break;
+            f();
+        }
+    }
+    return 0;
+}
+static void jobQPush(JobQ*& j, std::function<void()> f) {
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    static CRITICAL_SECTION mk;
+    InitOnceExecuteOnce(&once, [](PINIT_ONCE, PVOID, PVOID*) -> BOOL { InitializeCriticalSection(&mk); return TRUE; }, nullptr, nullptr);
+    EnterCriticalSection(&mk);
+    if (!j) {
+        JobQ* n = new JobQ;
+        InitializeCriticalSection(&n->cs);
+        n->evt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        CloseHandle(CreateThread(nullptr, 0, jobQThread, n, 0, nullptr));
+        j = n;
+    }
+    LeaveCriticalSection(&mk);
+    EnterCriticalSection(&j->cs);
+    j->q.push_back(std::move(f));
+    LeaveCriticalSection(&j->cs);
+    SetEvent(j->evt);
+}
+static JobQ* g_actQ = nullptr;
+static JobQ* g_loadQ = nullptr;
+static void accPush(std::function<void()> f) { jobQPush(g_actQ, std::move(f)); }
+static void accPushLoad(std::function<void()> f) { jobQPush(g_loadQ, std::move(f)); }
+static DWORD WINAPI longJobThread(LPVOID p) {
+    auto* f = (std::function<void()>*)p;
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    (*f)();
+    delete f;
+    return 0;
+}
+static void accPushLong(std::function<void()> f) {
+    auto* h = new std::function<void()>(std::move(f));
+    HANDLE t = CreateThread(nullptr, 0, longJobThread, h, 0, nullptr);
+    if (t) CloseHandle(t); else delete h;
+}
+// попросить поток сигнала забрать свежее состояние сразу (после своего действия), не дожидаясь обычного интервала и паузы после ошибок
+static volatile LONG g_hbKick = 0;
+static void hbKick() {
+    InterlockedExchange(&g_hbKick, 1);
     if (g_accEvt) SetEvent(g_accEvt);
 }
 // отправка снимков (код, ХП, карты) - своей очередью в своём потоке (12.12): большие запросы больше не задерживают
@@ -646,7 +767,18 @@ static int dmParseHb(const JV& j) {
     return newMsgs;
 }
 static ULONGLONG g_hbPauseUntil = 0;  // пауза сигнала после ошибок сервера
+static void accHeartbeat0();
+// сигнал только один за раз (14.12): его зовут и поток сигнала, и поток действий; второй ждёт первого, ответы не путаются местами
+static CRITICAL_SECTION g_hbCs;
+static INIT_ONCE g_hbOnce = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK hbInitOnce(PINIT_ONCE, PVOID, PVOID*) { InitializeCriticalSection(&g_hbCs); return TRUE; }
 static void accHeartbeat() {
+    InitOnceExecuteOnce(&g_hbOnce, hbInitOnce, nullptr, nullptr);
+    EnterCriticalSection(&g_hbCs);
+    accHeartbeat0();
+    LeaveCriticalSection(&g_hbCs);
+}
+static void accHeartbeat0() {
     if (!accLoggedIn()) return;
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
                        ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
@@ -786,33 +918,19 @@ static bool httpGetAbs(const std::wstring& url, std::string& out) {
     uc.lpszUrlPath = path;
     uc.dwUrlPathLength = 1024;
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) return false;
-    HINTERNET ses = WinHttpOpen(L"Lockstep", 4, nullptr, nullptr, 0);
-    if (!ses) ses = WinHttpOpen(L"Lockstep", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
-    if (!ses) return false;
-    WinHttpSetTimeouts(ses, 5000, 5000, 6000, 8000);
-    bool ok = false;
-    if (HINTERNET con = WinHttpConnect(ses, host, uc.nPort, 0)) {
-        if (HINTERNET req = WinHttpOpenRequest(con, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)) {
-            if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
-                DWORD sc = 0, sl = sizeof(sc);
-                WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &sc, &sl, nullptr);
-                if (sc == 200) {
-                    char buf[8192];
-                    for (;;) {
-                        DWORD n = 0;
-                        if (!WinHttpReadData(req, buf, sizeof(buf), &n) || !n) break;
-                        out.append(buf, n);
-                        if (out.size() > 1024 * 1024) { out.clear(); break; }
-                    }
-                    ok = !out.empty();
-                }
-            }
-            WinHttpCloseHandle(req);
-        }
-        WinHttpCloseHandle(con);
+    std::wstring fp = path;
+    if (uc.dwExtraInfoLength) fp += std::wstring(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+    HINTERNET con = httpCon(host, uc.nPort);
+    if (!con) return false;
+    bool sendFailed = false;
+    int code = 0;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        out.clear();
+        code = httpDo(con, L"GET", fp.c_str(), true, L"", nullptr, &out, 1024 * 1024, sendFailed);
+        if (code || !sendFailed) break;
     }
-    WinHttpCloseHandle(ses);
-    return ok;
+    if (code != 200 || out.size() > 1024 * 1024) { out.clear(); return false; }
+    return !out.empty();
 }
 static bool avIsBanner(const std::wstring& u) { return u.find(L"/lockstep/bn/") != std::wstring::npos; }
 // уменьшенные баннеры (12.12): тот же файл, но в памяти меньше - выбор баннера 480, мини-профиль 640 по ширине (полный 1920 - 4,9 МБ)
@@ -1068,7 +1186,9 @@ static void idleTick() {
 }
 
 // вход или привязка: открыть браузер и ждать подтверждения
+static volatile LONG g_accFlowGen = 0;  // вход/привязка идут отдельным потоком (14.12): новый вход отменяет прежний
 static void accBrowserFlow(const std::wstring& p, bool link) {
+    LONG myGen = InterlockedIncrement(&g_accFlowGen);
     InterlockedExchange(&g_accCancel, 0);
     InterlockedExchange(&g_accLogging, 1);
     g_accPendingP = p;
@@ -1094,6 +1214,7 @@ static void accBrowserFlow(const std::wstring& p, bool link) {
     ULONGLONG t0 = GetTickCount64();
     while (!g_accCancel && GetTickCount64() - t0 < 10 * 60 * 1000) {
         Sleep(2000);
+        if (g_accFlowGen != myGen) return;  // начат новый вход - этот больше не нужен
         if (g_accCancel) break;
         std::string pr;
         int c2 = apiCall(L"POST", L"/a/auth/poll", pb, &pr, false);
@@ -1144,7 +1265,7 @@ static void accSimple(const wchar_t* path, const std::string& body, bool refresh
     else if (!err.empty()) accSetMsg(err.c_str(), true);
     else if (!msg.empty()) accSetMsg(msg.c_str(), false);
     if (refreshMe) accFetchMe();
-    accHeartbeat();
+    hbKick();
     if (wcsstr(path, L"/friends")) accFetchSuggest();
     accNotify();
 }
@@ -1177,16 +1298,9 @@ static DWORD WINAPI accThread(LPVOID) {
         bool cdView = grp && g_cdShow, cdFresh = cdView && GetTickCount64() - cdSince < 180000;
         bool fast = (strip && g_frAnySame) || GetTickCount64() < g_grpFastUntil || GetTickCount64() < g_dmFastUntil || cdFresh;
         DWORD wait = fast ? 1000 : cdView ? 3000 : strip || grp ? 5000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
-        WaitForSingleObject(g_accEvt, wait);
-        for (;;) {
-            std::function<void()> job;
-            accLock();
-            if (!g_accJobs.empty()) { job = std::move(g_accJobs.front()); g_accJobs.pop_front(); }
-            accUnlock();
-            if (!job) break;
-            job();
-        }
-        if (accLoggedIn() && GetTickCount64() - g_accLastHb > (strip || grp ? 900u : 4000u) && GetTickCount64() >= g_hbPauseUntil) {
+        WaitForSingleObject(g_accEvt, wait);  // действия игрока - в actThread, тут только сигнал и аватарки
+        bool kick = InterlockedExchange(&g_hbKick, 0) != 0;
+        if (accLoggedIn() && (kick || (GetTickCount64() - g_accLastHb > (strip || grp ? 900u : 4000u) && GetTickCount64() >= g_hbPauseUntil))) {
             accHeartbeat();
             accNotify();
         }

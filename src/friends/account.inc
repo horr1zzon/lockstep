@@ -113,8 +113,8 @@ static void pageAccount(UI& u) {
 }
 
 static void accountClick(int k) {
-    if (k == AK_STEAM) accPush([]() { accBrowserFlow(L"steam", false); });
-    else if (k == AK_DISCORD) accPush([]() { accBrowserFlow(L"discord", false); });
+    if (k == AK_STEAM) accPushLong([]() { accBrowserFlow(L"steam", false); });
+    else if (k == AK_DISCORD) accPushLong([]() { accBrowserFlow(L"discord", false); });
     else if (k == AK_CANCEL) InterlockedExchange(&g_accCancel, 1);
     else if (k == AK_NICK) showProfileDialog(g_set);
     else if (k == AK_FRIENDS) showFriends();
@@ -140,7 +140,7 @@ static void accountClick(int k) {
         ShellExecuteW(nullptr, L"open", dir, nullptr, nullptr, SW_SHOWNORMAL);
     } else if (k >= AK_LINK0 && k < AK_LINK0 + 5) {
         std::wstring p = PROV[k - AK_LINK0];
-        accPush([p]() { accBrowserFlow(p, true); });
+        accPushLong([p]() { accBrowserFlow(p, true); });
     } else if (k >= AK_UNLINK0 && k < AK_UNLINK0 + 5) {
         std::wstring p = PROV[k - AK_UNLINK0];
         accPush([p]() { accSimple(L"/a/unlink", "{\"p\":\"" + u8(p) + "\"}", true); });
@@ -351,8 +351,8 @@ static LRESULT CALLBACK gateProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_gatePress = 0;
         if (GetCapture() == w) ReleaseCapture();
         if (!pa || gateHitAt((short)LOWORD(lp), (short)HIWORD(lp)) != pa) return 0;
-        if (pa == GA_STEAM) accPush([]() { accBrowserFlow(L"steam", false); });
-        else if (pa == GA_DISCORD) accPush([]() { accBrowserFlow(L"discord", false); });
+        if (pa == GA_STEAM) accPushLong([]() { accBrowserFlow(L"steam", false); });
+        else if (pa == GA_DISCORD) accPushLong([]() { accBrowserFlow(L"discord", false); });
         else if (pa == GA_CANCEL) InterlockedExchange(&g_accCancel, 1);
         else if (pa == GA_QUIT) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
         else if (pa >= GA_LANG0 && pa <= GA_LANG0 + 2 && g_lang != pa - GA_LANG0) {  // язык - сразу и навсегда
@@ -367,7 +367,7 @@ static LRESULT CALLBACK gateProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN:
-        if (wp == VK_RETURN && !g_accLogging) accPush([]() { accBrowserFlow(L"steam", false); });
+        if (wp == VK_RETURN && !g_accLogging) accPushLong([]() { accBrowserFlow(L"steam", false); });
         return 0;
     case WM_CLOSE: return 0;  // закрыть можно только входом или "Выйти из программы"
     case WM_DESTROY:
