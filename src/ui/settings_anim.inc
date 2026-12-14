@@ -390,7 +390,7 @@ static RectF rcHexBox() { return RectF(edX0() + SF(56), SF(284), SF(194), SF(30)
 // вкладки
 
 // число у ползунка: нажатие открывает поле ввода (settings.inc: numStart); подчёркнуто при наведении
-static RectF g_numRect[8];
+static RectF g_numRect[9];  // 0 звук таймера, 1 размер, 2 видимость, 3 размер элемента, 4-8 звуки уведомлений
 static void uiNumBox(UI& u, int slot, const RectF& r, const wchar_t* text, const Color& c) {
     const Pal& P = spal();
     g_numRect[slot] = RectF(r.X, r.Y + g_uiDy, r.Width, r.Height);  // поле ввода - в координатах окна

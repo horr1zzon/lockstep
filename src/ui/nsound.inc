@@ -138,12 +138,18 @@ static void snPreview(int k, int volPct) {  // прежний звук «Пос�
 static void snPreviewVol(int k, int volPct) { if (g_prevKind == k) InterlockedExchange(&g_prevVol, volPct); }  // ползунок - сразу в звук
 static void snPreviewStop() { InterlockedIncrement(&g_prevGen); }
 
-static int g_nvol[SN_COUNT] = {100, 100, 100, 100, 100};  // громкость каждого типа, %
+static int g_nvol[SN_COUNT] = {40, 40, 40, 40, 40};  // громкость каждого типа, % (по умолчанию 40 - с 2.9.1)
+static void nvolSave();
 static void nvolLoad() {
+    // 2.9.1 (14.12, решение пользователя): громкость по умолчанию 40%. У обновившихся 100% (прежнее «по умолчанию») -
+    // тоже 40, один раз ([sounds] v=2); кто ставил своё (не 100) - не трогаем
+    bool mig = GetPrivateProfileIntW(L"sounds", L"v", 0, g_cfgPath) < 2;
     for (int k = 0; k < SN_COUNT; ++k) {
-        int v = GetPrivateProfileIntW(L"sounds", SN_KEY[k], 100, g_cfgPath);
+        int v = GetPrivateProfileIntW(L"sounds", SN_KEY[k], 40, g_cfgPath);
+        if (mig && v == 100) v = 40;
         g_nvol[k] = v < 0 ? 0 : v > 200 ? 200 : v;
     }
+    if (mig) { nvolSave(); WritePrivateProfileStringW(L"sounds", L"v", L"2", g_cfgPath); }
 }
 static void nvolSave() {
     for (int k = 0; k < SN_COUNT; ++k) {

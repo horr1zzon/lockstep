@@ -787,8 +787,40 @@ static LRESULT CALLBACK numEditProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT
     if (msg == WM_KILLFOCUS) { LRESULT r = DefSubclassProc(e, msg, wp, lp); numEnd(true); return r; }
     return DefSubclassProc(e, msg, wp, lp);
 }
+// ---- ползунки стрелками и колесиком (14.12): ползунок под курсором (или последний тронутый) - стрелки ←/→ по 1%,
+// удержание стрелки - быстрее (как размер оверлея), колесико - 1 щелчок = 1% без ускорения
+static int g_slKey = -1;          // последний тронутый ползунок (id W_...)
+static ULONGLONG g_slHoldAt = 0;  // когда начали держать стрелку
+static int sliderSlot(int id) {
+    if (id == W_VOLUME) return 0;
+    if (id == W_SCALE) return 1;
+    if (id == W_OPAC) return 2;
+    if (id == W_ELSIZE) return 3;
+    if (id >= W_NVOL0 && id < W_NVOL0 + 5) return 4 + (id - W_NVOL0);
+    if (id >= W_NUM0 && id < W_NUM0 + 9) return id - W_NUM0;  // число у ползунка - тот же ползунок
+    return -1;
+}
+static bool sliderNudge(int slot, int delta) {
+    if (slot < 0 || slot > 8 || !delta) return false;
+    if (slot == 3 && g_selEl < 0) return false;
+    int lo, hi, *val; numRange(slot, &lo, &hi, &val);
+    int v = *val + delta; v = v < lo ? lo : v > hi ? hi : v;
+    if (v == *val) return true;
+    *val = v;
+    if (slot == 1 || slot == 2) previewVisual();
+    else if (slot == 3) lookChanged(true);
+    else if (slot >= 4) snPreviewVol(slot - 4, v);
+    if (g_set) InvalidateRect(g_set, nullptr, FALSE);
+    return true;
+}
+static int sliderUnderMouse(HWND w) {
+    POINT pt; GetCursorPos(&pt); ScreenToClient(w, &pt);
+    RECT rc; GetClientRect(w, &rc);
+    if (!PtInRect(&rc, pt)) return -1;
+    return sliderSlot(settingsHit(w, pt));
+}
 static void numStart(int slot) {
-    if (!g_edNum || slot < 0 || slot >= 8) return;
+    if (!g_edNum || slot < 0 || slot >= 9) return;
     if (g_numSlot >= 0) numEnd(true);
     int lo, hi, *val; numRange(slot, &lo, &hi, &val);
     g_numSlot = slot;
@@ -887,6 +919,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     if (id >= W_NUM0 && id < W_NUM0 + 9) { numStart(id - W_NUM0); return; }  // своё число у ползунка
     if (g_numSlot >= 0) numEnd(true);
     if (id >= W_KGRP0 && id < W_KGRP0 + 5) { kToggle(id - W_KGRP0); InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
+    if (sliderSlot(id) >= 0) g_slKey = sliderSlot(id);  // стрелки дальше двигают этот ползунок
     if (id >= W_NVOL0 && id < W_NVOL0 + 5) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
     if (id >= W_NPLAY0 && id < W_NPLAY0 + 5) { snPreview(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать»: один звук за раз, с начала (и в «Не беспокоить»)
     if (id >= W_ACC0 && id < W_ACC0 + 60) { accountClick(id - W_ACC0); return; }
@@ -1122,7 +1155,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
             g_pend.compact = 0;
             previewVisual();
         } else if (g_page == PG_SOUND) {
-            for (int k = 0; k < 4; ++k) g_pend.nvol[k] = 100;
+            for (int k = 0; k < 5; ++k) g_pend.nvol[k] = 40;  // по умолчанию 40% (2.9.1)
             previewVisual();
         } else if (g_page == PG_LOOK) {
             if (!appConfirm(w, T(L"Сбросить внешний вид?"), T(L"Все цвета, шрифты и надписи оверлеев и списка друзей вернутся к стандартным, тема станет «Основная», новогоднее оформление включится. Изменения вступят в силу после «Применить»."),
@@ -1203,8 +1236,14 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_page == PG_LOOK && g_tut < 0 && lookMaxScroll() > 0) {  // «Внешний вид» листается
             REAL was = g_lookScroll;
             g_lookScroll = max(0.0f, min(lookMaxScroll(), g_lookScroll - (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * SF(64)));
+            int sl = g_tut < 0 && g_numSlot < 0 ? sliderUnderMouse(w) : -1;  // над ползунком - двигаем его, а не листаем
+            if (sl >= 0) { g_slKey = sl; sliderNudge(sl, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1); return 0; }
             if (g_lookScroll != was) { layoutControls(); InvalidateRect(w, nullptr, FALSE); }
             return 0;
+        }
+        if (g_tut < 0 && g_numSlot < 0) {
+            int sl = sliderUnderMouse(w);
+            if (sl >= 0) { g_slKey = sl; sliderNudge(sl, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1); return 0; }
         }
     }
     switch (msg) {
@@ -1499,6 +1538,20 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {
             SendMessageW(w, WM_CLOSE, 0, 0);
             return 0;
+        }
+        if (msg == WM_KEYDOWN && (wp == VK_LEFT || wp == VK_RIGHT) && g_numSlot < 0) {
+            int sl = sliderUnderMouse(w);
+            if (sl < 0) sl = g_slKey;
+            if (sl >= 0) {
+                g_slKey = sl;
+                ULONGLONG now = GetTickCount64();
+                bool rep = (lp & (1 << 30)) != 0;  // стрелку держат (автоповтор)
+                if (!rep) g_slHoldAt = now;
+                int step = 1;
+                if (rep && now - g_slHoldAt > 300) { ULONGLONG k = 1 + (now - g_slHoldAt - 300) / 250; step = k > 10 ? 10 : (int)k; }  // держат дольше 0,3 с - разгон до 10% за шаг
+                sliderNudge(sl, wp == VK_RIGHT ? step : -step);
+                return 0;
+            }
         }
         break;
     case WM_KEYUP:
