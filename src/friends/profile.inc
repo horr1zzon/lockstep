@@ -644,6 +644,17 @@ static std::wstring countryName(const std::wstring& cc) {
     }
     return cc;
 }
+static std::wstring cmTime(double ms) {  // время комментария: "14.12.2026 22:41" по часовому поясу Windows того, кто смотрит (14.12)
+    if (ms <= 0) return L"";
+    ULONGLONG t = (ULONGLONG)ms * 10000ULL + 116444736000000000ULL;
+    FILETIME ft = {(DWORD)t, (DWORD)(t >> 32)};
+    SYSTEMTIME u, st;
+    FileTimeToSystemTime(&ft, &u);
+    if (!SystemTimeToTzSpecificLocalTime(nullptr, &u, &st)) st = u;
+    wchar_t b[32];
+    swprintf(b, 32, L"%02d.%02d.%04d %02d:%02d", st.wDay, st.wMonth, st.wYear, st.wHour, st.wMinute);
+    return b;
+}
 static std::wstring frAgo(double unixSec) {  // "сегодня", "вчера", "5 дн. назад", дата
     if (unixSec <= 0) return L"";
     FILETIME ft;
@@ -1241,7 +1252,7 @@ static void pfLayout(Graphics* g) {
                     REAL nx = cc.X + FS(18) + FS(44);
                     REAL nw2 = textW(*g, c.nick.c_str(), &fn);
                     drawTextFit(*g, c.nick.c_str(), &fn, P.text, RectF(nx, ly - FS(1), min(nw2 + FS(2), tw), FS(20)), 0);
-                    drawTextFit(*g, frAgo(c.at / 1000.0).c_str(), &fx, P.muted, RectF(nx + min(nw2, tw) + FS(10), ly + FS(1), FS(160), FS(18)), 0);
+                    drawTextFit(*g, cmTime(c.at).c_str(), &fx, P.muted, RectF(nx + min(nw2, tw) + FS(10), ly + FS(1), FS(160), FS(18)), 0);
                     dwDraw(*g, c.t, RectF(nx, ly + FS(21), tw, th + FS(4)), FS(12.5f), P.text, true, 0, false, &cc, 0);
                 }
                 if (c.del) {  // удалить: свой комментарий или в своём профиле
