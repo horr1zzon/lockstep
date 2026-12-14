@@ -625,6 +625,9 @@ struct GState {
 };
 static GState g_grp;                       // под accLock
 static std::vector<GMsg> g_grpMsgs;        // чат (под accLock)
+static long long g_grpTmp = 0;               // свои сообщения до ответа сервера: отрицательные номера
+static int g_grpRdPend = -1;                 // своё «Готов» нажато, сервер ещё не подтвердил (0/1, -1 - нет)
+static ULONGLONG g_grpRdPendAt = 0;
 static double g_grpReactAt = 0;            // время сервера в прошлом ответе группы: сервер пришлет сообщения с новыми реакциями (gr)
 static long long g_grpLastMsg = 0;          // id последнего полученного сообщения (для gm в сигнале)
 static std::vector<GInv> g_grpInv;          // приглашения мне
@@ -697,6 +700,10 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
         if (x[L"id"].str() != rows[k].id) continue;
         GMem m; static_cast<FrRow&>(m) = rows[k++];
         m.rd = x[L"rd"].num(); m.ld = x[L"ld"].num(); m.me = x[L"me"].num();
+        if (m.me && g_grpRdPend >= 0) {  // своё нажатие «Готов» ещё не дошло до этого ответа - показываем нажатое
+            if (m.rd == g_grpRdPend || GetTickCount64() - g_grpRdPendAt > 6000) g_grpRdPend = -1;
+            else m.rd = g_grpRdPend;
+        }
         g_grp.mem.push_back(m);
     }
     }
@@ -704,6 +711,8 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
         GMsg m = grpMsgOf(x);
         bool dup = false;
         for (auto& o : g_grpMsgs) if (o.id == m.id) { o = m; dup = true; break; }  // реакции обновились
+        if (!dup && !m.sys && m.from == g_grp.me)  // своё сообщение пришло с сервера - убрать его временную копию
+            for (size_t i = 0; i < g_grpMsgs.size(); ++i) if (g_grpMsgs[i].id < 0 && g_grpMsgs[i].txt == m.txt) { g_grpMsgs.erase(g_grpMsgs.begin() + i); break; }
         if (!dup) { g_grpMsgs.push_back(m); if (!m.sys && m.from != g_grp.me) ++newMsgs; }
         if (m.id > g_grpLastMsg) g_grpLastMsg = m.id;
     }

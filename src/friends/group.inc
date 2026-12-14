@@ -393,6 +393,10 @@ static void grpOnResult(LPARAM lp) {
         }
     } else if (r->kind == 1 || r->kind == 3) {
         if (r->dm && r->kind == 1 && !r->code.empty()) dmRestoreText(r->gid, r->code);
+        if (!r->dm && r->kind == 1 && !r->code.empty() && g_gEd && GetWindowTextLengthW(g_gEd) == 0) {  // сообщение группы не ушло - текст обратно в поле
+            SetWindowTextW(g_gEd, r->code.c_str());
+            SendMessageW(g_gEd, EM_SETSEL, (WPARAM)r->code.size(), (LPARAM)r->code.size());
+        }
         if (r->dm && dmToastIf(r->msg)) {}
         else if (g_gw) gToast(r->msg);
         else accSetMsg(r->msg.c_str(), r->kind == 1);
@@ -660,7 +664,32 @@ static void gSendChat() {
     while (!t.empty() && (t.back() == L' ' || t.back() == L'\n')) t.pop_back();
     if (t.empty()) return;
     std::string body = "{\"a\":\"msg\",\"txt\":\"" + gJs(t) + "\"" + (g_gReply ? ",\"reply\":" + std::to_string(g_gReply) : std::string()) + "}";
-    grpCall(body);
+    // сообщение видно сразу (14.12), как в личном чате: до ответа сервера оно со своим отрицательным номером,
+    // настоящее приходит сигналом и заменяет его (grpParse); не ушло - убирается, текст возвращается в поле
+    long long tmp;
+    accLock();
+    GMsg m; m.id = tmp = --g_grpTmp; m.at = gNowMs(); m.from = g_grp.me; m.nick = g_accNick; m.txt = t; m.reply = g_gReply;
+    g_grpMsgs.push_back(m);
+    accUnlock();
+    g_grpFastUntil = GetTickCount64() + 5000;
+    g_grpForceFull = true;
+    accPush([body, t, tmp]() {
+        std::string r;
+        int code = apiCall(L"POST", L"/a/grp", body, &r);
+        JV j;
+        bool parsed = jParseUtf8(r, j);
+        std::wstring err = code == 0 ? T(L"Нет связи с сервером") : parsed && !j[L"err"].str().empty() ? srvT(j[L"err"].str()) : code != 200 ? T(L"Не удалось отправить сообщение") : L"";
+        if (!err.empty()) {
+            accLock();
+            for (size_t i = 0; i < g_grpMsgs.size(); ++i) if (g_grpMsgs[i].id == tmp) { g_grpMsgs.erase(g_grpMsgs.begin() + i); break; }
+            accUnlock();
+            GRes* res = new GRes; res->kind = 1; res->msg = err; res->code = t;
+            if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_RESULT, 0, (LPARAM)res); else delete res;
+        }
+        hbKick();
+        accNotify();
+        if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, 0, 0);
+    });
     SetWindowTextW(g_gEd, L"");
     g_gReply = 0;
     g_gScroll = 0;
@@ -964,7 +993,7 @@ static void gwPaint(HWND w, Graphics& g) {
         gNick(g, m.nick, isLeadMsg, L"", &fn, nc, nr);
         RectF nb(0, 0, min(nr.Width - FS(22), textW(g, m.nick.c_str(), &fn)) + (isLeadMsg ? FS(24) : 0), 0);
         drawTextIn(g, gTime(m.at).c_str(), &ft, P.muted, RectF(nr.X + nb.Width + FS(6), y + FS(6), FS(60), FS(16)), 0);
-        if (m.id == g_gHoverMsg && G.in) {  // кнопки: быстрые реакции и «ответить»
+        if (m.id == g_gHoverMsg && G.in && m.id > 0) {  // у неотправленного (id < 0) кнопок нет  // кнопки: быстрые реакции и «ответить»
             REAL bx2 = view.GetRight() - FS(30);
             RectF r1(bx2, y + FS(2), FS(26), FS(22));
             bool h1 = g_gHotH.act == GA_REPLY && g_gHotH.arg == std::to_wstring(m.id);
@@ -1346,7 +1375,12 @@ static void gAct(const GHit& h) {
         if (GetTickCount64() - g_gShownAt < 1000) return;  // окно только что открылось под курсором - это не нажатие «Готов» (12.12)
         bool myRd = false;
         accLock(); for (auto& m : g_grp.mem) if (m.me) myRd = m.rd != 0; accUnlock();
-        grpCall(std::string("{\"a\":\"ready\",\"v\":") + (myRd && !g_grp.ready ? "0" : "1") + "}");
+        int want = myRd && !g_grp.ready ? 0 : 1;
+        // нажатие видно сразу (14.12): своя галочка меняется до ответа сервера; сигналы, ушедшие раньше нажатия,
+        // её не сбрасывают (g_grpRdPend в grpParse); сервер отказал - через 6 с покажется то, что на сервере
+        accLock(); for (auto& m : g_grp.mem) if (m.me) m.rd = want; g_grpRdPend = want; g_grpRdPendAt = GetTickCount64(); accUnlock();
+        InvalidateRect(g_gw, nullptr, FALSE);
+        grpCall(std::string("{\"a\":\"ready\",\"v\":") + (want ? "1" : "0") + "}");
         break;
     }
     case GA_RCHECK: grpCall("{\"a\":\"rcheck\"}"); break;
