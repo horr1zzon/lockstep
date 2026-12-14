@@ -1244,7 +1244,7 @@ static void pfLayout(Graphics* g) {
             REAL tw = cc.Width - FS(32) - FS(44) - FS(30);
             for (auto& c : d.cm) {
                 if (ly > cc.GetBottom() - FS(30)) break;
-                float ekOld = emoSwapK(emoCmK(c.t, FS(12.5f)));  // смайлики: 18 в тексте, одни смайлики 24 (14.12)
+                float ekOld = emoSwapK(emoCmK(c.t, FS(12.5f)));  // смайлики: 20 в тексте, одни смайлики 24 (14.12)
                 REAL th = dwHeight(c.t, FS(12.5f), tw, false);  // смайлики в комментариях цветные
                 RectF row(cc.X + FS(10), ly - FS(6), cc.Width - FS(20), FS(22) + th + FS(12));
                 if (g) {
