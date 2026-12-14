@@ -1337,7 +1337,18 @@ static bool g_tdEmoInit = (g_tdEmoPanel = [](const RectF& r, HWND o, HWND e) { g
                            g_tdEmoAttach = emoEditAttach, true);  // смайлики в окне комментария
 static void gAct(const GHit& h) {
     switch (h.act) {
-    case GA_CLOSE: case GA_LEAVE:
+    case GA_CLOSE:  // крестик окна (14.12): [Покинуть группу] [Свернуть], свой крестик - ничего
+        if (!g_grp.in) { waClose(g_gw); return; }
+        {
+            bool lead = gIsLead();
+            int c = appChoice(g_gw, T(L"Покинуть группу"), lead ? T(L"Вы лидер: лидером станет другой участник группы.\nПокинуть группу или свернуть окно? Открыть группу снова можно из списка друзей или меню в трее.")
+                                                               : T(L"Покинуть группу или свернуть окно? Открыть группу снова можно из списка друзей или меню в трее."),
+                              T(L"Покинуть группу"), true, T(L"Свернуть"));
+            if (c == 1) { grpCall("{\"a\":\"leave\"}"); DestroyWindow(g_gw); }
+            else if (c == 0) waClose(g_gw);  // окно закрывается, в группе остаёмся
+        }
+        return;
+    case GA_LEAVE:
         if (!g_grp.in) { waClose(g_gw); return; }
         if (gConfirmLeave()) { grpCall("{\"a\":\"leave\"}"); DestroyWindow(g_gw); }
         return;

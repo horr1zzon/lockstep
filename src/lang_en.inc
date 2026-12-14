@@ -1255,3 +1255,6 @@
 {L"Ответить", L"Reply"},
 {L"Чат группы", L"Group chat"},
 {L"Участников: ", L"Members: "},
+{L"Свернуть", L"Minimize"},
+{L"Покинуть группу или свернуть окно? Открыть группу снова можно из списка друзей или меню в трее.", L"Leave the group or minimize the window? You can open the group again from the friends list or the tray menu."},
+{L"Вы лидер: лидером станет другой участник группы.\nПокинуть группу или свернуть окно? Открыть группу снова можно из списка друзей или меню в трее.", L"You are the leader: another member will become the leader.\nLeave the group or minimize the window? You can open the group again from the friends list or the tray menu."},

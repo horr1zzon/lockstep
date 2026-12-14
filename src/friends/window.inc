@@ -1318,6 +1318,7 @@ static struct {
     std::vector<PopItem> items;
     std::wstring title, text, ok, cancel;  // cancel пустой - "Отмена"
     bool danger = false;
+    bool xClose = false;  // крестик справа сверху (закрыть без выбора, -1) и главная кнопка слева, вторая справа (14.12)
     int hot = -1, result = -1;
     bool done = false;
     std::vector<RectF> hits;
@@ -1366,8 +1367,17 @@ static void popPaint(HWND w, Graphics& g) {
         REAL bh = FS(36), by = all.Height - FS(18) - bh;  // ширина кнопок по тексту, не меньше 120: длинная подпись не сжимается
         REAL bwOk = max(FS(120), textW(g, g_pop.ok.c_str(), &fi) + FS(40)), bwNo = max(FS(120), textW(g, noT, &fi) + FS(40));
         RectF ok(all.Width - pad - bwOk, by, bwOk, bh), no(ok.X - FS(10) - bwNo, by, bwNo, bh);
+        if (g_pop.xClose) { no = RectF(all.Width - pad - bwNo, by, bwNo, bh); ok = RectF(no.X - FS(10) - bwOk, by, bwOk, bh); }
         g_pop.hits.push_back(no);
         g_pop.hits.push_back(ok);
+        if (g_pop.xClose) {  // крестик как у окон программы
+            RectF x(all.Width - FS(14) - FS(30), FS(12), FS(30), FS(30));
+            g_pop.hits.push_back(x);
+            if (g_pop.hot == 2) fillRound(g, P.hover, x, FS(7));
+            Pen xp(g_pop.hot == 2 ? P.text : P.muted, FS(1.5f));
+            REAL c = x.X + x.Width / 2, m = x.Y + x.Height / 2, d = FS(5);
+            g.DrawLine(&xp, c - d, m - d, c + d, m + d); g.DrawLine(&xp, c - d, m + d, c + d, m - d);
+        }
         premiumBtn(g, P, no, FS(9), 0, g_pop.hot == 0 ? 1.0f : 0.0f);
         drawTextIn(g, noT, &fi, CARBON_TEXT, no, 1);
         premiumBtn(g, P, ok, FS(9), 1, g_pop.hot == 1 ? 1.0f : 0.0f, g_pop.danger ? P.bad : Color(0, 0, 0, 0));
@@ -1417,7 +1427,7 @@ static LRESULT CALLBACK popProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_LBUTTONUP:
         if (g_pop.hot >= 0) {
-            g_pop.result = g_pop.kind == 1 ? g_pop.hot : (g_pop.hot == 1 ? 1 : 0);
+            g_pop.result = g_pop.kind == 1 ? g_pop.hot : (g_pop.hot == 1 ? 1 : g_pop.hot == 2 ? -1 : 0);
             g_pop.done = true;
         }
         return 0;
@@ -1682,6 +1692,16 @@ static bool appConfirm(HWND owner, const std::wstring& title, const std::wstring
     return popRun(owner, (r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2, w, h) == 1;
 }
 
+// выбор из двух действий с крестиком: 1 - ok (слева), 0 - вторая кнопка (справа), -1 - крестик или Esc
+static int appChoice(HWND owner, const std::wstring& title, const std::wstring& text, const std::wstring& ok, bool danger, const std::wstring& other) {
+    g_pop.kind = 2; g_pop.title = title; g_pop.text = text; g_pop.ok = ok; g_pop.cancel = other; g_pop.danger = danger; g_pop.xClose = true;
+    int w = (int)FS(420), h = (int)FS(text.size() > 110 ? 205 : 185);
+    RECT r = {0, 0, 0, 0};
+    if (owner) GetWindowRect(owner, &r); else SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0);
+    int res = popRun(owner, (r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2, w, h);
+    g_pop.xClose = false;
+    return res;
+}
 static void frRepaint() {
     if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
 }

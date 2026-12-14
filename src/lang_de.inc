@@ -1255,3 +1255,6 @@
 {L"Ответить", L"Antworten"},
 {L"Чат группы", L"Gruppenchat"},
 {L"Участников: ", L"Mitglieder: "},
+{L"Свернуть", L"Minimieren"},
+{L"Покинуть группу или свернуть окно? Открыть группу снова можно из списка друзей или меню в трее.", L"Gruppe verlassen oder Fenster minimieren? Die Gruppe lässt sich über die Freundesliste oder das Tray-Menü wieder öffnen."},
+{L"Вы лидер: лидером станет другой участник группы.\nПокинуть группу или свернуть окно? Открыть группу снова можно из списка друзей или меню в трее.", L"Du bist der Leiter: Ein anderes Mitglied wird Leiter.\nGruppe verlassen oder Fenster minimieren? Die Gruppe lässt sich über die Freundesliste oder das Tray-Menü wieder öffnen."},
