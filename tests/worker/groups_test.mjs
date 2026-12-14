@@ -27,7 +27,9 @@ r = await G('aa', { a: 'create', name: 'Вторая' }); ok(r[0] === 409, 'вт
 r = await G('aa', { a: 'invite', to: H('ee') }); ok(r[0] === 409 && r[1].err === 'Не в сети', 'оффлайн нельзя: ' + r[1].err);
 r = await G('aa', { a: 'invite', to: H('bb') }); ok(r[0] === 200, 'приглашение vxn');
 r = await G('aa', { a: 'invite', to: H('bb') }); ok(r[0] === 429, 'повтор раньше 5 с');
-let hb = await HB('bb'); ok(hb.ginv && hb.ginv[0].name === 'Трио #1' && hb.ginv[0].from === 'Morgan', 'vxn видит приглашение');
+const HBL = async (u) => (await (await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Bearer ' + tok[u], 'content-type': 'application/json' }, body: JSON.stringify({ game: 1, loc: 1, v: '2.8.8', ig: 0, gf: 0, gv: 0 }) }), env)).json());
+let hb = await HBL('bb'); ok(hb.ginv && hb.ginv[0] && hb.ginv[0].name === 'Трио #1' && hb.ginv[0].from === 'Morgan', 'vxn видит приглашение в облегчённом сигнале');
+{ const h2 = await HBL('bb'); ok(!h2.ginv, 'следующий облегчённый - снова без приглашений'); }
 r = await G('bb', { a: 'answer', gid: hb.ginv[0].gid, ok: 0 }); hb = await HB('aa'); ok(hb.gnote && hb.gnote[0].includes('vxn отклонил'), 'лидеру: отклонил — ' + (hb.gnote || [])[0]);
 sq.prepare("UPDATE grp_inv SET at = at - 6000").run();
 r = await G('aa', { a: 'invite', to: H('bb') }); hb = await HB('bb'); r = await G('bb', { a: 'answer', gid: hb.ginv[0].gid, ok: 1 }); ok(r[0] === 200, 'vxn принял');

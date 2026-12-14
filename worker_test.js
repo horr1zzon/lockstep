@@ -3563,7 +3563,7 @@ async function ensureGrp(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS grp_note_acc ON grp_note (acc)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS grp_inv_to ON grp_inv (to_acc)`),
   ]);
-  for (const col of ["noinv INTEGER DEFAULT 0", "noinv_allow TEXT"]) { try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {} }
+  for (const col of ["noinv INTEGER DEFAULT 0", "noinv_allow TEXT", "ginvp INTEGER DEFAULT 0"]) { try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {} }
   try { await db.prepare(`ALTER TABLE grp_inv ADD COLUMN seen INTEGER`).run(); } catch {}
   try { await db.prepare(`ALTER TABLE grp_inv ADD COLUMN dm INTEGER DEFAULT 0`).run(); } catch {}  // 1 - приглашение уже в чате с другом (пришло в рейде)
   try { await db.prepare(`ALTER TABLE grp_msg ADD COLUMN rt INTEGER DEFAULT 0`).run(); } catch {}  // когда менялись реакции
@@ -3673,6 +3673,8 @@ async function aGroup(req, acc, db) {
         return J({ ok: 1, raid: 1 });
       }
       await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen, dm) VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT).run();
+      // следующий сигнал получателя будет полным (даже облегчённый): иначе приглашение ждало полного ответа до 30-60 с
+      await db.prepare(`UPDATE acc SET ginvp = 1 WHERE id = ?1`).bind(to.id).run();
       return J({ ok: 1 });
     }
     case "uninvite": {  // отменить своё (группы) приглашение: окно у друга закроется, карточка в чате станет неактивной
@@ -4277,8 +4279,9 @@ async function grpSweep(db, now) {
 async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
   await ensureGrp(db);
   const out = {};
-  const full = !lite || lite.gf !== 0;
+  const full = !lite || lite.gf !== 0 || !!acc.ginvp;
   if (!full && !lite.ig) return out;
+  if (acc.ginvp) await db.prepare(`UPDATE acc SET ginvp = 0 WHERE id = ?1`).bind(acc.id).run();
   if (full) {
   const inv = (await db.prepare(`SELECT i.gid, i.exp, i.seen, g.name, a.nick fnick, a.id fid, (SELECT COUNT(*) FROM grp_mem m WHERE m.gid = i.gid) n
       FROM grp_inv i JOIN grp g ON g.id = i.gid JOIN acc a ON a.id = i.from_acc WHERE i.to_acc = ?1 AND i.exp > ?2 AND COALESCE(i.dm, 0) = 0`).bind(acc.id, now).all()).results || [];
@@ -4401,7 +4404,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-14 bell";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-14 inv-fast";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
