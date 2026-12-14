@@ -73,6 +73,10 @@ await Promise.all(pend);
   const t0 = Date.now(); await PB('bb', '/a/grp', { a: 'cdack' }); await Promise.all(pend);
   const fa = bodies.filter(x => x[0] === H('aa')).map(x => JSON.parse(x[1])).pop(), fb = bodies.filter(x => x[0] === H('bb')).map(x => JSON.parse(x[1])).pop();
   ok(fa && fb && !fa.grp.arm && fa.grp.cdAt === fb.grp.cdAt && fa.grp.cdAt - t0 >= 1400 && fa.grp.cdAt - t0 < 1700, 'подтвердил - общий старт обоим через ' + (fa && fa.grp.cdAt - t0) + ' мс');
+  await PB('aa', '/a/grp', { a: 'kick', to: H('bb') });
+  ok(sq.prepare(`SELECT COUNT(*) n FROM grp_mem WHERE gid = ?`).get(gid2).n === 1 && sq.prepare(`SELECT 1 FROM grp WHERE id = ?`).get(gid2), 'лидер исключил последнего - группа осталась');
+  await PB('aa', '/a/grp', { a: 'leave' });
+  ok(!sq.prepare(`SELECT 1 FROM grp WHERE id = ?`).get(gid2), 'лидер вышел сам - группы нет');
 }
 rings = [];
 r = await PB('cc', '/a/friends', { act: 'add', id: H('aa') });

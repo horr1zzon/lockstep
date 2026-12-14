@@ -3652,7 +3652,7 @@ async function gDisband(db, g, why) {
 }
 // убрать человека из группы (выход/исключение/офлайн); остался 1 - расформировать.
 // Ушёл лидер - лидерство переходит случайному участнику группы (12.12)
-async function gRemove(db, g, acc, sysTxt, noteTxt) {
+async function gRemove(db, g, acc, sysTxt, noteTxt, keepAlone) {  // keepAlone - лидер исключил последнего: группа остаётся (14.12)
   let newLead = null;
   if (g.leader === acc.id) {
     newLead = await db.prepare(`SELECT a.id, a.nick FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 AND m.acc <> ?2
@@ -3661,7 +3661,7 @@ async function gRemove(db, g, acc, sysTxt, noteTxt) {
   }
   await db.batch([db.prepare(`DELETE FROM grp_mem WHERE acc = ?1`).bind(acc.id), gSys(db, g.id, sysTxt), gBump(db, g.id), ...(noteTxt ? [gNote(db, acc.id, noteTxt)] : []),
     ...(newLead ? [db.prepare(`UPDATE grp SET leader = ?1 WHERE id = ?2`).bind(newLead.id, g.id), gSys(db, g.id, `Лидер теперь ${newLead.nick}`)] : [])]);
-  if (await gCount(db, g.id) < 2) await gDisband(db, g, `Группа «${g.name}» расформирована: в ней остался один человек`);
+  if (!keepAlone && await gCount(db, g.id) < 2) await gDisband(db, g, `Группа «${g.name}» расформирована: в ней остался один человек`);
 }
 // можно ли пригласить: возвращает текст причины или ""
 async function gInviteBlock(db, g, from, to, now) {
@@ -3794,7 +3794,7 @@ async function aGroup(req, acc, db) {
       const t = await db.prepare(`SELECT a.id, a.nick FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.acc = ?1 AND m.gid = ?2`).bind(String(b.to || ""), g.id).first();
       if (!t || t.id === acc.id) return J({ err: "Участник не найден" }, 404);
       if (a === "lead") { await db.batch([db.prepare(`UPDATE grp SET leader = ?1, ver = ver + 1 WHERE id = ?2`).bind(t.id, g.id), gSys(db, g.id, `Лидер теперь ${t.nick}`)]); return J({ ok: 1 }); }
-      await gRemove(db, g, t, `${t.nick} исключён(а) из группы`, `Вас исключили из группы «${g.name}»`);
+      await gRemove(db, g, t, `${t.nick} исключён(а) из группы`, `Вас исключили из группы «${g.name}»`, true);  // лидер остался один - группа живёт, пока он не выйдет или не расформирует
       return J({ ok: 1 });
     }
     case "code": {  // новый код (лидер)
@@ -4491,7 +4491,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-14 grp-push";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-14 kick-keep";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
