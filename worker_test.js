@@ -3942,8 +3942,21 @@ async function handleOcrImg(req, env) {
   return new Response(o.body, { headers: { "content-type": (o.httpMetadata && o.httpMetadata.contentType) || "image/png", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'", "cache-control": "private, max-age=86400" } });
 }
 // новые (arch = 0) или уже скачанные (arch = 1), свежие сверху
-async function ocrRows(db, q, arch, kind = "") {
-  return ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = ?1 AND COALESCE(o.kind, '') = ?2 ORDER BY o.id DESC LIMIT 400`).bind(arch ? 1 : 0, kind).all()).results || [])
+// фильтр (14.12): res - "" все, "169" только 16:9, "n169" все кроме 16:9, "WxH" одно разрешение окна игры; why - причина снимка
+const OCR_169 = "ABS(o.gw * 9 - o.gh * 16) <= o.gh * 16 / 50";  // 16:9 с допуском 2% (1366x768 и т. п.)
+function ocrWhere(f) {
+  const w = [], a = [];
+  const res = String(f.res || "");
+  if (res === "169") w.push(`o.gw > 0 AND ${OCR_169}`);
+  else if (res === "n169") w.push(`o.gw > 0 AND NOT (${OCR_169})`);
+  else { const m = res.match(/^(\d{3,5})x(\d{3,5})$/); if (m) { w.push(`o.gw = ? AND o.gh = ?`); a.push(+m[1], +m[2]); } }
+  if (f.why && /^[a-z]{1,10}$/.test(f.why)) { w.push(`o.why = ?`); a.push(f.why); }
+  return { w, a };
+}
+function ocrFilt(sp) { return { res: sp.get("res") || "", why: sp.get("why") || "" }; }
+async function ocrRows(db, q, arch, kind = "", f = {}) {
+  const { w, a } = ocrWhere(f);
+  return ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = ? AND COALESCE(o.kind, '') = ?${w.map(x => " AND " + x).join("")} ORDER BY o.id DESC LIMIT 400`).bind(arch ? 1 : 0, kind, ...a).all()).results || [])
     .filter(r => !q || String(r.nick || "").toLowerCase().includes(q) || String(r.txt || "").toLowerCase().includes(q));
 }
 // архив .tar: shots.json (все данные) + снимки как есть. tar, а не zip: zip требует CRC по всем байтам, на это не хватит лимита CPU
@@ -3953,7 +3966,7 @@ async function handleOcrTar(req, env) {
   await ensureOcr(db);
   const u = new URL(req.url), sp = u.searchParams, arch = sp.get("a") === "1", kind = u.pathname.startsWith("/stats/hp") ? "hp" : u.pathname.startsWith("/stats/map") ? "map" : "";
   const q = (sp.get("q") || "").trim().toLowerCase();
-  const rows = await ocrRows(db, q, arch, kind);
+  const rows = await ocrRows(db, q, arch, kind, kind === "map" ? {} : ocrFilt(sp));
   // скачанные новые уходят в архив: в следующий архив они не попадут
   if (!arch) for (let k = 0; k < rows.length; k += 90) {
     const ids = rows.slice(k, k + 90).map(r => r.id);
@@ -4006,9 +4019,12 @@ async function handleOcrPage(req, env, arch, kind = "") {
   const c = await adminCtxLite(req, env);
   const db = c.db;
   await ensureOcr(db);
-  const q = (new URL(req.url).searchParams.get("q") || "").trim().toLowerCase();
-  const rows = await ocrRows(db, q, arch, kind);
+  const sp = new URL(req.url).searchParams, q = (sp.get("q") || "").trim().toLowerCase(), F = ocrFilt(sp);
+  const rows = await ocrRows(db, q, arch, kind, F);
   const B = kind ? "/stats/hp" : "/stats/ocr";
+  // разрешения окна игры среди снимков этой вкладки - для фильтра (с числом снимков)
+  const resList = ((await db.prepare(`SELECT o.gw, o.gh, COUNT(*) n FROM ocr_shots o WHERE COALESCE(o.arch, 0) = ?1 AND COALESCE(o.kind, '') = ?2 AND o.gw > 0 GROUP BY o.gw, o.gh ORDER BY n DESC LIMIT 40`).bind(arch ? 1 : 0, kind).all()).results || []);
+  const fq = (F.res ? "&res=" + encodeURIComponent(F.res) : "") + (F.why ? "&why=" + encodeURIComponent(F.why) : "");
   const swOn = await shotOn(db, kind ? "hp" : "code");
   // одновременные снимки разных людей (в пределах 3 минут) - сравнить, одинаково ли прочитался код
   const why = kind ? { ok: ["Прочитано", "chip vl"], fail: ["Не прочитано", "chip"], nohud: ["Полос не видно", "chip vp"] }
@@ -4022,7 +4038,10 @@ async function handleOcrPage(req, env, arch, kind = "") {
 <td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:${kind ? 180 : 90}px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
   }).join("");
   return page(kind ? "Lockstep - скрины ХП" : "Lockstep - снимки кода", `${shotTabs(kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr")}${arch ? "" : shotToggle(kind ? "hp" : "code", swOn, kind ? "Сбор скринов ХП" : "Сбор снимков кода", kind ? "Левый нижний угол кадра игры с полосами ХП и брони." : "Угол кадра игры с кодом лобби.")}<div class="hd"><h1>${kind ? (arch ? "Скрины ХП: архив" : "Скрины ХП и брони") : arch ? "Снимки кода: архив" : "Снимки кода лобби"}</h1><span class="s">${arch ? "уже скачанные" : "новые, ещё не скачанные · после «Скачать архив» уходят в архив"} · хранятся 7 дней · ${rows.length}${rows.length >= 400 ? " (показаны последние 400)" : ""} шт.</span></div>
-<div class="p"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px;margin-bottom:12px"><input name="q" value="${esc(q)}" placeholder="${kind ? "ник" : "ник или код"}" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}" title="${arch ? "снимки и данные одним файлом" : "снимки и данные одним файлом; скачанные уйдут в архив"}"${arch ? "" : ` onclick="setTimeout(()=>location.reload(),4000)"`}>Скачать архив</a>` : ""}</form>
+<div class="p"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap"><input name="q" value="${esc(q)}" placeholder="${kind ? "ник" : "ник или код"}" style="flex:1;min-width:160px">
+<select name="res" onchange="this.form.submit()" title="Разрешение окна игры"><option value="">Все экраны</option><option value="169"${F.res === "169" ? " selected" : ""}>Только 16:9</option><option value="n169"${F.res === "n169" ? " selected" : ""}>Не 16:9</option>${resList.map(r => { const v = r.gw + "x" + r.gh; return `<option value="${v}"${F.res === v ? " selected" : ""}>${v} (${r.n})</option>`; }).join("")}</select>
+<select name="why" onchange="this.form.submit()" title="Почему снят"><option value="">Любая причина</option>${Object.keys(why).map(k => `<option value="${k}"${F.why === k ? " selected" : ""}>${why[k][0]}</option>`).join("")}</select>
+<button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}${fq}" title="${arch ? "снимки и данные одним файлом" : "снимки и данные одним файлом; скачанные уйдут в архив"}"${arch ? "" : ` onclick="setTimeout(()=>location.reload(),4000)"`}>Скачать архив</a>` : ""}</form>
 <div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Почему</th><th>Прочитано</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="6" class="s">Пока пусто</td></tr>'}</tbody></table></div></div>
 <style>tr.ocrnear td{background:rgba(232,176,74,.06)}</style>
 <script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr" });
@@ -4312,7 +4331,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-14 hb-par";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-14 ocr-filter";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
