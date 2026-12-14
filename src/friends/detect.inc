@@ -1352,7 +1352,7 @@ static void hpShot(HWND gw, const char* why, int hp, int arF, int arN, int hs) {
 // (две небольшие области кадра игры, без кодирования). Новый код рейда - отчёт взведён; когда компас подтвердил рейд,
 // шлём эти два снимка (PNG), а через 2 мин - 5 кадров игры раз в 15 с (уменьшены до 1280 по ширине, JPEG).
 // Кодирование и отправка - в фоновом потоке запросов. Не больше 12 отчётов в сутки (сервер), язык игры любой: текст пока не читаем.
-struct MapCrop { std::vector<BYTE> px; int w = 0, h = 0; ULONGLONG at = 0; int cx = 0, cy = 0; std::wstring read; };
+struct MapCrop { std::vector<BYTE> px; int w = 0, h = 0; ULONGLONG at = 0; int cx = 0, cy = 0; std::wstring read, guess; };
 static MapCrop g_mapPanel, g_mapBar;
 struct MapRep { char rid[17] = {}; ULONGLONG armed = 0, raidAt = 0; int sent = 0, idx0 = 2; ULONGLONG nextAt = 0; };
 static MapRep g_mapRep;
@@ -1456,13 +1456,21 @@ static float mapScore(const MapMask& c, const MapTpl& t) {
     if (!nr || !nt) return 0;
     return min((float)hr / nr, (float)ht / nt);
 }
-static const wchar_t* mapMatch(const MapMask& c, int kind) {
+// guess (14.12): не узнали - самый похожий образец и насколько похож («~Синие ворота 62%»), чтобы в админке было видно,
+// как программа поняла название. Это не результат: дальше по нему ничего не решается
+static std::wstring mapGuessStr(const wchar_t* t, float s) {
+    if (!t || s <= 0) return L"";
+    wchar_t b[96]; swprintf(b, 96, L"~%ls %d%%", t, (int)(s * 100 + 0.5f)); return b;
+}
+static const wchar_t* mapMatch(const MapMask& c, int kind, std::wstring* guess = nullptr) {
     const wchar_t* best = nullptr; float bs = 0.88f;  // 0,75 пропускало «ПОТАЙНОЙ КАРМАН» (0,77) и путало Стеллу Монтис с Бурными потоками (0,83)
-    for (auto& t : MAP_TPL) if (t.kind == kind) { float s = mapScore(c, t); if (s > bs) { bs = s; best = t.t; } }
+    const wchar_t* any = nullptr; float as = 0;
+    for (auto& t : MAP_TPL) if (t.kind == kind) { float s = mapScore(c, t); if (s > bs) { bs = s; best = t.t; } if (s > as) { as = s; any = t.t; } }
+    if (!best && guess) *guess = any ? mapGuessStr(any, as) : std::wstring(L"~?");
     return best;
 }
 // px - BGRA w x h (панель как в mapLobbyTick). Пустая строка - не прочитано
-static std::wstring mapRead(const BYTE* px, int w, int h) {
+static std::wstring mapRead(const BYTE* px, int w, int h, std::wstring* guess = nullptr) {
     if (w < 200 || h < 40) return L"";
     double sc = (double)w / MAP_NW;
     int H = (int)((long long)h * MAP_NW / w);
@@ -1526,12 +1534,12 @@ static std::wstring mapRead(const BYTE* px, int w, int h) {
         if (wd >= 3 && wd <= 12 && rn <= 4 && rmin >= 4 && rmax <= 9 && a - c0 > 20) { da = a; dz = z; break; }
     }
     const wchar_t* name = nullptr; const wchar_t* cond = nullptr;
-    if (da < 0) name = mapMatch(sub(c0, end), 0);
+    if (da < 0) name = mapMatch(sub(c0, end), 0, guess);
     else {
         int le2 = -1, rs = -1;
         for (int x = da - 1; x >= c0; --x) if (colOcc(x)) { le2 = x; break; }
         for (int x = dz + 1; x <= end; ++x) if (colOcc(x)) { rs = x; break; }
-        if (le2 >= 0) name = mapMatch(sub(c0, le2), 0);
+        if (le2 >= 0) name = mapMatch(sub(c0, le2), 0, guess);
         (void)rs;  // условие карты не читаем (решение 13.12: важно только название)
     }
     if (!name) return L"";
@@ -1544,7 +1552,7 @@ static std::wstring mapRead(const BYTE* px, int w, int h) {
 // нижняя строка белого текста правее 40% экрана, и образец (kind 2 - карта, 3 - «Отправление») прикладывается
 // к каждому месту строки без деления на слова (тонкие буквы рвутся), с допуском в 1 точку. Возвращает название,
 // L"@depart" или пусто. bx0 - доля экрана, с которой начинается снимок; bw - его ширина в долях экрана
-static std::wstring mapBarRead(const BYTE* px, int w, int h, int gh, double bx0, double bw) {
+static std::wstring mapBarRead(const BYTE* px, int w, int h, int gh, double bx0, double bw, std::wstring* guess = nullptr) {
     if (w < 200 || h < 20 || gh < 360) return L"";
     double sc = gh / 1080.0;
     int H = (int)(h / sc), W = (int)(w / sc);
@@ -1587,6 +1595,7 @@ static std::wstring mapBarRead(const BYTE* px, int w, int h, int gh, double bx0,
             if (rr >= 0 && rr < MAP_TH && xx >= 0 && xx < SW) db[(size_t)rr * SW + xx] = 1;
         }
     const wchar_t* best = nullptr; float bs = 0.82f; int bestKind = 0;
+    const wchar_t* any = nullptr; float as = 0;  // самый похожий образец карты (для guess)
     for (auto& t : MAP_TPL) {
         if (t.kind != 2 && t.kind != 3) continue;
         int tw = t.w;
@@ -1611,20 +1620,24 @@ static std::wstring mapBarRead(const BYTE* px, int w, int h, int gh, double bx0,
             }
             float sc2 = min((float)hc / nc, (float)ht / nt);
             if (sc2 > bs) { bs = sc2; best = t.t; bestKind = t.kind; }
+            if (t.kind == 2 && sc2 > as) { as = sc2; any = t.t; }
         }
     }
-    if (!best) return L"";
+    if (!best) { if (guess) *guess = any ? mapGuessStr(any, as) : std::wstring(L"~?"); return L""; }
     return bestKind == 3 ? L"@depart" : std::wstring(best);
 }
 static std::wstring g_mapBarName;     // последняя карта из нижней строки (держится, пока не ушли в рейд)
 static ULONGLONG g_mapDepartAt = 0;   // когда увидели «ОТПРАВЛЕНИЕ» (отсюда считать начало рейда)
+static MapCrop g_mapBarDep;           // последняя не узнанная нижняя строка после узнанной карты (образец «Отправления»)
 static void mapDepartSeen(HWND gw, ULONGLONG now);
 // в Сперанце: запомнить панель назначения (раз в 4 с) и нижнюю строку (раз в 4 с, во время поиска матча - раз в секунду,
 // чтобы не пропустить «Отправление»)
 static void mapLobbyTick(HWND gw, ULONGLONG now) {
     static ULONGLONG at = 0, barAt = 0;
     if (!g_mapShots || !accLoggedIn()) return;
-    bool searching = !g_mapBarName.empty() && now - barAt < 15000;
+    // ищем матч (карта снизу прочитана) или язык игры ещё не знаем (ни разу не прочиталась) - строка раз в секунду,
+    // чтобы не пропустить «Отправление» (на английском DEPARTING ещё нет образца - 14.12)
+    bool searching = (!g_mapBarName.empty() && now - barAt < 15000) || (g_mapBar.read.empty() && g_mapPanel.read.empty());
     bool doPanel = now - at >= 4000, doBar = now - barAt >= (ULONGLONG)(searching ? 1000 : 4000);
     if (!doPanel && !doBar) return;
     RECT rc = {};
@@ -1635,7 +1648,7 @@ static void mapLobbyTick(HWND gw, ULONGLONG now) {
     if (doPanel && grabPart(gw, PX, PY, PW, PH, 40, a.px, a.w, a.h)) {
         at = now;
         a.at = now; a.cx = (int)(PX * rc.right); a.cy = (int)(PY * rc.bottom);
-        a.read = mapRead(a.px.data(), a.w, a.h);
+        a.read = mapRead(a.px.data(), a.w, a.h, &a.guess);
         // держим только последний снимок, где видна карта: пока не ушли на «Отправление», он заменяется свежим,
         // а снимок без карты (инвентарь, чёрный экран) прочитанный не затирает. Пока карта ни разу не прочиталась
         // (другой язык игры) - держим последний снимок как есть, чтобы собрать образцы
@@ -1647,13 +1660,16 @@ static void mapLobbyTick(HWND gw, ULONGLONG now) {
     if (doBar && grabPart(gw, BX, BY, BW, BH, 30, b.px, b.w, b.h)) {
         barAt = now;
         b.at = now; b.cx = (int)(BX * rc.right); b.cy = (int)(BY * rc.bottom);
-        std::wstring r = mapBarRead(b.px.data(), b.w, b.h, rc.bottom, BX, BW);
+        std::wstring r = mapBarRead(b.px.data(), b.w, b.h, rc.bottom, BX, BW, &b.guess);
         if (r == L"@depart") {
             if (!g_mapDepartAt || now - g_mapDepartAt > 120000) { g_mapDepartAt = now; logLine(L"карта: Отправление"); mapDepartSeen(gw, now); }
             b.read = L"Отправление";
             g_mapBar = std::move(b);  // снимок строки с «Отправлением» - тоже образец
         } else {
             if (!r.empty() && r != g_mapBarName) logLine(L"карта (снизу): %ls", r.c_str());
+            // карта уже прочитана, а строка вдруг не узнана (там текст) - скорее всего «Отправление» на языке без образца:
+            // держим её отдельно и шлём как кадр «Отправления»
+            if (r.empty() && !g_mapBarName.empty() && !b.guess.empty() && b.guess != L"~?") g_mapBarDep = b;
             if (!r.empty()) g_mapBarName = r;
             b.read = r;
             if (!r.empty() || g_mapBar.read.empty()) g_mapBar = std::move(b);
@@ -1721,19 +1737,21 @@ static void mapRaidTick(HWND gw, ULONGLONG now, bool front) {
         if (g_inMenu || !g_compLast || g_compLast < R.armed || !front) return;
         R.raidAt = now;  // компас: в рейде. Снимки из Сперанцы - если свежие (до 10 мин)
         int idx = 0;
-        if (g_mapPanel.at && now - g_mapPanel.at < 600000) { mapSend(gw, "panel", idx++, g_mapPanel.px, g_mapPanel.w, g_mapPanel.h, g_mapPanel.cx, g_mapPanel.cy, false, g_mapPanel.read); }
+        if (g_mapPanel.at && now - g_mapPanel.at < 600000) { mapSend(gw, "panel", idx++, g_mapPanel.px, g_mapPanel.w, g_mapPanel.h, g_mapPanel.cx, g_mapPanel.cy, false, g_mapPanel.read.empty() ? g_mapPanel.guess : g_mapPanel.read); }
         {   // нижняя строка: что в ней прочитано (карта или «Отправление»), карта из неё и сколько секунд от «Отправления» до рейда
             std::wstring br = g_mapBarName;  // карта из нижней строки - главная (решение 13.12), панель - запасная и условие
+            if (br.empty() && g_mapBar.read != L"Отправление") br = g_mapBar.guess;
             if (g_mapDepartAt && now - g_mapDepartAt < 600000) {
                 wchar_t d[64]; swprintf(d, 64, L"Отправление за %u с до рейда", (unsigned)((now - g_mapDepartAt) / 1000));
                 br = br.empty() ? std::wstring(d) : br + L" · " + d;
             }
             if (g_mapBar.at && now - g_mapBar.at < 600000) mapSend(gw, "bar", idx++, g_mapBar.px, g_mapBar.w, g_mapBar.h, g_mapBar.cx, g_mapBar.cy, false, br);
         }
+        if (g_mapBarDep.at && now - g_mapBarDep.at < 600000) mapSend(gw, "depart", idx++, g_mapBarDep.px, g_mapBarDep.w, g_mapBarDep.h, g_mapBarDep.cx, g_mapBarDep.cy, false, g_mapBarDep.guess);
         for (auto& c : g_mapDep.fr)  // кадры «Отправления» (только свежие: ушли из Сперанцы не раньше 10 мин назад)
             if (now - c.at < 600000) mapSend(gw, "depart", idx++, std::move(c.px), c.w, c.h, 0, 0, true);
         g_mapDep = MapDep();
-        g_mapPanel = MapCrop(); g_mapBar = MapCrop(); g_mapBarName.clear(); g_mapDepartAt = 0;
+        g_mapPanel = MapCrop(); g_mapBar = MapCrop(); g_mapBarDep = MapCrop(); g_mapBarName.clear(); g_mapDepartAt = 0;
         R.idx0 = idx < 2 ? 2 : idx;
         R.nextAt = now + 120000;
         return;
@@ -2293,7 +2311,7 @@ static DWORD WINAPI raidThread(LPVOID) {
                                 if (changed) ocrShot(gw, px.data(), w, h, code, "new");
                             }
                             else wait = 300;  // перепроверить быстро
-                        } else if (hasText) ocrShot(gw, px.data(), w, h, L"", "fail");  // текст в углу есть, код не прочитался
+                        } else if (hasText && segs.size() >= 10) ocrShot(gw, px.data(), w, h, L"", "fail");  // текст в углу есть, код не прочитался (в Сперанце виден только «p5043» - это не ошибка)
                     }
                     if (g_raidHash[0] && wcscmp(cand.c_str(), g_raidCode) == 0) g_raidSeenAt = now;
                     accLock();
