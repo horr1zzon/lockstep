@@ -1149,6 +1149,7 @@
 {L"Вы заблокировали этого игрока", L"You blocked this player"},
 {L"Нельзя добавить этого игрока", L"You can't add this player"},
 {L"Нельзя пригласить", L"Can't invite"},
+{L"Нельзя вступить в эту группу", L"Can't join this group"},
 {L"Информация недоступна", L"Information unavailable"},
 {L"ЧАСТЫЕ НАПАРНИКИ", L"FREQUENT TEAMMATES"},
 {L"Пока не играл с другими игроками Lockstep", L"Hasn't played with other Lockstep players yet"},

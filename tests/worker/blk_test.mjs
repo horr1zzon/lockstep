@@ -44,3 +44,11 @@ const id = sq.prepare(`SELECT id FROM reports`).get().id;
 ok(sq.prepare(`SELECT status FROM reports`).get().status === 1, 'статус 1');
 r = await P('aa', '/a/block', { to: H('bb'), v: 0 }); ok(r[1].ok, 'разблокирован');
 r = await P('bb', '/a/friends', { act: 'add', id: H('aa') }); ok(r[1].ok, 'после разблокировки можно добавить');
+// вход в группу по коду: лидер заблокировал игрока - не войти
+r = await P('aa', '/a/grp', { a: 'create', name: 'Отряд' }); ok(r[1].ok, 'группа создана ' + JSON.stringify(r[1]));
+const gcode = sq.prepare(`SELECT code FROM grp WHERE leader = ?`).get(H('aa')).code;
+r = await P('aa', '/a/block', { to: H('cc'), v: 1 });
+r = await P('cc', '/a/grp', { a: 'join', code: gcode }); ok(r[0] === 403 && !sq.prepare(`SELECT 1 FROM grp_mem WHERE acc = ?`).get(H('cc')), 'заблокированный не входит по коду: ' + r[1].err);
+r = await P('bb', '/a/grp', { a: 'join', code: gcode }); ok(r[1].ok, 'другой входит по коду');
+r = await P('aa', '/a/block', { to: H('cc'), v: 0 });
+r = await P('cc', '/a/grp', { a: 'join', code: gcode }); ok(r[1].ok, 'после разблокировки входит');

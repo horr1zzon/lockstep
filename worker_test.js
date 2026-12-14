@@ -3545,6 +3545,7 @@ async function gInviteBlock(db, g, from, to, now) {
   return "";
 }
 async function gJoin(db, g, acc, now) {
+  if (g.leader !== acc.id && await blkBetween(db, acc.id, g.leader)) return "Нельзя вступить в эту группу";  // блокировка между лидером и игроком
   if (g.max > 0 && await gCount(db, g.id) >= g.max) return "Группа заполнена";
   await db.batch([db.prepare(`INSERT INTO grp_mem (acc, gid, joined, ready) VALUES (?1, ?2, ?3, 0)`).bind(acc.id, g.id, now),
     db.prepare(`DELETE FROM grp_inv WHERE to_acc = ?1`).bind(acc.id), gSys(db, g.id, `${acc.nick} присоединился(-ась) к группе`), gBump(db, g.id)]);
@@ -3636,6 +3637,7 @@ async function aGroup(req, acc, db) {
     case "join": {  // по коду
       const tg = await db.prepare(`SELECT * FROM grp WHERE code = ?1`).bind(String(b.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "")).first();
       if (!tg) return J({ err: "Группа с таким кодом не найдена" }, 404);
+      if (tg.leader !== acc.id && await blkBetween(db, acc.id, tg.leader)) return J({ err: "Нельзя вступить в эту группу" }, 403);  // до выхода из своей группы
       if (g && g.id === tg.id) return J({ ok: 1 });
       if (g && !b.leave) return J({ need: "leave", cur: g.name, to: tg.name });
       if (g) await gRemove(db, g, acc, `${acc.nick} покинул(а) группу`);
@@ -4309,7 +4311,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = false;  // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-13 adm-groups";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-14 grp-join-block";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
