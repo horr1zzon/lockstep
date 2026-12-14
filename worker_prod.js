@@ -3394,7 +3394,7 @@ async function aProfile(req, acc, db, env) {
 // рейд еще идет, хотя программа прислала "меню" (карта, инвентарь): код тот же или пустой, рейд свежий
 const keepRaidHp = (acc, raid, loc, now) => loc === 1 && acc.raid && (!raid || raid === acc.raid) && now - (acc.raid_at || 0) < A_RAID_TTL && !(acc.loc === 1 && acc.menu_at && now - acc.menu_at > A_MENU_END_MS);
 const hbBanAt = new Map();  // аккаунт -> когда последний раз проверяли блокировку
-async function aHeartbeat(req, acc, db, env) {
+async function aHeartbeat(req, acc, db, env, ctx) {
   const b = await readJson(req);
   const now = Date.now();
   const game = b.game ? 1 : 0;
@@ -3535,7 +3535,7 @@ async function aHeartbeat(req, acc, db, env) {
   if (b.v) { const lv = await pLv; if (lv && verK(lv.v, lv.build) > verK(b.v, b.b)) upd = lv; }
   if (b.v) { const tv = await pTv; if (tv && verK(tv.v, tv.build) > (upd ? verK(upd.v, upd.build) : verK(b.v, b.b))) upd = { v: tv.v, build: tv.build || 0, url: tv.url, sha256: tv.sha256, test: 1 }; }  // тестерам - тестовая версия
   const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
-  const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite);
+  const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite, ids => bellRing(env, ctx, ids, acc.id));
   const dp = await dmHbPart(db, acc, now, b);
   return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, fm: acc.frame && FR_IMG[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await pSf; return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
 }
@@ -3568,6 +3568,8 @@ async function ensureGrp(db) {
   try { await db.prepare(`ALTER TABLE grp_inv ADD COLUMN seen INTEGER`).run(); } catch {}
   try { await db.prepare(`ALTER TABLE grp_inv ADD COLUMN dm INTEGER DEFAULT 0`).run(); } catch {}  // 1 - приглашение уже в чате с другом (пришло в рейде)
   try { await db.prepare(`ALTER TABLE grp_msg ADD COLUMN rt INTEGER DEFAULT 0`).run(); } catch {}  // когда менялись реакции
+  for (const col of ["cd_arm INTEGER DEFAULT 0", "cd_min INTEGER DEFAULT 0"]) { try { await db.prepare(`ALTER TABLE grp ADD COLUMN ${col}`).run(); } catch {} }  // ожидание старта отсчёта
+  try { await db.prepare(`ALTER TABLE grp_mem ADD COLUMN arm INTEGER DEFAULT 0`).run(); } catch {}
   grpReady = true;
 }
 const gName = s => String(s || "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim();
@@ -3754,10 +3756,19 @@ async function aGroup(req, acc, db) {
     }
     case "cd": {  // обратный отсчет: значение (с), старт, отмена
       const e = need(isLead, "Отсчёт задаёт лидер", 403); if (e) return e;
-      if (b.sec !== undefined) { const sec = Math.max(1, Math.min(600, b.sec | 0)); await db.prepare(`UPDATE grp SET cd = ?1, cd_at = 0, ver = ver + 1 WHERE id = ?2`).bind(sec, g.id).run(); return J({ ok: 1, sec }); }
-      if (b.start) { const at = now + 800 + Math.max(0, Math.min(9000, b.dl | 0));  // dl - ждать конца смены экрана у всех (13.12)
-         await db.prepare(`UPDATE grp SET cd_at = ?1, ver = ver + 1 WHERE id = ?2`).bind(at, g.id).run(); return J({ ok: 1, at, now }); }
-      await db.prepare(`UPDATE grp SET cd_at = 0, ver = ver + 1 WHERE id = ?1`).bind(g.id).run(); return J({ ok: 1 });
+      if (b.sec !== undefined) { const sec = Math.max(1, Math.min(600, b.sec | 0)); await db.prepare(`UPDATE grp SET cd = ?1, cd_at = 0, cd_arm = 0, ver = ver + 1 WHERE id = ?2`).bind(sec, g.id).run(); return J({ ok: 1, sec }); }
+      if (b.start) {
+        // Старт у всех одновременно (14.12): сервер сначала ждёт, пока каждый участник получит команду (его следующий сигнал после
+        // нажатия), и только потом назначает общее время старта. Пока ждём - у всех «Запуск...» с полным значением.
+        const min = now + 800 + Math.max(0, Math.min(9000, b.dl | 0));  // dl - ждать конца смены экрана у всех (13.12)
+        const others = ((await db.prepare(`SELECT COUNT(*) n FROM grp_mem WHERE gid = ?1 AND acc <> ?2`).bind(g.id, acc.id).first()) || {}).n || 0;
+        if (!others) { await db.prepare(`UPDATE grp SET cd_at = ?1, cd_arm = 0, ver = ver + 1 WHERE id = ?2`).bind(min, g.id).run(); return J({ ok: 1, at: min, now }); }
+        const at = Math.max(min, now + CD_ARM_WAIT + CD_ARM_GO);  // предварительное время: потом станет раньше
+        await db.batch([db.prepare(`UPDATE grp SET cd_at = ?1, cd_arm = ?2, cd_min = ?3, ver = ver + 1 WHERE id = ?4`).bind(at, now, min, g.id),
+          db.prepare(`UPDATE grp_mem SET arm = CASE WHEN acc = ?2 THEN 1 ELSE 0 END WHERE gid = ?1`).bind(g.id, acc.id)]);
+        return J({ ok: 1, at, now });
+      }
+      await db.prepare(`UPDATE grp SET cd_at = 0, cd_arm = 0, ver = ver + 1 WHERE id = ?1`).bind(g.id).run(); return J({ ok: 1 });
     }
     case "view": {  // экран таймер (0) / отсчет (1): у остальных - через 1 с после конца анимации у лидера
       const e = need(isLead, "Экран переключает лидер", 403); if (e) return e;
@@ -4277,7 +4288,21 @@ async function grpSweep(db, now) {
   await db.batch([db.prepare(`DELETE FROM dm WHERE at < ?1`).bind(now - DM_KEEP_MS), db.prepare(`DELETE FROM grp_inv WHERE exp < ?1 AND dm = 1`).bind(now),
     db.prepare(`DELETE FROM grp_note WHERE at < ?1`).bind(now - DM_KEEP_MS)]);
 }
-async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
+const CD_ARM_WAIT = 6000, CD_ARM_GO = 2500;  // ждать участников не дольше 6 с; после того как все получили - старт через 2,5 с
+// Сигнал участника во время ожидания старта отсчёта: отметить, что он получил команду; все получили (или прошло 6 с) - назначить общий старт
+async function cdArmStep(db, g, accId, now, ring) {
+  await db.prepare(`UPDATE grp_mem SET arm = 1 WHERE acc = ?1 AND gid = ?2 AND COALESCE(arm, 0) = 0`).bind(accId, g.id).run();
+  const left = ((await db.prepare(`SELECT COUNT(*) n FROM grp_mem WHERE gid = ?1 AND COALESCE(arm, 0) = 0`).bind(g.id).first()) || {}).n || 0;
+  if (left && now < g.cd_arm + CD_ARM_WAIT) return g;
+  const at = Math.max(g.cd_min || 0, now + CD_ARM_GO);
+  const r = await db.prepare(`UPDATE grp SET cd_at = ?1, cd_arm = 0, ver = ver + 1 WHERE id = ?2 AND cd_arm = ?3`).bind(at, g.id, g.cd_arm).run();
+  if (r.meta && r.meta.changes) {
+    if (ring) { try { const m = await db.prepare(`SELECT acc FROM grp_mem WHERE gid = ?1`).bind(g.id).all(); ring((m.results || []).map(x => x.acc)); } catch (e) {} }
+    return { ...g, cd_at: at, cd_arm: 0, ver: g.ver + 1 };
+  }
+  return (await gOf(db, accId)) || g;  // назначил другой участник
+}
+async function gHbPart(db, acc, now, gm, rowOf, gr, lite, ring) {
   await ensureGrp(db);
   const out = {};
   const full = !lite || lite.gf !== 0 || !!acc.ginvp;
@@ -4311,8 +4336,9 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite) {
   }
   const notes = (await db.prepare(`SELECT rowid, txt FROM grp_note WHERE acc = ?1 ORDER BY at`).bind(acc.id).all()).results || [];
   if (notes.length) { out.gnote = notes.map(n => n.txt); await db.prepare(`DELETE FROM grp_note WHERE acc = ?1 AND rowid <= ?2`).bind(acc.id, notes[notes.length - 1].rowid).run(); }
-  const g = await gOf(db, acc.id);
+  let g = await gOf(db, acc.id);
   if (!g) return out;
+  if (g.cd_arm > 0) g = await cdArmStep(db, g, acc.id, now, ring);
   // группа не менялась - участников не шлем (программа оставит прежних); в рейде шлём всегда: «в одном рейде», ХП и броня
   // нужны и у тех, кто не в друзьях (оверлей друзей показывает их в золотой рамке, 13.12)
   const memSame = !full && lite && lite.gv === g.ver && !(acc.raid || lite.raid);
@@ -4369,7 +4395,7 @@ async function handleAccounts(req, env, url, ctx) {
   if (req.method === "GET" && p === "/a/ws") return bellConnect(req, env, acc);
   if (req.method === "POST" && p === "/a/friends") return bellAfter(req, env, ctx, acc, db, "friends", aFriends);
   if (req.method === "GET" && p === "/a/suggest") return aSuggest(acc, env, db);
-  if (req.method === "POST" && p === "/a/hb") return aHeartbeat(req, acc, db, env);
+  if (req.method === "POST" && p === "/a/hb") return aHeartbeat(req, acc, db, env, ctx);
   if (req.method === "POST" && p === "/a/profile") return aProfile(req, acc, db, env);
   if (req.method === "POST" && p === "/a/search") return aSearch(req, acc, db);
   if (req.method === "POST" && p === "/a/about") return aAbout(req, acc, db);
@@ -4405,7 +4431,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-14 inv-fast";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-14 cd-sync";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
