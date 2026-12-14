@@ -46,9 +46,9 @@ hb = await HB('cc'); const sys = hb.grp.msgs.filter(m => m.sys).map(m => m.txt);
 r = await G('aa', { a: 'react', id: hb.grp.msgs.find(m => !m.sys).id, e: '👍' }); hb = await HB('bb'); ok(JSON.stringify(hb.grp.msgs).includes('👍'), 'реакция видна');
 { const last = Math.max(...hb.grp.msgs.map(m => m.id)), t0 = hb.grp.now; let h2 = await HB2('bb', last, t0); ok(!h2.grp.msgs.length, 'без изменений - пусто');
   await new Promise(r => setTimeout(r, 5)); await G('aa', { a: 'react', id: hb.grp.msgs.find(m => !m.sys).id, e: '🔥' }); h2 = await HB2('bb', last, t0); ok(JSON.stringify(h2.grp.msgs).includes('🔥'), 'новая реакция на старое сообщение пришла'); }
-r = await G('aa', { a: 'cd', sec: 10 }); r = await G('aa', { a: 'cd', start: 1 }); ok(r[1].at - r[1].now >= 8000, 'старт: сначала ждём всех, предварительно через ' + (r[1].at - r[1].now) + ' мс');
+r = await G('aa', { a: 'cd', sec: 10 }); r = await G('aa', { a: 'cd', start: 1 }); ok(r[1].at - r[1].now >= 7000, 'старт: сначала ждём всех, предварительно через ' + (r[1].at - r[1].now) + ' мс');
 { const pre = r[1].at; hb = await HB('bb'); ok(hb.grp.cdAt === pre, 'vxn получил команду, horr ещё нет - время не назначено');
-  hb = await HB('cc'); const fin = hb.grp.cdAt, d = fin - hb.grp.now; ok(fin < pre && d >= 2400 && d <= 2600, 'все получили - общий старт через ' + d + ' мс');
+  hb = await HB('cc'); const fin = hb.grp.cdAt, d = fin - hb.grp.now; ok(fin < pre && d >= 1400 && d <= 1600, 'все получили - общий старт через ' + d + ' мс');
   hb = await HB('bb'); ok(hb.grp.cd === 10 && hb.grp.cdAt === fin, 'участник видит отсчёт 10 и тот же момент старта');
   hb = await HB('aa'); ok(hb.grp.cdAt === fin, 'у лидера тот же момент'); }
 r = await G('aa', { a: 'view', v: 1 }); ok(r[1].at - Date.now() > 4300, 'переключение у участников через анимацию+1 с');

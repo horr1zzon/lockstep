@@ -2541,12 +2541,22 @@ export class Bell {
       for (const ws of this.state.getWebSockets()) { try { ws.send("r"); n++; } catch (e) {} }
       return new Response(String(n));
     }
+    if (u.pathname === "/push") {  // данные (JSON) - программам с ?v=2, старым - толчок "r"
+      const body = await req.text();
+      let n = 0;
+      for (const ws of this.state.getWebSockets()) {
+        let v = 1; try { v = (ws.deserializeAttachment() || {}).v || 1; } catch (e) {}
+        try { ws.send(v >= 2 ? body : "r"); n++; } catch (e) {}
+      }
+      return new Response(String(n));
+    }
     if (req.headers.get("upgrade") !== "websocket") return new Response("websocket only", { status: 426 });
     const old = this.state.getWebSockets();
     if (old.length >= 4) { try { old[0].close(1000, "replaced"); } catch (e) {} }
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.state.acceptWebSocket(server);
+    try { server.serializeAttachment({ v: +(u.searchParams.get("v") || 1) }); } catch (e) {}
     return new Response(null, { status: 101, webSocket: client });
   }
   webSocketMessage(ws, msg) {}
@@ -2565,6 +2575,38 @@ function bellRing(env, ctx, ids, self) {
   if (!uniq.length) return;
   ctx.waitUntil(Promise.all(uniq.map(id => env.BELL.get(env.BELL.idFromName(id)).fetch("https://bell/ring", { method: "POST" }).catch(() => null))));
 }
+// Состояние группы сразу с данными (14.12): после действия каждому участнику уходит {"grp":{...}} в том же виде, что в сигнале,
+// программа показывает его без отдельного запроса. Кто был в группе и больше не в ней - {"gx":1} (заберёт полный сигнал).
+async function grpPush(env, ctx, db, gid, self, extra) {
+  if (!env.BELL || !ctx || !gid) return;
+  const now = Date.now();
+  const send = (id, body) => ctx.waitUntil(env.BELL.get(env.BELL.idFromName(id)).fetch("https://bell/push", { method: "POST", body }).catch(() => null));
+  const g = await db.prepare(`SELECT * FROM grp WHERE id = ?1`).bind(gid).first();
+  const mem = g ? ((await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, a.dnd, a.frame, (${BD_SHOW("a")}) bd,
+      (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 ORDER BY m.joined`).bind(gid).all()).results || []) : [];
+  const ids = new Set(mem.map(r => r.id));
+  for (const x of extra || []) if (x && x !== self && !ids.has(x)) send(x, '{"gx":1}');
+  if (!g || !mem.length) return;
+  const msgs = ((await db.prepare(`SELECT * FROM (SELECT * FROM grp_msg WHERE gid = ?1 ORDER BY id DESC LIMIT 5) ORDER BY id`).bind(gid).all()).results || [])
+    .map(m => ({ id: m.id, at: m.at, from: m.acc, nick: m.nick, txt: m.txt, sys: m.sys, reply: m.reply || 0, react: m.react ? JSON.parse(m.react) : undefined }));
+  for (const me of mem) {
+    if (me.id === self) continue;
+    const raid = me.game && (me.loc === 2 || me.loc === 3) && me.raid && now - (me.raid_at || 0) < A_RAID_TTL ? me.raid : "";
+    const row = r => {  // как rowOf в сигнале, по сохранённым данным
+      const online = now - (r.seen || 0) < A_ONLINE_MS, st = online ? (r.game ? 2 : 1) : 0;
+      const same = online && raid && r.game && (r.loc === 2 || r.loc === 3) && r.raid === raid && now - (r.raid_at || 0) < A_RAID_TTL ? 1 : 0;
+      return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", ...(r.frame && FR_IMG[r.frame] ? { fm: r.frame } : {}), st, loc: st === 2 ? (r.loc || 0) : 0,
+        rt: st === 2 && r.loc === 2 && r.raid && r.raid_at ? Math.max(0, Math.floor((now - r.raid_at) / 60000)) : -1,
+        ss: online ? (r.dnd ? 2 : r.steam_st || 0) : 0, ...(online && r.dnd ? { dnd: 1 } : {}), same, down: online && r.game && r.down ? 1 : 0, idle: online && r.idle ? 1 : 0,
+        seen: online ? 0 : Math.round((now - (r.seen || 0)) / 60000), ...(same && r.hp !== null && r.hp !== undefined ? { hp: r.hp, ar: r.ar || 0, an: r.an || 0 } : {}),
+        rd: r.ready ? 1 : 0, ld: r.id === g.leader ? 1 : 0, me: r.id === me.id ? 1 : 0 };
+    };
+    const isLead = g.leader === me.id;
+    send(me.id, JSON.stringify({ grp: { id: g.id, name: g.name, lead: g.leader, me: me.id, inv: g.inv, chat: g.chat, ready: g.ready, max: g.max, ver: g.ver,
+      code: isLead || g.inv ? g.code : "", cd: g.cd, cdAt: g.cd_at, view: g.view, viewAt: g.view_at, rc: g.rc_until > now ? g.rc_until : 0, now,
+      ...(g.cd_arm > 0 ? { arm: 1 } : {}), mem: mem.map(row), msgs } }));
+  }
+}
 async function bellGroupMembers(db, accId) {
   try {
     const r = await db.prepare(`SELECT m2.acc FROM grp_mem m1 JOIN grp_mem m2 ON m2.gid = m1.gid WHERE m1.acc = ?1`).bind(accId).all();
@@ -2576,6 +2618,12 @@ async function bellAfter(req, env, ctx, acc, db, kind, fn) {
   if (!env.BELL) return fn(req, acc, db);
   let b = {};
   try { b = JSON.parse(await req.clone().text() || "{}"); } catch (e) {}
+  if (kind === "grp" && b.a === "cdack") {  // программа получила «Старт» по звонку: отметиться; все отметились - общий старт всем
+    await ensureGrp(db);
+    const g = await gOf(db, acc.id);
+    if (g && g.cd_arm > 0) await cdArmStep(db, g, acc.id, Date.now(), gid => grpPush(env, ctx, db, gid, "", []));
+    return J({ ok: 1 });
+  }
   const before = kind === "grp" ? await bellGroupMembers(db, acc.id) : [];
   const res = await fn(req, acc, db);
   if (res.status !== 200) return res;
@@ -2589,6 +2637,19 @@ async function bellAfter(req, env, ctx, acc, db, kind, fn) {
   } else if (kind === "friends") {
     if (b.id) ids.push(String(b.id));
     else if (b.nick) { try { const r = await db.prepare(`SELECT id FROM acc WHERE nick_lc = ?1`).bind(String(b.nick).toLowerCase()).first(); if (r) ids.push(r.id); } catch (e) {} }
+  }
+  if (kind === "grp") {
+    if (b.a === "cdack") return res;  // подтверждение старта: общий старт рассылает cdArmStep
+    try {
+      const gNow = await db.prepare(`SELECT gid FROM grp_mem WHERE acc = ?1`).bind(acc.id).first();
+      const gids = new Set();
+      if (gNow) gids.add(gNow.gid);
+      if (b.a === "answer" && b.ok && b.gid) gids.add(String(b.gid));
+      let gone = [...ids];
+      for (const gid of gids) { await grpPush(env, ctx, db, gid, acc.id, gone); gone = []; }
+      if (!gids.size) await grpPush(env, ctx, db, "-", acc.id, gone);  // группы больше нет (вышел, расформировал); приглашённый - тоже gx
+    } catch (e) { bellRing(env, ctx, ids, acc.id); }
+    return res;
   }
   bellRing(env, ctx, ids, acc.id);
   return res;
@@ -3534,7 +3595,7 @@ async function aHeartbeat(req, acc, db, env, ctx) {
   if (b.v) { const lv = await pLv; if (lv && verK(lv.v, lv.build) > verK(b.v, b.b)) upd = lv; }
   if (b.v) { const tv = await pTv; if (tv && verK(tv.v, tv.build) > (upd ? verK(upd.v, upd.build) : verK(b.v, b.b))) upd = { v: tv.v, build: tv.build || 0, url: tv.url, sha256: tv.sha256, test: 1 }; }  // тестерам - тестовая версия
   const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
-  const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite, ids => bellRing(env, ctx, ids, acc.id));
+  const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite, gid => grpPush(env, ctx, db, gid, acc.id, []));
   const dp = await dmHbPart(db, acc, now, b);
   return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, fm: acc.frame && FR_IMG[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await pSf; return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
 }
@@ -4287,16 +4348,16 @@ async function grpSweep(db, now) {
   await db.batch([db.prepare(`DELETE FROM dm WHERE at < ?1`).bind(now - DM_KEEP_MS), db.prepare(`DELETE FROM grp_inv WHERE exp < ?1 AND dm = 1`).bind(now),
     db.prepare(`DELETE FROM grp_note WHERE at < ?1`).bind(now - DM_KEEP_MS)]);
 }
-const CD_ARM_WAIT = 6000, CD_ARM_GO = 2500;  // ждать участников не дольше 6 с; после того как все получили - старт через 2,5 с
+const CD_ARM_WAIT = 6000, CD_ARM_GO = 1500;  // ждать участников не дольше 6 с; после того как все получили - старт через 1,5 с (уходит всем сразу по звонку)
 // Сигнал участника во время ожидания старта отсчёта: отметить, что он получил команду; все получили (или прошло 6 с) - назначить общий старт
 async function cdArmStep(db, g, accId, now, ring) {
   await db.prepare(`UPDATE grp_mem SET arm = 1 WHERE acc = ?1 AND gid = ?2 AND COALESCE(arm, 0) = 0`).bind(accId, g.id).run();
   const left = ((await db.prepare(`SELECT COUNT(*) n FROM grp_mem WHERE gid = ?1 AND COALESCE(arm, 0) = 0`).bind(g.id).first()) || {}).n || 0;
   if (left && now < g.cd_arm + CD_ARM_WAIT) return g;
   const at = Math.max(g.cd_min || 0, now + CD_ARM_GO);
-  const r = await db.prepare(`UPDATE grp SET cd_at = ?1, cd_arm = 0, ver = ver + 1 WHERE id = ?2 AND cd_arm = ?3`).bind(at, g.id, g.cd_arm).run();
-  if (r.meta && r.meta.changes) {
-    if (ring) { try { const m = await db.prepare(`SELECT acc FROM grp_mem WHERE gid = ?1`).bind(g.id).all(); ring((m.results || []).map(x => x.acc)); } catch (e) {} }
+  const r = await db.prepare(`UPDATE grp SET cd_at = ?1, cd_arm = 0, ver = ver + 1 WHERE id = ?2 AND cd_arm = ?3 RETURNING id`).bind(at, g.id, g.cd_arm).first();
+  if (r) {
+    if (ring) { try { await ring(g.id); } catch (e) {} }
     return { ...g, cd_at: at, cd_arm: 0, ver: g.ver + 1 };
   }
   return (await gOf(db, accId)) || g;  // назначил другой участник
@@ -4430,7 +4491,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-14 cd-sync";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-14 grp-push";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

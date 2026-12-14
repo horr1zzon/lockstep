@@ -29,7 +29,8 @@ for (const [i, u] of ['aa', 'bb', 'cc'].entries()) {
 sq.prepare(`INSERT INTO acc_friends (a, b, status) VALUES (?,?,1)`).run(H('aa'), H('bb'));
 // «звонок» (14.12): после действий в группе, личке и друзьях толкаются нужные игроки, себя - нет
 let rings = [];
-env.BELL = { idFromName: id => id, get: id => ({ fetch: async () => { rings.push(id); return new Response('1'); } }) };
+let bodies = [];
+env.BELL = { idFromName: id => id, get: id => ({ fetch: async (u, o) => { rings.push(id); if (String(u).endsWith('/push')) bodies.push([id, o.body]); return new Response('1'); } }) };
 const pend = [];
 const ctx = { waitUntil: p => pend.push(p) };
 const PB = async (u, path, b) => { const r = await W.fetch(R(path, { method: 'POST', headers: { authorization: 'Bearer ' + tk[u], 'content-type': 'application/json' }, body: JSON.stringify(b) }), env, ctx); await Promise.all(pend.splice(0)); return [r.status, await r.json()]; };
@@ -44,15 +45,35 @@ const gid = sq.prepare(`SELECT gid FROM grp_mem WHERE acc = ?`).get(H('aa')).gid
 rings = [];
 r = await PB('bb', '/a/grp', { a: 'answer', gid, ok: 1 });
 ok(r[1].ok && has('aa') && !rings.includes(H('bb')), 'принял: толкнут лидер ' + JSON.stringify(r[1]));
-rings = [];
+await Promise.all(pend); rings = []; bodies = [];
 r = await PB('bb', '/a/grp', { a: 'ready', v: 1 });
 ok(has('aa'), '«Готов»: толкнута группа');
+await Promise.all(pend);
+{ const pa = bodies.filter(x => x[0] === H('aa')).map(x => JSON.parse(x[1])).pop();
+  ok(pa && pa.grp && pa.grp.me === H('aa') && pa.grp.mem.find(m => m.id === H('bb')).rd === 1 && !bodies.some(x => x[0] === H('bb')), '«Готов»: лидеру ушло состояние группы с данными, себе - нет'); }
+bodies = [];
 rings = [];
 r = await PB('aa', '/a/grp', { a: 'msg', txt: 'го' });
 ok(has('bb') && !rings.includes(H('aa')), 'чат группы');
 rings = [];
 r = await PB('bb', '/a/grp', { a: 'leave' });
 ok(has('aa'), 'вышел: толкнут оставшийся');
+await Promise.all(pend);
+ok(bodies.some(x => x[0] === H('aa') && x[1].includes('"gx"')) || bodies.some(x => x[0] === H('aa') && x[1].includes('"grp"')), 'вышел: оставшемуся ушли данные ' + JSON.stringify(bodies.map(x => x[1].slice(0, 30))));
+await Promise.all(pend);
+{ // старт отсчёта: участник получает arm по звонку, подтверждает (cdack) - всем уходит общий старт
+  sq.prepare(`DELETE FROM grp_inv`).run();
+  await PB('aa', '/a/grp', { a: 'create', name: 'Отряд 2' }); const gid2 = sq.prepare(`SELECT gid FROM grp_mem WHERE acc = ?`).get(H('aa')).gid;
+  await PB('aa', '/a/grp', { a: 'invite', to: H('bb') }); await PB('bb', '/a/grp', { a: 'answer', gid: gid2, ok: 1 }); await Promise.all(pend);
+  bodies = [];
+  const s1 = await PB('aa', '/a/grp', { a: 'cd', start: 1 }); await Promise.all(pend);
+  const pb = bodies.filter(x => x[0] === H('bb')).map(x => JSON.parse(x[1])).pop();
+  ok(pb && pb.grp.arm === 1 && pb.grp.cdAt === s1[1].at, 'старт: участнику ушло ожидание (arm) ' + JSON.stringify(pb && pb.grp.arm));
+  bodies = [];
+  const t0 = Date.now(); await PB('bb', '/a/grp', { a: 'cdack' }); await Promise.all(pend);
+  const fa = bodies.filter(x => x[0] === H('aa')).map(x => JSON.parse(x[1])).pop(), fb = bodies.filter(x => x[0] === H('bb')).map(x => JSON.parse(x[1])).pop();
+  ok(fa && fb && !fa.grp.arm && fa.grp.cdAt === fb.grp.cdAt && fa.grp.cdAt - t0 >= 1400 && fa.grp.cdAt - t0 < 1700, 'подтвердил - общий старт обоим через ' + (fa && fa.grp.cdAt - t0) + ' мс');
+}
 rings = [];
 r = await PB('cc', '/a/friends', { act: 'add', id: H('aa') });
 ok(has('aa'), 'заявка в друзья: толкнут адресат');
