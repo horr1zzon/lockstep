@@ -533,6 +533,7 @@ static void gSmileIcon(Graphics& g, const RectF& r, bool hot);
 static void emoEditAttach(HWND e);
 static float emoMsgK(const std::wstring& t, float px);  // emoji.inc
 static float emoSwapK(float k);
+static float emoCmK(const std::wstring& t, float px);
 static void pfCommentSend();
 static LRESULT CALLBACK pfCmEdProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (msg == WM_KEYDOWN && wp == VK_RETURN) { pfCommentSend(); return 0; }
@@ -1232,7 +1233,7 @@ static void pfLayout(Graphics* g) {
             REAL tw = cc.Width - FS(32) - FS(44) - FS(30);
             for (auto& c : d.cm) {
                 if (ly > cc.GetBottom() - FS(30)) break;
-                float ekOld = emoSwapK(emoMsgK(c.t, FS(12.5f)));  // смайлики как в чатах: 24 в тексте, одни смайлики 40 (14.12)
+                float ekOld = emoSwapK(emoCmK(c.t, FS(12.5f)));  // смайлики: 18 в тексте, одни смайлики 24 (14.12)
                 REAL th = dwHeight(c.t, FS(12.5f), tw, false);  // смайлики в комментариях цветные
                 RectF row(cc.X + FS(10), ly - FS(6), cc.Width - FS(20), FS(22) + th + FS(12));
                 if (g) {

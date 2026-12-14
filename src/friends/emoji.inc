@@ -179,6 +179,7 @@ static bool emoOnly(const std::wstring& t) {  // в строке только с
 }
 // множитель для текста сообщения размером px: смайлики 24 DIP, одни смайлики - 40 DIP
 static float emoMsgK(const std::wstring& t, float px) { return (emoOnly(t) ? FS(40) : FS(24)) / max(1.0f, px); }
+static float emoCmK(const std::wstring& t, float px) { return (emoOnly(t) ? FS(24) : FS(18)) / max(1.0f, px); }  // комментарии профиля: 18 в тексте, одни смайлики 24 (14.12)
 static float emoSwapK(float k) { float o = g_emoK; g_emoK = k; return o; }  // для profile.inc (подключён раньше)
 static void emoUsedStr(const std::wstring& t) { int i = emoWhole(t); if (i >= 0) emoUsed(i); }
 static std::vector<int> emoRecent() {  // часто используемые сначала, дальше - набор по умолчанию, всего 32
