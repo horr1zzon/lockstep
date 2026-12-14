@@ -3443,7 +3443,7 @@ async function aProfile(req, acc, db, env) {
     const st = a => !accOnline(a, now) ? 0 : a.dnd ? 3 : a.game && a.loc === 2 ? 2 : 1;
     const fl = r.map(a => ({ id: a.id, nick: a.nick || "", av: avOf(a), st: st(a), seen: a.seen || 0 }));
     fl.sort((a, b) => (b.st > 0) - (a.st > 0) || b.seen - a.seen);
-    out.frN = fl.length; out.fr = fl.slice(0, 40);
+    out.frN = fl.length; out.fr = fl.slice(0, 300);  // 14.12: весь список для «и ещё N» (было 40)
   }
   // комментарии: последние 50
   if (pvCan("cm")) {
@@ -4498,7 +4498,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-14 ver-full";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-14 pf-fr300";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

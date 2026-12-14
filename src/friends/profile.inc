@@ -548,7 +548,7 @@ static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 // g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
-       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME };
+       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE };
 static bool g_pfEdit = false;  // свой профиль в режиме правки: кисточка у баннера, значки у ника нажимаются
 // выбранное в режиме правки - только показывается, на сервер уходит по «Применить» (12.12)
 static bool g_pfPBn = false, g_pfPBd[3] = {};
@@ -1288,9 +1288,16 @@ static void pfLayout(Graphics* g) {
                     drawTextFit(*g, sl.c_str(), &fx, m.st == 2 ? P.go : P.muted, RectF(rr.X + FS(40), rr.Y + FS(17), rr.Width - FS(44), FS(15)), 0);
                 }
             }
-            if (g && d.frN > (int)i) {
-                wchar_t mb[48]; swprintf(mb, 48, T(L"и ещё %d"), d.frN - (int)i);
-                drawTextIn(*g, mb, &fx, P.muted, RectF(fc.X + FS(16), fc.GetBottom() - FS(28), fc.Width - FS(32), FS(18)));
+            if (d.frN > (int)i) {  // «и ещё N» - нажатие выдвигает справа список всех друзей (14.12)
+                RectF mr(fc.X + FS(8), fc.GetBottom() - FS(32), fc.Width - FS(16), FS(24));
+                frHit(mr, PFA_FRMORE);
+                if (g) {
+                    bool hm = frIsHot(PFA_FRMORE);
+                    if (hm) fillRound(*g, withA(P.text, 16), mr, FS(7));
+                    wchar_t mb[48]; swprintf(mb, 48, T(L"и ещё %d"), d.frN - (int)i);
+                    drawTextIn(*g, mb, &fx, hm ? P.text : P.muted, RectF(mr.X + FS(8), mr.Y, mr.Width - FS(30), mr.Height));
+                    drawTextIn(*g, L"\u203A", &fs, hm ? P.text : P.muted, RectF(mr.GetRight() - FS(22), mr.Y, FS(16), mr.Height), 1);
+                }
             }
         }
     }
@@ -1982,6 +1989,10 @@ static void pfContextMenu() {
     case 10: g_pfEdit = false; pfPendReset(); waClose(g_pfWnd); break;
     }
 }
+static void pflShow();
+static void pflHide();
+static HWND g_pflWnd = nullptr;   // список друзей профиля (ниже, pflShow)
+static std::wstring g_pflId;
 static void pfClick(int act, const std::wstring& arg) {
     switch (act) {
     case PFA_CLOSE: g_pfEdit = false; pfPendReset(); waClose(g_pfWnd); return;
@@ -2030,8 +2041,9 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_FRAME: pfFmAsk(); return;
     case PFA_CMADD: if (g_pfCmEd) SetFocus(g_pfCmEd); return;
     case PFA_CMSEND: pfCommentSend(); return;
+    case PFA_FRMORE: pflShow(); return;
     case PFA_CMEMO:
-        for (auto& h : g_frHits) if (h.act == PFA_CMEMO) { gEmojiPanel(h.r, g_pfWnd, g_pfCmEd); break; }
+        for (auto& h : g_pfHits) if (h.act == PFA_CMEMO) { gEmojiPanel(h.r, g_pfWnd, g_pfCmEd); break; }  // 14.12: искали в g_frHits (окно друзей) - панель не открывалась
         return;
     case PFA_CMDEL: pfCommentDel(arg); return;
     case PFA_OPENPF: if (!arg.empty()) { std::wstring id = arg == g_accId ? std::wstring(L"me") : arg; g_pfEdit = false; pfPendReset(); frOpenProfile(id); } return;
@@ -2088,12 +2100,183 @@ static void pfClick(int act, const std::wstring& arg) {
     frRepaint();
 }
 
+// ---------- список всех друзей профиля (14.12): выдвигается справа от окна профиля, как окошко фона чата ----------
+// g_pflWnd, g_pflId объявлены выше pfClick
+static ULONGLONG g_pflAnimAt = 0;
+static bool g_pflClosing = false, g_pflLeft = false, g_pflDrag = false;
+static int g_pflScroll = 0, g_pflHot = -1;
+static REAL g_pflGrab = 0;
+static const int PFL_IN_MS = 240, PFL_OUT_MS = 170;
+static REAL pflRowH() { return FS(44); }
+static REAL pflTop() { return FS(46); }
+static float pflAnimE() {
+    if (!g_pflAnimAt) return g_pflClosing ? 0.0f : 1.0f;
+    float t = (GetTickCount64() - g_pflAnimAt) / (float)(g_pflClosing ? PFL_OUT_MS : PFL_IN_MS);
+    if (t > 1) t = 1;
+    return g_pflClosing ? 1.0f - t * t * t : 1.0f - powf(1.0f - t, 3.0f);
+}
+static void pflApplyRgn(HWND w) {
+    RECT rc; GetClientRect(w, &rc);
+    int W = rc.right, H = rc.bottom, vis = max(1, (int)(W * pflAnimE() + 0.5f));
+    HRGN rg = g_pflLeft ? CreateRoundRectRgn(W - vis, 0, W + 1, H + 1, (int)FS(24), (int)FS(24)) : CreateRoundRectRgn(0, 0, vis + 1, H + 1, (int)FS(24), (int)FS(24));
+    SetWindowRgn(w, rg, TRUE);
+}
+static void pflFollow() {  // примагничено к правому краю профиля, нет места - к левому
+    if (!g_pflWnd || !g_pfWnd) return;
+    RECT cr, wr; GetWindowRect(g_pfWnd, &cr); GetWindowRect(g_pflWnd, &wr);
+    int W = wr.right - wr.left, H = wr.bottom - wr.top, gap = (int)FS(8);
+    MONITORINFO mi = {sizeof(mi)};
+    GetMonitorInfoW(MonitorFromWindow(g_pfWnd, MONITOR_DEFAULTTONEAREST), &mi);
+    g_pflLeft = cr.right + gap + W > mi.rcWork.right && cr.left - gap - W >= mi.rcWork.left;
+    int x = g_pflLeft ? cr.left - gap - W : cr.right + gap;
+    int y = max((int)mi.rcWork.top, min((int)cr.top + (int)FS(40), (int)mi.rcWork.bottom - H));
+    SetWindowPos(g_pflWnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+static void pflHide() {
+    if (!g_pflWnd || g_pflClosing) return;
+    float e = pflAnimE();
+    g_pflClosing = true;
+    float t = powf(max(0.0f, 1.0f - e), 1.0f / 3.0f);
+    g_pflAnimAt = GetTickCount64() - (ULONGLONG)(t * PFL_OUT_MS);
+    SetTimer(g_pflWnd, 77, 15, nullptr);
+}
+static int pflMaxScroll(HWND w) {
+    RECT rc; GetClientRect(w, &rc);
+    REAL view = rc.bottom - pflTop() - FS(10);
+    return max(0, (int)(g_pf.fr.size() * pflRowH() - view));
+}
+static RectF pflBar(HWND w, RectF* track) {  // бегунок полосы прокрутки
+    RECT rc; GetClientRect(w, &rc);
+    REAL top = pflTop(), view = rc.bottom - top - FS(10), total = g_pf.fr.size() * pflRowH();
+    RectF tr((REAL)rc.right - FS(10), top, FS(6), view);
+    if (track) *track = tr;
+    if (total <= view) return RectF();
+    REAL h = max(FS(30), view * view / total), y = top + (view - h) * g_pflScroll / max(1, pflMaxScroll(w));
+    return RectF(tr.X, y, tr.Width, h);
+}
+static void pflSetScroll(HWND w, int v) { g_pflScroll = max(0, min(pflMaxScroll(w), v)); InvalidateRect(w, nullptr, FALSE); }
+static LRESULT CALLBACK pflProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps);
+        RECT rc; GetClientRect(w, &rc);
+        HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
+        {
+            Graphics g(mdc); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            const Pal& P = pal();
+            drawAppBg(g, rc.right, rc.bottom, P);
+            glassCard(g, P, RectF(0.5f, 0.5f, rc.right - 1.0f, rc.bottom - 1.0f), FS(12), P.dark ? 150 : 220);
+            Font fl(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel), fs(g_ffUI, FS(13), FontStyleRegular, UnitPixel), fx(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+            std::wstring hd = std::wstring(T(L"ДРУЗЬЯ")) + L"  " + std::to_wstring(g_pf.frN);
+            drawTextIn(g, hd.c_str(), &fl, P.muted, RectF(FS(16), FS(14), rc.right - FS(32), FS(20)));
+            REAL top = pflTop(), view = rc.bottom - top - FS(10);
+            RectF clip(0, top, (REAL)rc.right, view);
+            g.SetClip(clip);
+            REAL y = top - g_pflScroll;
+            for (size_t i = 0; i < g_pf.fr.size(); ++i, y += pflRowH()) {
+                if (y + pflRowH() < top || y > top + view) continue;
+                auto& m = g_pf.fr[i];
+                RectF rr(FS(8), y, rc.right - FS(24), pflRowH() - FS(4));
+                if ((int)i == g_pflHot) fillRound(g, withA(P.text, 16), rr, FS(8));
+                RectF ar(rr.X + FS(4), rr.Y + FS(5), FS(30), FS(30));
+                frAvatar(g, P, m.av, m.nick, ar, nullptr, false);
+                Color dc = m.st == 2 ? P.go : m.st == 3 ? P.bad : m.st == 1 ? Color(255, 59, 130, 246) : Color(255, 75, 79, 88);
+                fillCircle(g, Color(255, 22, 23, 28), ar.GetRight() - FS(2), ar.GetBottom() - FS(2), FS(5.5f));
+                fillCircle(g, dc, ar.GetRight() - FS(2), ar.GetBottom() - FS(2), FS(3.8f));
+                drawTextFit(g, m.nick.c_str(), &fs, P.text, RectF(rr.X + FS(42), rr.Y + FS(3), rr.Width - FS(46), FS(18)), 0);
+                std::wstring sl = m.st == 2 ? T(L"в рейде") : m.st == 3 ? T(L"не беспокоить") : m.st == 1 ? T(L"в сети") : (m.seen > 0 ? std::wstring(T(L"был ")) + frAgo(m.seen / 1000.0) : std::wstring(T(L"не в сети")));
+                drawTextFit(g, sl.c_str(), &fx, m.st == 2 ? P.go : P.muted, RectF(rr.X + FS(42), rr.Y + FS(21), rr.Width - FS(46), FS(16)), 0);
+            }
+            g.ResetClip();
+            RectF tr, b = pflBar(w, &tr);
+            if (b.Width > 0) { fillRound(g, withA(P.text, 14), tr, FS(3)); fillRound(g, withA(P.text, g_pflDrag ? 150 : 90), b, FS(3)); }
+        }
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
+        SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
+        EndPaint(w, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND: return 1;
+    case WM_MOUSEWHEEL: pflSetScroll(w, g_pflScroll - GET_WHEEL_DELTA_WPARAM(wp) * (int)pflRowH() / 120); return 0;
+    case WM_MOUSEMOVE: {
+        REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        if (g_pflDrag) {  // тянем бегунок
+            RectF tr, b = pflBar(w, &tr);
+            REAL span = tr.Height - b.Height;
+            if (span > 0) pflSetScroll(w, (int)((y - g_pflGrab - tr.Y) / span * pflMaxScroll(w)));
+            return 0;
+        }
+        RECT rc; GetClientRect(w, &rc);
+        int h = -1;
+        if (y >= pflTop() && x < rc.right - FS(14)) { int i = (int)((y - pflTop() + g_pflScroll) / pflRowH()); if (i >= 0 && i < (int)g_pf.fr.size()) h = i; }
+        if (h != g_pflHot) { g_pflHot = h; InvalidateRect(w, nullptr, FALSE); }
+        SetCursor(LoadCursorW(nullptr, h >= 0 ? IDC_HAND : IDC_ARROW));
+        TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
+        return 0;
+    }
+    case WM_MOUSELEAVE: if (g_pflHot != -1) { g_pflHot = -1; InvalidateRect(w, nullptr, FALSE); } return 0;
+    case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT) return TRUE; break;
+    case WM_LBUTTONDOWN: {
+        REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        RectF tr, b = pflBar(w, &tr);
+        if (b.Width > 0 && x >= tr.X - FS(6)) {  // полоса прокрутки: за бегунок - тянуть, мимо - бегунок серединой под курсор
+            if (!b.Contains(x, y) || y < b.Y || y > b.GetBottom()) { REAL span = tr.Height - b.Height; if (span > 0) pflSetScroll(w, (int)((y - b.Height / 2 - tr.Y) / span * pflMaxScroll(w))); b = pflBar(w, &tr); }
+            g_pflDrag = true; g_pflGrab = y - b.Y; SetCapture(w); InvalidateRect(w, nullptr, FALSE);
+            return 0;
+        }
+        if (g_pflHot >= 0 && g_pflHot < (int)g_pf.fr.size()) {
+            std::wstring id = g_pf.fr[g_pflHot].id;
+            pflHide();
+            if (!id.empty()) { std::wstring oid = id == g_accId ? std::wstring(L"me") : id; g_pfEdit = false; pfPendReset(); frOpenProfile(oid); }
+        }
+        return 0;
+    }
+    case WM_LBUTTONUP: if (g_pflDrag) { g_pflDrag = false; ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); } return 0;
+    case WM_CAPTURECHANGED: g_pflDrag = false; return 0;
+    case WM_KEYDOWN: if (wp == VK_ESCAPE) pflHide(); return 0;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_TIMER:
+        if (wp == 77) {
+            bool done = g_pflAnimAt && GetTickCount64() - g_pflAnimAt >= (ULONGLONG)(g_pflClosing ? PFL_OUT_MS : PFL_IN_MS);
+            if (done && g_pflClosing) { DestroyWindow(w); return 0; }
+            if (done) { g_pflAnimAt = 0; KillTimer(w, 77); }
+            pflApplyRgn(w); InvalidateRect(w, nullptr, FALSE);
+        }
+        return 0;
+    case WM_DESTROY:
+        if (g_pflWnd == w) { g_pflWnd = nullptr; g_pflClosing = false; g_pflAnimAt = 0; g_pflDrag = false; }
+        return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static void pflShow() {
+    if (g_pflWnd) { if (g_pflClosing) { g_pflClosing = false; g_pflAnimAt = GetTickCount64(); SetTimer(g_pflWnd, 77, 15, nullptr); } else pflHide(); return; }
+    if (!g_pfWnd || g_pf.fr.empty()) return;
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSW wc = {}; wc.lpfnWndProc = pflProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepPfFriends";
+        RegisterClassW(&wc); reg = true;
+    }
+    RECT pr; GetWindowRect(g_pfWnd, &pr);
+    int W = (int)FS(250);
+    int H = min((int)(pr.bottom - pr.top) - (int)FS(80), (int)(pflTop() + g_pf.fr.size() * pflRowH() + FS(12)));
+    H = max(H, (int)FS(180));
+    g_pflId = g_pf.id; g_pflScroll = 0; g_pflHot = -1; g_pflDrag = false; g_pflClosing = false;
+    g_pflWnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"LockstepPfFriends", L"", WS_POPUP, 0, 0, W, H, g_pfWnd, nullptr, g_inst, nullptr);
+    if (!g_pflWnd) return;
+    pflFollow();
+    g_pflAnimAt = GetTickCount64();
+    pflApplyRgn(g_pflWnd);
+    ShowWindow(g_pflWnd, SW_SHOWNOACTIVATE);
+    SetTimer(g_pflWnd, 77, 15, nullptr);
+}
 static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_PF_BNMENU: if (wp == 0) pkShow(0); else if (wp >= 1 && wp <= 4) pkShow((int)wp); else InvalidateRect(w, nullptr, FALSE); return 0;
     // как в Windows: окно дотащили курсором до верхнего края экрана и отпустили - развернуть
     case WM_ENTERSIZEMOVE: g_pfMoving = false; GetWindowRect(w, &g_pfMoveStart); break;
     case WM_MOVING: g_pfMoving = true; break;
+    case WM_MOVE: pflFollow(); break;  // список друзей едет за профилем
     case WM_EXITSIZEMOVE: {
         if (PF_FIXED || !g_pfMoving || pfMaxed()) break;
         g_pfMoving = false;
@@ -2110,6 +2293,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     }
     case WM_PAINT: {
+        if (g_pflWnd && g_pf.loaded && g_pf.id != g_pflId) pflHide();  // открыли другой профиль - список чужих друзей уезжает
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(w, &ps);
         RECT rc;
@@ -2289,6 +2473,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_CLOSE: waClose(w); return 0;
     case WM_DESTROY:
+        if (g_pflWnd) DestroyWindow(g_pflWnd);
         g_pfWnd = nullptr;
         g_pfEdit = false; pfPendReset();
         g_pfAboutEd = nullptr; g_pfCmEd = nullptr;
