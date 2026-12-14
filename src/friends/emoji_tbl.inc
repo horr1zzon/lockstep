@@ -1,5 +1,5 @@
 // создано tools/emoji_atlas.py - не править руками. Смайлики Noto (Google, Apache 2.0), атлас src/emoji/atlas.png
-static const int EMO_CELL = 72, EMO_ACOLS = 16, EMO_TABROW = 15, EMO_NCAT = 5;
+static const int EMO_CELL = 128, EMO_ACOLS = 16, EMO_TABROW = 15, EMO_NCAT = 5;
 struct EmoDef { const wchar_t* s; int cat; };
 static const EmoDef EMO[] = {
     {L"\U0001F600", 0},

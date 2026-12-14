@@ -18,6 +18,115 @@ static Bitmap* emoAtlas() {
     g_emoAtlas = b;
     return b;
 }
+// ---- чёткость (15.12): смайлик заранее уменьшается под точный размер в пикселях фильтром Ланцоша
+// (premultiplied) и рисуется 1:1 по целым пикселям. Раньше атлас сжимался на лету линейно (2x2 точки) - мыло и рваные края.
+static std::vector<float> g_emoPx;  // атлас PARGB в float (b,g,r,a)
+static int g_emoAW = 0, g_emoAH = 0;
+static bool emoPxLoad(Bitmap* a) {
+    if (!g_emoPx.empty()) return true;
+    if (!a) return false;
+    g_emoAW = (int)a->GetWidth(); g_emoAH = (int)a->GetHeight();
+    BitmapData bd; Rect rr(0, 0, g_emoAW, g_emoAH);
+    if (a->LockBits(&rr, ImageLockModeRead, PixelFormat32bppPARGB, &bd) != Ok) return false;
+    g_emoPx.resize((size_t)g_emoAW * g_emoAH * 4);
+    for (int y = 0; y < g_emoAH; ++y) {
+        const BYTE* row = (const BYTE*)bd.Scan0 + (size_t)y * bd.Stride;
+        float* d = &g_emoPx[(size_t)y * g_emoAW * 4];
+        for (int x = 0; x < g_emoAW * 4; ++x) d[x] = row[x];
+    }
+    a->UnlockBits(&bd);
+    return true;
+}
+static float emoLanczos(float x) {
+    x = fabsf(x);
+    if (x < 1e-6f) return 1.0f;
+    if (x >= 3.0f) return 0.0f;
+    float px = 3.14159265f * x;
+    return 3.0f * sinf(px) * sinf(px / 3.0f) / (px * px);
+}
+// веса одной оси: из n исходных точек в m
+static void emoWeights(int n, int m, std::vector<int>& lo, std::vector<int>& cnt, std::vector<float>& w, int& span) {
+    float sc = (float)n / m, fs = sc > 1 ? sc : 1.0f, sup = 3.0f * fs;
+    span = (int)ceilf(sup) * 2 + 1;
+    lo.assign(m, 0); cnt.assign(m, 0); w.assign((size_t)m * span, 0.0f);
+    for (int i = 0; i < m; ++i) {
+        float c = (i + 0.5f) * sc;
+        int a = max(0, (int)floorf(c - sup)), b = min(n, (int)ceilf(c + sup));
+        float sum = 0; int k = 0;
+        for (int j = a; j < b && k < span; ++j, ++k) { float v = emoLanczos((j + 0.5f - c) / fs); w[(size_t)i * span + k] = v; sum += v; }
+        if (sum != 0) for (int t = 0; t < k; ++t) w[(size_t)i * span + t] /= sum;
+        lo[i] = a; cnt[i] = k;
+    }
+}
+// готовая картинка px x px (PARGB) для смайлика i (или значка вкладки, i = -1 - k)
+static std::map<int, std::vector<BYTE>> g_emoScaled;
+static const std::vector<BYTE>* emoScaled(int i, int px) {
+    if (px < 4 || px > 256 || !emoPxLoad(emoAtlas())) return nullptr;
+    int key = (i + 64) * 512 + px;
+    auto it = g_emoScaled.find(key);
+    if (it != g_emoScaled.end()) return &it->second;
+    if (g_emoScaled.size() > 900) g_emoScaled.clear();
+    int sx = i >= 0 ? (i % EMO_ACOLS) * EMO_CELL : (-1 - i) * EMO_CELL, sy = i >= 0 ? (i / EMO_ACOLS) * EMO_CELL : EMO_TABROW * EMO_CELL, n = EMO_CELL;
+    if (sx + n > g_emoAW || sy + n > g_emoAH) return nullptr;
+    std::vector<int> lo, cnt; std::vector<float> w; int span;
+    emoWeights(n, px, lo, cnt, w, span);
+    std::vector<float> tmp((size_t)n * px * 4, 0.0f);  // по горизонтали: n строк x px
+    for (int y = 0; y < n; ++y) {
+        const float* src = &g_emoPx[((size_t)(sy + y) * g_emoAW + sx) * 4];
+        for (int x = 0; x < px; ++x) {
+            float acc[4] = {0, 0, 0, 0};
+            for (int k = 0; k < cnt[x]; ++k) { float ww = w[(size_t)x * span + k]; const float* q = src + (lo[x] + k) * 4; acc[0] += q[0] * ww; acc[1] += q[1] * ww; acc[2] += q[2] * ww; acc[3] += q[3] * ww; }
+            float* d = &tmp[((size_t)y * px + x) * 4]; d[0] = acc[0]; d[1] = acc[1]; d[2] = acc[2]; d[3] = acc[3];
+        }
+    }
+    std::vector<BYTE>& out = g_emoScaled[key];
+    out.assign((size_t)px * px * 4, 0);
+    for (int y = 0; y < px; ++y)
+        for (int x = 0; x < px; ++x) {
+            float acc[4] = {0, 0, 0, 0};
+            for (int k = 0; k < cnt[y]; ++k) { float ww = w[(size_t)y * span + k]; const float* q = &tmp[((size_t)(lo[y] + k) * px + x) * 4]; acc[0] += q[0] * ww; acc[1] += q[1] * ww; acc[2] += q[2] * ww; acc[3] += q[3] * ww; }
+            float a = acc[3] < 0 ? 0 : acc[3] > 255 ? 255 : acc[3];
+            BYTE* d = &out[((size_t)y * px + x) * 4];
+            for (int c = 0; c < 3; ++c) { float v = acc[c] < 0 ? 0 : acc[c] > a ? a : acc[c]; d[c] = (BYTE)(v + 0.5f); }
+            d[3] = (BYTE)(a + 0.5f);
+        }
+    return &out;
+}
+static std::map<int, Bitmap*> g_emoGdi;  // GDI+ картинки из emoScaled
+static Bitmap* emoGdiBmp(int i, int px) {
+    int key = (i + 64) * 512 + px;
+    auto it = g_emoGdi.find(key);
+    if (it != g_emoGdi.end()) return it->second;
+    const std::vector<BYTE>* v = emoScaled(i, px);
+    if (!v) return nullptr;
+    if (g_emoGdi.size() > 600) { for (auto& e : g_emoGdi) delete e.second; g_emoGdi.clear(); }
+    Bitmap* b = new Bitmap(px, px, PixelFormat32bppPARGB);
+    BitmapData bd; Rect rr(0, 0, px, px);
+    if (b->LockBits(&rr, ImageLockModeWrite, PixelFormat32bppPARGB, &bd) == Ok) {
+        for (int y = 0; y < px; ++y) memcpy((BYTE*)bd.Scan0 + (size_t)y * bd.Stride, &(*v)[(size_t)y * px * 4], (size_t)px * 4);
+        b->UnlockBits(&bd);
+    }
+    g_emoGdi[key] = b;
+    return b;
+}
+// рисует готовую картинку 1:1, если у Graphics нет масштаба/поворота; иначе false (рисуется по-старому)
+static bool emoDrawCrisp(Graphics& g, int i, const RectF& r, ImageAttributes* ia) {
+    Matrix m; g.GetTransform(&m);
+    REAL e[6]; m.GetElements(e);
+    if (fabsf(e[0] - 1) > 0.001f || fabsf(e[3] - 1) > 0.001f || fabsf(e[1]) > 0.001f || fabsf(e[2]) > 0.001f) return false;
+    int px = (int)lroundf(r.Width);
+    Bitmap* b = emoGdiBmp(i, px);
+    if (!b) return false;
+    // целые пиксели на устройстве (с учётом сдвига Graphics)
+    REAL x = roundf(r.X + (r.Width - px) / 2 + e[4]) - e[4], y = roundf(r.Y + (r.Height - px) / 2 + e[5]) - e[5];
+    InterpolationMode im = g.GetInterpolationMode(); PixelOffsetMode pm = g.GetPixelOffsetMode();
+    g.SetInterpolationMode(InterpolationModeNearestNeighbor);
+    g.SetPixelOffsetMode(PixelOffsetModeHalf);
+    if (ia) g.DrawImage(b, RectF(x, y, (REAL)px, (REAL)px), 0, 0, (REAL)px, (REAL)px, UnitPixel, ia);
+    else g.DrawImage(b, RectF(x, y, (REAL)px, (REAL)px), 0, 0, (REAL)px, (REAL)px, UnitPixel);
+    g.SetInterpolationMode(im); g.SetPixelOffsetMode(pm);
+    return true;
+}
 static RectF emoSrc(int i) { return RectF((REAL)(i % EMO_ACOLS) * EMO_CELL, (REAL)(i / EMO_ACOLS) * EMO_CELL, (REAL)EMO_CELL, (REAL)EMO_CELL); }
 // смайлик в строке s (с позиции): индекс в таблице и сколько символов занимает (с FE0F); -1 - не наш
 static int emoMatch(const wchar_t* s, size_t n, size_t* len) {
@@ -57,7 +166,9 @@ static void emoDraw(Graphics& g, int i, const RectF& r, BYTE alpha = 255) {
     if (alpha < 255) {
         ColorMatrix cm = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, alpha / 255.0f, 0}, {0, 0, 0, 0, 1}}};
         ImageAttributes ia; ia.SetColorMatrix(&cm);
+        if (emoDrawCrisp(g, i, r, &ia)) { g.SetInterpolationMode(im); g.SetPixelOffsetMode(pm); return; }
         g.DrawImage(a, r, s.X, s.Y, s.Width, s.Height, UnitPixel, &ia);
+    } else if (emoDrawCrisp(g, i, r, nullptr)) {
     } else g.DrawImage(a, r, s.X, s.Y, s.Width, s.Height, UnitPixel);
     g.SetInterpolationMode(im);
     g.SetPixelOffsetMode(pm);
@@ -70,13 +181,33 @@ static void emoTabIcon(Graphics& g, int k, const RectF& r, const Color& c) {  //
     ImageAttributes ia; ia.SetColorMatrix(&cm);
     InterpolationMode im = g.GetInterpolationMode();
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-    g.DrawImage(a, r, (REAL)k * EMO_CELL, (REAL)EMO_TABROW * EMO_CELL, (REAL)EMO_CELL, (REAL)EMO_CELL, UnitPixel, &ia);
+    if (!emoDrawCrisp(g, -1 - k, r, &ia))
+        g.DrawImage(a, r, (REAL)k * EMO_CELL, (REAL)EMO_TABROW * EMO_CELL, (REAL)EMO_CELL, (REAL)EMO_CELL, UnitPixel, &ia);
     g.SetInterpolationMode(im);
 }
 // ---- то же для DirectWrite: атлас одной картинкой Direct2D (привязан к цели рисования)
 static ID2D1Bitmap* g_emoD2;
 static ID2D1RenderTarget* g_emoD2rt;
-static void emoD2Reset() { if (g_emoD2) g_emoD2->Release(); g_emoD2 = nullptr; g_emoD2rt = nullptr; }
+static std::map<int, ID2D1Bitmap*> g_emoD2s;  // чёткие картинки под размер (привязаны к цели рисования)
+static void emoD2Reset() {
+    if (g_emoD2) g_emoD2->Release(); g_emoD2 = nullptr; g_emoD2rt = nullptr;
+    for (auto& e : g_emoD2s) e.second->Release(); g_emoD2s.clear();
+}
+static ID2D1Bitmap* emoD2(ID2D1RenderTarget* rt);
+static ID2D1Bitmap* emoD2Scaled(ID2D1RenderTarget* rt, int i, int px) {
+    if (!rt || !emoD2(rt)) return nullptr;  // emoD2 сбрасывает кэш при смене цели
+    int key = (i + 64) * 512 + px;
+    auto it = g_emoD2s.find(key);
+    if (it != g_emoD2s.end()) return it->second;
+    const std::vector<BYTE>* v = emoScaled(i, px);
+    if (!v) return nullptr;
+    if (g_emoD2s.size() > 600) { for (auto& e : g_emoD2s) e.second->Release(); g_emoD2s.clear(); }
+    ID2D1Bitmap* b = nullptr;
+    rt->CreateBitmap(D2D1::SizeU(px, px), v->data(), px * 4,
+                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &b);
+    if (b) g_emoD2s[key] = b;
+    return b;
+}
 static ID2D1Bitmap* emoD2(ID2D1RenderTarget* rt) {
     if (g_emoD2 && g_emoD2rt == rt) return g_emoD2;
     emoD2Reset();
@@ -105,10 +236,15 @@ struct EmoInline : IDWriteInlineObject {
     ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&ref); }
     ULONG STDMETHODCALLTYPE Release() override { LONG r = InterlockedDecrement(&ref); if (!r) delete this; return r; }
     HRESULT STDMETHODCALLTYPE Draw(void*, IDWriteTextRenderer*, FLOAT x, FLOAT y, BOOL, BOOL, IUnknown*) override {
+        float sz = px * k, pad = sz * 0.05f;
+        if (ID2D1Bitmap* cb = emoD2Scaled(g_dcrt, idx, (int)lroundf(sz))) {  // чёткая картинка 1:1 по целым пикселям
+            float p = (float)lroundf(sz), dx = roundf(x + pad + (sz - p) / 2), dy = roundf(y + (sz - p) / 2);
+            g_dcrt->DrawBitmap(cb, D2D1::RectF(dx, dy, dx + p, dy + p), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+            return S_OK;
+        }
         ID2D1Bitmap* b = emoD2(g_dcrt);
         if (!b) return S_OK;
         RectF s = emoSrc(idx);
-        float sz = px * k, pad = sz * 0.05f;
         g_dcrt->DrawBitmap(b, D2D1::RectF(x + pad, y, x + pad + sz, y + sz), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                            D2D1::RectF(s.X, s.Y, s.X + s.Width, s.Y + s.Height));
         return S_OK;

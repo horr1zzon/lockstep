@@ -12,7 +12,7 @@
 14 RCDATA "logo_youtube.png"
 15 RCDATA "logo_mark.png"
 // значок "Бета-тестер" (корона) в 16 размерах: 400.. = 16, 18, ... 128 px (src/badges, из beta.svg)
-// смайлики Noto (Google, Apache 2.0): атлас 72 px, tools/emoji_atlas.py
+// смайлики в стиле Lockstep (по мотивам Noto): атлас 128 px, tools/emoji_atlas_lockstep.py
 420 RCDATA "emoji/atlas.png"
 #ifndef LS_NO_BEE
 // значок «Крылатая призма Lockstep» (wprism) в 16 размерах: 510..
@@ -110,8 +110,8 @@
 1 24 "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 2,9,1,9
-PRODUCTVERSION 2,9,1,9
+FILEVERSION 2,9,1,10
+PRODUCTVERSION 2,9,1,10
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -121,7 +121,7 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Cadenta Studio"
       VALUE "FileDescription", "Lockstep"
-      VALUE "FileVersion", "2.9.1.9"
+      VALUE "FileVersion", "2.9.1.10"
       VALUE "InternalName", "Lockstep"
       VALUE "OriginalFilename", "Lockstep.exe"
       VALUE "ProductName", "Lockstep | by horr1zzon"
