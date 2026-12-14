@@ -531,6 +531,8 @@ static bool g_pfCmSending = false;
 static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed);  // group.inc
 static void gSmileIcon(Graphics& g, const RectF& r, bool hot);
 static void emoEditAttach(HWND e);
+static float emoMsgK(const std::wstring& t, float px);  // emoji.inc
+static float emoSwapK(float k);
 static void pfCommentSend();
 static LRESULT CALLBACK pfCmEdProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (msg == WM_KEYDOWN && wp == VK_RETURN) { pfCommentSend(); return 0; }
@@ -1230,6 +1232,7 @@ static void pfLayout(Graphics* g) {
             REAL tw = cc.Width - FS(32) - FS(44) - FS(30);
             for (auto& c : d.cm) {
                 if (ly > cc.GetBottom() - FS(30)) break;
+                float ekOld = emoSwapK(emoMsgK(c.t, FS(12.5f)));  // смайлики как в чатах: 24 в тексте, одни смайлики 40 (14.12)
                 REAL th = dwHeight(c.t, FS(12.5f), tw, false);  // смайлики в комментариях цветные
                 RectF row(cc.X + FS(10), ly - FS(6), cc.Width - FS(20), FS(22) + th + FS(12));
                 if (g) {
@@ -1252,6 +1255,7 @@ static void pfLayout(Graphics* g) {
                         g->DrawLine(&xp, cx - q, cy - q, cx + q, cy + q); g->DrawLine(&xp, cx - q, cy + q, cx + q, cy - q);
                     }
                 }
+                emoSwapK(ekOld);
                 ly += max(FS(34), FS(21) + th) + FS(16);
                 if (g) { Pen sp(Color(bgOn ? 26 : 18, 255, 255, 255), 1.0f); g->DrawLine(&sp, cc.X + FS(18), ly - FS(8), cc.GetRight() - FS(18), ly - FS(8)); }
             }
