@@ -3,3 +3,4 @@
 *.orig.cpp
 !releases_archive/*.exe
 out/
+!pending/*.exe

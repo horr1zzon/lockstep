@@ -1,0 +1,106 @@
+<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lockstep: фон чата и закреп</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0c0f;color:#e8eaef;font:14px "Segoe UI",system-ui,sans-serif}
+.top{padding:14px 20px;border-bottom:1px solid #1d1f24;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.top h1{font-size:17px;margin:0}.hint{color:#8a8f99;font-size:12.5px}
+.desk{position:relative;min-height:calc(100vh - 60px);display:flex;flex-wrap:wrap;gap:24px;justify-content:center;align-items:flex-start;padding:48px 20px 28px;background:url(%%DESK%%) center/cover}
+.desk:before{content:"";position:absolute;inset:0;background:rgba(6,7,9,.35)}
+.lbl{position:absolute;left:20px;top:16px;font-size:12px;color:#cfd3db;background:rgba(10,11,14,.7);padding:5px 10px;border-radius:8px;z-index:1}
+.win{position:relative;z-index:2;width:460px;height:640px;border-radius:14px;background:radial-gradient(500px 300px at 90% 0,rgba(60,20,30,.35),transparent),linear-gradient(180deg,#15161a,#111215);box-shadow:0 24px 60px rgba(0,0,0,.6),0 0 0 1px #26282e;transition:opacity .18s}
+.win.pin{opacity:.7}
+.hd{position:absolute;left:18px;right:18px;top:16px;height:44px;display:flex;align-items:center;gap:12px}
+.hd img.av{width:40px;height:40px;border-radius:10px}
+.nm{flex:1;min-width:0}.nm b{display:flex;align-items:center;gap:6px;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nm b img{width:17px;height:17px}
+.nm span{font-size:12px;color:#7c818b;display:flex;align-items:center;gap:7px}.nm span:before{content:"";width:6px;height:6px;border-radius:50%;background:#5b5f68}
+.bt{width:32px;height:32px;border-radius:9px;border:1px solid #2a2d34;background:linear-gradient(180deg,#1e2026,#191a1f);display:flex;align-items:center;justify-content:center;cursor:pointer;color:#a3a8b2;flex:none}
+.bt:hover{border-color:#3d414a;color:#fff}.bt svg{width:16px;height:16px}
+.bt.on{background:linear-gradient(160deg,#4088f8,#2a5cc0);border-color:#68a2ff;color:#fff}
+.panel{position:absolute;left:18px;right:18px;top:72px;bottom:18px;border-radius:12px;overflow:hidden;background:#171a20}
+.bgi{position:absolute;inset:0;background-size:cover;background-position:center}
+.dim{position:absolute;inset:0;background:#0b0c10;opacity:0}
+.feed{position:absolute;left:12px;right:12px;top:10px;bottom:68px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;overflow:hidden}
+.note{align-self:center;font-size:11px;color:#8b909a;padding:3px 12px;border-radius:11px;background:rgba(255,255,255,.055);margin:6px 0}
+.hasbg .note,.hasbg .day span{background:rgba(12,13,17,.62);color:#b5b9c2;backdrop-filter:blur(6px)}
+.day{display:flex;align-items:center;gap:10px;font-size:11px;font-weight:600;color:#8b909a;margin:4px 0}.day:before,.day:after{content:"";flex:1;height:1px;background:rgba(255,255,255,.09)}
+.day span{padding:2px 8px;border-radius:9px}
+.hasbg .day:before,.hasbg .day:after{background:rgba(255,255,255,.14)}
+.m{max-width:78%;padding:7px 11px 6px;border-radius:12px;font-size:13.5px;line-height:1.35;position:relative}
+.m i{display:block;font-style:normal;font-size:10.5px;text-align:right;margin-top:2px;opacity:.7}
+.in{align-self:flex-start;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.09)}
+.out{align-self:flex-end;background:linear-gradient(180deg,rgba(114,114,118,.62),rgba(114,114,118,.45))}
+.hasbg .in{background:rgba(20,22,28,.78);border-color:rgba(255,255,255,.08);backdrop-filter:blur(8px)}
+.hasbg .out{background:linear-gradient(180deg,rgba(84,86,94,.88),rgba(70,72,80,.86));backdrop-filter:blur(8px)}
+.inp{position:absolute;left:12px;right:12px;bottom:12px;height:44px;display:flex;gap:10px}
+.inp div{flex:1;border-radius:12px;background:#22252c;display:flex;align-items:center;padding:0 14px;color:#6c717b;font-size:13.5px}
+.hasbg .inp div{background:rgba(24,26,32,.9)}
+.inp b{width:44px;height:44px;border-radius:50%;background:#6e6a6e;display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px}
+.pk{position:absolute;z-index:20;left:140px;top:58px;width:380px;max-height:560px;overflow:auto;border-radius:14px;background:linear-gradient(180deg,#17181d,#131418);box-shadow:0 20px 50px rgba(0,0,0,.6),0 0 0 1px #2a2d34;padding:16px;display:none}
+.pk.open{display:block;animation:pkin .16s ease-out}@keyframes pkin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.pk{overflow:visible}.pk .grid{max-height:440px;overflow:auto;padding-right:4px}.pk .grid::-webkit-scrollbar{width:6px}.pk .grid::-webkit-scrollbar-thumb{background:#33363e;border-radius:3px}.pk .grid::-webkit-scrollbar-track{background:transparent}.pk:before{content:"";position:absolute;top:-6px;left:144px;width:12px;height:12px;background:#17181d;transform:rotate(45deg);border-left:1px solid #2a2d34;border-top:1px solid #2a2d34}
+.chats{position:absolute;left:20px;top:56px;z-index:3;display:flex;flex-direction:column;gap:6px}.chats .c{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:rgba(14,15,19,.82);border:1px solid #2a2d34;cursor:pointer;font-size:13px}.chats .c img{width:24px;height:24px;border-radius:7px}.chats .c.on{border-color:#3b82f6;box-shadow:0 0 0 1px #3b82f6}.chats .c small{color:#8a8f99;font-size:11px;margin-left:6px}
+.grid{grid-template-columns:repeat(4,1fr)}.pk h3{margin:0 0 4px;font-size:15px}.pk p{margin:0 0 12px;color:#8a8f99;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.sec{grid-column:1/-1;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#6c717b;font-weight:600;margin:8px 0 0}
+.th{border-radius:10px;overflow:hidden;cursor:pointer;border:1px solid #2a2d34;background:#1a1c21;position:relative}
+.th div{aspect-ratio:3/4;background-size:cover;background-position:center}
+.th span{display:block;font-size:11.5px;padding:5px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th:hover{border-color:#4a4f5a}.th.sel{border-color:#3b82f6;box-shadow:0 0 0 1px #3b82f6}
+.th.sel:after{content:"✓";position:absolute;right:6px;top:6px;width:18px;height:18px;border-radius:50%;background:#3b82f6;color:#fff;font-size:11px;line-height:18px;text-align:center}
+.th.none div{display:flex;align-items:center;justify-content:center;color:#6c717b;font-size:11px;background:repeating-linear-gradient(45deg,#1a1c21 0 8px,#1d1f25 8px 16px)}
+.row{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:12.5px;color:#cfd3db}.row input{flex:1;accent-color:#3b82f6}
+.pinchip{position:absolute;z-index:3;top:-30px;right:0;font-size:11.5px;color:#9ec2ff;background:rgba(20,40,80,.8);border:1px solid #2f5aa8;padding:3px 9px;border-radius:8px;display:none}
+.win.pin .pinchip{display:block}
+@media(max-width:520px){.win{transform:scale(.8);transform-origin:top center}}
+</style></head><body>
+<div class="top"><h1>Фон чата и закреп</h1><span class="hint">Слева - твои чаты: у каждого свой фон. Кисточка открывает окошко выбора, булавка - поверх всех окон и прозрачнее на 30%.</span></div>
+<div class="desk"><span class="lbl">Рабочий стол / игра</span><div class="chats" id="chats"></div>
+<div class="win" id="win"><span class="pinchip">Поверх всех окон</span>
+<div class="pk" id="pk"><h3>Фон чата</h3><p id="pkSub">Только для этого чата и только у тебя. У собеседника остаётся свой фон.</p><div class="grid" id="grid"></div>
+ <div class="row">Затемнение фона <input type="range" id="dimR" min="0" max="80" value="25" oninput="dimSet(this.value)"><span id="dimV">25%</span></div></div>
+ <div class="hd"><img class="av" src="%%AV1%%"><div class="nm"><b>user_1 <img src="%%BADGE%%"></b><span>не в сети (был 1 ч назад)</span></div>
+  <div class="bt" id="bBr" title="Фон чата" onclick="pk(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21v-4a4 4 0 1 1 4 4h-4"/><path d="M21 3a16 16 0 0 0 -12.8 10.2"/><path d="M21 3a16 16 0 0 1 -10.2 12.8"/><path d="M10.6 9a9 9 0 0 1 4.4 4.4"/></svg></div>
+  <div class="bt" title="Свернуть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 12h12"/></svg></div>
+  <div class="bt" id="bPin" title="Закрепить поверх всех окон" onclick="pin()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4"/><path d="M9 15l-4.5 4.5"/><path d="M14.5 4l5.5 5.5"/></svg></div>
+  <div class="bt" title="Закрыть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></div>
+ </div>
+ <div class="panel" id="panel"><div class="bgi" id="bgi"></div><div class="dim" id="dim"></div>
+  <div class="feed">
+   <div class="note">Переписка хранится 7 дней</div>
+   <div class="day"><span>10 декабря</span></div>
+   <div class="m out">❤️❤️❤️<i>00:52 ✓</i></div>
+   <div class="m in">❤️❤️❤️<i>00:52</i></div>
+   <div class="day"><span>Сегодня</span></div>
+   <div class="m in">Заходишь вечером? Хочу на Плотину сходить, там сейчас ночь<i>19:40</i></div>
+   <div class="m out">Давай, в 21:00. Я создам группу, жми «Готов»<i>19:41 ✓✓</i></div>
+   <div class="m in">Ок. Возьму аптечки и пару гранат<i>19:41</i></div>
+   <div class="m out">Отсчёт поставлю на 10 секунд, стартуем вместе<i>19:42 ✓</i></div>
+  </div>
+  <div class="inp"><div>Сообщение...</div><b>↑</b></div>
+ </div>
+</div>
+
+</div>
+<script>
+const BG=%%BGS%%;
+const SETS=[["Новые (ChatGPT)",{g_town:"Город",g_dam:"Плотина",g_overpass:"Эстакада",g_observatory:"Обсерватория",g_flood:"Затопленный город",g_robot:"Робот",g_radar:"Радары",g_bunker:"Бункер",g_desert:"Пустыня",g_tower:"Вышка",g_aurora:"Сияние",g_topography:"Топография"}],
+ ["Прошлые",{aurora:"Сияние",depth:"Глубина",grid:"Сетка",topo:"Топография",hex:"Соты",stars:"Звёзды",snow:"Снегопад",ember:"Искры",speranza:"Сперанца",dam:"Плотина",observ:"Обсерватория",sunset:"Закат"}]];
+const NAMES=Object.assign({},SETS[0][1],SETS[1][1]);
+const CH={user_1:{av:"%%AV1%%",bg:"g_town",dim:0},user_2:{av:"%%AV2%%",bg:"",dim:0},user_3:{av:"%%AV3%%",bg:"g_robot",dim:0}};
+let who="user_1";
+const C=()=>CH[who];
+function pk(e){if(e)e.stopPropagation();const o=document.getElementById("pk").classList.toggle("open");document.getElementById("bBr").classList.toggle("on",o)}
+document.getElementById("pk").addEventListener("click",e=>e.stopPropagation());
+document.addEventListener("click",e=>{const p=document.getElementById("pk");if(p.classList.contains("open")&&!p.contains(e.target)&&!e.target.closest("#bBr")){p.classList.remove("open");document.getElementById("bBr").classList.remove("on")}});
+function pin(){document.getElementById("win").classList.toggle("pin");document.getElementById("bPin").classList.toggle("on")}
+function apply(){const k=C().bg;document.getElementById("bgi").style.backgroundImage=k?`url(${BG[k]})`:"";document.getElementById("panel").classList.toggle("hasbg",!!k);
+ document.getElementById("dim").style.opacity=k?C().dim/100:0;document.getElementById("dimR").value=C().dim;document.getElementById("dimV").textContent=C().dim+"%";
+ document.querySelector(".hd img.av").src=C().av;document.querySelector(".nm b").firstChild.textContent=who+" ";draw();chats()}
+function set(k){C().bg=k;apply()}
+function dimSet(v){C().dim=+v;apply()}
+function chats(){const el=document.getElementById("chats");el.innerHTML="";Object.keys(CH).forEach(n=>{const d=document.createElement("div");d.className="c"+(n===who?" on":"");
+ d.innerHTML=`<img src="${CH[n].av}">${n}<small>${CH[n].bg?NAMES[CH[n].bg]:"без фона"}</small>`;d.onclick=()=>{who=n;apply()};el.appendChild(d)})}
+function draw(){const g=document.getElementById("grid");g.innerHTML="";
+ const add=(k,t,img)=>{const d=document.createElement("div");d.className="th"+(k===C().bg?" sel":"")+(k?"":" none");d.innerHTML=`<div style="${img?`background-image:url(${img})`:""}">${k?"":"без фона"}</div><span>${t}</span>`;d.onclick=e=>{e.stopPropagation();set(k)};g.appendChild(d)};
+ add("","Без фона");SETS.forEach(([t,m])=>{const h=document.createElement("div");h.className="sec";h.textContent=t;g.appendChild(h);Object.keys(m).forEach(k=>add(k,m[k],BG[k]))})}
+apply();
+</script></body></html>

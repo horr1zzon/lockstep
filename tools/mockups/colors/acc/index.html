@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: анимация раскрытия групп</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap">
+<style>
+body{margin:0;background:#101217;color:#e9edf4;font-family:Montserrat,system-ui,sans-serif}
+header{padding:20px 24px 6px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+h1{margin:0;font-size:20px;flex:1 1 300px}
+p.n{margin:0 24px 14px;color:#8a95a8;font-size:13px;line-height:1.5}
+button{font:inherit;font-size:13px;height:36px;padding:0 14px;border-radius:8px;border:1px solid #2b303b;background:#1a1d24;color:#e9edf4;cursor:pointer}
+button:hover{background:#222631}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;padding:0 24px 32px}
+.card{background:#15171d;border:1px solid #262a33;border-radius:14px;padding:12px;display:grid;gap:8px}
+.card h2{margin:0;font-size:14px;display:flex;gap:8px;align-items:baseline}
+.card h2 span{color:#4da3ff;font-variant-numeric:tabular-nums}
+.card p{margin:0;color:#8a95a8;font-size:12px;line-height:1.4;min-height:34px}
+canvas{width:100%;height:auto;border-radius:10px;cursor:pointer;display:block}
+</style>
+</head>
+<body>
+<header><h1>Анимация раскрытия групп на вкладке «Управление»</h1>
+<button id="all">Открыть и закрыть все разом</button><button id="auto">Автоповтор: выкл</button></header>
+<p class="n">Нажми на любое окошко, чтобы раскрыть или свернуть группу «Таймер и обратный отсчёт». Цвета как в сборке 4. Назови номер, который понравился.</p>
+<div class="grid" id="grid"></div>
+<script>
+const W=400,H=372,HDR=40,GAP=7,ROW=30,ROWS=["Таймер / обратный отсчёт","Старт / стоп отсчёта","Звуковой отсчет","Синхронизировать время"],KEYS=["C","X","B","S"];
+const GROUPS=["Оверлей","Размер и прозрачность","Таймер и обратный отсчёт","Друзья и группа","Программа"];
+const ease={lin:t=>t,out:t=>1-Math.pow(1-t,3),inOut:t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2,outQuint:t=>1-Math.pow(1-t,5),
+ spring:t=>{if(t>=1)return 1;return 1-Math.exp(-6.5*t)*Math.cos(10.5*t)},back:t=>{const c=1.6;return 1+(c+1)*Math.pow(t-1,3)+c*Math.pow(t-1,2)}};
+const cl=v=>v<0?0:v>1?1:v;
+// row(p, i, n) -> {a, dx, dy, s, sy, blur}; p - общий прогресс 0..1
+const V=[
+ {n:"Мгновенно (как сейчас)",d:"Без анимации, для сравнения.",dur:1,he:"lin",row:()=>({})},
+ {n:"Плавная высота",d:"Группа плавно вытягивается вниз за 0,22 с, строки видны сразу.",dur:220,he:"out",row:()=>({})},
+ {n:"Плавная высота, мягче",d:"То же, 0,35 с, мягкий разгон и торможение.",dur:350,he:"inOut",row:()=>({})},
+ {n:"Высота и проявление по очереди",d:"Строки проявляются одна за другой, пока группа раскрывается.",dur:320,he:"out",row:(p,i,n)=>{const q=cl((p-i*.12)/.5);return{a:ease.out(q)}}},
+ {n:"Строки съезжают сверху",d:"Строки опускаются на место с проявлением.",dur:320,he:"out",row:(p,i)=>{const q=cl((p-i*.08)/.6);return{a:q,dy:-10*(1-ease.out(q))}}},
+ {n:"Пружина",d:"Высота с лёгким перелётом и возвратом, как на пружине.",dur:520,he:"spring",row:()=>({})},
+ {n:"Строки выезжают слева",d:"Каскадом слева направо.",dur:380,he:"out",row:(p,i)=>{const q=cl((p-i*.1)/.55);return{a:q,dx:-26*(1-ease.out(q))}}},
+ {n:"Строки выезжают справа",d:"Каскадом справа налево.",dur:380,he:"out",row:(p,i)=>{const q=cl((p-i*.1)/.55);return{a:q,dx:26*(1-ease.out(q))}}},
+ {n:"Приближение",d:"Строки чуть увеличиваются из 92% и проявляются.",dur:320,he:"out",row:(p,i)=>{const q=cl((p-i*.07)/.6);const e=ease.out(q);return{a:q,s:.92+.08*e}}},
+ {n:"Шторка",d:"Высота раскрывается, содержимое открывается маской сверху вниз.",dur:340,he:"inOut",mask:1,row:()=>({})},
+ {n:"От центра",d:"Содержимое раскрывается от середины вверх и вниз.",dur:340,he:"out",center:1,row:()=>({})},
+ {n:"Каскад с отскоком",d:"Строки появляются по очереди с маленьким отскоком.",dur:460,he:"out",row:(p,i)=>{const q=cl((p-i*.1)/.55);return{a:cl(q*2),dy:-8*(1-ease.back(q))}}},
+ {n:"Вспышка рамки",d:"Плавная высота, рамка группы на миг вспыхивает акцентом.",dur:300,he:"out",flash:1,row:()=>({})},
+ {n:"Мягкое свечение",d:"Группа слегка светится изнутри и гаснет, строки проявляются.",dur:420,he:"out",glow:1,row:(p)=>({a:cl(p*1.6)})},
+ {n:"Печать по строкам",d:"Строки появляются резко, одна за другой.",dur:300,he:"out",row:(p,i,n)=>({a:p>=(i+1)/(n+1)?1:0})},
+ {n:"Размытие в резкость",d:"Строки проявляются из лёгкого размытия.",dur:360,he:"out",row:(p,i)=>{const q=cl((p-i*.06)/.65);return{a:q,blur:4*(1-q)}}},
+ {n:"Переворот строк",d:"Каждая строка разворачивается по вертикали, как табличка.",dur:420,he:"out",row:(p,i)=>{const q=cl((p-i*.1)/.55);return{sy:ease.back(q),a:cl(q*1.5)}}},
+ {n:"Инерция соседей",d:"Высота плавная, нижние группы догоняют с небольшой задержкой.",dur:380,he:"outQuint",lag:1,row:(p)=>({a:cl(p*1.4)})},
+ {n:"Быстро",d:"Резкое раскрытие за 0,12 с.",dur:120,he:"out",row:()=>({})},
+ {n:"Медленно и плавно",d:"0,5 с с долгим торможением и проявлением.",dur:500,he:"outQuint",row:(p)=>({a:ease.out(p)})},
+];
+function rr(c,x,y,w,h,r){r=Math.min(r,h/2,w/2);c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
+let BG=null;
+function bg(){if(BG)return BG;const cv=document.createElement("canvas");cv.width=W;cv.height=H;const c=cv.getContext("2d");c.fillStyle="#1a1c23";c.fillRect(0,0,W,H);
+ const g1=c.createRadialGradient(W*.72,H*.08,0,W*.72,H*.08,300);g1.addColorStop(0,"rgba(54,58,73,1)");g1.addColorStop(1,"rgba(54,58,73,0)");c.fillStyle=g1;c.fillRect(0,0,W,H);
+ const g2=c.createRadialGradient(W*.08,H*.95,0,W*.08,H*.95,260);g2.addColorStop(0,"rgba(56,60,77,1)");g2.addColorStop(1,"rgba(56,60,77,0)");c.fillStyle=g2;c.fillRect(0,0,W,H);return BG=cv}
+function glass(c,x,y,w,h,fill,edge){rr(c,x,y,w,h,10);c.fillStyle=`rgba(255,255,255,${fill/255})`;c.fill();c.strokeStyle=edge||"rgba(255,255,255,.13)";c.lineWidth=1;rr(c,x+.5,y+.5,w-1,h-1,10);c.stroke()}
+function chevron(c,x,y,rot,col){c.save();c.translate(x,y);c.rotate(rot);c.strokeStyle=col;c.lineWidth=1.6;c.beginPath();c.moveTo(-4,-2);c.lineTo(0,2);c.lineTo(4,-2);c.stroke();c.restore()}
+function pill(c,x,y,t){c.font="600 11px Montserrat";const w=c.measureText(t).width+20;rr(c,x-w,y-11,w,22,11);c.fillStyle="rgba(255,255,255,.085)";c.fill();c.strokeStyle="rgba(255,255,255,.18)";c.stroke();c.fillStyle="#e9edf4";c.textAlign="center";c.fillText(t,x-w/2,y+4);c.textAlign="left"}
+function draw(s){const c=s.c,v=s.v,now=performance.now();
+ let raw=cl((now-s.t0)/v.dur);if(v.dur<=1)raw=1;const pr=s.open?raw:1-raw; // прогресс раскрытия
+ const hp=s.open?ease[v.he](raw):1-ease[v.he==="spring"?"out":v.he](raw);
+ const full=ROWS.length*ROW+10;
+ c.drawImage(bg(),0,0);
+ let y=14;const X=14,Wd=W-28;
+ for(let g=0;g<GROUPS.length;g++){
+  const isT=g===2;let gh=HDR;let extra=0;
+  if(isT){extra=full*Math.max(0,hp);gh=HDR+extra}
+  if(v.lag&&g>2){const lagP=s.open?ease.out(cl((now-s.t0-60)/v.dur)):1-ease.out(cl((now-s.t0-60)/v.dur));y=14+(HDR+GAP)*g+full*Math.max(0,v.dur<=1?(s.open?1:0):lagP)}
+  let edge=null;
+  if(isT&&v.flash){const f=Math.max(0,1-Math.abs(pr-.35)/.35)*(s.open?1:0);edge=`rgba(77,163,255,${.3+.6*f})`}
+  else if(isT&&s.open&&pr>0)edge="rgba(77,163,255,.47)";
+  glass(c,X,y,Wd,gh,isT&&pr>0?13:8,edge);
+  if(isT&&v.glow){const gg=Math.sin(Math.PI*Math.min(1,pr))*(s.open?1:.4);c.save();rr(c,X,y,Wd,gh,10);c.clip();const gr=c.createRadialGradient(X+Wd/2,y+gh/2,0,X+Wd/2,y+gh/2,Wd/1.6);gr.addColorStop(0,`rgba(77,163,255,${.18*gg})`);gr.addColorStop(1,"rgba(77,163,255,0)");c.fillStyle=gr;c.fillRect(X,y,Wd,gh);c.restore()}
+  c.fillStyle="#4da3ff";c.beginPath();c.arc(X+16,y+HDR/2,2.3,0,7);c.fill();
+  c.font="600 12.5px Montserrat";c.fillStyle="#e9edf4";c.fillText(GROUPS[g],X+30,y+HDR/2+4);
+  c.font="11px Montserrat";c.fillStyle="#7b8597";c.fillText(String([3,4,4,2,2][g]),X+Wd-42,y+HDR/2+4);
+  chevron(c,X+Wd-18,y+HDR/2,isT&&v.dur>1?Math.PI*cl(hp):(isT&&s.open?Math.PI:0),"#7b8597");
+  if(isT&&extra>0.5){c.save();rr(c,X,y+HDR-2,Wd,extra+2,0);c.clip();
+   if(v.mask){c.beginPath();c.rect(X,y+HDR-2,Wd,(full+2)*cl(hp));c.clip()}
+   if(v.center){const mid=y+HDR+full/2,hh=full/2*cl(hp);c.beginPath();c.rect(X,mid-hh,Wd,hh*2);c.clip()}
+   for(let i=0;i<ROWS.length;i++){const f=v.row(cl(pr),i,ROWS.length);const a=f.a===undefined?1:f.a;if(a<=0.01)continue;
+    const ry=y+HDR+i*ROW+ROW/2;c.save();c.globalAlpha=a;c.translate((f.dx||0)+X+Wd/2,(f.dy||0)+ry);c.scale(f.s||1,(f.sy===undefined?1:f.sy)*(f.s||1));c.translate(-X-Wd/2,-ry);
+    if(f.blur)c.filter=`blur(${f.blur.toFixed(1)}px)`;
+    c.font="12px Montserrat";c.fillStyle="#7b8597";c.fillText("•",X+18,ry+4);c.fillStyle="#e9edf4";c.fillText(ROWS[i],X+34,ry+4);
+    pill(c,X+Wd-12,ry,"Ctrl + Alt + "+KEYS[i]);c.restore()}
+   c.restore()}
+  y+=gh+GAP;
+ }
+}
+const S=[];const grid=document.getElementById("grid");
+V.forEach((v,i)=>{const d=document.createElement("div");d.className="card";d.innerHTML=`<h2><span>${String(i+1).padStart(2,"0")}</span>${v.n}</h2><p>${v.d}</p>`;
+ const cv=document.createElement("canvas");cv.width=W*2;cv.height=H*2;cv.setAttribute("role","img");cv.setAttribute("aria-label","Анимация "+(i+1));d.appendChild(cv);grid.appendChild(d);
+ const c=cv.getContext("2d");c.scale(2,2);const s={c,v,open:false,t0:-1e9};S.push(s);cv.addEventListener("click",()=>{s.open=!s.open;s.t0=performance.now()})});
+document.getElementById("all").onclick=()=>{const t=performance.now();const o=!S[0].open;S.forEach(s=>{s.open=o;s.t0=t})};
+let auto=null;document.getElementById("auto").onclick=e=>{if(auto){clearInterval(auto);auto=null;e.target.textContent="Автоповтор: выкл"}else{auto=setInterval(()=>{const t=performance.now();S.forEach(s=>{s.open=!s.open;s.t0=t})},1600);e.target.textContent="Автоповтор: вкл"}};
+setInterval(()=>S.forEach(draw),16);
+</script>
+</body>
+</html>

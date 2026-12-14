@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: цвета окна настроек</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
+<style>
+:root{--ui:#0f1218;--line:#262c38;--tx:#e9edf4;--mu:#8a95a8}
+*{box-sizing:border-box}
+body{margin:0;background:#07090d;color:var(--tx);font-family:Montserrat,system-ui,sans-serif;font-size:13px}
+.wrap{display:flex;flex-wrap:wrap;gap:20px;padding:20px;align-items:flex-start}
+.prev{flex:0 0 auto;position:relative}
+.win{position:relative;width:880px;height:720px;border-radius:12px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);transform-origin:0 0}
+.win canvas{position:absolute;inset:0}
+.layer{position:absolute;inset:0;padding:10px}
+.side{position:absolute;left:10px;top:10px;bottom:10px;width:180px;border-radius:14px;padding:12px 8px}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 4px 0}
+.brand img{width:40px;height:40px}
+.brand b{display:block;font-size:17px;font-weight:800;letter-spacing:.04em}
+.brand span{font-size:12px}
+.ntp{display:inline-flex;align-items:center;gap:6px;margin:14px 0 10px 6px;padding:4px 10px;border-radius:12px;font-size:11.5px;font-weight:700}
+.ntp i{width:6px;height:6px;border-radius:3px;display:block}
+.tab{display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;border-radius:9px;margin-bottom:4px;font-size:13.5px}
+.tab i{width:4px;height:4px;border-radius:2px;display:block}
+.fb{margin:14px 0 0;height:36px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:600;position:relative}
+.ver{position:absolute;bottom:26px;left:0;right:0;text-align:center;font-size:12px}
+.main{position:absolute;left:210px;top:0;right:20px;bottom:0}
+.title{position:absolute;top:22px;left:10px;font-size:20px;font-weight:700}
+.search{position:absolute;top:64px;left:10px;right:0;height:38px;border-radius:7px;display:flex;align-items:center;padding:0 14px;gap:10px;font-size:13.5px}
+.groups{position:absolute;top:114px;left:10px;right:0}
+.grp{border-radius:12px;margin-bottom:8px}
+.gh{display:flex;align-items:center;height:46px;padding:0 16px;gap:12px;font-weight:600;font-size:13.5px}
+.gh .n{margin-left:auto;font-weight:400;font-size:12px}
+.row{display:flex;align-items:center;height:36px;padding:0 18px 0 20px;gap:14px;font-size:13.5px}
+.row .ic{width:16px;text-align:center}
+.row .q{width:15px;height:15px;border-radius:8px;font-size:10px;display:inline-flex;align-items:center;justify-content:center;margin-left:8px}
+.pill{margin-left:auto;height:26px;padding:0 13px;border-radius:13px;display:inline-flex;align-items:center;font-size:12px;font-weight:700;white-space:nowrap}
+.hint{position:absolute;bottom:68px;left:14px;font-size:11.5px}
+.bar{position:absolute;bottom:16px;left:10px;right:0;display:flex;gap:10px;align-items:center}
+.cb{height:36px;padding:0 22px;border-radius:5px;display:inline-flex;align-items:center;font-weight:600;position:relative;font-size:13.5px}
+.cb:before,.cb:after{content:"";position:absolute;width:7px;height:7px;border-color:var(--c);border-style:solid}
+.cb:before{left:-1px;top:-1px;border-width:2px 0 0 2px}.cb:after{right:-1px;bottom:-1px;border-width:0 2px 2px 0}
+.panel{flex:1 1 340px;min-width:300px;max-width:520px;background:var(--ui);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:14px}
+.panel h2{margin:0;font-size:16px}
+.sec{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px}
+.sec h3{margin:0 0 2px;font-size:12px;letter-spacing:.08em;color:var(--mu);font-weight:700}
+.f{display:grid;grid-template-columns:130px minmax(0,1fr) 64px;gap:10px;align-items:center}
+.f label{color:var(--mu);font-size:12.5px}
+.f input[type=range]{width:100%;accent-color:#4da3ff}
+.f .nv{width:58px;height:28px;border-radius:6px;border:1px solid var(--line);background:#0a0d12;color:var(--tx);font:inherit;font-size:12px;text-align:right;padding:0 6px}
+.c{display:grid;grid-template-columns:130px 44px minmax(0,1fr);gap:10px;align-items:center}
+.c label{color:var(--mu);font-size:12.5px}
+.c input[type=color]{width:44px;height:30px;border:1px solid var(--line);border-radius:6px;background:none;padding:2px}
+.c input[type=text]{width:100%;height:30px;border-radius:6px;border:1px solid var(--line);background:#0a0d12;color:var(--tx);font:inherit;padding:0 8px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:#171c25;color:var(--tx);cursor:pointer}
+button:hover{background:#1e2430}
+button.pr{background:#4da3ff;border-color:#4da3ff;color:#06101f;font-weight:700}
+textarea{width:100%;height:92px;background:#0a0d12;color:var(--tx);border:1px solid var(--line);border-radius:8px;font:12px/1.4 ui-monospace,Consolas,monospace;padding:8px;resize:vertical}
+.note{color:var(--mu);font-size:12px;line-height:1.5}
+@media (max-width:1300px){.win{transform:scale(.8)}.prev{width:704px;height:576px}}
+@media (max-width:760px){.win{transform:scale(.4)}.prev{width:352px;height:288px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="prev"><div class="win" id="win">
+    <canvas id="bg" width="880" height="720"></canvas>
+    <div class="layer">
+      <div class="side glass">
+        <div class="brand"><img src="logo.png" alt=""><div><b class="tx">LOCKSTEP</b><span class="mu">by horr1zzon</span></div></div>
+        <div class="ntp" id="ntp"><i></i>NTP ±4 мс</div>
+        <div class="tab mu"><i class="dot"></i>Мой аккаунт</div>
+        <div class="tab mu"><i class="dot"></i>Внешний вид</div>
+        <div class="tab sel"><i class="dot"></i>Управление</div>
+        <div class="tab mu"><i class="dot"></i>Таймер</div>
+        <div class="tab mu"><i class="dot"></i>Звуки</div>
+        <div class="tab mu"><i class="dot"></i>Общие</div>
+        <div class="fb cb carbon" style="--c:#8e99ad">Обратная связь</div>
+        <div class="ver mu">Lockstep v2.8.4</div>
+      </div>
+      <div class="main">
+        <div class="title tx">Управление</div>
+        <div class="search field"><span class="mu">⌕</span><span class="mu">Найти действие</span></div>
+        <div class="groups" id="groups"></div>
+        <div class="hint mu">Клик по сочетанию - изменить | Esc - отмена | Backspace - очистить</div>
+        <div class="bar"><span class="mu" style="padding-left:16px;font-weight:600">↺ По умолчанию</span><span style="flex:1"></span>
+          <span class="cb carbon" style="--c:#3ddc84">Сохранить</span><span class="cb carbon acb">Применить</span><span class="cb carbon" style="--c:#ff5d5d">Отмена</span></div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="panel">
+    <h2>Цвета окна настроек</h2>
+    <div class="note">Меняй цвета и ползунки: окно слева обновляется сразу. Когда понравится, нажми «Скопировать настройки» и пришли текст в чат, я перенесу его в программу один в один.</div>
+    <div class="btns" id="presets"></div>
+    <div class="sec"><h3>ФОН</h3>
+      <div class="c"><label>Основа</label><input type="color" data-k="base"><input type="text" data-t="base"></div>
+    </div>
+    <div class="sec"><h3>СИЯНИЕ 1</h3>
+      <div class="c"><label>Цвет</label><input type="color" data-k="c1"><input type="text" data-t="c1"></div>
+      <div class="f"><label>По горизонтали</label><input type="range" min="0" max="100" data-k="x1"><input type="number" class="nv" aria-label="Значение"></div>
+      <div class="f"><label>По вертикали</label><input type="range" min="0" max="100" data-k="y1"><input type="number" class="nv" aria-label="Значение"></div>
+      <div class="f"><label>Ширина</label><input type="range" min="100" max="1200" data-k="rx1"><input type="number" class="nv" aria-label="Значение"></div>
+      <div class="f"><label>Высота</label><input type="range" min="100" max="1200" data-k="ry1"><input type="number" class="nv" aria-label="Значение"></div>
+    </div>
+    <div class="sec"><h3>СИЯНИЕ 2</h3>
+      <div class="c"><label>Цвет</label><input type="color" data-k="c2"><input type="text" data-t="c2"></div>
+      <div class="f"><label>По горизонтали</label><input type="range" min="0" max="100" data-k="x2"><input type="number" class="nv" aria-label="Значение"></div>
+      <div class="f"><label>По вертикали</label><input type="range" min="0" max="100" data-k="y2"><input type="number" class="nv" aria-label="Значение"></div>
+      <div class="f"><label>Ширина</label><input type="range" min="100" max="1200" data-k="rx2"><input type="number" class="nv" aria-label="Значение"></div>
+      <div class="f"><label>Высота</label><input type="range" min="100" max="1200" data-k="ry2"><input type="number" class="nv" aria-label="Значение"></div>
+    </div>
+    <div class="sec"><h3>СТЕКЛО</h3>
+      <div class="f"><label>Дымка</label><input type="range" min="0" max="80" data-k="gf"><input type="number" class="nv" aria-label="Значение"></div>
+      <div class="f"><label>Рамка сверху</label><input type="range" min="0" max="160" data-k="ge1"><input type="number" class="nv" aria-label="Значение"></div>
+      <div class="f"><label>Рамка снизу</label><input type="range" min="0" max="160" data-k="ge2"><input type="number" class="nv" aria-label="Значение"></div>
+    </div>
+    <div class="sec"><h3>АКЦЕНТ И ТЕКСТ</h3>
+      <div class="c"><label>Акцент</label><input type="color" data-k="acc"><input type="text" data-t="acc"></div>
+      <div class="c"><label>Текст</label><input type="color" data-k="tx"><input type="text" data-t="tx"></div>
+      <div class="c"><label>Второстепенный</label><input type="color" data-k="mu"><input type="text" data-t="mu"></div>
+    </div>
+    <div class="sec"><h3>НАСТРОЙКИ ДЛЯ ПРОГРАММЫ</h3>
+      <textarea id="out" readonly aria-label="Настройки для программы"></textarea>
+      <div class="btns"><button class="pr" id="copy">Скопировать настройки</button><button id="reset">Как сейчас в программе</button></div>
+      <div class="note" id="msg"></div>
+    </div>
+  </div>
+</div>
+<script>
+const NOW={base:"#070b14",c1:"#1d3f7a",c2:"#3a1f6b",x1:72,y1:8,rx1:600,ry1:420,x2:8,y2:95,rx2:520,ry2:440,gf:13,ge1:44,ge2:16,acc:"#4da3ff",tx:"#e9edf4",mu:"#7b8597"};
+const PRESETS={"Как сейчас":NOW,
+ "Глубокий синий":{...NOW,base:"#050913",c1:"#1a4aa0",c2:"#13306e",x2:15,y2:100},
+ "Ночное золото":{...NOW,base:"#0a0a0d",c1:"#5a4410",c2:"#2a1d4a",acc:"#e9b949"},
+ "Бирюза":{...NOW,base:"#06100f",c1:"#0f5a5a",c2:"#1d2f6b",acc:"#3ddcc4"},
+ "Пурпур":{...NOW,base:"#0b0712",c1:"#4a1f7a",c2:"#7a1f4a",acc:"#b18cff"},
+ "Спокойный графит":{...NOW,base:"#0c0e12",c1:"#1c2533",c2:"#1a1d28",gf:10,ge1:34}};
+let S={...NOW};
+try{const sv=localStorage.getItem("ls_colors");if(sv)S={...NOW,...JSON.parse(sv)}}catch(e){}
+const hx=h=>{h=h.replace("#","");return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]};
+const rgba=(h,a)=>{const c=hx(h);return`rgba(${c[0]},${c[1]},${c[2]},${a})`};
+const ctx=document.getElementById("bg").getContext("2d");
+function drawBg(){const w=880,h=720,img=ctx.createImageData(w,h),d=img.data,b=hx(S.base),c1=hx(S.c1),c2=hx(S.c2);let rnd=777;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const bl=(cx,cy,rx,ry)=>{const dx=(x-cx)/rx,dy=(y-cy)/ry,q=dx*dx+dy*dy;return q>=1?0:(1-q)*(1-q)};
+  const b1=bl(w*S.x1/100,h*S.y1/100,S.rx1,S.ry1),b2=bl(w*S.x2/100,h*S.y2/100,S.rx2,S.ry2);
+  rnd=(Math.imul(rnd,1664525)+1013904223)>>>0;const gr=((rnd>>>24)/255-.5)*3;const i=(y*w+x)*4;
+  for(let k=0;k<3;k++)d[i+k]=Math.max(0,Math.min(255,b[k]+(c1[k]-b[k])*b1+(c2[k]-b[k])*b2+gr));d[i+3]=255}
+ ctx.putImageData(img,0,0)}
+const G=[["Оверлей",3,0],["Размер и прозрачность",4,0],["Таймер и обратный отсчёт",4,1],["Друзья и группа",2,0],["Программа",2,0]];
+const ROWS=[["⏱","Таймер / обратный отсчёт","Ctrl  +  Alt  +  C"],["▶","Старт / стоп обратного отсчёта","Ctrl  +  Alt  +  X"],["♪","Звуковой отсчет","Ctrl  +  Alt  +  B"],["⟳","Синхронизировать время","Ctrl  +  Alt  +  S"]];
+function render(){
+ const glass=`background:rgba(255,255,255,${S.gf/255});border:1px solid transparent;background-clip:padding-box;box-shadow:inset 0 1px 0 rgba(255,255,255,${S.ge1/255}),inset 0 0 0 1px rgba(255,255,255,${S.ge2/255})`;
+ document.querySelectorAll(".glass").forEach(e=>e.style.cssText=glass);
+ document.getElementById("groups").innerHTML=G.map(([n,c,o])=>`<div class="grp" style="${glass.replace(S.gf/255,(o?S.gf+3:S.gf-2)/255)}${o?`;box-shadow:inset 0 0 0 1px ${rgba(S.acc,.47)}`:""}"><div class="gh"><span style="color:${S.acc}">◆</span><span style="color:${S.tx}">${n}</span><span class="n" style="color:${S.mu}">${c}</span><span style="color:${S.mu}">${o?"⌃":"⌄"}</span></div>${o?ROWS.map(r=>`<div class="row"><span class="ic" style="color:${S.mu}">${r[0]}</span><span style="color:${S.tx}">${r[1]}<span class="q" style="border:1px solid ${rgba(S.tx,.35)};color:${S.mu}">?</span></span><span class="pill" style="background:rgba(255,255,255,.086);border:1px solid rgba(255,255,255,.18);color:${S.tx}">${r[2]}</span></div>`).join("")+'<div style="height:8px"></div>':""}</div>`).join("");
+ document.querySelectorAll(".tx").forEach(e=>e.style.color=S.tx);document.querySelectorAll(".mu").forEach(e=>e.style.color=S.mu);
+ document.querySelectorAll(".dot").forEach(e=>e.style.background=S.mu);
+ const sel=document.querySelector(".tab.sel");sel.style.cssText=`background:${rgba(S.acc,.2)};box-shadow:inset 3px 0 0 ${S.acc};color:${S.tx};font-weight:600`;sel.querySelector(".dot").style.background=S.acc;
+ const f=document.querySelector(".field");f.style.cssText=`background:#232a36;border:1px solid #333c4b`;
+ const n=document.getElementById("ntp");n.style.cssText="background:rgba(61,220,132,.16);color:#3ddc84";n.querySelector("i").style.background="#3ddc84";
+ document.querySelectorAll(".carbon").forEach(e=>{e.style.background="linear-gradient(#1c222c,#12161d)";e.style.color="#ecf0f5";e.style.border="1px solid #050608"});
+ document.querySelector(".acb").style.setProperty("--c",S.acc);
+ drawBg();
+ const out={base:S.base,c1:S.c1,c2:S.c2,x1:S.x1/100,y1:S.y1/100,rx1:+S.rx1,ry1:+S.ry1,x2:S.x2/100,y2:S.y2/100,rx2:+S.rx2,ry2:+S.ry2,glass:+S.gf,edgeTop:+S.ge1,edgeBottom:+S.ge2,accent:S.acc,text:S.tx,muted:S.mu};
+ document.getElementById("out").value="LOCKSTEP_COLORS "+JSON.stringify(out);
+ try{localStorage.setItem("ls_colors",JSON.stringify(S))}catch(e){}}
+function sync(){document.querySelectorAll("[data-k]").forEach(i=>{i.value=S[i.dataset.k];const o=i.parentElement.querySelector(".nv");if(o){o.value=i.value;o.min=i.min;o.max=i.max}});
+ document.querySelectorAll("[data-t]").forEach(i=>i.value=S[i.dataset.t])}
+document.querySelectorAll("[data-k]").forEach(i=>i.addEventListener("input",()=>{S[i.dataset.k]=i.type==="range"?+i.value:i.value;sync();render()}));
+document.querySelectorAll(".nv").forEach(n=>n.addEventListener("change",()=>{const r=n.parentElement.querySelector("[data-k]");let v=Math.round(+n.value);if(!isFinite(v))v=+r.value;v=Math.max(+r.min,Math.min(+r.max,v));S[r.dataset.k]=v;sync();render()}));
+document.querySelectorAll("[data-t]").forEach(i=>i.addEventListener("change",()=>{let v=i.value.trim();if(!v.startsWith("#"))v="#"+v;if(/^#[0-9a-fA-F]{6}$/.test(v)){S[i.dataset.t]=v.toLowerCase();sync();render()}else i.value=S[i.dataset.t]}));
+const pr=document.getElementById("presets");Object.keys(PRESETS).forEach(k=>{const b=document.createElement("button");b.textContent=k;b.onclick=()=>{S={...PRESETS[k]};sync();render()};pr.appendChild(b)});
+document.getElementById("reset").onclick=()=>{S={...NOW};sync();render()};
+document.getElementById("copy").onclick=async()=>{const t=document.getElementById("out");const m=document.getElementById("msg");
+ try{await navigator.clipboard.writeText(t.value);m.textContent="Скопировано. Пришли этот текст в чат."}catch(e){t.select();m.textContent="Выдели текст в поле выше и скопируй его вручную (Ctrl+C)."}};
+sync();render();
+</script>
+</body>
+</html>
