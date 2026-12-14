@@ -1,4 +1,4 @@
-﻿; Lockstep | by horr1zzon - установщик (NSIS 3)
+﻿; Lockstep - установщик (NSIS 3)
 ; С 2.5.0 программа называется Lockstep (раньше - Arc Sync): своя папка, exe, ярлыки и автозапуск.
 ; При обновлении со старой версии настройки переносятся, а все следы Arc Sync убираются.
 Unicode true
@@ -8,7 +8,7 @@ SetCompressor /SOLID lzma
 !include "FileFunc.nsh"
 
 !define APPNAME "Lockstep"
-!define APPFULL "Lockstep | by horr1zzon"
+!define APPFULL "Lockstep"
 !define VERSION "2.8.7"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Lockstep"
 !define OLDUNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArcSync"
@@ -92,12 +92,12 @@ VIAddVersionKey "LegalCopyright" "horr1zzon, Cadenta Studio"
 
 LicenseLangString licFile ${LANG_ENGLISH} "license_en.txt"
 LicenseLangString licFile ${LANG_RUSSIAN} "license_ru.txt"
-LangString capt ${LANG_ENGLISH} "${APPFULL} Setup"
-LangString capt ${LANG_RUSSIAN} "${APPFULL} - установка"
+LangString capt ${LANG_ENGLISH} "Lockstep Setup"
+LangString capt ${LANG_RUSSIAN} "Установка Lockstep"
 LangString wTitle ${LANG_ENGLISH} "Lockstep Setup"
 LangString wTitle ${LANG_RUSSIAN} "Установка Lockstep"
-LangString wText ${LANG_ENGLISH} "LOCKSTEP (formerly Arc Sync) is an overlay timer for starting raids at the same time in Arc Raiders, with a friends list.$\r$\n$\r$\nEveryone running the overlay sees the same seconds: time is synced with precise NTP servers.$\r$\n$\r$\nSign-in with Steam or Discord is required. The program never sees your password.$\r$\n$\r$\nIf the overlay is not visible over the game, switch the game to $\"Borderless window$\" mode.$\r$\n$\r$\nHave good raids."
-LangString wText ${LANG_RUSSIAN} "LOCKSTEP (раньше - Arc Sync) - оверлей-таймер для одновременного старта рейдов в Arc Raiders, со списком друзей.$\r$\n$\r$\nСекунды у всех, кто запустил оверлей, идут синхронно: время сверяется с точными NTP-серверами.$\r$\n$\r$\nДля работы нужен вход через Steam или Discord - пароль программа не видит.$\r$\n$\r$\nЕсли оверлей не виден поверх игры, включите в игре режим $\"Оконный без рамки$\" (Borderless).$\r$\n$\r$\nПриятной игры и успешных рейдов!"
+LangString wText ${LANG_ENGLISH} "Lockstep is an overlay timer for starting raids in Arc Raiders at the same second, with friends, groups and chat.$\r$\n$\r$\nEveryone sees the same seconds: time is synced with precise NTP servers.$\r$\n$\r$\nYou sign in with Steam or Discord. The program never sees your password.$\r$\n$\r$\nIf the overlay is not visible over the game, set the game to $\"Borderless window$\" mode."
+LangString wText ${LANG_RUSSIAN} "Lockstep - оверлей-таймер для старта рейдов в Arc Raiders в одну секунду, с друзьями, группами и чатом.$\r$\n$\r$\nСекунды у всех идут одинаково: время сверяется с точными NTP-серверами.$\r$\n$\r$\nВход через Steam или Discord. Пароль программа не видит.$\r$\n$\r$\nЕсли оверлей не виден поверх игры, включите в игре режим $\"Оконный без рамки$\" (Borderless)."
 LangString fRun ${LANG_ENGLISH} "Run Lockstep"
 LangString fRun ${LANG_RUSSIAN} "Запустить Lockstep"
 LangString fText ${LANG_ENGLISH} "Lockstep is installed.$\r$\n$\r$\nCtrl+Alt+O - settings (keys, start second, size, opacity, theme)$\r$\nCtrl+Alt+L - lock/unlock the overlay$\r$\nCtrl+Alt+H - hide/show$\r$\nCtrl+Alt+Q - exit$\r$\n$\r$\nMenu: right-click the tray icon."

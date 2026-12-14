@@ -1,6 +1,6 @@
 ﻿LOCKSTEP USER AGREEMENT
 
-Please read this agreement before installing. By installing or using Lockstep (formerly Arc Sync, the "Program"), you agree to its terms. If you do not agree, do not install the Program.
+Please read this agreement before installing. By installing or using Lockstep (the "Program"), you agree to its terms. If you do not agree, do not install the Program.
 
 1. ABOUT THE AUTHOR AND THE PROGRAM
 1.1. The Program is created and owned by horr1zzon (Cadenta Studio, the "Author"). All rights to the Program, its code, name, logo and design belong to the Author.
