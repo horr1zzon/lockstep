@@ -163,7 +163,7 @@ static int g_gsInv = 0, g_gsChat = 1, g_gsRd = 0;
 static std::wstring g_gsErr;
 static GInv g_giCur;                     // показанное приглашение
 static std::vector<std::wstring> g_giSeen;  // приглашения, которые уже показывали (gid)
-static const int GW_W = 840, GW_H = 580, GS_W = 440, GS_H = 470, GI_W = 420, GI_H = 380;
+static const int GW_W = 840, GW_H = 580, GS_W = 440, GS_H = 530, GI_W = 420, GI_H = 380;
 
 static bool g_cdSendWait = false;
 static HWND g_gCdEd = nullptr;
