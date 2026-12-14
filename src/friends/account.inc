@@ -537,6 +537,7 @@ static void accStart() {
     g_accEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_raidEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     CloseHandle(CreateThread(nullptr, 0, accThread, nullptr, 0, nullptr));
+    CloseHandle(CreateThread(nullptr, 0, bellThread, nullptr, 0, nullptr));  // «звонок»: мгновенные толчки с сервера
     CloseHandle(CreateThread(nullptr, 0, raidThread, nullptr, 0, nullptr));
 }
 

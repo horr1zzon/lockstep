@@ -424,6 +424,103 @@ static void hbKick() {
     InterlockedExchange(&g_hbKick, 1);
     if (g_accEvt) SetEvent(g_accEvt);
 }
+
+// ---------- «звонок» (14.12): постоянное соединение WebSocket /a/ws ----------
+// Сервер шлёт по нему только толчок "r" («у тебя новое»: сообщение, приглашение, «Готов», отсчёт, заявка), программа сразу
+// делает обычный сигнал (hbKick). Пинг "p" раз в 25 с, сервер отвечает "q"; тишина 70 с - соединение считается мёртвым.
+// Обрыв - переподключение через 2, 5, 15, 30, 60 с; пока соединения нет, всё работает опросом, как раньше.
+// Своя сессия WinHTTP без HTTP/2/3 (WebSocket в WinHTTP только поверх HTTP/1.1). config.ini [net] bell=0 - выключить
+static CRITICAL_SECTION g_bellCs;
+static HINTERNET g_bellWs = nullptr;
+static volatile LONG g_bellOn = 0;          // соединение открыто
+static volatile ULONGLONG g_bellRx = 0;     // когда последний раз что-то пришло
+static void bellCloseLocked() {
+    if (g_bellWs) { WinHttpCloseHandle(g_bellWs); g_bellWs = nullptr; }  // Receive в потоке звонка сразу вернёт ошибку
+}
+static DWORD WINAPI bellPingThread(LPVOID) {
+    for (;;) {
+        Sleep(25000);
+        EnterCriticalSection(&g_bellCs);
+        if (g_bellWs) {
+            if (!accLoggedIn() || GetTickCount64() - g_bellRx > 70000) {
+                logLine(!accLoggedIn() ? L"звонок: выход из аккаунта - закрыто" : L"звонок: нет ответа 70 с - переподключение");
+                bellCloseLocked();
+            } else WinHttpWebSocketSend(g_bellWs, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (void*)"p", 1);
+        }
+        LeaveCriticalSection(&g_bellCs);
+    }
+    return 0;
+}
+static DWORD WINAPI bellThread(LPVOID) {
+    InitializeCriticalSection(&g_bellCs);
+    CloseHandle(CreateThread(nullptr, 0, bellPingThread, nullptr, 0, nullptr));
+    HINTERNET ses = nullptr;
+    int fails = 0;
+    static const DWORD waits[] = {2000, 5000, 15000, 30000, 60000};
+    for (;;) {
+        if (!accLoggedIn() || !g_statsUrl[0] || GetPrivateProfileIntW(L"net", L"bell", 1, g_cfgPath) == 0) { Sleep(3000); continue; }
+        if (!ses) {
+            ses = WinHttpOpen(L"Lockstep", 4, nullptr, nullptr, 0);
+            if (!ses) ses = WinHttpOpen(L"Lockstep", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+            if (!ses) { Sleep(30000); continue; }
+            WinHttpSetTimeouts(ses, 8000, 8000, 8000, 0);  // ожидание толчка - без тайм-аута, живость проверяет пинг
+        }
+        std::wstring url = std::wstring(g_statsUrl) + L"/a/ws";
+        URL_COMPONENTS uc = {};
+        uc.dwStructSize = sizeof(uc);
+        wchar_t host[256], upath[1024];
+        uc.lpszHostName = host; uc.dwHostNameLength = 256; uc.lpszUrlPath = upath; uc.dwUrlPathLength = 1024;
+        if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) { Sleep(60000); continue; }
+        DWORD code = 0, err = 0;
+        ULONGLONG t0 = GetTickCount64();
+        HINTERNET con = WinHttpConnect(ses, host, uc.nPort, 0), ws = nullptr;
+        if (con) {
+            HINTERNET req = WinHttpOpenRequest(con, L"GET", upath, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                               uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0);
+            if (req) {
+                WinHttpSetOption(req, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0);
+                wchar_t hdr[120];
+                swprintf(hdr, 120, L"Authorization: Bearer %hs\r\n", g_accTok);
+                if (WinHttpSendRequest(req, hdr, (DWORD)-1, nullptr, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
+                    DWORD sl = sizeof(code);
+                    WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &sl, nullptr);
+                    if (code == 101) ws = WinHttpWebSocketCompleteUpgrade(req, 0);
+                }
+                if (!ws) err = GetLastError();
+                WinHttpCloseHandle(req);
+            }
+        } else err = GetLastError();
+        if (ws) {
+            EnterCriticalSection(&g_bellCs);
+            g_bellWs = ws; g_bellRx = GetTickCount64();
+            LeaveCriticalSection(&g_bellCs);
+            InterlockedExchange(&g_bellOn, 1);
+            logLine(L"звонок: подключено");
+            hbKick();  // пока не было соединения, могло что-то прийти
+            for (;;) {
+                char buf[64];
+                DWORD n = 0;
+                WINHTTP_WEB_SOCKET_BUFFER_TYPE bt;
+                DWORD e = WinHttpWebSocketReceive(ws, buf, sizeof(buf), &n, &bt);
+                if (e) { err = e; break; }
+                g_bellRx = GetTickCount64();
+                if (bt == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break;
+                if (n >= 1 && buf[0] == 'r') hbKick();
+            }
+            InterlockedExchange(&g_bellOn, 0);
+            EnterCriticalSection(&g_bellCs);
+            if (g_bellWs == ws) bellCloseLocked();
+            LeaveCriticalSection(&g_bellCs);
+        }
+        if (con) WinHttpCloseHandle(con);
+        bool lasted = GetTickCount64() - t0 > 60000;
+        if (lasted) fails = 0;
+        logLine(L"звонок: %ls (код %lu, ошибка %lu), повтор через %lu с", ws ? L"разрыв" : L"не подключилось", code, err, (code == 401 ? 60000 : waits[min(fails, 4)]) / 1000);
+        Sleep(code == 401 ? 60000 : waits[min(fails, 4)]);
+        if (!lasted) ++fails;
+    }
+    return 0;
+}
 // отправка снимков (код, ХП, карты) - своей очередью в своём потоке (12.12): большие запросы больше не задерживают
 // сигнал и статус друзей. Очередь не больше 6 заданий: если сеть не успевает, новые снимки просто пропускаются
 static CRITICAL_SECTION g_upCs;
