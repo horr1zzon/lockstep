@@ -13,11 +13,14 @@ logo = Image.open(os.path.join(root, 'src/logo_mark.png')).convert('RGBA').resiz
 bg.alpha_composite(logo, ((W - 220) // 2, 130))
 d = ImageDraw.Draw(bg)
 fb = ImageFont.truetype(os.path.join(root, 'src/mont_sb.ttf'), 92)
+for sz in range(92, 40, -4):  # длинная строка (две версии через дефис) - шрифт меньше, чтобы влезла с полями
+    fb = ImageFont.truetype(os.path.join(root, 'src/mont_sb.ttf'), sz)
+    if ImageDraw.Draw(bg).textlength(f"Lockstep {ver}", font=fb) <= W - 160: break
 fs = ImageFont.truetype(os.path.join(root, 'src/mont_r.ttf'), 28)
 t = f"Lockstep {ver}"
 d.text(((W - d.textlength(t, font=fb)) / 2, 380), t, font=fb, fill=(240, 244, 252))
 s = "Cadenta Studio"
 d.text(((W - d.textlength(s, font=fs)) / 2, 510), s, font=fs, fill=(233, 199, 112))
 os.makedirs(os.path.join(root, 'out'), exist_ok=True)
-p = os.path.join(root, 'out', f'post_{ver}.png')
+p = os.path.join(root, 'out', f'post_{ver.replace(" ", "")}.png')
 bg.convert('RGB').save(p); print(p)
