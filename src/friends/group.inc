@@ -343,7 +343,7 @@ static void grpCall(const std::string& body, const std::wstring& okMsg) {
             // старт/стоп отсчёта (13.12): момент старта берём из ответа сразу, не ждём сигнала - при сбоях связи сигнал
             // приходил через минуту, и отсчёт к этому времени уже был на 0
             double at = parsed ? jnum(j[L"at"]) : 0;
-            logLine(L"группа: отсчёт %hs - ответ %d%ls", body.find("cancel") != std::string::npos ? "стоп" : "старт", code, code == 0 ? L" (нет связи)" : L"");
+            logLine(L"группа: отсчёт %ls - ответ %d%ls", body.find("cancel") != std::string::npos ? L"стоп" : L"старт", code, code == 0 ? L" (нет связи)" : L"");
             if (code == 200 && at > 0) { accLock(); g_grp.cdAt = at; accUnlock(); }
         }
         if (code == 0) { res = new GRes; res->kind = 1; res->msg = T(L"Нет связи с сервером"); }

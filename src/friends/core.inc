@@ -163,7 +163,7 @@ static BOOL CALLBACK httpInitOnce(PINIT_ONCE, PVOID, PVOID*) {
     HINTERNET ses = WinHttpOpen(L"Lockstep", 4 /* WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY */, nullptr, nullptr, 0);
     if (!ses) ses = WinHttpOpen(L"Lockstep", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
     if (!ses) return TRUE;
-    WinHttpSetTimeouts(ses, 5000, 5000, 6000, 8000);
+    WinHttpSetTimeouts(ses, 4000, 4000, 5000, 6000);  // 14.12: ответа ждём 6 с (было 8, с повтором выходило 16)
     DWORD v = 8;
     WinHttpSetOption(ses, WINHTTP_OPTION_MAX_CONNS_PER_SERVER, &v, sizeof(v));  // HTTP/1.1: не 2 соединения, а до 8 (сигнал не ждёт снимки)
     bool h3 = GetPrivateProfileIntW(L"net", L"h3", 1, g_cfgPath) != 0, gz = GetPrivateProfileIntW(L"net", L"gz", 1, g_cfgPath) != 0;
@@ -430,6 +430,7 @@ static void hbKick() {
 // делает обычный сигнал (hbKick). Пинг "p" раз в 25 с, сервер отвечает "q"; тишина 70 с - соединение считается мёртвым.
 // Обрыв - переподключение через 2, 5, 15, 30, 60 с; пока соединения нет, всё работает опросом, как раньше.
 // Своя сессия WinHTTP без HTTP/2/3 (WebSocket в WinHTTP только поверх HTTP/1.1). config.ini [net] bell=0 - выключить
+static void bellApply(const std::string& s);  // ниже, после разбора группы
 static CRITICAL_SECTION g_bellCs;
 static HINTERNET g_bellWs = nullptr;
 static volatile LONG g_bellOn = 0;          // соединение открыто
@@ -439,11 +440,11 @@ static void bellCloseLocked() {
 }
 static DWORD WINAPI bellPingThread(LPVOID) {
     for (;;) {
-        Sleep(25000);
+        Sleep(10000);
         EnterCriticalSection(&g_bellCs);
         if (g_bellWs) {
-            if (!accLoggedIn() || GetTickCount64() - g_bellRx > 70000) {
-                logLine(!accLoggedIn() ? L"звонок: выход из аккаунта - закрыто" : L"звонок: нет ответа 70 с - переподключение");
+            if (!accLoggedIn() || GetTickCount64() - g_bellRx > 25000) {
+                logLine(!accLoggedIn() ? L"звонок: выход из аккаунта - закрыто" : L"звонок: нет ответа 25 с - переподключение");
                 bellCloseLocked();
             } else WinHttpWebSocketSend(g_bellWs, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (void*)"p", 1);
         }
@@ -465,7 +466,7 @@ static DWORD WINAPI bellThread(LPVOID) {
             if (!ses) { Sleep(30000); continue; }
             WinHttpSetTimeouts(ses, 8000, 8000, 8000, 0);  // ожидание толчка - без тайм-аута, живость проверяет пинг
         }
-        std::wstring url = std::wstring(g_statsUrl) + L"/a/ws";
+        std::wstring url = std::wstring(g_statsUrl) + L"/a/ws?v=2";  // v=2: сервер шлёт изменения группы сразу с данными (JSON), а не только толчок
         URL_COMPONENTS uc = {};
         uc.dwStructSize = sizeof(uc);
         wchar_t host[256], upath[1024];
@@ -497,15 +498,23 @@ static DWORD WINAPI bellThread(LPVOID) {
             InterlockedExchange(&g_bellOn, 1);
             logLine(L"звонок: подключено");
             hbKick();  // пока не было соединения, могло что-то прийти
+            std::string msg;
             for (;;) {
-                char buf[64];
+                char buf[8192];
                 DWORD n = 0;
                 WINHTTP_WEB_SOCKET_BUFFER_TYPE bt;
                 DWORD e = WinHttpWebSocketReceive(ws, buf, sizeof(buf), &n, &bt);
                 if (e) { err = e; break; }
                 g_bellRx = GetTickCount64();
                 if (bt == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break;
-                if (n >= 1 && buf[0] == 'r') hbKick();
+                msg.append(buf, n);
+                if (bt == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE || bt == WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE) {
+                    if (msg.size() > 512 * 1024) msg.clear();
+                    continue;
+                }
+                if (!msg.empty() && msg[0] == 'r') hbKick();
+                else if (!msg.empty() && msg[0] == '{') bellApply(msg);
+                msg.clear();
             }
             InterlockedExchange(&g_bellOn, 0);
             EnterCriticalSection(&g_bellCs);
@@ -874,6 +883,30 @@ static int dmParseHb(const JV& j) {
 }
 static ULONGLONG g_hbPauseUntil = 0;  // пауза сигнала после ошибок сервера
 static void accHeartbeat0();
+// Данные со звонка (14.12): сервер сразу после действия в группе присылает состояние группы в том же виде, что и сигнал
+// ({"grp":{...}}). Показываем сразу, без отдельного запроса. {"gx":1} - группа для меня изменилась целиком
+// (исключили, расформировали): забрать полный сигнал. arm - лидер нажал «Старт»: подтвердить получение, сервер
+// назначит общий старт, когда подтвердят все.
+static double g_cdAckAt = 0;
+static void bellApply(const std::string& s) {
+    JV j;
+    if (!jParseUtf8(s, j)) return;
+    if (j[L"gx"].t) { g_grpForceFull = true; hbKick(); return; }
+    const JV& g = j[L"grp"];
+    if (g.t != 5) return;
+    std::vector<std::wstring> notes;
+    int gNew = 0;
+    double cdAt; bool arm;
+    accLock();
+    grpParse(j, notes, gNew);
+    cdAt = g_grp.cdAt; arm = g[L"arm"].num() != 0;
+    accUnlock();
+    if (g_hwnd) PostMessageW(g_hwnd, WM_GRP_UPDATE, (WPARAM)gNew, 0);
+    if (arm && cdAt != g_cdAckAt) {
+        g_cdAckAt = cdAt;
+        accPush([]() { std::string r; apiCall(L"POST", L"/a/grp", "{\"a\":\"cdack\"}", &r); });
+    }
+}
 // сигнал только один за раз (14.12): его зовут и поток сигнала, и поток действий; второй ждёт первого, ответы не путаются местами
 static CRITICAL_SECTION g_hbCs;
 static INIT_ONCE g_hbOnce = INIT_ONCE_STATIC_INIT;
@@ -909,8 +942,8 @@ static void accHeartbeat0() {
         static int fails = 0;
         if (code == 0 || code == 429 || code >= 500) {
             ++fails;
-            g_hbPauseUntil = GetTickCount64() + (fails <= 1 ? 5000 : fails == 2 ? 15000 : 60000);
-            if (fails == 3) logLine(L"сервер: ошибка %d (Windows %ld), сигнал реже (раз в минуту), пока не ответит", code, code ? 0L : (long)g_apiErr);
+            g_hbPauseUntil = GetTickCount64() + (fails <= 1 ? 2000 : fails == 2 ? 5000 : 10000);  // 14.12: было 5, 15, 60 с - выход участника видели через минуту
+            if (fails == 3) logLine(L"сервер: ошибка %d (Windows %ld), сигнал раз в 10 с, пока не ответит", code, code ? 0L : (long)g_apiErr);
             else if (code == 0) logLine(L"сервер: нет ответа, ошибка Windows %ld", (long)g_apiErr);
         } else { if (fails >= 3) logLine(L"сервер снова отвечает"); fails = 0; g_hbPauseUntil = 0; }
     }
