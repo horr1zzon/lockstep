@@ -49,20 +49,14 @@ x = await adm('/stats/awards/apply', { acc: AID, add: [['bd', 'dev']] }); ok(x[0
 x = await adm('/stats/awards/apply', { acc: AID }); ok(x[0] === 400, 'пустой запрос - 400');
 const lg = sq.prepare(`SELECT act FROM admin_log WHERE act IN ('badge','unbadge','frame','unframe','pbg','unpbg','banner')`).all().map(r => r.act).sort().join(',');
 ok(lg === 'badge,badge,banner,frame,pbg,unbadge,unframe,unpbg', 'журнал ' + lg);
-// картинки: R2 пустой - отдаётся встроенная и кладётся в R2
+// картинки: только из R2 (встроенных в воркере больше нет)
 const rel = new Map(); env.REL = { get: async k => rel.has(k) ? { arrayBuffer: async () => rel.get(k) } : null, put: async (k, v) => { rel.set(k, v); }, list: async o => ({ objects: [...rel.keys()].filter(k => k.startsWith(o.prefix || '')).map(k => ({ key: k, size: 1 })), truncated: false }) };
 const ctx = { w: [], waitUntil(p) { this.w.push(p); } };
-let r = await W.fetch(rq('/lockstep/th/pg/valley.webp?v=2'), env, ctx); await Promise.all(ctx.w);
-ok(r.status === 200 && r.headers.get('content-type') === 'image/webp' && r.headers.get('x-img-src') === 'emb' && rel.has('img/th/pg/valley.webp'), 'миниатюра: встроенная + в R2');
-r = await W.fetch(rq('/lockstep/th/pg/valley.webp?v=2'), env, ctx); ok(r.headers.get('x-img-src') === 'r2', 'второй раз из R2');
-r = await W.fetch(rq('/lockstep/bn/dam.jpg?v=1'), env, ctx); ok(r.status === 200 && r.headers.get('content-type') === 'image/jpeg', 'баннер');
-r = await W.fetch(rq('/lockstep/fr/crown.png?v=2'), env, ctx); ok(r.status === 200, 'рамка');
-r = await W.fetch(rq('/lockstep/bd/dev.png'), env, ctx); ok(r.status === 200, 'значок');
-r = await W.fetch(rq('/lockstep/th/fr/nope.webp'), env, ctx); ok(r.status === 404, 'нет такой - 404 ' + r.status);
-ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
-ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
-ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
-ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
+let r = await W.fetch(rq('/lockstep/th/pg/valley.webp?v=2'), env, ctx); ok(r.status === 404, 'в R2 нет - 404');
+rel.set('img/th/pg/valley.webp', new Uint8Array([1, 2, 3]).buffer); rel.set('img/bn/dam.jpg', new Uint8Array([4]).buffer);
+r = await W.fetch(rq('/lockstep/th/pg/valley.webp?v=2'), env, ctx); ok(r.status === 200 && r.headers.get('content-type') === 'image/webp' && r.headers.get('x-img-src') === 'r2', 'миниатюра из R2');
+r = await W.fetch(rq('/lockstep/bn/dam.jpg?v=1'), env, ctx); ok(r.status === 200 && r.headers.get('content-type') === 'image/jpeg', 'баннер из R2');
+r = await W.fetch(rq('/lockstep/fr/../x.png'), env, ctx); ok(r.status !== 200 || r.headers.get('content-type') !== 'image/png', 'кривой путь не отдаётся');
 ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
 r = await (await W.fetch(rq('/lockstep/r2'), env, ctx)).json();
-ok(r.img && r.img.want === r.img.have && r.img.want === 110, 'cron доложил всё в R2 ' + JSON.stringify(r.img));
+ok(r.img && r.img.want === 110 && r.img.have === 2, 'отчёт R2 ' + JSON.stringify({ want: r.img.want, have: r.img.have }));

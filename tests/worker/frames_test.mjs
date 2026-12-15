@@ -41,7 +41,7 @@ r = await P('aa', '/a/frame', { a: 'list' }); ok(r[1].sel === 'crown' && r[1].li
 [s1, , html] = await go('/stats/awards?q=user_1'); ok(s1 === 200 && html.includes('awInit(') && html.includes('/lockstep/th/fr/crown.webp?v=2') && html.includes('&quot;t&quot;:&quot;fm&quot;'), 'плитки рамок в админке');
 [s1, , html] = await go('/stats/frame', J({ acc: H('aa'), k: 'crown', v: 0 }));
 r = await P('bb', '/a/profile', { id: H('aa') }); ok(!r[1].fm, 'забранная рамка снята');
-let rr = await W.fetch(rq('/lockstep/fr/crown.png'), env); ok(rr.status === 200 && rr.headers.get('content-type') === 'image/png' && (await rr.arrayBuffer()).byteLength > 50000, 'картинка рамки');
+{ const m = new Map(['img/fr/crown.png', 'img/bd/beta.png', 'img/bn/valley.jpg', 'img/bn/dam.jpg', 'img/bn/speranza.jpg'].map(k => [k, new Uint8Array(200000).buffer])); env.REL = { get: async k => m.has(k) ? { arrayBuffer: async () => m.get(k) } : null, put: async () => {}, list: async () => ({ objects: [], truncated: false }) }; } let rr = await W.fetch(rq('/lockstep/fr/crown.png'), env); ok(rr.status === 200 && rr.headers.get('content-type') === 'image/png' && (await rr.arrayBuffer()).byteLength > 50000, 'картинка рамки');
 r = await P('aa', '/a/frame', { a: 'set', k: '' }); ok(r[1].ok, 'без рамки');
 await go('/stats/frame', J({ acc: H('aa'), k: 'orbit', v: 1 })); await P('aa', '/a/frame', { a: 'set', k: 'orbit' });
 r = await P('bb', '/a/hb', {}); ok(r[1].fmv === 2 && r[1].friends.find(x => x.nick === 'user_1').fm === 'orbit', 'рамка друга в списке друзей: ' + JSON.stringify(r[1].friends.map(x => x.fm)));

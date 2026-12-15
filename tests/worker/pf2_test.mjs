@@ -54,7 +54,7 @@ r = await P('cc', '/a/profile', { id: H('aa') }); ok(r[1].pbg === 'valley' && /b
 r = await P('cc', '/a/profile', { id: H('aa') }); ok(!r[1].pbg, 'забранный фон снят');
 [s1, , html] = await go('/stats/awards?q=user'); ok(s1 === 200 && html.includes('user_1') && html.includes('Найти'), 'страница наград: поиск ' + s1);
 [s1, , html] = await go('/stats/awards?q=user_1'); ok(s1 === 200 && html.includes('awInit(') && html.includes('/lockstep/th/bd/beta.webp') && html.includes('/lockstep/th/pg/'), 'панель наград ' + s1);
-let rr = await W.fetch(rq('/lockstep/bd/beta.png'), env); ok(rr.status === 200 && rr.headers.get('content-type') === 'image/png', 'картинка значка');
+{ const m = new Map(['img/fr/crown.png', 'img/bd/beta.png', 'img/bn/valley.jpg', 'img/bn/dam.jpg', 'img/bn/speranza.jpg'].map(k => [k, new Uint8Array(200000).buffer])); env.REL = { get: async k => m.has(k) ? { arrayBuffer: async () => m.get(k) } : null, put: async () => {}, list: async () => ({ objects: [], truncated: false }) }; } let rr = await W.fetch(rq('/lockstep/bd/beta.png'), env); ok(rr.status === 200 && rr.headers.get('content-type') === 'image/png', 'картинка значка');
 // cw: кто может оставлять комментарии
 r = await P('bb', '/a/pv', { cw: 0 }); ok(r[1].pv.cw === 0, 'cw = все');
 r = await P('cc', '/a/profile', { id: H('bb') }); ok(r[1].cmCan === 1, 'не друг может писать при cw=0');

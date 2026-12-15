@@ -1,7 +1,4 @@
-import { BN_IMG, BD_IMG } from "./worker_banners.js";
-import { FR_IMG } from "./worker_frames.js";
-import { PG_IMG } from "./worker_pbg.js";
-import { TH_IMG } from "./worker_thumbs.js";
+import { NEW_IMG } from "./worker_newimg.js";  // новые картинки наград до переноса в R2 (tools/award_img.py)
 // Lockstep - сервер статистики (Cloudflare Worker + D1). ТЕСТОВАЯ ВЕРСИЯ: + аккаунты и друзья (/a/...).
 // POST /e  {"id":"<32 hex>","d":"<32 hex>","e":"install|start|update|uninstall|profile","v":"2.3.2","l":"ru|en","n":"имя","k":"ник"}
 //   id - номер установки (новый после переустановки), d - номер компьютера (постоянный).
@@ -4602,7 +4599,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-15 img-r2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-15 img-r2-only";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -5054,7 +5051,7 @@ async function siteDownload(req, env, url, ctx) {
 
 // картинки наград (15.12.2026): лежат в R2 lockstep-releases под img/<путь>, отдаются с кэшем Cloudflare.
 // Пути: bn/<код>.jpg (баннеры и фоны профиля), fr/<код>.png (рамки), bd/<код>.png (значки), th/<вид>/<код>.webp (миниатюры для админки).
-// Пока встроенные картинки (worker_*.js) ещё в воркере - запасной путь: отдать встроенную и положить её в R2; cron докладывает недостающие.
+// 15.12: все картинки в R2, base64 из воркера убраны. Новые - через worker_newimg.js (tools/award_img.py): отдаются оттуда и переносятся в R2 (cron и при первом запросе).
 const IMG_CT = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
 function imgWant() {  // какие картинки должны быть в R2 - по каталогам наград
   const o = [];
@@ -5067,7 +5064,7 @@ function imgWant() {  // какие картинки должны быть в R2
 function imgEmbedded(path) {
   const m = path.match(/^(bn|fr|bd|th)\/(?:(bn|pg|fr|bd)\/)?([a-z0-9_]+)\.(jpg|png|webp)$/);
   if (!m) return null;
-  const k = m[3], b = m[1] === "bn" ? BN_IMG[k] || PG_IMG[k] : m[1] === "fr" ? FR_IMG[k] : m[1] === "bd" ? BD_IMG[k] : TH_IMG[m[2] + "/" + k];
+  const b = NEW_IMG[path];
   return b ? Uint8Array.from(atob(b), c => c.charCodeAt(0)) : null;
 }
 async function imgServe(req, env, ctx, path) {

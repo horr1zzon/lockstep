@@ -25,6 +25,7 @@ r = await B('aa', { a: 'set', k: 'speranza' }); console.log(r.err ? 'OK бета
 r = await B('aa', { a: 'set', k: 'dam' }); console.log(r.ok && r.url.includes('/lockstep/bn/dam.jpg') ? 'OK выбран dam' : 'FAIL set ' + JSON.stringify(r));
 const pr = await (await W.fetch(rq('/a/profile', { method: 'POST', headers: { authorization: 'Bearer ' + tok['bb'], 'content-type': 'application/json' }, body: JSON.stringify({ id: H('aa') }) }), env)).json();
 console.log('профиль чужой bn:', pr.bn, pr.err || '');
+{ const jp = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]); env.REL = { get: async k => k === 'img/bn/dam.jpg' ? { arrayBuffer: async () => jp.buffer } : null, put: async () => {}, list: async () => ({ objects: [], truncated: false }) }; }
 const im = await W.fetch(rq('/lockstep/bn/dam.jpg'), env);
 const buf = new Uint8Array(await im.arrayBuffer());
 console.log(im.status === 200 && buf[0] === 0xff && buf[1] === 0xd8 ? 'OK картинка ' + buf.length : 'FAIL картинка ' + im.status);
