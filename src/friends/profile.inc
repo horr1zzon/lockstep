@@ -1972,6 +1972,7 @@ static void pkShow(int mode) {
         bottom = y1 + ((g_pkItems.size() - nOwn + cols - 1) / cols) * (ch + gap) - gap;
     }
     int W = (int)(pad * 2 + cols * cw + (cols - 1) * gap), H = (int)(bottom + pad);
+    if ((mode == 1 || mode == 2) && bottom - top < ch * 1.5f) H += (int)FS(70);  // один ряд значков: место под подсказку
     static bool reg = false;
     if (!reg) {
         WNDCLASSW wc = {}; wc.lpfnWndProc = pkProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepPicker";
@@ -3070,6 +3071,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         {   // колесо над панелью друзей или значков - ей (15.12)
             POINT cp; GetCursorPos(&cp);
             for (HWND pw : {g_pfbWnd, g_pflWnd}) { RECT r; if (pw && IsWindowVisible(pw) && GetWindowRect(pw, &r) && PtInRect(&r, cp)) return SendMessageW(pw, msg, wp, lp); }
+            { RECT r; if (g_pfvWnd && GetWindowRect(g_pfvWnd, &r) && PtInRect(&r, cp)) return 0; }  // над приватностью профиль под ней не листается
         }
         RECT cr; GetClientRect(w, &cr);
         int maxS = max(0, (int)(g_pfContentH - cr.bottom));
@@ -3139,8 +3141,10 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_CLOSE: waClose(w); return 0;
     case WM_DESTROY:
+        g_pfSwap = 0;  // профиль закрывается - отложенная панель не открывается
         if (g_pflWnd) DestroyWindow(g_pflWnd);
         if (g_pfbWnd) DestroyWindow(g_pfbWnd);
+        if (g_pfvWnd) DestroyWindow(g_pfvWnd);
         g_pfWnd = nullptr;
         g_pfEdit = false; pfPendReset();
         g_pfAboutEd = nullptr; g_pfCmEd = nullptr;
