@@ -2333,7 +2333,7 @@ static DWORD WINAPI raidThread(LPVOID) {
                                 if (changed) ocrShot(gw, px.data(), w, h, code, "new");
                             }
                             else wait = 300;  // перепроверить быстро
-                        } else if (hasText && segs.size() >= 10) ocrShot(gw, px.data(), w, h, L"", "fail");  // текст в углу есть, код не прочитался (в Сперанце виден только «p5043» - это не ошибка)
+                        } else if (hasText && segs.size() >= 10) ocrShot(gw, px.data(), w, h, L"", "fail");  // текст в углу есть, код не прочитался (в Сперанце виден только «pNNNN» - это не ошибка)
                     }
                     if (g_raidHash[0] && wcscmp(cand.c_str(), g_raidCode) == 0) g_raidSeenAt = now;
                     accLock();

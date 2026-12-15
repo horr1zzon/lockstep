@@ -2,7 +2,8 @@
 // Прежнее чтение ищет белые «чернила» и режет строку на буквы - на светлом фоне буквы сливаются с фоном.
 // Здесь буквы не выделяются: каждая сравнивается с образцом целиком (нормированная корреляция по яркости),
 // а белый текст с тёмной обводкой узнаётся и на светлом фоне по рисунку обводки.
-// 1) масштаб: высота цифр ~1/4 высоты снимка, пробуем 3-5 вариантов; 2) якорь «p5043-» (начало кода всегда такое) -
+// 1) масштаб: высота цифр ~1/4 высоты снимка, пробуем 3-5 вариантов; 2) якорь «pNNNN-» («p» + 4 цифры версии игры + дефис,
+// 15.12: было жёстко «p5043-», с новой версией игры стало p5078) -
 // задаёт строку и начало; 3) остальные 11 знаков - лучевой поиск по сумме корреляций, на 6-м месте всегда дефис.
 #include "ocr_tpl.inc"
 static int otMode = 0; static int OT_PAD = 4, OT_BEAM = 40; static float OT_TAILK = 0.5f;
@@ -70,23 +71,25 @@ static std::wstring otDecode(const BYTE* px, int w, int h, int hd, float& score)
             g.v[(size_t)y * sw + x] = (L(xa, ya) * (1 - ax) + L(xb, ya) * ax) * (1 - ay) + (L(xa, yb) * (1 - ax) + L(xb, yb) * ax) * ay;
         }
     }
-    // якорь: «p5043-» цепочкой; сначала грубо (шаг 2) по корреляции «p» и «5», затем вся цепочка
-    const char* anch = "p5043-";
+    // якорь: «p», 4 цифры (лучшая из шаблонов цифр), «-»; номер версии игры в коде меняется с патчами
     const OTpl* tp = otFind('p');
-    float best = -9; int by = 0, bx = 0, bend = 0; std::vector<int> apos, cur;
+    float best = -9; int by = 0, bx = 0, bend = 0; std::vector<int> apos, cur; std::string anch = "p5043-", ach;
     for (int y = 0; y + OT_H <= rows; ++y)
         for (int x0 = 0; x0 + 90 < sw; ++x0) {
             float v0 = otNcc(g, x0, y, *tp, 0);
             if (v0 < 0.35f) continue;
             int x = x0 + tp->w; float sum = v0; bool ok = true;
-            cur.assign({x0, y});
-            for (int k = 1; anch[k]; ++k) {
-                const OTpl* t = otFind(anch[k]); float bb = -9; int bxe = x, bxs = x;
-                for (int dx = -1; dx <= 2; ++dx) { float v = otNcc(g, x + dx, y, *t, 0); if (v > bb) { bb = v; bxe = x + dx + t->w; bxs = x + dx; } }
+            cur.assign({x0, y}); ach = "p";
+            for (int k = 1; k <= 5; ++k) {
+                float bb = -9; int bxe = x, bxs = x; char bc = '-';
+                for (auto& t : g_ot) {
+                    if (k <= 4 ? !(t.c >= '0' && t.c <= '9') : t.c != '-') continue;
+                    for (int dx = -1; dx <= 2; ++dx) { float v = otNcc(g, x + dx, y, t, 0); if (v > bb) { bb = v; bxe = x + dx + t.w; bxs = x + dx; bc = t.c; } }
+                }
                 if (bb < 0.2f) { ok = false; break; }
-                sum += bb; x = bxe; cur.push_back(bxs); cur.push_back(y);
+                sum += bb; x = bxe; cur.push_back(bxs); cur.push_back(y); ach += bc;
             }
-            if (ok && sum > best) { best = sum; by = y; bx = x0; bend = x; apos = cur; }
+            if (ok && sum > best) { best = sum; by = y; bx = x0; bend = x; apos = cur; anch = ach; }
         }
     if (best < 0) return L"";
     (void)bx;
@@ -108,7 +111,7 @@ static std::wstring otDecode(const BYTE* px, int w, int h, int hd, float& score)
         std::sort(nb.begin(), nb.end(), [](const B& a, const B& b) { return a.sc > b.sc; });
         if (nb.size() > (size_t)OT_BEAM) nb.resize(OT_BEAM);
         beams = nb;
-        if (i == 3 && beams[0].sc < 4 * 0.35f && !g_otForce) return L"";  // дальше фон, а не код (в Сперанце виден только «p5043»)
+        if (i == 3 && beams[0].sc < 4 * 0.35f && !g_otForce) return L"";  // дальше фон, а не код (в Сперанце виден только «pNNNN»)
     }
     // после последнего знака должен быть фон: иначе «n» вместо «m», «r» вместо «n» (последний знак прочитан не целиком)
     {
@@ -122,8 +125,9 @@ static std::wstring otDecode(const BYTE* px, int w, int h, int hd, float& score)
         }
     }
     score = (best + beams[0].sc) / 17;
-    if (g_otDump) g_otDump(g.v, g.w, g.h, hd, ("p5043-" + beams[0].s).c_str(), beams[0].pos);
-    std::wstring out = L"p5043-";
+    if (g_otDump) g_otDump(g.v, g.w, g.h, hd, (anch + beams[0].s).c_str(), beams[0].pos);
+    std::wstring out;
+    for (char c : anch) out += (wchar_t)c;
     for (char c : beams[0].s) out += (wchar_t)c;
     return out;
 }
