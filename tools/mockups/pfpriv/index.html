@@ -104,6 +104,14 @@
   .dot i:after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; border-radius:50%; background:#fff; }
   .pv .ft { position:absolute; left:24px; bottom:16px; font-size:12px; color:var(--muted); }
 
+  .scan { position:absolute; left:-1px; right:-1px; height:3px; display:none; pointer-events:none; border-radius:2px;
+          background:linear-gradient(90deg, transparent, #9cc4ff 15%, #fff 50%, #9cc4ff 85%, transparent);
+          box-shadow:0 0 14px 4px rgba(59,130,246,.75), 0 0 40px 10px rgba(59,130,246,.35); }
+  .holo { position:absolute; inset:0; display:none; pointer-events:none; border-radius:12px;
+          background:repeating-linear-gradient(to bottom, rgba(120,220,255,.16) 0 1px, transparent 1px 4px); mix-blend-mode:screen; }
+  .bar select { background:#1a1b20; color:#e6e8ec; border:1px solid rgba(255,255,255,.16); border-radius:8px; padding:6px 8px; font:13px "Segoe UI",system-ui,sans-serif; max-width:330px; }
+  .bar input[type=range] { width:150px; accent-color:#3b82f6; }
+  .bar .go { background:linear-gradient(#3b82f6,#2a5fc4); color:#fff; border:0; border-radius:8px; padding:7px 14px; font:600 13px "Segoe UI",system-ui,sans-serif; cursor:pointer; }
   .toast { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); background:#22252c; border:1px solid rgba(255,255,255,.14);
            padding:9px 16px; border-radius:9px; font-size:13px; opacity:0; pointer-events:none; white-space:nowrap; }
 </style>
@@ -115,6 +123,17 @@
   <span class="seg" id="segBd"><button data-v="1" class="on">1 значок</button><button data-v="2">2 значка</button><button data-v="0">нет значков</button></span>
   <span>Скорость анимации:</span>
   <span class="seg" id="segSp"><button data-v="1" class="on">как в программе</button><button data-v="3">в 3 раза медленнее</button></span>
+</div>
+<div class="bar" style="padding-top:0">
+  <b>Анимация панели</b>
+  <span>Открытие:</span><select id="anIn"></select>
+  <span>Закрытие:</span><select id="anOut"></select>
+  <button class="go" id="anPlay">Открыть и закрыть</button>
+</div>
+<div class="bar" style="padding-top:0">
+  <span>Открытие</span><input type="range" id="msIn" min="150" max="2000" step="10"><b id="msInV" style="min-width:52px"></b>
+  <span>Закрытие</span><input type="range" id="msOut" min="100" max="2000" step="10"><b id="msOutV" style="min-width:52px"></b>
+  <span>Плотность фона панели</span><input type="range" id="pvA" min="20" max="100" step="1" value="88"><b id="pvAV" style="min-width:40px"></b>
 </div>
 <div class="stage"><div class="scaler" id="scaler">
 <div class="win" id="win">
@@ -246,45 +265,133 @@
     el.classList.add('on'); dotSet(el, true, true);
   });
 
-  // анимация панели - как у списков друзей и значков в профиле: 620 мс открытие, 440 мс закрытие
+  // анимации панели: набор вариантов, открытие и закрытие выбираются отдельно
   var pv = document.getElementById('pv'), pvBtn = document.getElementById('pvBtn'), rows = rowsEl.children;
-  var IN = 620, OUT = 440, st = { open: false, closing: false, t0: 0, timer: null };
-  function quint(t) { var u = 1 - t; return 1 - u * u * u * u * u; }
-  function cubic(t) { var u = 1 - t; return 1 - u * u * u; }
+  var scan = document.createElement('div'); scan.className = 'scan'; pv.appendChild(scan);
+  var holo = document.createElement('div'); holo.className = 'holo'; pv.appendChild(holo);
   function cl(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
-  function anAt(t, closing) {
-    t = cl(t);
-    if (!closing) return { p: quint(t), a: cubic(cl(t / 0.55)), raw: t };
-    var a = cl(t / 0.9); return { p: 1 - t * t * (0.45 + 0.55 * t), a: 1 - a * a * (3 - 2 * a), raw: -1 };
+  function eo3(t) { t = cl(t); var u = 1 - t; return 1 - u * u * u; }
+  function eo5(t) { t = cl(t); var u = 1 - t; return 1 - u * u * u * u * u; }
+  function eio(t) { t = cl(t); return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function sm(t) { t = cl(t); return t * t * (3 - 2 * t); }
+  function spring(t, k, w) { t = cl(t); return t >= 1 ? 1 : 1 - Math.exp(-(k || 6.5) * t) * Math.cos((w || 11) * t); }
+  function backOut(t, b) { t = cl(t); b = b || 1.4; var u = t - 1; return 1 + (b + 1) * u * u * u + b * u * u; }
+  function accel(t) { t = cl(t); return t * t * (0.45 + 0.55 * t); }
+  function stag(raw, i, step, len) { return raw < 0 ? 1 : eo3((raw - 0.06 - Math.min(0.36, i * (step || 0.045))) / (len || 0.5)); }
+  function rnd(n) { var x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); }
+  var H = 400, W = 1172;
+  function btnPt() {  // центр кнопки «Настройки приватности» в координатах панели
+    var k = sc.getBoundingClientRect().width / 1200, br = pvBtn.getBoundingClientRect(), pr = document.getElementById('win').getBoundingClientRect();
+    return { x: (br.left + br.width / 2 - pr.left) / k - 14, y: (br.top + br.height / 2 - pr.top) / k - 52 };
   }
-  function turn(pos, closing) { var lo = 0, hi = 1; for (var i = 0; i < 24; i++) { var m = (lo + hi) / 2, p = anAt(m, closing).p; if (closing ? p > pos : p < pos) lo = m; else hi = m; } return lo; }
-  function cur() { if (!st.t0) return { p: st.open ? 1 : 0, a: st.open ? 1 : 0, raw: -1 }; return anAt((Date.now() - st.t0) / ((st.closing ? OUT : IN) * SPEED), st.closing); }
+  // v: s - насколько открыта (0..1), raw - время 0..1, open - открытие или закрытие
+  var A = [
+    { n: 'Сдвиг и рост (сейчас в программе)', i: 620, o: 440, ein: eo5, eout: accel, f: function (v) {
+        var a = v.open ? eo3(v.raw / 0.55) : 1 - sm(v.raw / 0.9);
+        pv.style.opacity = a; pv.style.transform = 'translateY(' + (-(1 - v.s) * 30) + 'px) scale(' + (0.955 + 0.045 * v.s) + ')';
+        for (var i = 0; i < rows.length; i++) { var k = v.open ? stag(v.raw, i) : 1; rows[i].style.transform = 'translateY(' + (1 - k) * -14 + 'px)'; rows[i].style.opacity = 0.25 + 0.75 * k; } } },
+    { n: 'Шторка с мягким краем', i: 560, o: 400, ein: eio, eout: eio, f: function (v) {
+        var h = v.s * (H + 70);
+        var m = 'linear-gradient(to bottom, #000 0, #000 ' + Math.max(0, h - 70) + 'px, transparent ' + h + 'px)';
+        pv.style.webkitMaskImage = m; pv.style.maskImage = m; pv.style.transform = 'translateY(' + (1 - v.s) * -10 + 'px)'; } },
+    { n: 'Матовое стекло (размытие)', i: 620, o: 420, ein: eo3, eout: accel, f: function (v) {
+        pv.style.opacity = v.s; pv.style.filter = 'blur(' + (1 - v.s) * 16 + 'px) brightness(' + (1 + (1 - v.s) * 0.6) + ')';
+        pv.style.transform = 'scale(' + (1.035 - 0.035 * v.s) + ')'; } },
+    { n: 'Пружина', i: 900, o: 420, ein: function (t) { return spring(t, 6.5, 11); }, eout: accel, f: function (v) {
+        pv.style.opacity = v.open ? cl(v.raw * 5) : 1 - sm(v.raw); pv.style.transform = 'translateY(' + (1 - v.s) * -260 + 'px)';
+        for (var i = 0; i < rows.length; i++) { var k = v.open ? stag(v.raw, i, 0.05, 0.6) : 1; rows[i].style.transform = 'translateY(' + (1 - k) * -26 + 'px)'; } } },
+    { n: '3D-откидка сверху', i: 760, o: 460, ein: function (t) { return backOut(t, 1.1); }, eout: accel, f: function (v) {
+        pv.style.transformOrigin = '50% 0'; pv.style.transform = 'perspective(1100px) rotateX(' + (1 - v.s) * -88 + 'deg)';
+        pv.style.opacity = cl(v.s * 2.4); pv.style.filter = 'brightness(' + (0.55 + 0.45 * cl(v.s)) + ')'; } },
+    { n: 'Из кнопки', i: 560, o: 380, ein: eo5, eout: accel, f: function (v) {
+        var b = btnPt(); pv.style.transformOrigin = b.x + 'px ' + b.y + 'px';
+        pv.style.transform = 'scale(' + (0.04 + 0.96 * v.s) + ')'; pv.style.opacity = eo3(v.s * 1.6); pv.style.borderRadius = (12 + (1 - v.s) * 160) + 'px';
+        for (var i = 0; i < rows.length; i++) { var k = v.open ? stag(v.raw, i) : 1; rows[i].style.opacity = k; } } },
+    { n: 'Круг от кнопки', i: 650, o: 450, ein: eio, eout: eio, f: function (v) {
+        var b = btnPt(), R = Math.max(Math.hypot(b.x, b.y), Math.hypot(W - b.x, b.y), Math.hypot(b.x, H - b.y), Math.hypot(W - b.x, H - b.y));
+        pv.style.clipPath = 'circle(' + (v.s * R) + 'px at ' + b.x + 'px ' + b.y + 'px)'; } },
+    { n: 'Жалюзи (строки переворачиваются)', i: 760, o: 420, ein: function (t) { return t; }, eout: function (t) { return t; }, f: function (v) {
+        pv.style.opacity = v.open ? cl(v.raw * 4) : 1 - sm(v.raw);
+        for (var i = 0; i < rows.length; i++) { var k = v.open ? stag(v.raw, i, 0.07, 0.45) : 1 - eo3(v.raw * 1.2); rows[i].style.transformOrigin = '50% 50%';
+          rows[i].style.transform = 'perspective(700px) rotateX(' + (1 - k) * 90 + 'deg)'; rows[i].style.opacity = cl(k * 1.5); } } },
+    { n: 'Сканер (светящаяся линия)', i: 720, o: 460, ein: eio, eout: eio, f: function (v) {
+        var h = v.s * H, m = 'linear-gradient(to bottom, #000 0, #000 ' + h + 'px, transparent ' + (h + 1) + 'px)';
+        pv.style.webkitMaskImage = m; pv.style.maskImage = m;
+        scan.style.display = v.s > 0.002 && v.s < 0.998 ? 'block' : 'none'; scan.style.top = (h - 2) + 'px'; } },
+    { n: 'Веер строк с двух сторон', i: 680, o: 420, ein: eo3, eout: accel, f: function (v) {
+        pv.style.opacity = v.s;
+        for (var i = 0; i < rows.length; i++) { var k = v.open ? stag(v.raw, i, 0.06, 0.55) : v.s; rows[i].style.transform = 'translateX(' + (i % 2 ? 1 : -1) * (1 - k) * 90 + 'px)'; rows[i].style.opacity = k; } } },
+    { n: 'Старый телевизор', i: 620, o: 380, ein: function (t) { return t; }, eout: function (t) { return t; }, f: function (v) {
+        var s = v.s, sx, sy;
+        if (s < 0.35) { sx = eo3(s / 0.35); sy = 0.012; } else { sx = 1; sy = 0.012 + 0.988 * eo3((s - 0.35) / 0.65); }
+        pv.style.transformOrigin = '50% 50%'; pv.style.transform = 'scale(' + sx + ',' + sy + ')';
+        pv.style.filter = 'brightness(' + (1 + (1 - s) * 2.2) + ')'; pv.style.opacity = cl(s * 6); } },
+    { n: 'Голограмма', i: 820, o: 460, ein: eo3, eout: accel, f: function (v) {
+        var fr = Math.floor(Date.now() / 45), fl = v.s < 0.98 ? (rnd(fr) < 0.25 ? 0.35 : 1) : 1;
+        pv.style.opacity = v.s * fl; pv.style.transform = 'translateX(' + (1 - v.s) * (rnd(fr + 7) - 0.5) * 18 + 'px) skewX(' + (1 - v.s) * (rnd(fr + 3) - 0.5) * 6 + 'deg)';
+        pv.style.filter = 'drop-shadow(' + (1 - v.s) * 4 + 'px 0 0 rgba(0,220,255,.7)) drop-shadow(' + (1 - v.s) * -4 + 'px 0 0 rgba(255,40,140,.6))';
+        holo.style.display = v.s < 0.995 ? 'block' : 'none'; holo.style.opacity = 1 - v.s; } },
+    { n: 'Подвес с покачиванием', i: 1000, o: 420, ein: function (t) { return spring(t, 7, 9); }, eout: accel, f: function (v) {
+        pv.style.transformOrigin = '50% 0';
+        var r = v.open ? 3.2 * Math.exp(-4.5 * v.raw) * Math.sin(13 * v.raw) : 0;
+        pv.style.transform = 'translateY(' + (1 - v.s) * -60 + 'px) rotate(' + r + 'deg)'; pv.style.opacity = v.open ? cl(v.raw * 4) : 1 - sm(v.raw); } },
+    { n: 'Раскрытие с волной', i: 760, o: 420, ein: function (t) { return spring(t, 7, 10); }, eout: eio, f: function (v) {
+        var c = Math.max(0, (1 - v.s) * 100);
+        pv.style.clipPath = 'inset(0 0 ' + c + '% 0 round 12px)';
+        for (var i = 0; i < rows.length; i++) { var k = v.open ? stag(v.raw, i, 0.06, 0.4) : 1; rows[i].style.transformOrigin = '0 50%';
+          rows[i].style.transform = 'scale(' + (0.6 + 0.4 * backOut(k, 2.2)) + ')'; rows[i].style.opacity = k; } } }
+  ];
+  var selIn = document.getElementById('anIn'), selOut = document.getElementById('anOut');
+  A.forEach(function (x, i) {
+    var t = x.n + ' · ' + (x.i / 1000).toFixed(2).replace('.', ',') + ' с';
+    selIn.add(new Option(t, i)); selOut.add(new Option(x.n + ' · ' + (x.o / 1000).toFixed(2).replace('.', ',') + ' с', i));
+  });
+  var msIn = document.getElementById('msIn'), msOut = document.getElementById('msOut'), pvA = document.getElementById('pvA');
+  function sec(ms) { return (ms / 1000).toFixed(2).replace('.', ',') + ' с'; }
+  function showMs() { document.getElementById('msInV').textContent = sec(+msIn.value); document.getElementById('msOutV').textContent = sec(+msOut.value); }
+  function takeIn() { msIn.value = A[+selIn.value].i; showMs(); }
+  function takeOut() { msOut.value = A[+selOut.value].o; showMs(); }
+  selIn.onchange = function () { selOut.value = selIn.value; takeIn(); takeOut(); };
+  selOut.onchange = takeOut;
+  msIn.oninput = msOut.oninput = showMs;
+  function setA() { var a = +pvA.value; pv.style.background = 'rgba(15,16,20,' + (a / 100) + ')'; document.getElementById('pvAV').textContent = a + '%'; }
+  pvA.oninput = setA;
+  takeIn(); takeOut(); setA();
+
+  var st = { open: false, closing: false, t0: 0, timer: null };
+  function V() { return A[+(st.closing ? selOut.value : selIn.value)]; }
+  function dur() { return (st.closing ? +msOut.value : +msIn.value) * SPEED; }
+  function rawNow() { return st.t0 ? cl((Date.now() - st.t0) / dur()) : 1; }
+  function reset() {
+    ['opacity', 'transform', 'filter', 'clipPath', 'maskImage', 'webkitMaskImage', 'transformOrigin', 'borderRadius'].forEach(function (k) { pv.style[k] = ''; });
+    for (var i = 0; i < rows.length; i++) { rows[i].style.transform = ''; rows[i].style.opacity = ''; rows[i].style.transformOrigin = ''; }
+    scan.style.display = 'none'; holo.style.display = 'none';
+  }
   function frame() {
-    var v = cur(), s = 0.955 + 0.045 * v.p, dy = -(1 - v.p) * 30;
-    pv.style.opacity = v.a.toFixed(3); pv.style.transform = 'translateY(' + dy.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')';
-    for (var i = 0; i < rows.length; i++) {
-      var k = v.raw < 0 ? 1 : cubic(cl((v.raw - 0.06 - Math.min(0.32, i * 0.045)) / 0.5));
-      rows[i].style.transform = 'translateY(' + ((1 - k) * -14).toFixed(2) + 'px)'; rows[i].style.opacity = (0.25 + 0.75 * k).toFixed(3);
-    }
-    var dur = (st.closing ? OUT : IN) * SPEED;
-    if (st.t0 && Date.now() - st.t0 >= dur) {
-      st.t0 = 0; clearInterval(st.timer); st.timer = null;
+    var x = V(), raw = rawNow(), s = st.closing ? 1 - x.eout(raw) : x.ein(raw);
+    reset();
+    if (st.t0) x.f({ s: s, raw: raw, open: !st.closing });
+    if (st.t0 && raw >= 1) {
+      st.t0 = 0; clearInterval(st.timer); st.timer = null; reset();
       if (st.closing) { st.closing = false; st.open = false; pv.style.display = 'none'; }
-      frame();
     }
   }
   function run() { if (!st.timer) st.timer = setInterval(frame, 15); frame(); }
   function show() {
     pvBtn.classList.add('sel');
-    if (st.open && st.closing) { var p = cur().p; st.closing = false; st.t0 = Date.now() - turn(p, false) * IN * SPEED; run(); return; }
+    if (st.open && st.closing) { var r = rawNow(); st.closing = false; st.t0 = Date.now() - (1 - r) * dur(); run(); return; }
     if (st.open) return;
     st.open = true; st.closing = false; pv.style.display = 'block'; st.t0 = Date.now(); run();
   }
   function hide() {
     if (!st.open || st.closing) return;
     pvBtn.classList.remove('sel');
-    var p = cur().p; st.closing = true; st.t0 = Date.now() - turn(p, true) * OUT * SPEED; run();
+    var r = st.t0 ? rawNow() : 1; st.closing = true; st.t0 = Date.now() - (1 - r) * dur(); run();
   }
+  document.getElementById('anPlay').addEventListener('click', function () {
+    if (st.open && !st.closing) { hide(); return; }
+    show(); setTimeout(function () { hide(); }, +msIn.value * SPEED + 700);
+  });
   pvBtn.addEventListener('click', function (e) { e.stopPropagation(); if (st.open && !st.closing) hide(); else show(); });
   document.getElementById('pvX').addEventListener('click', function (e) { e.stopPropagation(); hide(); });
   pv.addEventListener('click', function (e) { e.stopPropagation(); });
