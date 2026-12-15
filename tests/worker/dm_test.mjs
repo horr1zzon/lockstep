@@ -30,6 +30,7 @@ r = await D('dd', { a: 'send', peer: H('bb'), txt: 'x' }); ok(r[0] === 403, 'н�
 r = await D('aa', { a: 'send', peer: H('bb'), txt: 'x'.repeat(301) }); ok(r[0] === 400, 'длиннее 300 нельзя');
 hb = await HBX('bb'); ok(hb.dmu && hb.dmu[0].p === H('aa') && hb.dmu[0].n === 1, 'у получателя 1 непрочитанное');
 hb = await HBX('bb', { dp: H('aa'), dl: 0, dpa: 0 }); ok(hb.dm && hb.dm.msgs.length === 1 && hb.dmu && hb.dmu[0].n === 1, 'чат свёрнут или под окном: сообщение пришло, но не прочитано (уведомление)');
+{ const last = Math.max(...hb.dm.msgs.map(m => m.id)); const h3 = await HBX('bb', { dp: H('aa'), dl: last, dpa: 1 }); ok(!(h3.dmu || []).some(x => x.p === H('aa')), 'чат снова перед глазами, новых нет - всё равно прочитано (вторая галочка)'); }
 hb = await HBX('bb', { dp: H('aa'), dl: 0 }); ok(hb.dm && hb.dm.msgs.length === 1 && hb.dm.msgs[0].txt === 'привет' && !(hb.dmu || []).length, 'открытый чат получил сообщение, непрочитанное снято');
 r = await D('bb', { a: 'hist', peer: H('aa') }); ok(r[1].msgs.length === 1 && r[1].msgs[0].me === 0, 'история');
 hb = await HBX('aa'); ok(!(hb.dmu || []).length, 'у отправителя непрочитанного нет');

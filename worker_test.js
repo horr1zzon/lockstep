@@ -4014,11 +4014,13 @@ async function dmHbPart(db, acc, now, b) {
     const rows = (await db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND id > ?2 ORDER BY id LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0).all()).results || [];
     if (rows.length) {
       out.dm = { p: peer, msgs: await dmRows(db, rows, acc.id, now) };
-      // dpa: 0 - чат открыт, но свёрнут или под другим окном: не прочитано, программа покажет уведомление (15.12)
-      if (b.dpa !== 0 && rows.some(r => r.to_acc === acc.id)) {
-        await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
-        out.dmu = out.dmu.filter(x => x.p !== peer);
-      }
+    }
+    // dpa: 0 - чат открыт, но свёрнут или под другим окном: не прочитано, программа покажет уведомление (15.12).
+    // Чат снова перед глазами - прочитано всё непрочитанное от друга, даже если новых сообщений в этом сигнале нет
+    // (иначе сообщения, пришедшие пока чат был под окном, так и оставались без второй галочки)
+    if (b.dpa !== 0 && ((out.dm && out.dm.msgs.length && rows.some(r => r.to_acc === acc.id)) || out.dmu.some(x => x.p === peer))) {
+      await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
+      out.dmu = out.dmu.filter(x => x.p !== peer);
     }
   }
   return out;
@@ -4507,7 +4509,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-15 dm-active";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-15 dm-read-fix";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
