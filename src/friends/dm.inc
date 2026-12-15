@@ -8,6 +8,8 @@ enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, D
 static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
 static const BYTE DM_PIN_ALPHA = 217;  // 85%: прозрачнее на 15% (решение 13.12)
 static HWND g_dw, g_dwEd;
+// чат перед глазами: на переднем плане или закреплён поверх всех и не свёрнут (15.12). Иначе - уведомление и не «прочитано»
+static bool dmChatActive() { HWND w = g_dw; return w && IsWindowVisible(w) && !IsIconic(w) && (GetForegroundWindow() == w || g_dmPin); }
 static std::wstring g_dmNick;
 static bool g_dmLoading = false, g_dmMore = false, g_dmMoreBusy = false;
 static std::vector<GHit> g_dHits;

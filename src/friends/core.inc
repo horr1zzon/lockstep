@@ -754,6 +754,7 @@ static GMsg grpMsgOf(const JV& x) {
 static int g_grpVer = -1;                 // версия группы с сервера: не изменилась - участников сервер не присылает (gv)
 static ULONGLONG g_grpFullAt = 0;         // последний полный сигнал (участники, приглашения, запреты) - раз в 30 с
 static volatile bool g_grpForceFull = true;  // после своего действия с группой - следующий сигнал полный
+static bool dmChatActive();  // dm.inc: окно личного чата перед глазами
 static volatile bool g_frAnySame = false;    // кто-то из друзей в одном рейде со мной - сигнал раз в секунду (ХП/броня)
 static volatile ULONGLONG g_grpFastUntil = 0;  // до этого момента в группе сигнал раз в секунду (отсчет, проверка готовности, переписка, свои действия)
 static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newMsgs) {
@@ -931,7 +932,9 @@ static void accHeartbeat0() {
         std::wstring dp; long long dl;
         accLock(); dp = g_dmPeer; dl = g_dmLast; accUnlock();
         body += ",\"dmv\":1";  // чат с друзьями: непрочитанное и новые сообщения открытого чата
-        if (!dp.empty()) body += ",\"dp\":\"" + u8(dp) + "\",\"dl\":" + std::to_string(dl);
+        // dpa: чат перед глазами (на переднем плане или закреплён поверх). Свёрнут или под другим окном - сервер не помечает
+        // прочитанным, приходит уведомление (15.12)
+        if (!dp.empty()) body += ",\"dp\":\"" + u8(dp) + "\",\"dl\":" + std::to_string(dl) + ",\"dpa\":" + (dmChatActive() ? "1" : "0");
         body += "}";
     }
     std::string r;

@@ -378,7 +378,7 @@ static void ntDmCheck() {
         if (p.l <= seen) continue;
         int add = seen ? 1 : p.n;  // первый раз - сколько всего непрочитанных
         seen = p.l;
-        if (g_dw && p.id == g_dmPeer && GetForegroundWindow() == g_dw) continue;
+        if (p.id == g_dmPeer && dmChatActive()) continue;  // свёрнут или под другим окном - уведомляем (15.12)
         NToast n; n.kind = NT_DM; n.key = L"dm|" + p.id; n.peer = p.id; n.n = add;
         accLock(); for (auto& f : g_fr) if (f.id == p.id) { n.nick = f.nick; n.av = f.av; } accUnlock();
         if (n.nick.empty()) continue;

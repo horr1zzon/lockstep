@@ -197,6 +197,8 @@ static void dmPinIcon(Graphics& g, const RectF& r, const Color& c, REAL rot = 0,
 }
 // закреп окна группы (13.12, как в личном чате): поверх всех окон и 85%, анимация та же
 static bool g_gPin = false;
+// окно группы перед глазами: на переднем плане или закреплено поверх и не свёрнуто (15.12)
+static bool grpChatActive() { HWND w = g_gw; return w && IsWindowVisible(w) && !IsIconic(w) && (GetForegroundWindow() == w || g_gPin); }
 static ULONGLONG g_gPinT0 = 0;
 static BYTE g_gPinFrom = 255;
 static const BYTE G_PIN_ALPHA = 217;
@@ -1651,9 +1653,9 @@ static void grpOnUpdate(int newMsgs) {
         if (g_gw && IsWindowVisible(g_gw) && !IsIconic(g_gw)) gToast(n);
         else ntNote(n);
     }
-    if (newMsgs > 0 && !(g_gw && GetForegroundWindow() == g_gw)) {
+    if (newMsgs > 0 && !grpChatActive()) {
         g_grpUnread += newMsgs; g_notifT0 = GetTickCount64(); gNotifSync();
-        if (!(g_gw && IsWindowVisible(g_gw) && !IsIconic(g_gw))) ntGroupMsg(newMsgs);  // окно группы закрыто или свернуто
+        ntGroupMsg(newMsgs);  // окно группы закрыто, свёрнуто или под другим окном (15.12: раньше только закрыто/свёрнуто)
     }
     {   // упал участник группы (не я) - звук нока, один раз на падение
         static std::vector<std::wstring> downWas;
