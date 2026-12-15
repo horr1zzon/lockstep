@@ -458,7 +458,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         {   // 15.12: все значки под списком друзей
             ProfData f = d; f.badges = {{L"beta", 0}, {L"bee", 0}, {L"dev", 0}, {L"creator", 0}, {L"wprism", 0}, {L"beta", 0}, {L"bee", 0}}; f.fr[0].bd = L"dev"; f.fr[1].bd = L"beta,bee"; f.fr[3].bd = L"creator";
             accLock(); g_pf = f; accUnlock(); InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_bdmore");
-            pflShow(); pfbShow(); shotPump(600); g_pfbHot = 2; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_panels"); g_pfbHot = -1;
+            pflShow(); shotPump(600); shotWnd(g_pfWnd, L"look_profile_pfl"); pfbShow(); shotPump(900); g_pfbHot = 2; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_pfb"); g_pfbHot = -1;
             g_pfbHot = -1;
             if (g_pflWnd) DestroyWindow(g_pflWnd); if (g_pfbWnd) DestroyWindow(g_pfbWnd);
             accLock(); g_pf = d; accUnlock();

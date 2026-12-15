@@ -2033,6 +2033,7 @@ static void pfbShow();
 static void pfbHide();
 static HWND g_pfbWnd = nullptr;   // все значки профиля (ниже, pfbShow) - панель внизу профиля
 static bool g_pfbClosing = false;
+static int g_pfSwap = 0;  // после закрытия одной панели открыть другую: 1 - друзей, 2 - значки
 static std::wstring g_pflId;
 static void pfClick(int act, const std::wstring& arg) {
     switch (act) {
@@ -2199,7 +2200,7 @@ static RECT pfBdRect() {
 static RECT pfFrRect() {
     RECT rc; GetClientRect(g_pfWnd, &rc);
     int m = (int)FS((REAL)g_pfPanM), w = (int)FS(250);
-    int bot = (g_pfbWnd && !g_pfbClosing) ? pfBdRect().top - m : rc.bottom - m;
+    int bot = rc.bottom - m;  // до низа, на уровне панели значков (открыта всегда одна из двух)
     return {rc.right - m - w, (int)FS(52), rc.right - m, max((int)FS(52) + (int)FS(120), bot)};
 }
 static void pfPanelBg(Graphics& g, HWND w, const Pal& P) {  // под панелью - кадр профиля, сверху заливка
@@ -2352,14 +2353,16 @@ static LRESULT CALLBACK pflProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_DESTROY:
-        if (g_pflWnd == w) { g_pflWnd = nullptr; g_pflClosing = false; g_pflAnimAt = 0; g_pflDrag = false; }
+        if (g_pflWnd == w) { g_pflWnd = nullptr; g_pflClosing = false; g_pflAnimAt = 0; g_pflDrag = false; if (g_pfSwap == 2) { g_pfSwap = 0; pfbShow(); } }  // уехали друзья - выезжают значки
         return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
 static void pflShow() {
+    g_pfSwap = 0;
     if (g_pflWnd) { if (g_pflClosing) { g_pflClosing = false; g_pflAnimAt = GetTickCount64(); SetTimer(g_pflWnd, 77, 15, nullptr); } else pflHide(); return; }
     if (!g_pfWnd || g_pf.fr.empty()) return;
+    if (g_pfbWnd) { g_pfSwap = 1; pfbHide(); return; }  // открыта панель значков - сначала она уезжает (15.12, решение пользователя)
     static bool reg = false;
     if (!reg) {
         WNDCLASSW wc = {}; wc.lpfnWndProc = pflProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepPfFriends";
@@ -2529,14 +2532,16 @@ static LRESULT CALLBACK pfbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_DESTROY:
-        if (g_pfbWnd == w) { g_pfbWnd = nullptr; g_pfbClosing = false; g_pfbAnimAt = 0; g_pfbDrag = false; pflFollow(); }  // друзья снова до низа
+        if (g_pfbWnd == w) { g_pfbWnd = nullptr; g_pfbClosing = false; g_pfbAnimAt = 0; g_pfbDrag = false; if (g_pfSwap == 1) { g_pfSwap = 0; pflShow(); } }  // уехали значки - выезжают друзья
         return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
 static void pfbShow() {
+    g_pfSwap = 0;
     if (g_pfbWnd) { if (g_pfbClosing) { g_pfbClosing = false; g_pfbAnimAt = GetTickCount64(); SetTimer(g_pfbWnd, 77, 15, nullptr); } else pfbHide(); return; }
     if (!g_pfWnd || g_pf.badges.empty()) return;
+    if (g_pflWnd) { g_pfSwap = 2; pflHide(); return; }  // открыт список друзей - сначала он уезжает
     static bool reg = false;
     if (!reg) {
         WNDCLASSW wc = {}; wc.lpfnWndProc = pfbProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepPfBadges";
@@ -2550,7 +2555,6 @@ static void pfbShow() {
     InvalidateRect(g_pfWnd, nullptr, FALSE);
     g_pfbAnimAt = GetTickCount64();
     pfbFollow();
-    pflFollow();  // список друзей укорачивается до панели значков
     ShowWindow(g_pfbWnd, SW_SHOWNA);
     SetTimer(g_pfbWnd, 77, 15, nullptr);
 }
