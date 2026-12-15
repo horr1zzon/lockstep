@@ -3611,6 +3611,7 @@ async function aHeartbeat(req, acc, db, env, ctx) {
   const lite = b.gf === undefined ? null : { gf: b.gf | 0, ig: b.ig | 0, gv: b.gv | 0, raid: b.dmv && game && (loc === 2 || keepRaid) ? 1 : 0, dmv: b.dmv ? 1 : 0 };
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite, gid => grpPush(env, ctx, db, gid, acc.id, []));
   const dp = await dmHbPart(db, acc, now, b);
+  if (dp._rd) { try { bellRing(env, ctx, [dp._rd], acc.id); } catch (e) {} delete dp._rd; }
   return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, fm: acc.frame && FR_IMG[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await pSf; return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
 }
 
@@ -4022,6 +4023,7 @@ async function dmHbPart(db, acc, now, b) {
     if (b.dpa !== 0 && ((out.dm && out.dm.msgs.length && rows.some(r => r.to_acc === acc.id)) || out.dmu.some(x => x.p === peer))) {
       await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
       out.dmu = out.dmu.filter(x => x.p !== peer);
+      out._rd = peer;  // другу - звонок: вторая галочка сразу, а не со следующим его опросом (до минуты)
     }
   }
   return out;
@@ -4510,7 +4512,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-15 dm-read-fix";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-15 dm-read-ring";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
