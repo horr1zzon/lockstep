@@ -2033,6 +2033,8 @@ static void pfbShow();
 static void pfbHide();
 static HWND g_pfbWnd = nullptr;   // все значки профиля (ниже, pfbShow) - панель внизу профиля
 static bool g_pfbClosing = false;
+static bool pfPanelOpen();
+static void pfPanelsClose();
 static int g_pfSwap = 0;  // после закрытия одной панели открыть другую: 1 - друзей, 2 - значки
 static std::wstring g_pflId;
 static void pfClick(int act, const std::wstring& arg) {
@@ -2558,6 +2560,14 @@ static void pfbShow() {
     ShowWindow(g_pfbWnd, SW_SHOWNA);
     SetTimer(g_pfbWnd, 77, 15, nullptr);
 }
+// открыта (или вот-вот откроется после смены) панель друзей или значков
+static bool pfPanelOpen() {
+    return g_pfSwap || (g_pflWnd && !g_pflClosing) || (g_pfbWnd && !g_pfbClosing);
+}
+static void pfPanelsClose() {  // закрыть с анимацией, отменить отложенное открытие
+    g_pfSwap = 0;
+    pflHide(); pfbHide();
+}
 static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_PF_BNMENU: if (wp == 0) pkShow(0); else if (wp >= 1 && wp <= 4) pkShow((int)wp); else InvalidateRect(w, nullptr, FALSE); return 0;
@@ -2713,6 +2723,11 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: {
         int h = pfHitAt((short)LOWORD(lp), (short)HIWORD(lp));
+        {   // открыта панель друзей или значков: клик по профилю (кроме кнопок панелей и окна) её закрывает
+            int a = h >= 0 ? g_pfHits[h].act : 0;
+            bool keep = a == PFA_FRMORE || a == PFA_BDMORE || a == PFA_CLOSE || a == PFA_MIN;
+            if (!keep && pfPanelOpen()) { pfPanelsClose(); return 0; }
+        }
         if (h >= 0) {
             g_pfPressAct = g_pfHits[h].act;
             g_pfPressArg = g_pfHits[h].arg;
@@ -2742,7 +2757,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) waClose(w);
+        if (wp == VK_ESCAPE) { if (pfPanelOpen()) pfPanelsClose(); else waClose(w); }
         else if (wp == VK_BACK || wp == VK_BROWSER_BACK) pfNav(-1);
         else if (wp == VK_BROWSER_FORWARD) pfNav(1);
         else if (wp == VK_F5 || wp == VK_BROWSER_REFRESH || (wp == 'R' && GetKeyState(VK_CONTROL) < 0)) pfRefresh();
