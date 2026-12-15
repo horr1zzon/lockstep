@@ -3439,10 +3439,10 @@ async function aProfile(req, acc, db, env) {
   }
   // друзья: сначала в сети; st - 0 не в сети, 1 в сети, 2 в рейде, 3 не беспокоить
   if (pvCan("fr")) {
-    const r = (await db.prepare(`SELECT a.id, a.nick, a.avatar, a.seen, a.game, a.loc, a.dnd FROM acc_friends f JOIN acc a ON a.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
+    const r = (await db.prepare(`SELECT a.id, a.nick, a.avatar, a.seen, a.game, a.loc, a.dnd, (${BD_SHOW("a")}) bd FROM acc_friends f JOIN acc a ON a.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
         WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 1 AND a.banned = 0`).bind(id).all()).results || [];
     const st = a => !accOnline(a, now) ? 0 : a.dnd ? 3 : a.game && a.loc === 2 ? 2 : 1;
-    const fl = r.map(a => ({ id: a.id, nick: a.nick || "", av: avOf(a), st: st(a), seen: a.seen || 0 }));
+    const fl = r.map(a => ({ id: a.id, nick: a.nick || "", av: avOf(a), st: st(a), seen: a.seen || 0, bd: a.bd || "" }));  // 15.12: значки у ника в списке друзей профиля
     fl.sort((a, b) => (b.st > 0) - (a.st > 0) || b.seen - a.seen);
     out.frN = fl.length; out.fr = fl.slice(0, 300);  // 14.12: весь список для «и ещё N» (было 40)
   }
@@ -4511,7 +4511,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-15 dm-read-ring";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-15 pf-fr-bd";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

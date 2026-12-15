@@ -348,7 +348,7 @@ struct ProfData {
     std::wstring fm, fmUrl;             // рамка аватара (выдаёт админ)
     int pv[5] = {1, 1, 1, 0, 1};        // fr, ac, mt, cm, cw (кто пишет комментарии): 0 все, 1 друзья, 2 никто (только свой профиль)
     bool hid[4] = {};                    // блок скрыт приватностью
-    struct Pm { std::wstring id, nick, av; int n = 0, st = 0; double seen = 0; };
+    struct Pm { std::wstring id, nick, av, bd; int n = 0, st = 0; double seen = 0; };
     std::vector<Pm> mates, fr;
     int frN = 0;
     struct Cm { long long id = 0; std::wstring frm, nick, av, t; double at = 0; bool del = false; };
@@ -408,7 +408,7 @@ static ProfData frParseProfile(int code, const std::string& out) {
             if (i < 4) d.hid[i] = j[L"hid"][pk[i]].num() != 0;
         }
         for (auto& x : j[L"mates"].a) { ProfData::Pm m; m.id = x[L"id"].str(); m.nick = x[L"nick"].str(); m.av = x[L"av"].str(); m.n = x[L"n"].num(); d.mates.push_back(m); }
-        for (auto& x : j[L"fr"].a) { ProfData::Pm m; m.id = x[L"id"].str(); m.nick = x[L"nick"].str(); m.av = x[L"av"].str(); m.st = x[L"st"].num(); m.seen = x[L"seen"].n; d.fr.push_back(m); }
+        for (auto& x : j[L"fr"].a) { ProfData::Pm m; m.id = x[L"id"].str(); m.nick = x[L"nick"].str(); m.av = x[L"av"].str(); m.st = x[L"st"].num(); m.seen = x[L"seen"].n; m.bd = x[L"bd"].str(); d.fr.push_back(m); }
         d.frN = j[L"frN"].num();
         d.cmLoaded = j[L"cm"].t != 0;
         for (auto& x : j[L"cm"].a) { ProfData::Cm c; c.id = (long long)x[L"id"].n; c.frm = x[L"frm"].str(); c.nick = x[L"nick"].str(); c.av = x[L"av"].str(); c.t = x[L"t"].str(); c.at = x[L"at"].n; c.del = x[L"del"].num() != 0; d.cm.push_back(c); }

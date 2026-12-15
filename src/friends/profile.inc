@@ -1313,7 +1313,13 @@ static void pfLayout(Graphics* g) {
                     Color dc = m.st == 2 ? P.go : m.st == 3 ? P.bad : m.st == 1 ? Color(255, 59, 130, 246) : Color(255, 75, 79, 88);
                     fillCircle(*g, Color(255, 22, 23, 28), ar.GetRight() - FS(2), ar.GetBottom() - FS(2), FS(5.5f));
                     fillCircle(*g, dc, ar.GetRight() - FS(2), ar.GetBottom() - FS(2), FS(3.8f));
-                    drawTextFit(*g, m.nick.c_str(), &fs, P.text, RectF(rr.X + FS(40), rr.Y + FS(1), rr.Width - FS(44), FS(17)), 0);
+                    {   // 15.12: значки у ника
+                        auto bl = bdList(m.bd);
+                        REAL bs = FS(16), bw = bl.size() * (bs + FS(3)), mx = rr.Width - FS(44) - (bw ? bw + FS(4) : 0);
+                        drawTextFit(*g, m.nick.c_str(), &fs, P.text, RectF(rr.X + FS(40), rr.Y + FS(1), mx, FS(17)), 0);
+                        REAL bx = rr.X + FS(40) + min(mx, frMeasure(m.nick, &fs)) + FS(5);
+                        for (auto& k : bl) { bdDraw(*g, k, RectF(bx, rr.Y + FS(1.5f), bs, bs)); bx += bs + FS(3); }
+                    }
                     std::wstring sl = m.st == 2 ? T(L"в рейде") : m.st == 3 ? T(L"не беспокоить") : m.st == 1 ? T(L"в сети") : (m.seen > 0 ? std::wstring(T(L"был ")) + frAgo(m.seen / 1000.0) : std::wstring(T(L"не в сети")));
                     drawTextFit(*g, sl.c_str(), &fx, m.st == 2 ? P.go : P.muted, RectF(rr.X + FS(40), rr.Y + FS(17), rr.Width - FS(44), FS(15)), 0);
                 }
@@ -2169,14 +2175,14 @@ static void pflApplyRgn(HWND w) {
 }
 // столбец справа от профиля (15.12): сверху место списка друзей, под ним - окно всех значков. Место под друзей
 // занято, даже когда список закрыт: значки всегда «под списком друзей». Нет «и ещё N» у друзей - значки сверху.
-static REAL pfbCellH() { return FS(116); }
+static REAL pfbCellH() { return FS(92); }
 static REAL pfbTop() { return FS(46); }
 static int pfbRows() { return ((int)g_pf.badges.size() + 1) / 2; }
 static void pfColumn(int& frY, int& frH, int& bdY, int& bdH) {
     RECT cr; GetWindowRect(g_pfWnd, &cr);
     MONITORINFO mi = {sizeof(mi)};
     GetMonitorInfoW(MonitorFromWindow(g_pfWnd, MONITOR_DEFAULTTONEAREST), &mi);
-    int gap = (int)FS(8), top = cr.top + (int)FS(40), colH = (int)(cr.bottom - cr.top) - (int)FS(80);
+    int gap = (int)FS(8), top = cr.top + (int)FS(40), colH = (int)(cr.bottom - cr.top) - (int)FS(40);  // низ окна значков = низ профиля
     bool hasFr = g_pfFrMore && !g_pf.fr.empty(), hasBd = g_pf.badges.size() > 4;
     int frC = (int)(pflTop() + g_pf.fr.size() * pflRowH() + FS(12)), bdC = (int)(pfbTop() + pfbRows() * pfbCellH() + FS(12));
     int bdMin = min(bdC, (int)FS(250));
@@ -2186,7 +2192,8 @@ static void pfColumn(int& frY, int& frH, int& bdY, int& bdH) {
         if (hasBd) frH = min(frH, colH - gap - bdMin);
         frH = max(frH, min(frC, (int)FS(180)));
     }
-    bdH = min(bdC, max(bdMin, colH - (hasFr ? frH + gap : 0)));
+    bdH = max(bdMin, colH - (hasFr ? frH + gap : 0));  // 15.12: до низа профиля, даже если значков мало
+    (void)bdC;
     int total = (hasFr ? frH + gap : 0) + (hasBd ? bdH : 0);
     top = max((int)mi.rcWork.top, min(top, (int)mi.rcWork.bottom - max(total, frH)));
     frY = top;
@@ -2260,7 +2267,13 @@ static LRESULT CALLBACK pflProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 Color dc = m.st == 2 ? P.go : m.st == 3 ? P.bad : m.st == 1 ? Color(255, 59, 130, 246) : Color(255, 75, 79, 88);
                 fillCircle(g, Color(255, 22, 23, 28), ar.GetRight() - FS(2), ar.GetBottom() - FS(2), FS(5.5f));
                 fillCircle(g, dc, ar.GetRight() - FS(2), ar.GetBottom() - FS(2), FS(3.8f));
-                drawTextFit(g, m.nick.c_str(), &fs, P.text, RectF(rr.X + FS(42), rr.Y + FS(3), rr.Width - FS(46), FS(18)), 0);
+                {   // 15.12: значки у ника
+                    auto bl = bdList(m.bd);
+                    REAL bs = FS(17), bw = bl.size() * (bs + FS(3)), mx = rr.Width - FS(46) - (bw ? bw + FS(4) : 0);
+                    drawTextFit(g, m.nick.c_str(), &fs, P.text, RectF(rr.X + FS(42), rr.Y + FS(3), mx, FS(18)), 0);
+                    REAL bx = rr.X + FS(42) + min(mx, frMeasure(m.nick, &fs)) + FS(5);
+                    for (auto& k : bl) { bdDraw(g, k, RectF(bx, rr.Y + FS(3.5f), bs, bs)); bx += bs + FS(3); }
+                }
                 std::wstring sl = m.st == 2 ? T(L"в рейде") : m.st == 3 ? T(L"не беспокоить") : m.st == 1 ? T(L"в сети") : (m.seen > 0 ? std::wstring(T(L"был ")) + frAgo(m.seen / 1000.0) : std::wstring(T(L"не в сети")));
                 drawTextFit(g, sl.c_str(), &fx, m.st == 2 ? P.go : P.muted, RectF(rr.X + FS(42), rr.Y + FS(21), rr.Width - FS(46), FS(16)), 0);
             }
@@ -2417,7 +2430,7 @@ static LRESULT CALLBACK pfbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             const Pal& P = pal();
             drawAppBg(g, rc.right, rc.bottom, P);
             glassCard(g, P, RectF(0.5f, 0.5f, rc.right - 1.0f, rc.bottom - 1.0f), FS(12), P.dark ? 150 : 220);
-            Font fl(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel), fs(g_ffSemi, FS(12), g_semiStyle, UnitPixel), fx(g_ffUI, FS(10.5f), FontStyleRegular, UnitPixel);
+            Font fl(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel), fs(g_ffSemi, FS(13), g_semiStyle, UnitPixel), fx(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
             std::wstring hd = std::wstring(T(L"ЗНАЧКИ")) + L"  " + std::to_wstring(g_pf.badges.size());
             drawTextIn(g, hd.c_str(), &fl, P.muted, RectF(FS(16), FS(14), rc.right - FS(56), FS(20)));
             pfSideXDraw(g, P, pfSideXRect(w), g_pfbXHot, g_pfbLeft);
@@ -2429,18 +2442,31 @@ static LRESULT CALLBACK pfbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 const std::wstring& k = g_pf.badges[i].k;
                 bool hot = i == g_pfbHot;
                 if (hot) fillRound(g, withA(P.text, 16), c, FS(10));
-                REAL is = FS(60);
-                RectF ib(c.X + (c.Width - is) / 2, c.Y + FS(8), is, is);
+                REAL is = FS(66);  // 15.12: без подписей - название и описание в подсказке при наведении
+                RectF ib(c.X + (c.Width - is) / 2, c.Y + (c.Height - is) / 2, is, is);
                 bdShadow(g, ib);
                 bdDraw(g, k, ib);
-                // название, при наведении - описание
-                RectF tr2(c.X + FS(6), ib.GetBottom() + FS(4), c.Width - FS(12), c.GetBottom() - ib.GetBottom() - FS(6));
-                StringFormat sf; sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentNear); sf.SetTrimming(StringTrimmingEllipsisWord);
-                const wchar_t* t = hot && *bdDesc(k) ? bdDesc(k) : bdTitle(k);
-                SolidBrush br(hot ? P.text : withA(P.text, 220));
-                g.DrawString(t, -1, hot ? &fx : &fs, tr2, &sf, &br);
             }
             g.ResetClip();
+            if (g_pfbHot >= 0 && g_pfbHot < (int)g_pf.badges.size()) {  // подсказка: название и описание, под значком (у нижнего края - над ним)
+                const std::wstring& k = g_pf.badges[g_pfbHot].k;
+                RectF c = pfbCell(w, g_pfbHot); c.Y -= g_pfbScroll;
+                REAL tw = rc.right - FS(24), pad = FS(10);
+                StringFormat sf; sf.SetAlignment(StringAlignmentCenter);
+                RectF m1, m2;
+                g.MeasureString(bdTitle(k), -1, &fs, RectF(0, 0, tw - pad * 2, 400), &sf, &m1);
+                if (*bdDesc(k)) g.MeasureString(bdDesc(k), -1, &fx, RectF(0, 0, tw - pad * 2, 400), &sf, &m2);
+                REAL th = pad * 2 + m1.Height + (m2.Height > 0 ? FS(2) + m2.Height : 0);
+                REAL ty = c.GetBottom() - FS(2);
+                if (ty + th > rc.bottom - FS(6)) ty = c.Y - th + FS(2);
+                ty = max(ty, top);
+                RectF tb(FS(12), ty, tw, th);
+                fillRound(g, Color(240, 22, 24, 30), tb, FS(10));
+                strokeRound(g, withA(P.text, 40), 1.0f, tb, FS(10));
+                SolidBrush b1(P.text), b2(P.muted);
+                g.DrawString(bdTitle(k), -1, &fs, RectF(tb.X + pad, tb.Y + pad, tw - pad * 2, m1.Height + 2), &sf, &b1);
+                if (m2.Height > 0) g.DrawString(bdDesc(k), -1, &fx, RectF(tb.X + pad, tb.Y + pad + m1.Height + FS(2), tw - pad * 2, m2.Height + 2), &sf, &b2);
+            }
             RectF tr, b = pfbBar(w, &tr);
             if (b.Width > 0) { fillRound(g, withA(P.text, 14), tr, FS(3)); fillRound(g, withA(P.text, g_pfbDrag ? 150 : 90), b, FS(3)); }
         }
