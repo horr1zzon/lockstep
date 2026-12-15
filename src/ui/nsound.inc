@@ -157,8 +157,101 @@ static void nvolSave() {
         WritePrivateProfileStringW(L"sounds", SN_KEY[k], b, g_cfgPath);
     }
 }
+// Звуки уведомлений - один голос (15.12, решение пользователя): новый звук не накладывается на прежний,
+// прежний гаснет за 70 мс, новый начинается сразу. Одно устройство waveOut, свой поток, куски по 20 мс (4 в очереди).
+struct SnVoice { int k; size_t pos; float vol; int fade; };  // fade: -1 - звучит, иначе сколько отсчётов затухания осталось
+static SRWLOCK g_snvLk = SRWLOCK_INIT;
+static std::vector<SnVoice> g_snv;
+static bool g_snvRun = false;
+static const int SNV_RATE = 22050, SNV_FADE = SNV_RATE * 70 / 1000, SNV_CH = SNV_RATE / 50;
+static DWORD WINAPI snvThread(LPVOID) {
+    WAVEFORMATEX wf = {}; wf.wFormatTag = WAVE_FORMAT_PCM; wf.nChannels = 1; wf.nSamplesPerSec = SNV_RATE; wf.wBitsPerSample = 16;
+    wf.nBlockAlign = 2; wf.nAvgBytesPerSec = SNV_RATE * 2;
+    HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HWAVEOUT wo = nullptr;
+    if (!ev || waveOutOpen(&wo, WAVE_MAPPER, &wf, (DWORD_PTR)ev, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+        if (ev) CloseHandle(ev);
+        AcquireSRWLockExclusive(&g_snvLk); g_snv.clear(); g_snvRun = false; ReleaseSRWLockExclusive(&g_snvLk);
+        return 0;
+    }
+    static const int NB = 4;
+    std::vector<short> buf[NB];
+    WAVEHDR hd[NB] = {};
+    bool busy[NB] = {};
+    std::vector<float> mix(SNV_CH);
+    auto fill = [&](int i) -> bool {  // false - голосов нет
+        AcquireSRWLockExclusive(&g_snvLk);
+        if (g_snv.empty()) { ReleaseSRWLockExclusive(&g_snvLk); return false; }
+        std::fill(mix.begin(), mix.end(), 0.0f);
+        for (auto& v : g_snv) {
+            const SnData& d = g_sn[v.k];
+            for (int j = 0; j < SNV_CH && v.pos < d.n && v.fade != 0; ++j, ++v.pos) {
+                float g = v.fade < 0 ? 1.0f : (float)v.fade / SNV_FADE;
+                if (v.fade > 0) --v.fade;
+                mix[j] += d.pcm[v.pos] / 32768.0f * v.vol * g;
+            }
+        }
+        g_snv.erase(std::remove_if(g_snv.begin(), g_snv.end(), [](const SnVoice& v) { return v.fade == 0 || v.pos >= g_sn[v.k].n; }), g_snv.end());
+        ReleaseSRWLockExclusive(&g_snvLk);
+        buf[i].resize(SNV_CH);
+        for (int j = 0; j < SNV_CH; ++j) {
+            float x = mix[j], a = fabsf(x);
+            if (a > 0.85f) a = 0.85f + 0.15f * tanhf((a - 0.85f) / 0.15f);
+            buf[i][j] = (short)(copysignf(min(a, 1.0f), x) * 32767.0f);
+        }
+        hd[i] = {}; hd[i].lpData = (LPSTR)buf[i].data(); hd[i].dwBufferLength = SNV_CH * 2;
+        if (waveOutPrepareHeader(wo, &hd[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) return false;
+        if (waveOutWrite(wo, &hd[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) { waveOutUnprepareHeader(wo, &hd[i], sizeof(WAVEHDR)); return false; }
+        busy[i] = true;
+        return true;
+    };
+    for (int i = 0; i < NB; ++i) fill(i);
+    ULONGLONG lastDone = GetTickCount64();
+    for (;;) {
+        bool any = false;
+        for (int i = 0; i < NB; ++i) {
+            if (busy[i] && (hd[i].dwFlags & WHDR_DONE)) { waveOutUnprepareHeader(wo, &hd[i], sizeof(WAVEHDR)); busy[i] = false; lastDone = GetTickCount64(); fill(i); }
+            if (!busy[i] && fill(i)) lastDone = GetTickCount64();
+            any = any || busy[i];
+        }
+        if (!any) {  // всё доиграло: выходим, если новых голосов не появилось
+            AcquireSRWLockExclusive(&g_snvLk);
+            bool empty = g_snv.empty();
+            if (empty) g_snvRun = false;
+            ReleaseSRWLockExclusive(&g_snvLk);
+            if (empty) break;
+            continue;
+        }
+        if (GetTickCount64() - lastDone > 3000) {  // устройство пропало - не висеть
+            waveOutReset(wo);
+            AcquireSRWLockExclusive(&g_snvLk); g_snv.clear(); g_snvRun = false; ReleaseSRWLockExclusive(&g_snvLk);
+            break;
+        }
+        WaitForSingleObject(ev, 10);
+    }
+    for (int i = 0; i < NB; ++i) if (busy[i]) { waveOutReset(wo); break; }
+    for (int i = 0; i < NB; ++i) if (busy[i]) waveOutUnprepareHeader(wo, &hd[i], sizeof(WAVEHDR));
+    waveOutClose(wo);
+    CloseHandle(ev);
+    return 0;
+}
+static void snVoice(int k, int volPct) {
+    if (k < 0 || k >= SN_ALL || volPct <= 0 || !snLoad(k)) return;
+    if (g_sn[k].rate != SNV_RATE) { snPlay(k, volPct); return; }
+    AcquireSRWLockExclusive(&g_snvLk);
+    for (auto& v : g_snv) if (v.fade < 0) v.fade = SNV_FADE;  // прежний - гаснет
+    g_snv.push_back({k, 0, min(200, volPct) / 100.0f, -1});
+    bool start = !g_snvRun;
+    g_snvRun = true;
+    ReleaseSRWLockExclusive(&g_snvLk);
+    if (start) {
+        HANDLE t = CreateThread(nullptr, 0, snvThread, nullptr, 0, nullptr);
+        if (t) CloseHandle(t);
+        else { AcquireSRWLockExclusive(&g_snvLk); g_snv.clear(); g_snvRun = false; ReleaseSRWLockExclusive(&g_snvLk); }
+    }
+}
 static bool g_dnd;
 static void nSound(int k) {  // звук события: с учётом громкости и «Не беспокоить»
     if (g_dnd) return;
-    snPlay(k, g_nvol[k]);
+    snVoice(k, g_nvol[k]);
 }

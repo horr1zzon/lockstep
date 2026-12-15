@@ -240,8 +240,37 @@ static void ntClearAll() {  // «Не беспокоить» включили: �
     g_ntQ.clear();
     for (auto* t : g_nt) ntClose(t);
 }
+// звук уведомления (15.12, решение пользователя): у каждого уведомления свой звук, прежний гаснет (snVoice).
+// Тот же чат - не чаще раза в 1,5 с: пришло быстрее - звук доигрывает, следующий звучит, когда пройдут 1,5 с.
+static const ULONGLONG NT_SND_GAP = 1500;
+struct NtSnd { ULONGLONG last = 0, pend = 0; int k = -1; };
+static std::map<std::wstring, NtSnd> g_ntSnd;
+static int ntSndKind(int kind) {
+    if (kind == NT_INVITE) return SN_INVITE;
+    if (kind == NT_DM || kind == NT_GROUP || kind == NT_FRIEND) return SN_MESSAGE;
+    if (kind == NT_AWARD) return SN_AWARD;
+    return -1;
+}
+static void ntSound(int kind, const std::wstring& key) {
+    int k = ntSndKind(kind);
+    if (k < 0) return;
+    ULONGLONG now = GetTickCount64();
+    NtSnd& s = g_ntSnd[key];
+    if (s.last && now - s.last < NT_SND_GAP) { if (!s.pend) s.pend = s.last + NT_SND_GAP; s.k = k; return; }
+    s.last = now; s.pend = 0;
+    nSound(k);
+}
+static void ntSoundPend(ULONGLONG now) {
+    for (auto it = g_ntSnd.begin(); it != g_ntSnd.end();) {
+        NtSnd& s = it->second;
+        if (s.pend && now >= s.pend) { s.pend = 0; s.last = now; if (s.k >= 0) nSound(s.k); }
+        if (!s.pend && now - s.last > 60000) it = g_ntSnd.erase(it); else ++it;
+    }
+}
 // вызывается из таймера кадров главного окна: очередь, анимация, закрытие по времени
+static void ntSoundPend(ULONGLONG now);
 static void ntTick() {
+    ntSoundPend(GetTickCount64());
     if (g_nt.empty() && g_ntQ.empty()) return;
     ULONGLONG now = GetTickCount64();
     // приглашения, которые отменили или которые истекли, - убрать
@@ -267,9 +296,7 @@ static void ntTick() {
             g_ntQ.erase(g_ntQ.begin() + q);
             g_nt.push_back(t);
             ntCreate(t);
-            if (t->kind == NT_INVITE) nSound(SN_INVITE);  // звук - вместе с появлением карточки (после рейда тоже)
-            else if (t->kind == NT_DM || t->kind == NT_GROUP || t->kind == NT_FRIEND) nSound(SN_MESSAGE);
-            else if (t->kind == NT_AWARD) nSound(SN_AWARD);
+            ntSound(t->kind, t->key);  // звук - вместе с появлением карточки (после рейда тоже)
         }
     }
     bool anim = ntLayout();
@@ -293,6 +320,7 @@ static void ntPush(NToast n) {
         t->n += n.n; t->text = n.text; t->title = n.title; t->t0 = GetTickCount64();
         if (n.kind == NT_INVITE) t->inv = n.inv;
         if (t->w) InvalidateRect(t->w, nullptr, FALSE);
+        if (t->w && !ntInRaid()) ntSound(t->kind, t->key);  // новое сообщение в той же карточке - тоже со звуком
         return;
     }
     for (auto* t : g_ntQ) if (t->key == n.key) { t->n += n.n; t->text = n.text; t->title = n.title; if (n.kind == NT_INVITE) t->inv = n.inv; return; }
