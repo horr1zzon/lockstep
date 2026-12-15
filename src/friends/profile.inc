@@ -2164,21 +2164,50 @@ static ULONGLONG g_pflAnimAt = 0;
 static bool g_pflClosing = false, g_pflLeft = false, g_pflDrag = false;
 static int g_pflScroll = 0, g_pflHot = -1;
 static REAL g_pflGrab = 0;
-static const int PFL_IN_MS = 240, PFL_OUT_MS = 170;
+// 15.12: анимация панелей профиля - панель целиком (с фоном) проявляется, съезжает на место и чуть растёт
+// (0,955 -> 1) от своего края; строки и значки при открытии догоняют её лесенкой. Открытие 620 мс, закрытие 440 мс.
+static const int PFL_IN_MS = 620, PFL_OUT_MS = 440;
+static float pfClamp01(float t) { return t < 0 ? 0.0f : t > 1 ? 1.0f : t; }
+static float pfEaseOutQuint(float t) { float u = 1 - t; return 1 - u * u * u * u * u; }
+static float pfEaseOutCubic(float t) { float u = 1 - t; return 1 - u * u * u; }
+struct PfAnimV { float pos, alpha, raw; bool anim, opening; };
+static PfAnimV pfAnimAt(float t, bool closing) {  // t 0..1 -> положение и прозрачность (1 - открыта полностью)
+    t = pfClamp01(t);
+    PfAnimV v; v.raw = t; v.anim = true; v.opening = !closing;
+    if (!closing) {
+        v.pos = pfEaseOutQuint(t);
+        v.alpha = pfEaseOutCubic(pfClamp01(t / 0.55f));
+    } else {
+        v.pos = 1 - t * t * (0.45f + 0.55f * t);  // разгон, без рывка в начале
+        float a = pfClamp01(t / 0.9f);
+        v.alpha = 1 - a * a * (3 - 2 * a);
+    }
+    return v;
+}
+static float g_pfAnimFreeze = -1;  // снимки окон: застывший кадр анимации
+static PfAnimV pfAnimNow(ULONGLONG at, bool closing) {
+    if (g_pfAnimFreeze >= 0 && at) return pfAnimAt(g_pfAnimFreeze, closing);
+    if (!at) { PfAnimV v; v.pos = v.alpha = closing ? 0.0f : 1.0f; v.raw = 1; v.anim = false; v.opening = !closing; return v; }
+    return pfAnimAt((GetTickCount64() - at) / (float)(closing ? PFL_OUT_MS : PFL_IN_MS), closing);
+}
+static ULONGLONG pfAnimTurn(float pos, bool closing) {  // разворот на середине: время новой анимации с того же положения
+    float lo = 0, hi = 1;
+    for (int i = 0; i < 24; ++i) {
+        float m = (lo + hi) / 2, p = pfAnimAt(m, closing).pos;
+        if (closing ? p > pos : p < pos) lo = m; else hi = m;
+    }
+    return GetTickCount64() - (ULONGLONG)(lo * (closing ? PFL_OUT_MS : PFL_IN_MS));
+}
+static float g_pfStagRaw = -1;  // открытие: сырое время для лесенки строк (-1 - без лесенки)
+static float pfStagK(int idx) {  // 0..1: насколько строка/значок idx уже на месте
+    if (g_pfStagRaw < 0 || idx < 0) return 1.0f;
+    float d = min(0.32f, idx * 0.045f);
+    return pfEaseOutCubic(pfClamp01((g_pfStagRaw - 0.06f - d) / 0.5f));
+}
 static REAL pflRowH() { return FS(44); }
 static REAL pflTop() { return FS(46); }
-static float pflAnimE() {
-    if (!g_pflAnimAt) return g_pflClosing ? 0.0f : 1.0f;
-    float t = (GetTickCount64() - g_pflAnimAt) / (float)(g_pflClosing ? PFL_OUT_MS : PFL_IN_MS);
-    if (t > 1) t = 1;
-    return g_pflClosing ? 1.0f - t * t * t : 1.0f - powf(1.0f - t, 3.0f);
-}
-static void pflApplyRgn(HWND w) {
-    RECT rc; GetClientRect(w, &rc);
-    int W = rc.right, H = rc.bottom, vis = max(1, (int)(H * pflAnimE() + 0.5f));  // выезжает сверху вниз
-    HRGN rg = CreateRoundRectRgn(0, 0, W + 1, vis + 1, (int)FS(24), (int)FS(24));
-    SetWindowRgn(w, rg, TRUE);
-}
+static float pflAnimE() { return pfAnimNow(g_pflAnimAt, g_pflClosing).pos; }
+static void pflApplyRgn(HWND w) { SetWindowRgn(w, nullptr, TRUE); }  // форму рисует сама панель (углы - кадр профиля)
 // панели внутри профиля (15.12, решение пользователя): значки - снизу во всю ширину (отступы слева, справа и снизу
 // одинаковые, высота - половина окна), друзья - справа во всю высоту до низа (или до панели значков).
 // Это дочерние окна профиля; фон - кадр профиля под ними + полупрозрачная заливка. Настройки - config.ini [profile]:
@@ -2205,12 +2234,17 @@ static RECT pfFrRect() {
     int bot = rc.bottom - m;  // до низа, на уровне панели значков (открыта всегда одна из двух)
     return {rc.right - m - w, (int)FS(52), rc.right - m, max((int)FS(52) + (int)FS(120), bot)};
 }
+static float g_pfPanSc = 0, g_pfPanX0 = 0, g_pfPanY0 = 0;  // кадр анимации панели (pfPanPaint)
 static void pfPanelBg(Graphics& g, HWND w, const Pal& P) {  // под панелью - кадр профиля, сверху заливка
     RECT rc; GetClientRect(w, &rc);
     if (g_pfFrDC) {
         RECT wr; GetWindowRect(w, &wr); MapWindowPoints(nullptr, g_pfWnd, (POINT*)&wr, 2);
         HDC h = g.GetHDC();
-        BitBlt(h, 0, 0, rc.right, rc.bottom, g_pfFrDC, wr.left, wr.top, SRCCOPY);
+        if (g_pfPanSc > 0) {  // кадр анимации: фон под обратным сдвигом/масштабом, чтобы после наложения совпал с профилем
+            SetStretchBltMode(h, HALFTONE); SetBrushOrgEx(h, 0, 0, nullptr);
+            StretchBlt(h, 0, 0, rc.right, rc.bottom, g_pfFrDC, wr.left + (int)lroundf(g_pfPanX0), wr.top + (int)lroundf(g_pfPanY0),
+                       max(1, (int)lroundf(rc.right * g_pfPanSc)), max(1, (int)lroundf(rc.bottom * g_pfPanSc)), SRCCOPY);
+        } else BitBlt(h, 0, 0, rc.right, rc.bottom, g_pfFrDC, wr.left, wr.top, SRCCOPY);
         g.ReleaseHDC(h);
     } else drawAppBg(g, rc.right, rc.bottom, P);
     RectF r(0.5f, 0.5f, rc.right - 1.0f, rc.bottom - 1.0f);
@@ -2238,9 +2272,8 @@ static void pflHide() {
     if (!g_pflWnd || g_pflClosing) return;
     float e = pflAnimE();
     g_pflClosing = true;
-    float t = powf(max(0.0f, 1.0f - e), 1.0f / 3.0f);
-    g_pflAnimAt = GetTickCount64() - (ULONGLONG)(t * PFL_OUT_MS);
-    SetTimer(g_pflWnd, 77, 15, nullptr);
+    g_pflAnimAt = pfAnimTurn(e, true);
+    SetTimer(g_pflWnd, 77, 10, nullptr);
 }
 static int pflMaxScroll(HWND w) {
     RECT rc; GetClientRect(w, &rc);
@@ -2257,12 +2290,50 @@ static RectF pflBar(HWND w, RectF* track) {  // бегунок полосы пр
     return RectF(tr.X, y, tr.Width, h);
 }
 static void pflSetScroll(HWND w, int v) { g_pflScroll = max(0, min(pflMaxScroll(w), v)); InvalidateRect(w, nullptr, FALSE); }
-static LRESULT CALLBACK pflProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
-    switch (msg) {
-    case WM_PAINT: {
-        PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps);
-        RECT rc; GetClientRect(w, &rc);
-        HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
+// кадр панели: без анимации - как есть; в анимации - нарисованная панель накладывается на кадр профиля
+// с прозрачностью, сдвигом от своего края и масштабом (сглаженные углы через TextureBrush)
+static void pfPanFrameBlt(HDC dc, HWND w, int W, int H) {
+    if (g_pfFrDC) {
+        RECT wr; GetWindowRect(w, &wr); MapWindowPoints(nullptr, g_pfWnd, (POINT*)&wr, 2);
+        BitBlt(dc, 0, 0, W, H, g_pfFrDC, wr.left, wr.top, SRCCOPY);
+    } else { Graphics g(dc); drawAppBg(g, W, H, pal()); }
+}
+static void pfPanPaint(HWND w, HDC hdc, void (*draw)(HDC, HWND), PfAnimV v, bool fromBottom) {
+    RECT rc; GetClientRect(w, &rc);
+    int W = rc.right, H = rc.bottom;
+    HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, W, H); HGDIOBJ old = SelectObject(mdc, bmp);
+    g_pfStagRaw = v.anim && v.opening ? v.raw : -1;
+    if (!v.anim || (v.pos >= 0.9995f && v.alpha >= 0.9995f && g_pfStagRaw < 0)) draw(mdc, w);
+    else {
+        float p = v.pos, sc = 0.955f + 0.045f * p;
+        REAL ay = fromBottom ? (REAL)H : 0, ax = W / 2.0f, dy = (1 - p) * FS(30) * (fromBottom ? 1 : -1);
+        HDC ldc = CreateCompatibleDC(hdc); HBITMAP lbm = CreateCompatibleBitmap(hdc, W, H); HGDIOBJ lold = SelectObject(ldc, lbm);
+        g_pfPanSc = sc; g_pfPanX0 = ax - ax * sc; g_pfPanY0 = ay + dy - ay * sc;
+        draw(ldc, w);
+        g_pfPanSc = 0;
+        SelectObject(ldc, lold); DeleteDC(ldc);
+        pfPanFrameBlt(mdc, w, W, H);
+        if (v.alpha > 0.004f) {
+            Bitmap lb(lbm, nullptr);
+            Graphics g(mdc);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetInterpolationMode(InterpolationModeBilinear);
+            g.SetPixelOffsetMode(PixelOffsetModeHalf);
+            g.TranslateTransform(ax, ay + dy); g.ScaleTransform(sc, sc); g.TranslateTransform(-ax, -ay);
+            ColorMatrix cm = {{{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,v.alpha,0},{0,0,0,0,1}}};
+            ImageAttributes ia; ia.SetColorMatrix(&cm);
+            TextureBrush tb(&lb, RectF(0, 0, (REAL)W, (REAL)H), &ia);
+            GraphicsPath gp; roundPath(gp, 0.5f, 0.5f, W - 1.0f, H - 1.0f, FS(12));
+            g.FillPath(&tb, &gp);
+        }
+        DeleteObject(lbm);
+    }
+    g_pfStagRaw = -1;
+    BitBlt(hdc, 0, 0, W, H, mdc, 0, 0, SRCCOPY);
+    SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
+}
+static void pflDraw(HDC mdc, HWND w) {
+    RECT rc; GetClientRect(w, &rc);
         {
             Graphics g(mdc); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
             const Pal& P = pal();
@@ -2278,7 +2349,8 @@ static LRESULT CALLBACK pflProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             for (size_t i = 0; i < g_pf.fr.size(); ++i, y += pflRowH()) {
                 if (y + pflRowH() < top || y > top + view) continue;
                 auto& m = g_pf.fr[i];
-                RectF rr(FS(8), y, rc.right - FS(24), pflRowH() - FS(4));
+                float sk = pfStagK((int)i - g_pflScroll / (int)pflRowH());
+                RectF rr(FS(8) + (1 - sk) * FS(10), y + (1 - sk) * FS(-14), rc.right - FS(24), pflRowH() - FS(4));
                 if ((int)i == g_pflHot) fillRound(g, withA(P.text, 16), rr, FS(8));
                 RectF ar(rr.X + FS(4), rr.Y + FS(5), FS(30), FS(30));
                 frAvatar(g, P, m.av, m.nick, ar, nullptr, false);
@@ -2299,8 +2371,12 @@ static LRESULT CALLBACK pflProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             RectF tr, b = pflBar(w, &tr);
             if (b.Width > 0) { fillRound(g, withA(P.text, 14), tr, FS(3)); fillRound(g, withA(P.text, g_pflDrag ? 150 : 90), b, FS(3)); }
         }
-        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
-        SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
+}
+static LRESULT CALLBACK pflProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps);
+        pfPanPaint(w, hdc, pflDraw, pfAnimNow(g_pflAnimAt, g_pflClosing), false);
         EndPaint(w, &ps);
         return 0;
     }
@@ -2362,7 +2438,7 @@ static LRESULT CALLBACK pflProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 static void pflShow() {
     g_pfSwap = 0;
-    if (g_pflWnd) { if (g_pflClosing) { g_pflClosing = false; g_pflAnimAt = GetTickCount64(); SetTimer(g_pflWnd, 77, 15, nullptr); } else pflHide(); return; }
+    if (g_pflWnd) { if (g_pflClosing) { float e = pflAnimE(); g_pflClosing = false; g_pflAnimAt = pfAnimTurn(e, false); SetTimer(g_pflWnd, 77, 10, nullptr); } else pflHide(); return; }
     if (!g_pfWnd || g_pf.fr.empty()) return;
     if (g_pfbWnd) { g_pfSwap = 1; pfbHide(); return; }  // открыта панель значков - сначала она уезжает (15.12, решение пользователя)
     static bool reg = false;
@@ -2375,11 +2451,11 @@ static void pflShow() {
     g_pflId = g_pf.id; g_pflScroll = 0; g_pflHot = -1; g_pflDrag = false; g_pflClosing = false;
     g_pflWnd = CreateWindowExW(0, L"LockstepPfFriends", L"", WS_CHILD | WS_CLIPSIBLINGS, r.left, r.top, r.right - r.left, r.bottom - r.top, g_pfWnd, nullptr, g_inst, nullptr);
     if (!g_pflWnd) return;
-    InvalidateRect(g_pfWnd, nullptr, FALSE);  // кадр профиля для фона панели
+    RedrawWindow(g_pfWnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);  // свежий кадр профиля под панель до первого кадра
     g_pflAnimAt = GetTickCount64();
     pflFollow();
     ShowWindow(g_pflWnd, SW_SHOWNA);
-    SetTimer(g_pflWnd, 77, 15, nullptr);
+    SetTimer(g_pflWnd, 77, 10, nullptr);
 }
 // ---------- все значки профиля (15.12): окно справа под списком друзей, 2 столбца, колесо и полоса прокрутки ----------
 static ULONGLONG g_pfbAnimAt = 0;
@@ -2387,18 +2463,8 @@ static bool g_pfbLeft = false, g_pfbDrag = false;
 static int g_pfbScroll = 0, g_pfbHot = -1;
 static REAL g_pfbGrab = 0;
 static std::wstring g_pfbId;
-static float pfbAnimE() {
-    if (!g_pfbAnimAt) return g_pfbClosing ? 0.0f : 1.0f;
-    float t = (GetTickCount64() - g_pfbAnimAt) / (float)(g_pfbClosing ? PFL_OUT_MS : PFL_IN_MS);
-    if (t > 1) t = 1;
-    return g_pfbClosing ? 1.0f - t * t * t : 1.0f - powf(1.0f - t, 3.0f);
-}
-static void pfbApplyRgn(HWND w) {
-    RECT rc; GetClientRect(w, &rc);
-    int W = rc.right, H = rc.bottom, vis = max(1, (int)(H * pfbAnimE() + 0.5f));  // поднимается снизу
-    HRGN rg = CreateRoundRectRgn(0, H - vis, W + 1, H + 1, (int)FS(24), (int)FS(24));
-    SetWindowRgn(w, rg, TRUE);
-}
+static float pfbAnimE() { return pfAnimNow(g_pfbAnimAt, g_pfbClosing).pos; }
+static void pfbApplyRgn(HWND w) { SetWindowRgn(w, nullptr, TRUE); }
 static void pfbFollow() {
     if (!g_pfbWnd || !g_pfWnd) return;
     RECT r = pfBdRect();
@@ -2409,9 +2475,8 @@ static void pfbHide() {
     if (!g_pfbWnd || g_pfbClosing) return;
     float e = pfbAnimE();
     g_pfbClosing = true;
-    float t = powf(max(0.0f, 1.0f - e), 1.0f / 3.0f);
-    g_pfbAnimAt = GetTickCount64() - (ULONGLONG)(t * PFL_OUT_MS);
-    SetTimer(g_pfbWnd, 77, 15, nullptr);
+    g_pfbAnimAt = pfAnimTurn(e, true);
+    SetTimer(g_pfbWnd, 77, 10, nullptr);
 }
 static int pfbMaxScroll(HWND w) {
     RECT rc; GetClientRect(w, &rc);
@@ -2433,12 +2498,8 @@ static RectF pfbCell(HWND w, int i) {  // место значка i (без пр
     int n = pfbCols(w); REAL cw = (rc.right - FS(30)) / n;
     return RectF(FS(8) + (i % n) * cw, pfbTop() + (i / n) * pfbCellH(), cw - FS(4), pfbCellH() - FS(6));
 }
-static LRESULT CALLBACK pfbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
-    switch (msg) {
-    case WM_PAINT: {
-        PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps);
-        RECT rc; GetClientRect(w, &rc);
-        HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
+static void pfbDraw(HDC mdc, HWND w) {
+    RECT rc; GetClientRect(w, &rc);
         {
             Graphics g(mdc); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
             g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
@@ -2456,8 +2517,9 @@ static LRESULT CALLBACK pfbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 const std::wstring& k = g_pf.badges[i].k;
                 bool hot = i == g_pfbHot;
                 if (hot) fillRound(g, withA(P.text, 16), c, FS(10));
-                REAL is = FS(66);  // 15.12: без подписей - название и описание в подсказке при наведении
-                RectF ib(c.X + (c.Width - is) / 2, c.Y + (c.Height - is) / 2, is, is);
+                float sk = pfStagK(i - (g_pfbScroll / (int)pfbCellH()) * pfbCols(w));  // лесенка при открытии
+                REAL is = FS(66) * (0.72f + 0.28f * sk);  // 15.12: без подписей - название и описание в подсказке при наведении
+                RectF ib(c.X + (c.Width - is) / 2, c.Y + (c.Height - is) / 2 + (1 - sk) * FS(16), is, is);
                 bdShadow(g, ib);
                 bdDraw(g, k, ib);
             }
@@ -2484,8 +2546,12 @@ static LRESULT CALLBACK pfbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             RectF tr, b = pfbBar(w, &tr);
             if (b.Width > 0) { fillRound(g, withA(P.text, 14), tr, FS(3)); fillRound(g, withA(P.text, g_pfbDrag ? 150 : 90), b, FS(3)); }
         }
-        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
-        SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
+}
+static LRESULT CALLBACK pfbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps);
+        pfPanPaint(w, hdc, pfbDraw, pfAnimNow(g_pfbAnimAt, g_pfbClosing), true);
         EndPaint(w, &ps);
         return 0;
     }
@@ -2541,7 +2607,7 @@ static LRESULT CALLBACK pfbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 static void pfbShow() {
     g_pfSwap = 0;
-    if (g_pfbWnd) { if (g_pfbClosing) { g_pfbClosing = false; g_pfbAnimAt = GetTickCount64(); SetTimer(g_pfbWnd, 77, 15, nullptr); } else pfbHide(); return; }
+    if (g_pfbWnd) { if (g_pfbClosing) { float e = pfbAnimE(); g_pfbClosing = false; g_pfbAnimAt = pfAnimTurn(e, false); SetTimer(g_pfbWnd, 77, 10, nullptr); } else pfbHide(); return; }
     if (!g_pfWnd || g_pf.badges.empty()) return;
     if (g_pflWnd) { g_pfSwap = 2; pflHide(); return; }  // открыт список друзей - сначала он уезжает
     static bool reg = false;
@@ -2554,11 +2620,11 @@ static void pfbShow() {
     g_pfbId = g_pf.id; g_pfbScroll = 0; g_pfbHot = -1; g_pfbDrag = false; g_pfbClosing = false;
     g_pfbWnd = CreateWindowExW(0, L"LockstepPfBadges", L"", WS_CHILD | WS_CLIPSIBLINGS, r.left, r.top, r.right - r.left, r.bottom - r.top, g_pfWnd, nullptr, g_inst, nullptr);
     if (!g_pfbWnd) return;
-    InvalidateRect(g_pfWnd, nullptr, FALSE);
+    RedrawWindow(g_pfWnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
     g_pfbAnimAt = GetTickCount64();
     pfbFollow();
     ShowWindow(g_pfbWnd, SW_SHOWNA);
-    SetTimer(g_pfbWnd, 77, 15, nullptr);
+    SetTimer(g_pfbWnd, 77, 10, nullptr);
 }
 // открыта (или вот-вот откроется после смены) панель друзей или значков
 static bool pfPanelOpen() {

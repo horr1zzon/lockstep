@@ -458,7 +458,18 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         {   // 15.12: все значки под списком друзей
             ProfData f = d; f.badges = {{L"beta", 0}, {L"bee", 0}, {L"dev", 0}, {L"creator", 0}, {L"wprism", 0}, {L"beta", 0}, {L"bee", 0}}; f.fr[0].bd = L"dev"; f.fr[1].bd = L"beta,bee"; f.fr[3].bd = L"creator";
             accLock(); g_pf = f; accUnlock(); InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_bdmore");
-            pflShow(); shotPump(600); shotWnd(g_pfWnd, L"look_profile_pfl"); pfbShow(); shotPump(900); g_pfbHot = 2; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_pfb"); g_pfbHot = -1;
+            {   // кадры анимации панелей (15.12)
+                float ts[4] = {0.1f, 0.2f, 0.32f, 0.5f};
+                pflShow(); KillTimer(g_pflWnd, 77);
+                for (int k = 0; k < 4; k++) { g_pfAnimFreeze = ts[k]; wchar_t n[40]; swprintf(n, 40, L"anim_pfl_in%d", k); shotWnd(g_pfWnd, n); }
+                g_pflClosing = true; KillTimer(g_pflWnd, 77);
+                for (int k = 0; k < 3; k++) { g_pfAnimFreeze = ts[k + 1]; wchar_t n[40]; swprintf(n, 40, L"anim_pfl_out%d", k); shotWnd(g_pfWnd, n); }
+                g_pfAnimFreeze = -1; DestroyWindow(g_pflWnd); shotPump(200);
+                pfbShow(); KillTimer(g_pfbWnd, 77);
+                for (int k = 0; k < 4; k++) { g_pfAnimFreeze = ts[k]; wchar_t n[40]; swprintf(n, 40, L"anim_pfb_in%d", k); shotWnd(g_pfWnd, n); }
+                g_pfAnimFreeze = -1; DestroyWindow(g_pfbWnd); shotPump(200);
+            }
+            pflShow(); shotPump(800); shotWnd(g_pfWnd, L"look_profile_pfl"); pfbShow(); shotPump(1400); g_pfbHot = 2; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_pfb"); g_pfbHot = -1;
             g_pfbHot = -1;
             if (g_pflWnd) DestroyWindow(g_pflWnd); if (g_pfbWnd) DestroyWindow(g_pfbWnd);
             accLock(); g_pf = d; accUnlock();
