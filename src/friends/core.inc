@@ -861,7 +861,9 @@ static int dmParseHb(const JV& j) {
         for (auto& v : j[L"dmu"].a) {
             DUnread u; u.n = (int)v[L"n"].num(); u.inv = (int)v[L"i"].num(); u.l = (long long)v[L"l"].num(); u.t = v[L"t"].str();
             std::wstring p = v[L"p"].str();
-            if (p.empty() || p == g_dmPeer) continue;
+            // открытый чат: непрочитанное держим, если чат не перед глазами (свёрнут, под другим окном) - тогда будет
+            // уведомление (15.12: раньше открытый чат отбрасывался всегда, и уведомления не было)
+            if (p.empty() || (p == g_dmPeer && dmChatActive())) continue;
             g_dmU[p] = u; n += u.n; inv += u.inv;
         }
         InterlockedExchange(&g_dmTotal, n); InterlockedExchange(&g_dmInv, inv);
