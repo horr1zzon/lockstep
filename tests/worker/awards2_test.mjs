@@ -1,0 +1,68 @@
+import { DatabaseSync } from 'node:sqlite';
+const ok = (c, m) => console.log((c ? 'OK  ' : 'FAIL') + ' ' + m);
+import crypto from 'node:crypto';
+const sq = new DatabaseSync(':memory:');
+const conv = v => v === undefined ? null : v;
+function stmt(sql, args = []) { return { sql, bind: (...a) => stmt(sql, a.map(conv)), first: async () => { const r = sq.prepare(sql).get(...args); return r ? { ...r } : null; }, all: async () => ({ results: sq.prepare(sql).all(...args).map(r => ({ ...r })) }), run: async () => { sq.prepare(sql).run(...args); return {}; } }; }
+const DB = { prepare: s => stmt(s), batch: async st => { const o = []; for (const x of st) { if (/^\s*SELECT/i.test(x.sql)) o.push(await x.all()); else { await x.run(); o.push({ results: [] }); } } return o; } };
+const env = { DB, ADMIN_KEY: 'k' };
+const W = (await import('./w.mjs')).default;
+const rq = (p, opt = {}) => { const r = new Request('https://api.test' + p, opt); Object.defineProperty(r, 'cf', { value: {} }); return r; };
+await W.fetch(rq('/a/me'), env); await W.fetch(rq('/stats/login'), env);
+const b32 = s => { const a = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0, v = 0, o = []; for (const ch of s) { v = (v << 5) | a.indexOf(ch); bits += 5; if (bits >= 8) { o.push((v >>> (bits - 8)) & 255); bits -= 8; } } return Buffer.from(o); };
+const totp = (sec, off = 0) => { const st = Math.floor(Date.now() / 30000) + off, m = Buffer.alloc(8); m.writeUInt32BE(st, 4); const h = crypto.createHmac('sha1', b32(sec)).update(m).digest(), o = h[19] & 15; return String(((h.readUInt32BE(o) & 0x7fffffff) % 1e6)).padStart(6, '0'); };
+let jar = '';
+const R = (path, opt = {}) => { const r = new Request('https://api.test' + path, { redirect: 'manual', ...opt, headers: { 'cf-connecting-ip': '5.6.7.8', 'user-agent': 'Mozilla/5.0 (iPhone) Safari/1', origin: 'https://api.test', cookie: jar, ...(opt.headers || {}) } }); Object.defineProperty(r, 'cf', { value: { country: 'KZ', city: 'Astana' } }); return r; };
+const go = async (path, opt) => { const r = await W.fetch(R(path, opt), env); const sc = r.headers.get('set-cookie'); if (sc) jar = sc.split(';')[0]; return [r.status, r.headers.get('location') || '', await r.text()]; };
+const form = o => ({ method: 'POST', body: new URLSearchParams(o) });
+let st, t;
+[st, , t] = await go('/stats/login', form({ step: 'setup', key: 'k', login: 'horr1zzon', pw: 'secretpass1', pw2: 'secretpass1' }));
+const sec = t.match(/secret=([A-Z2-7]+)/)[1], tok = t.match(/name="tok" value="([0-9a-f]+)"/)[1];
+[st, , t] = await go('/stats/login', form({ step: 'enroll', tok, code: totp(sec) }));
+const store = new Map(); env.FILES = { put: async (k, v) => store.set(k, v), get: async k => store.has(k) ? { body: store.get(k) } : null, delete: async k => store.delete(k) };
+const now = Date.now(); const at = crypto.randomBytes(32).toString('hex'); const aid = 'ab'.padEnd(32, '0');
+sq.prepare(`INSERT INTO acc (id, nick, nick_lc, created, seen) VALUES (?,?,?,?,?)`).run(aid, 'user_1', 'user_1', now, now);
+sq.prepare(`INSERT INTO acc_sessions (th, acc, created, last) VALUES (?,?,?,?)`).run(crypto.createHash('sha256').update(at).digest('hex'), aid, now, now);
+const AID = aid, tok2 = at;
+const HBx = async () => (await (await W.fetch(rq('/a/hb', { method: 'POST', headers: { authorization: 'Bearer ' + tok2, 'content-type': 'application/json' }, body: JSON.stringify({ game: 0 }) }), env)).json());
+const adm = async (p, o) => { const r = await W.fetch(R(p, { method: 'POST', headers: { cookie: jar, 'content-type': 'application/json' }, body: JSON.stringify(o) }), env); return [r.status, await r.json().catch(() => null)]; };
+// страница
+let [s1, , pg] = await go('/stats/awards?acc=' + AID);
+ok(s1 === 200 && pg.includes('awInit(') && pg.includes('data-j='), 'страница наград с компонентом');
+const D = JSON.parse(pg.match(/data-j="([^"]*)"/)[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
+ok(D.items.length > 50 && D.items.every(x => x.th.startsWith('/lockstep/th/')), 'каталог ' + D.items.length + ', миниатюры');
+ok(D.items.filter(x => x.lock).length === 4, 'бесплатные баннеры закрыты для выдачи');
+// пакет: 2 значка + баннер + фон + рамка
+let x = await adm('/stats/awards/apply', { acc: AID, add: [['bd', 'beta'], ['bd', 'dev'], ['bn', 'sunset'], ['pb', 'valley'], ['fm', 'crown'], ['bn', 'dam'], ['xx', 'y']] });
+ok(x[0] === 200 && x[1].n === 5, 'выдано 5 одним запросом ' + JSON.stringify(x[1] && x[1].n));
+let h = await HBx(); ok(h.aw && h.aw.length === 1 && h.aw[0].k === 'badge' && h.aw[0].bn.length === 3, 'одно уведомление: значок + 3 баннера ' + JSON.stringify(h.aw));
+const own = x[1].data.items.filter(i => i.own && !i.lock).map(i => i.t + i.k).sort().join(',');
+ok(own === 'bdbeta,bddev,bnsunset,fmcrown,pbvalley', 'выдано по ответу ' + own);
+// поставить рамку и фон, потом забрать - должны сняться
+sq.prepare(`UPDATE acc SET frame='crown', pbg='valley' WHERE id=?`).run(AID);
+x = await adm('/stats/awards/apply', { acc: AID, del: [['fm', 'crown'], ['pb', 'valley'], ['bd', 'beta'], ['bd', 'bee']] });
+ok(x[0] === 200 && x[1].n === 3, 'забрано 3 (bee не было) ' + (x[1] && x[1].n));
+const a2 = sq.prepare(`SELECT frame, pbg FROM acc WHERE id=?`).get(AID);
+ok(a2.frame === null && a2.pbg === null, 'рамка и фон сняты с профиля');
+h = await HBx(); ok(h.aw && h.aw.length === 1 && h.aw[0].k === 'rev', 'забор - без карточки ' + JSON.stringify(h.aw));
+x = await adm('/stats/awards/apply', { acc: AID, add: [['bd', 'dev']] }); ok(x[0] === 200 && x[1].n === 0, 'уже выдано - ничего');
+x = await adm('/stats/awards/apply', { acc: AID }); ok(x[0] === 400, 'пустой запрос - 400');
+const lg = sq.prepare(`SELECT act FROM admin_log WHERE act IN ('badge','unbadge','frame','unframe','pbg','unpbg','banner')`).all().map(r => r.act).sort().join(',');
+ok(lg === 'badge,badge,banner,frame,pbg,unbadge,unframe,unpbg', 'журнал ' + lg);
+// картинки: R2 пустой - отдаётся встроенная и кладётся в R2
+const rel = new Map(); env.REL = { get: async k => rel.has(k) ? { arrayBuffer: async () => rel.get(k) } : null, put: async (k, v) => { rel.set(k, v); }, list: async o => ({ objects: [...rel.keys()].filter(k => k.startsWith(o.prefix || '')).map(k => ({ key: k, size: 1 })), truncated: false }) };
+const ctx = { w: [], waitUntil(p) { this.w.push(p); } };
+let r = await W.fetch(rq('/lockstep/th/pg/valley.webp?v=2'), env, ctx); await Promise.all(ctx.w);
+ok(r.status === 200 && r.headers.get('content-type') === 'image/webp' && r.headers.get('x-img-src') === 'emb' && rel.has('img/th/pg/valley.webp'), 'миниатюра: встроенная + в R2');
+r = await W.fetch(rq('/lockstep/th/pg/valley.webp?v=2'), env, ctx); ok(r.headers.get('x-img-src') === 'r2', 'второй раз из R2');
+r = await W.fetch(rq('/lockstep/bn/dam.jpg?v=1'), env, ctx); ok(r.status === 200 && r.headers.get('content-type') === 'image/jpeg', 'баннер');
+r = await W.fetch(rq('/lockstep/fr/crown.png?v=2'), env, ctx); ok(r.status === 200, 'рамка');
+r = await W.fetch(rq('/lockstep/bd/dev.png'), env, ctx); ok(r.status === 200, 'значок');
+r = await W.fetch(rq('/lockstep/th/fr/nope.webp'), env, ctx); ok(r.status === 404, 'нет такой - 404 ' + r.status);
+ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
+ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
+ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
+ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
+ctx.w = []; await W.scheduled({}, env, ctx); await Promise.allSettled(ctx.w);
+r = await (await W.fetch(rq('/lockstep/r2'), env, ctx)).json();
+ok(r.img && r.img.want === r.img.have && r.img.want === 110, 'cron доложил всё в R2 ' + JSON.stringify(r.img));

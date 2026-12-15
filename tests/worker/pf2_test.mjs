@@ -53,7 +53,7 @@ r = await P('cc', '/a/profile', { id: H('aa') }); ok(r[1].pbg === 'valley' && /b
 [s1, , html] = await go('/stats/pbg', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acc: H('aa'), k: 'valley', v: 0 }) });
 r = await P('cc', '/a/profile', { id: H('aa') }); ok(!r[1].pbg, 'забранный фон снят');
 [s1, , html] = await go('/stats/awards?q=user'); ok(s1 === 200 && html.includes('user_1') && html.includes('Найти'), 'страница наград: поиск ' + s1);
-[s1, , html] = await go('/stats/awards?q=user_1'); ok(s1 === 200 && html.includes('Фоны профиля') && html.includes('/lockstep/bd/beta.png') && html.includes('awT('), 'панель наград ' + s1);
+[s1, , html] = await go('/stats/awards?q=user_1'); ok(s1 === 200 && html.includes('awInit(') && html.includes('/lockstep/th/bd/beta.webp') && html.includes('/lockstep/th/pg/'), 'панель наград ' + s1);
 let rr = await W.fetch(rq('/lockstep/bd/beta.png'), env); ok(rr.status === 200 && rr.headers.get('content-type') === 'image/png', 'картинка значка');
 // cw: кто может оставлять комментарии
 r = await P('bb', '/a/pv', { cw: 0 }); ok(r[1].pv.cw === 0, 'cw = все');

@@ -1,6 +1,7 @@
 import { BN_IMG, BD_IMG } from "./worker_banners.js";
 import { FR_IMG } from "./worker_frames.js";
 import { PG_IMG } from "./worker_pbg.js";
+import { TH_IMG } from "./worker_thumbs.js";
 // Lockstep - сервер статистики (Cloudflare Worker + D1). ТЕСТОВАЯ ВЕРСИЯ: + аккаунты и друзья (/a/...).
 // POST /e  {"id":"<32 hex>","d":"<32 hex>","e":"install|start|update|uninstall|profile","v":"2.3.2","l":"ru|en","n":"имя","k":"ник"}
 //   id - номер установки (новый после переустановки), d - номер компьютера (постоянный).
@@ -666,7 +667,7 @@ const can = (req, p) => !!(req.adm && req.adm.perms.has(p));
 const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
-  ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"], ["POST", "/stats/pbg", "badge"], ["POST", "/stats/frame", "badge"], ["GET", "/stats/awards", "badge"],
+  ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"], ["POST", "/stats/pbg", "badge"], ["POST", "/stats/frame", "badge"], ["POST", "/stats/awards/apply", "badge"], ["GET", "/stats/awards", "badge"],
   ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
@@ -2075,49 +2076,139 @@ async function handlePbgAdm(req, env) {
   await alog(db, req, b.v ? "pbg" : "unpbg", a.id, `${a.nick || "?"} · фон «${PBGS[k].t}»`);
   return J2({ ok: 1 });
 }
-// выдача наград (13.12): плитки с картинками - значки, баннеры, фоны профиля; нажатие выдаёт или забирает без перезагрузки
-async function awPanel(db, a, can, fold = false) {  // fold: в карточке игрока свёрнуто - картинки грузятся только при раскрытии
-  const bd = new Map((((await db.prepare(`SELECT badge, at, by FROM acc_badges WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.badge, x]));
-  const own = await bnOwned(db, a.id);
-  const bm = new Map((((await db.prepare(`SELECT bn, at, by FROM acc_banners WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.bn, x]));
-  const pm = new Map((((await db.prepare(`SELECT k, at, by FROM acc_pbgs WHERE acc = ?1`).bind(a.id).all()).results) || []).filter(x => PBGS[x.k]).map(x => [x.k, x]));
-  const fmm = new Map((((await db.prepare(`SELECT k, at, by FROM acc_frames WHERE acc = ?1`).bind(a.id).all()).results) || []).map(x => [x.k, x]));
-  const fmtD = ts => new Date(ts).toLocaleDateString("ru-RU", { timeZone: "Asia/Almaty", day: "2-digit", month: "2-digit", year: "numeric" });
-  const gv = m => m ? "выдан " + fmtD(m.at) + (m.by ? " · " + m.by : "") : "";
-  const tile = (kind, k, t, img, on, sub, lock) => `<button type="button" class="awt ${kind}${on ? " on" : ""}${lock ? " awl" : ""}" data-v="${on ? 0 : 1}" data-t="${esc(t)}"${can && !lock ? ` onclick="awT(this,'${kind}','${a.id}','${k}')"` : ""}>
-<span class="im"><img src="${img}" loading="lazy" decoding="async" alt=""></span><b>${esc(t)}</b><i>${esc(sub)}</i></button>`;
-  const bds = Object.entries(BADGES).map(([k, x]) => { const h = bd.get(k); return tile("bd", k, x.t, `/lockstep/bd/${k}.png`, !!h, h ? gv(h) : "не выдан", false); }).join("");
-  const bns = Object.entries(BANNERS).map(([k, x]) => { const m = bm.get(k);
-    if (x.how === "free") return tile("bn", k, x.t, bnUrl(k), true, "у всех", true);
-    if (x.how === "beta" && own.has(k) && !m) return tile("bn", k, x.t, bnUrl(k), true, "за значок «Бета-тестер»", true);
-    return tile("bn", k, x.t, bnUrl(k), !!m, m ? gv(m) : x.how === "beta" ? "бета-тестерам, можно выдать" : "не выдан", false); }).join("");
-  const pbs = Object.entries(PBGS).map(([k, x]) => { const m = pm.get(k); return tile("pb", k, x.t, pbgUrl(k), !!m, m ? gv(m) : "не выдан", false); }).join("");
-  const fms = Object.entries(FRAMES).map(([k, x]) => { const m = fmm.get(k); return tile("fm", k, x.t, `/lockstep/fr/${k}.png?v=${FR_VER}`, !!m, m ? gv(m) : "не выдана", false); }).join("");
-  const n = (m, extra = 0) => `<span class="s awn">${m + extra}</span>`;
-  const head = `Награды <span class="s">${esc(a.nick || "?")} #${a.num || "?"} · значков ${bd.size}, баннеров ${own.size}, фонов ${pm.size}, рамок ${fmm.size}</span>`;
-  return `${fold ? `<details class="p awp awd"><summary><h3>${head}<span class="rt s">нажми, чтобы раскрыть</span></h3></summary>` : `<div class="p awp"><h3>${head}<span class="rt s">${can ? "нажми на плитку: выдать или забрать" : "только просмотр"}</span></h3>`}
-<div class="lbl">Значки ${n(bd.size)}</div><div class="awg">${bds}</div>
-<div class="lbl">Баннеры шапки ${n(own.size)}</div><div class="awg wide">${bns}</div>
-<div class="lbl">Фоны профиля ${n(pm.size)}</div><div class="awg wide">${pbs}</div>
-<div class="lbl">Рамки аватара ${n(fmm.size)}</div><div class="awg">${fms}</div>${fold ? "</details>" : "</div>"}`;
+// выдача наград (15.12): «Выдано» сверху, каталог с вкладками и поиском, миниатюры из R2, выбор нескольких,
+// черновик (выдать/забрать) и одно «Применить» - один запрос и одно уведомление игроку; 10 с на отмену
+const AW_KIND = { bd: { t: "Значки", tb: "acc_badges", col: "badge", th: "bd" }, bn: { t: "Баннеры", tb: "acc_banners", col: "bn", th: "bn" },
+  pb: { t: "Фоны", tb: "acc_pbgs", col: "k", th: "pg" }, fm: { t: "Рамки", tb: "acc_frames", col: "k", th: "fr" } };
+const AW_CAT = () => ({ bd: BADGES, bn: BANNERS, pb: PBGS, fm: FRAMES });
+async function awData(db, a) {
+  const q = (t, c) => db.prepare(`SELECT ${c} AS k, at, by FROM ${t} WHERE acc = ?1`).bind(a.id).all();
+  const [r1, r2, r3, r4] = await Promise.all([q("acc_badges", "badge"), q("acc_banners", "bn"), q("acc_pbgs", "k"), q("acc_frames", "k")]);
+  const m = { bd: r1, bn: r2, pb: r3, fm: r4 };
+  for (const x in m) m[x] = new Map(((m[x].results) || []).map(r => [r.k, r]));
+  const beta = m.bd.has("beta"), fmtD = ts => new Date(ts).toLocaleDateString("ru-RU", { timeZone: "Asia/Almaty", day: "2-digit", month: "2-digit", year: "numeric" });
+  const gv = r => "выдано " + fmtD(r.at) + (r.by ? " · " + r.by : "");
+  const items = [], cat = AW_CAT();
+  for (const kind in cat) for (const k in cat[kind]) {
+    const x = cat[kind][k], r = m[kind].get(k);
+    const it = { t: kind, k, n: x.t, th: `/lockstep/th/${AW_KIND[kind].th}/${k}.webp?v=${kind === "fm" ? FR_VER : kind === "pb" ? PG_VER : kind === "bn" ? BN_VER : 1}`, own: r ? 1 : 0, sub: r ? gv(r) : "" };
+    if (x.d) it.d = x.d;
+    if (kind === "bn" && x.how === "free") { it.own = 1; it.lock = 1; it.sub = "у всех"; }
+    else if (kind === "bn" && x.how === "beta" && !r) { if (beta) { it.own = 1; it.lock = 1; it.sub = "за значок «Бета-тестер»"; } else it.sub = "бета-тестерам, можно выдать"; }
+    items.push(it);
+  }
+  return { acc: { id: a.id, nick: a.nick || "?", num: a.num || 0 }, items };
 }
-const AW_CSS = `<style>.awp .lbl{margin:14px 0 8px}.awg{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}.awg.wide{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
-.awt{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 8px 9px;border-radius:12px;background:linear-gradient(180deg,#1e2027,#191a1f);border:1px solid #2b2e35;color:var(--text);font:inherit;cursor:pointer;text-align:center;min-width:0;opacity:.62;transition:opacity .15s,border-color .15s,transform .1s}
-.awt:hover{opacity:1;border-color:#3d414a}.awt:active{transform:scale(.98)}.awt.on{opacity:1;border-color:#3b82f6;box-shadow:0 0 0 1px #3b82f6 inset,0 6px 18px rgba(59,130,246,.18)}
-.awt.on:after{content:"✓";position:absolute;top:6px;right:7px;width:18px;height:18px;border-radius:50%;background:#3b82f6;color:#fff;font-size:11px;line-height:18px}
-.awt.awl{cursor:default;opacity:.85}.awt.awl.on{border-color:#2f4f86;box-shadow:none}.awt.awl.on:after{background:#2f4f86}
-.awt .im{position:relative;display:block;width:64px;height:64px}.awt .im img{display:block;width:100%;height:100%;object-fit:contain}.awg.wide .awt .im{width:100%;height:auto;aspect-ratio:3/1}.awg.wide .awt .im img{object-fit:cover;border-radius:8px}
+async function awPanel(db, a, can, fold = false) {
+  const d = await awData(db, a), id = "aw" + Math.random().toString(36).slice(2, 8);
+  const nOwn = d.items.filter(x => x.own && !x.lock).length;
+  const head = `Награды <span class="s">${esc(d.acc.nick)} #${d.acc.num || "?"} · выдано <span class="awc">${nOwn}</span></span>`;
+  const json = esc(JSON.stringify({ ...d, can: can ? 1 : 0 }));  // в атрибуте: карточка игрока перезапускает <script>, JSON-скрипт там сломался бы
+  return `${fold ? `<details class="p awp awd"><summary><h3>${head}<span class="rt s">нажми, чтобы раскрыть</span></h3></summary>` : `<div class="p awp"><h3>${head}<span class="rt s">${can ? "выбери плитки и нажми «Применить»" : "только просмотр"}</span></h3>`}
+<div class="awx" id="${id}" data-j="${json}"></div><script>awInit("${id}")</script>${fold ? "</details>" : "</div>"}`;
+}
+// POST /stats/awards/apply {acc, add: [[вид, код]...], del: [[вид, код]...]} - всё одним пакетом, одно уведомление
+async function handleAwardApply(req, env) {
+  const db = env.DB, b = await readJson(req), now = Date.now(), by = req.adm ? req.adm.login : null;
+  const J2 = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
+  await ensureSchema(db); await ensureAcc(db);
+  const a = HEX.test(String(b.acc || "")) ? await db.prepare(`SELECT id, nick, num FROM acc WHERE id = ?1`).bind(b.acc).first() : null;
+  if (!a) return J2({ err: "Нет аккаунта" }, 400);
+  const cat = AW_CAT(), pick = arr => (Array.isArray(arr) ? arr : []).slice(0, 400).map(x => [String(x && x[0]), String(x && x[1])])
+    .filter(([t, k]) => AW_KIND[t] && cat[t][k] && !(t === "bn" && BANNERS[k].how === "free"));
+  const add = pick(b.add), del = pick(b.del);
+  if (!add.length && !del.length) return J2({ err: "Ничего не выбрано" }, 400);
+  const cur = await awData(db, a), own = new Set(cur.items.filter(x => x.own && !x.lock).map(x => x.t + "|" + x.k));
+  const before = await bnOwned(db, a.id), st = [], newBd = [], logs = [];
+  const LG = { bd: ["badge", "unbadge", ""], bn: ["banner", "unbanner", ""], pb: ["pbg", "unpbg", "фон "], fm: ["frame", "unframe", "рамка "] };
+  for (const [t, k] of add) {
+    if (own.has(t + "|" + k)) continue;
+    const K = AW_KIND[t];
+    st.push(db.prepare(`INSERT OR IGNORE INTO ${K.tb} (acc, ${K.col}, at, by) VALUES (?1, ?2, ?3, ?4)`).bind(a.id, k, now, by));
+    if (t === "bd") newBd.push(k);
+    logs.push([LG[t][0], `${a.nick || "?"} · ${LG[t][2]}«${cat[t][k].t}»`]);
+  }
+  for (const [t, k] of del) {
+    if (!own.has(t + "|" + k)) continue;
+    const K = AW_KIND[t];
+    st.push(db.prepare(`DELETE FROM ${K.tb} WHERE acc = ?1 AND ${K.col} = ?2`).bind(a.id, k));
+    if (t === "fm") st.push(db.prepare(`UPDATE acc SET frame = NULL WHERE id = ?1 AND frame = ?2`).bind(a.id, k));
+    if (t === "pb") st.push(db.prepare(`UPDATE acc SET pbg = NULL WHERE id = ?1 AND pbg = ?2`).bind(a.id, k));
+    logs.push([LG[t][1], `${a.nick || "?"} · ${LG[t][2]}«${cat[t][k].t}»`]);
+  }
+  if (st.length) {
+    await db.batch(st);
+    await awAfter(db, a.id, before, newBd.length ? { k: "badge", c: newBd[0], t: BADGES[newBd[0]].t } : null);
+    for (const [act, det] of logs) await alog(db, req, act, a.id, det);
+  }
+  return J2({ ok: 1, n: logs.length, data: await awData(db, a) });
+}
+const AW_CSS = `<style>
+.awx{--g:#3DDC84;--r:#FF5D5D;--b:#3b82f6}
+.awx .own{display:flex;flex-wrap:wrap;gap:6px;min-height:34px;margin:4px 0 14px}.awx .own .e{color:var(--muted);font-size:13px;padding:8px 0}
+.awx .oc{position:relative;display:flex;align-items:center;gap:7px;padding:4px 9px 4px 4px;border-radius:9px;background:var(--tr);border:1px solid var(--line);font-size:12.5px;cursor:pointer;color:var(--text)}
+.awx .oc img{height:28px;border-radius:5px;display:block}.awx .oc.sq img{width:28px;object-fit:contain}.awx .oc.wd img{width:56px;object-fit:cover}
+.awx .oc:hover{border-color:#4a505b}.awx .oc.del{border-color:var(--r);background:rgba(255,93,93,.12);text-decoration:line-through;color:#ffb3b3}
+.awx .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.awx .tabs button{padding:7px 12px;border-radius:9px;background:var(--tr);border:1px solid var(--line);color:var(--text);font:600 13px Montserrat,sans-serif;cursor:pointer}
+.awx .tabs button i{font-style:normal;color:var(--muted);font-weight:400;margin-left:6px}.awx .tabs button.on{border-color:var(--b);background:rgba(59,130,246,.16)}
+.awx .flt{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}.awx .flt input[type=search]{flex:1;min-width:200px;background:var(--tr);border:1px solid var(--line);border-radius:9px;padding:9px 12px;color:var(--text);font:14px Montserrat,sans-serif;outline:none}
+.awx .flt input[type=search]:focus{border-color:var(--acc)}.awx .flt label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);cursor:pointer;user-select:none}
+.awx .flt .lnk{background:none;border:0;color:var(--acc);font:13px Montserrat,sans-serif;cursor:pointer;padding:4px}
+.awx .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.awx .t{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 8px 8px;border-radius:12px;background:linear-gradient(180deg,#1e2027,#191a1f);border:1px solid #2b2e35;color:var(--text);font:inherit;cursor:pointer;text-align:center;min-width:0;content-visibility:auto;contain-intrinsic-size:150px 140px}
+.awx .t:hover{border-color:#454a55}.awx .t .im{display:block;width:100%;aspect-ratio:3/2;border-radius:8px;overflow:hidden;background:#14161b}
+.awx .t .im img{display:block;width:100%;height:100%;object-fit:cover}.awx .t.sq .im img{object-fit:contain;padding:10%;box-sizing:border-box}.awx .t.bn .im{aspect-ratio:3/1}
+.awx .t b{font-size:12.5px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.awx .t i{font-style:normal;font-size:11px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.awx .t:after{position:absolute;top:6px;right:7px;width:20px;height:20px;border-radius:50%;font-size:12px;line-height:20px;color:#fff;font-weight:700}
+.awx .t.on{border-color:var(--b)}.awx .t.on:after{content:"✓";background:var(--b)}
+.awx .t.lock{cursor:default;opacity:.55}.awx .t.lock:after{content:"✓";background:#2f4f86}
+.awx .t.add{border-color:var(--g);box-shadow:0 0 0 1px var(--g) inset}.awx .t.add:after{content:"+";background:var(--g);color:#08130c}
+.awx .t.del{border-color:var(--r);box-shadow:0 0 0 1px var(--r) inset}.awx .t.del:after{content:"−";background:var(--r)}.awx .t.del .im{opacity:.45}
+.awx .awmore{height:40px}.awx .none{color:var(--muted);font-size:13px;padding:14px 2px}
+.awbar{position:sticky;bottom:12px;z-index:5;display:none;align-items:center;gap:10px;margin-top:14px;padding:10px 12px;border-radius:12px;background:#1b212c;border:1px solid #33405a;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.awbar.on{display:flex}.awbar .awst{flex:1;font-size:14px}.awbar .awg{color:var(--g);font-weight:700}.awbar .awrd{color:var(--r);font-weight:700}
+.awund{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;background:#1b212c;border:1px solid #33405a;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:14px}
 .awd>summary{list-style:none;cursor:pointer}.awd>summary::-webkit-details-marker{display:none}.awd>summary h3{margin:0}.awd[open]>summary .rt{display:none}
-.awt b{font-size:12.5px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.awt i{font-style:normal;font-size:11px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.awt.busy{pointer-events:none}.awt.busy:before{content:"";position:absolute;inset:0;border-radius:12px;background:rgba(10,11,14,.55)}.awt.busy .im:after{content:"";position:absolute;left:50%;top:38%;width:22px;height:22px;margin:-11px;border:2px solid #9ec2ff;border-top-color:transparent;border-radius:50%;animation:awsp .7s linear infinite;z-index:2}
-@keyframes awsp{to{transform:rotate(360deg)}}.aws{display:flex;gap:8px;margin-bottom:12px}.aws input{flex:1;background:var(--tr);border:1px solid var(--line);border-radius:9px;padding:10px 12px;color:var(--text);font:14px Montserrat,sans-serif;outline:none}.aws input:focus{border-color:var(--acc)}
+.aws{display:flex;gap:8px;margin-bottom:12px}.aws input{flex:1;background:var(--tr);border:1px solid var(--line);border-radius:9px;padding:10px 12px;color:var(--text);font:14px Montserrat,sans-serif;outline:none}.aws input:focus{border-color:var(--acc)}
 .awr{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}.awr a{padding:6px 11px;border-radius:9px;background:var(--tr);border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:13px}.awr a.on{border-color:#3b82f6;background:rgba(59,130,246,.14)}</style>
-<script>async function awT(b,kind,acc,k){if(b.classList.contains("busy"))return;const v=+b.dataset.v;
- if(!v&&!await uiConfirm(kind==="bd"?"Значок пропадёт у игрока в профиле и у ника.":kind==="bn"?"Баннер закроется и снимется с профиля, если стоит.":"Фон закроется и снимется с профиля, если стоит.",{title:"Забрать «"+b.dataset.t+"»?",ok:"Забрать",danger:1}))return;
- b.classList.add("busy");try{const j=await post(kind==="bd"?"/stats/badge":kind==="bn"?"/stats/banner":kind==="fm"?"/stats/frame":"/stats/pbg",{acc,k,v});if(j&&j.err)throw new Error(j.err);
-  b.classList.toggle("on",!!v);b.dataset.v=v?0:1;b.querySelector("i").textContent=v?"выдан только что":"не выдан";
-  const c=b.parentElement.previousElementSibling.querySelector(".awn");if(c)c.textContent=Math.max(0,+c.textContent+(v?1:-1));toast((v?"Выдано: ":"Забрано: ")+b.dataset.t)}
- catch(e){toast("Ошибка: "+e.message)}finally{b.classList.remove("busy")}}</script>`;
+<script>if(!window.awInit){
+const AWT={all:"Все",bd:"Значки",bn:"Баннеры",pb:"Фоны",fm:"Рамки"},AWN={bd:"значок",bn:"баннер",pb:"фон",fm:"рамка"};
+const awE=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+const awNorm=s=>String(s||"").toLowerCase().replace(/ё/g,"е");
+window.awInit=function(id){const root=document.getElementById(id);if(!root||root._aw)return;const D=JSON.parse(root.dataset.j);
+ const S={tab:"all",q:"",not:false,add:new Set(),del:new Set(),shown:0,list:[]};root._aw=S;const key=x=>x.t+"|"+x.k,byK=new Map();
+ const idx=()=>{byK.clear();D.items.forEach(x=>byK.set(key(x),x))};idx();
+ root.innerHTML='<div class="lbl">Выдано</div><div class="own"></div><div class="tabs"></div><div class="flt"><input type="search" placeholder="Поиск по названию или коду"><label><input type="checkbox"> только не выданные</label><button type="button" class="lnk sel">выбрать все найденные</button></div><div class="grid"></div><div class="awmore"></div><div class="awbar"><span class="awst"></span><button type="button" class="btn rs">Сбросить</button><button type="button" class="btn a ap">Применить</button></div>';
+ const $=s=>root.querySelector(s),grid=$(".grid"),more=$(".awmore"),bar=$(".awbar");
+ const cls=x=>{const k=key(x);return "t "+(x.t==="bd"||x.t==="fm"?"sq":x.t)+(x.lock?" lock":S.add.has(k)?" add":S.del.has(k)?" del":x.own?" on":"")};
+ const tile=x=>'<button type="button" class="'+cls(x)+'" data-k="'+awE(key(x))+'" title="'+awE(x.n+(x.d?"\\n"+x.d:"")+(x.sub?"\\n"+x.sub:"")+"\\nкод: "+x.k)+'"><span class="im"><img src="'+x.th+'" loading="lazy" decoding="async" alt=""></span><b>'+awE(x.n)+'</b><i>'+awE(x.lock?x.sub:S.add.has(key(x))?"будет выдано":S.del.has(key(x))?"будет забрано":x.own?x.sub:AWN[x.t]+" · не выдан")+'</i></button>';
+ const filt=()=>{const q=awNorm(S.q);return D.items.filter(x=>(S.tab==="all"||x.t===S.tab)&&(!S.not||!x.own)&&(!q||awNorm(x.n).includes(q)||x.k.includes(q)))};
+ const renderOwn=()=>{const o=D.items.filter(x=>x.own&&!x.lock);const hc=root.closest(".awp");const c=hc&&hc.querySelector(".awc");if(c)c.textContent=o.length;$(".own").innerHTML=o.length?o.map(x=>'<span class="oc '+(x.t==="bd"||x.t==="fm"?"sq":"wd")+(S.del.has(key(x))?" del":"")+'" data-k="'+awE(key(x))+'" title="'+awE(AWT[x.t]+": "+x.n+(x.sub?"\\n"+x.sub:"")+(D.can?"\\nнажми, чтобы забрать":""))+'"><img src="'+x.th+'" alt="">'+awE(x.n)+'</span>').join(""):'<span class="e">ничего не выдано вручную</span>'};
+ const renderTabs=()=>{$(".tabs").innerHTML=Object.keys(AWT).map(t=>{const l=D.items.filter(x=>t==="all"||x.t===t);return '<button type="button" data-t="'+t+'" class="'+(S.tab===t?"on":"")+'">'+AWT[t]+'<i>'+l.filter(x=>x.own).length+"/"+l.length+'</i></button>'}).join("")};
+ const more1=()=>{const n=S.list.slice(S.shown,S.shown+48);grid.insertAdjacentHTML("beforeend",n.map(tile).join(""));S.shown+=n.length;more.style.display=S.shown<S.list.length?"":"none"};
+ const renderGrid=()=>{S.list=filt();S.shown=0;grid.innerHTML=S.list.length?"":'<div class="none">ничего не нашлось</div>';more1()};
+ const renderBar=()=>{const a=S.add.size,d=S.del.size;bar.classList.toggle("on",!!(a||d));$(".awst").innerHTML=(a?'Выдать: <span class="awg">'+a+"</span>":"")+(a&&d?" · ":"")+(d?'Забрать: <span class="awrd">'+d+"</span>":"")};
+ const upd=k=>{const x=byK.get(k);root.querySelectorAll('[data-k="'+CSS.escape(k)+'"]').forEach(e=>{if(e.classList.contains("t"))e.outerHTML=tile(x)});renderOwn();renderBar()};
+ const flip=k=>{const x=byK.get(k);if(!x||x.lock||!D.can)return;if(x.own){S.del.has(k)?S.del.delete(k):S.del.add(k)}else{S.add.has(k)?S.add.delete(k):S.add.add(k)}upd(k)};
+ const all=()=>{renderOwn();renderTabs();renderGrid();renderBar()};all();
+ new IntersectionObserver(e=>{if(e[0].isIntersecting&&S.shown<S.list.length)more1()},{rootMargin:"600px"}).observe(more);
+ grid.addEventListener("click",e=>{const t=e.target.closest(".t");if(t)flip(t.dataset.k)});
+ $(".own").addEventListener("click",e=>{const t=e.target.closest(".oc");if(t)flip(t.dataset.k)});
+ $(".tabs").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S.tab=b.dataset.t;renderTabs();renderGrid()});
+ let qt;$(".flt input[type=search]").addEventListener("input",e=>{clearTimeout(qt);qt=setTimeout(()=>{S.q=e.target.value.trim();renderGrid()},120)});
+ $(".flt input[type=checkbox]").addEventListener("change",e=>{S.not=e.target.checked;renderGrid()});
+ $(".sel").addEventListener("click",()=>{if(!D.can)return;const l=S.list.filter(x=>!x.lock&&!x.own);const allOn=l.length&&l.every(x=>S.add.has(key(x)));l.forEach(x=>allOn?S.add.delete(key(x)):S.add.add(key(x)));renderGrid();renderOwn();renderBar()});
+ $(".rs").addEventListener("click",()=>{S.add.clear();S.del.clear();all()});
+ const send=async(add,del)=>{const j=await post("/stats/awards/apply",{acc:D.acc.id,add:add.map(k=>k.split("|")),del:del.map(k=>k.split("|"))});if(j&&j.err)throw new Error(j.err);D.items=j.data.items;idx();return j};
+ $(".ap").addEventListener("click",async()=>{const add=[...S.add],del=[...S.del];if(!add.length&&!del.length)return;
+  if(del.length&&!await uiConfirm(del.map(k=>byK.get(k).n).slice(0,8).join(", ")+(del.length>8?" и ещё "+(del.length-8):"")+". Если что-то из этого стоит в профиле, оно снимется.",{title:"Забрать у игрока "+del.length+"?",ok:"Забрать",danger:1}))return;
+  const b=$(".ap");b.disabled=true;try{await send(add,del);S.add.clear();S.del.clear();all();
+   const u=document.createElement("div");u.className="awund";u.innerHTML='<span>'+(add.length?"Выдано: "+add.length:"")+(add.length&&del.length?" · ":"")+(del.length?"Забрано: "+del.length:"")+'</span><button type="button" class="btn">Отменить</button>';
+   document.querySelectorAll(".awund").forEach(e=>e.remove());document.body.appendChild(u);const tm=setTimeout(()=>u.remove(),10000);
+   u.querySelector("button").onclick=async()=>{clearTimeout(tm);u.remove();try{await send(del,add);all();toast("Отменено")}catch(e){toast("Ошибка: "+e.message)}}}
+  catch(e){toast("Ошибка: "+e.message)}finally{b.disabled=false}});
+ window.addEventListener("beforeunload",e=>{if(S.add.size||S.del.size){e.preventDefault();e.returnValue=""}});
+}}</script>`;
 async function handleAwardsPage(req, env) {
   const c = await adminCtxLite(req, env);
   const db = c.db; await ensureAcc(db);
@@ -2130,9 +2221,9 @@ async function handleAwardsPage(req, env) {
   let a = HEX.test(sel) ? await db.prepare(`SELECT id, nick, num FROM acc WHERE id = ?1`).bind(sel).first() : null;
   if (!a && rows.length === 1) a = rows[0];
   const list = rows.length ? `<div class="awr">${rows.map(r => `<a class="${a && a.id === r.id ? "on" : ""}" href="/stats/awards?q=${encodeURIComponent(q)}&acc=${r.id}">${esc(r.nick || "?")} <span class="s">#${r.num || "?"}</span></a>`).join("")}</div>` : q ? '<div class="s" style="margin-bottom:12px">никого не нашлось</div>' : "";
-  const body = `<div class="hd"><h1>Награды</h1><span class="s">значки, баннеры и фоны профиля</span></div>${AW_CSS}
+  const body = `<div class="hd"><h1>Награды</h1><span class="s">значки, баннеры, фоны профиля и рамки</span></div>${AW_CSS}
 <form class="aws" method="get" action="/stats/awards"><input name="q" value="${esc(q)}" placeholder="Ник или номер аккаунта, например horr1zzon или #1" autofocus><button class="btn a">Найти</button></form>
-${list}${a ? await awPanel(db, a, true) : '<div class="p s">Найди игрока по нику или номеру. Выдача и забор - нажатием на плитку, страница не перезагружается.</div>'}`;
+${list}${a ? await awPanel(db, a, true) : '<div class="p s">Найди игрока по нику или номеру. Затем отметь награды: синие уже выданы, нажатие помечает «выдать» (зелёным) или «забрать» (красным), всё сохраняется одной кнопкой «Применить».</div>'}`;
   return page("Lockstep - награды", body, { ...c.nav, tab: "awards" });
 }
 // POST /stats/badge {k, v: 1|0, acc} или {k, v, us: [uid...]} - выдать / забрать значок
@@ -2431,12 +2522,12 @@ async function aBanner(req, acc, db) {
 // 13.12: старые фоны (картинки баннеров, пикселили) убраны; новые - свои картинки 3:2 в worker_pbg.js
 const PBGS = { valley: { t: "Долина" }, coast: { t: "Побережье" }, city: { t: "Городок на холме" }, storm: { t: "Перед грозой" }, snowpass: { t: "Перевал" }, canyon: { t: "Каньон" }, forest: { t: "Лесной робот" }, harbor: { t: "Ночной порт" }, lab: { t: "Северное сияние" }, field: { t: "Подсолнухи" }, tunnel: { t: "Тоннель" }, rain: { t: "Дождь" }, dunes: { t: "Дюны" }, lake: { t: "Горное озеро" }, night: { t: "Млечный путь" }, autumnhill: { t: "Осенний холм" } };
 const PG_VER = 2;
-const pbgUrl = k => k && PBGS[k] && PG_IMG[k] ? `https://api.cadentastudio.com/lockstep/bn/${k}.jpg?v=${PG_VER}` : "";
+const pbgUrl = k => k && PBGS[k] ? `https://api.cadentastudio.com/lockstep/bn/${k}.jpg?v=${PG_VER}` : "";
 // рамки аватара (13.12): выдаёт только админ (acc_frames), выбранная - acc.frame. Картинки - worker_frames.js, /lockstep/fr/<код>.png
 const FRAMES = { orbit: { t: "Орбита" }, crown: { t: "Королевская корона" }, bloom: { t: "Цветущая ветвь" }, prism: { t: "Призма" }, amethyst: { t: "Аметистовые крылья" }, wings: { t: "Хрустальные крылья" }, honey: { t: "Медовые соты" },
   pearl: { t: "Жемчужный лотос" }, solar: { t: "Затмение" }, cryo: { t: "Криокапсула" }, shard: { t: "Аметистовый осколок" }, copper: { t: "Медная броня" }, turbine: { t: "Турбина" }, blackgold: { t: "Чёрное золото" } };
 const FR_VER = 2;  // 13.12: квадратные рамки под квадратные аватарки
-const fmUrl = k => k && FRAMES[k] && FR_IMG[k] ? `https://api.cadentastudio.com/lockstep/fr/${k}.png?v=${FR_VER}` : "";
+const fmUrl = k => k && FRAMES[k] ? `https://api.cadentastudio.com/lockstep/fr/${k}.png?v=${FR_VER}` : "";
 async function fmOwned(db, id) { return new Set((((await db.prepare(`SELECT k FROM acc_frames WHERE acc = ?1`).bind(id).all()).results) || []).map(x => x.k).filter(k => FRAMES[k])); }
 async function aFrame(req, acc, db) {
   const b = await readJson(req);
@@ -2601,7 +2692,7 @@ async function grpPush(env, ctx, db, gid, self, extra) {
       const online = now - (r.seen || 0) < A_ONLINE_MS, st = online ? (r.game ? 2 : 1) : 0;
       const same = (online && raid && r.game && (r.loc === 2 || r.loc === 3) && r.raid === raid && now - (r.raid_at || 0) < A_RAID_TTL) ||
         (online && me.game && r.game && me.loc !== 1 && r.loc !== 1 && me.raid && r.raid === me.raid && now - (r.rs_at || 0) < SAME_HOLD_MS && now - (me.rs_at || 0) < SAME_HOLD_MS) ? 1 : 0;
-      return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", ...(r.frame && FR_IMG[r.frame] ? { fm: r.frame } : {}), st, loc: st === 2 ? (r.loc || 0) : 0,
+      return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", ...(r.frame && FRAMES[r.frame] ? { fm: r.frame } : {}), st, loc: st === 2 ? (r.loc || 0) : 0,
         rt: st === 2 && r.loc === 2 && r.raid && r.raid_at ? Math.max(0, Math.floor((now - r.raid_at) / 60000)) : -1,
         ss: online ? (r.dnd ? 2 : r.steam_st || 0) : 0, ...(online && r.dnd ? { dnd: 1 } : {}), same, down: online && r.game && r.down ? 1 : 0, idle: online && r.idle ? 1 : 0,
         seen: online ? 0 : Math.round((now - (r.seen || 0)) / 60000), ...(same && r.hp !== null && r.hp !== undefined ? { hp: r.hp, ar: r.ar || 0, an: r.an || 0 } : {}),
@@ -3572,7 +3663,7 @@ async function aHeartbeat(req, acc, db, env, ctx) {
     const sameHold = online && game && r.game && loc !== 1 && r.loc !== 1 && raidStore && r.raid === raidStore &&
       now - (r.rs_at || 0) < SAME_HOLD_MS && now - (rsAt || 0) < SAME_HOLD_MS;
     const same = sameLive || sameHold ? 1 : 0;
-    return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", ...(r.frame && FR_IMG[r.frame] ? { fm: r.frame } : {}), st, loc: st === 2 ? (r.loc || 0) : 0,
+    return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", ...(r.frame && FRAMES[r.frame] ? { fm: r.frame } : {}), st, loc: st === 2 ? (r.loc || 0) : 0,
       rt: st === 2 && r.loc === 2 && r.raid && r.raid_at ? Math.max(0, Math.floor((now - r.raid_at) / 60000)) : -1,  // минут в рейде
       ss: online ? (r.dnd ? 2 : ssOf(r.id, r.steam_st)) : 0, ...(online && r.dnd ? { dnd: 1 } : {}), same, down: online && r.game && r.down ? 1 : 0, idle: online && r.idle ? 1 : 0, seen: online ? 0 : Math.round((now - (r.seen || 0)) / 60000),
       // здоровье и броня - только тем, кто с другом в одном рейде
@@ -3611,7 +3702,7 @@ async function aHeartbeat(req, acc, db, env, ctx) {
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite, gid => grpPush(env, ctx, db, gid, acc.id, []));
   const dp = await dmHbPart(db, acc, now, b);
   if (dp._rd) { try { bellRing(env, ctx, [dp._rd], acc.id); } catch (e) {} delete dp._rd; }
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, fm: acc.frame && FR_IMG[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await pSf; return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, fm: acc.frame && FRAMES[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await pSf; return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
 }
 
 // ================= Группы (docs/GROUPS.md) =================
@@ -4511,7 +4602,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-15 pf-fr-bd";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-15 img-r2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -4961,21 +5052,75 @@ async function siteDownload(req, env, url, ctx) {
   return new Response(r.body, { headers: hdr(+r.headers.get("content-length") || 0) });
 }
 
+// картинки наград (15.12.2026): лежат в R2 lockstep-releases под img/<путь>, отдаются с кэшем Cloudflare.
+// Пути: bn/<код>.jpg (баннеры и фоны профиля), fr/<код>.png (рамки), bd/<код>.png (значки), th/<вид>/<код>.webp (миниатюры для админки).
+// Пока встроенные картинки (worker_*.js) ещё в воркере - запасной путь: отдать встроенную и положить её в R2; cron докладывает недостающие.
+const IMG_CT = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
+function imgWant() {  // какие картинки должны быть в R2 - по каталогам наград
+  const o = [];
+  for (const k in BANNERS) o.push(`bn/${k}.jpg`, `th/bn/${k}.webp`);
+  for (const k in PBGS) o.push(`bn/${k}.jpg`, `th/pg/${k}.webp`);
+  for (const k in FRAMES) o.push(`fr/${k}.png`, `th/fr/${k}.webp`);
+  for (const k in BADGES) o.push(`bd/${k}.png`, `th/bd/${k}.webp`);
+  return [...new Set(o)];
+}
+function imgEmbedded(path) {
+  const m = path.match(/^(bn|fr|bd|th)\/(?:(bn|pg|fr|bd)\/)?([a-z0-9_]+)\.(jpg|png|webp)$/);
+  if (!m) return null;
+  const k = m[3], b = m[1] === "bn" ? BN_IMG[k] || PG_IMG[k] : m[1] === "fr" ? FR_IMG[k] : m[1] === "bd" ? BD_IMG[k] : TH_IMG[m[2] + "/" + k];
+  return b ? Uint8Array.from(atob(b), c => c.charCodeAt(0)) : null;
+}
+async function imgServe(req, env, ctx, path) {
+  const ext = path.split(".").pop(), ec = typeof caches !== "undefined" ? caches.default : null;
+  const ck = new Request(req.url, { method: "GET" });
+  if (ec) { try { const c = await ec.match(ck); if (c) return c; } catch {} }
+  const rel = siteRel(env); let body = null, src = "r2";
+  if (rel) { try { const o = await rel.get("img/" + path); if (o) body = await o.arrayBuffer(); } catch {} }
+  if (!body) {
+    const e = imgEmbedded(path); if (!e) return null;
+    body = e; src = "emb";
+    if (rel) ctx.waitUntil(rel.put("img/" + path, e, { httpMetadata: { contentType: IMG_CT[ext] } }).catch(() => {}));
+  }
+  const r = new Response(body, { headers: { "content-type": IMG_CT[ext], "x-img-src": src,
+    "cache-control": path.startsWith("bd/") ? "public, max-age=86400" : "public, max-age=2592000, immutable" } });
+  if (ec) ctx.waitUntil(ec.put(ck, r.clone()).catch(() => {}));
+  return r;
+}
+async function imgHave(rel) {
+  const have = new Set(); let cur = null;
+  do { const l = await rel.list({ prefix: "img/", ...(cur ? { cursor: cur } : {}) }); for (const o of l.objects) have.add(o.key.slice(4)); cur = l.truncated ? l.cursor : null; } while (cur);
+  return have;
+}
+async function imgSync(env) {  // cron: недостающие в R2 картинки - из встроенных, не больше 25 за раз
+  const rel = siteRel(env); if (!rel) return;
+  const have = await imgHave(rel); let n = 0;
+  for (const p of imgWant()) {
+    if (have.has(p)) continue;
+    const e = imgEmbedded(p); if (!e) continue;
+    await rel.put("img/" + p, e, { httpMetadata: { contentType: IMG_CT[p.split(".").pop()] } });
+    if (++n >= 25) break;
+  }
+}
+async function imgReport(env) {
+  const rel = siteRel(env); if (!rel) return null;
+  const have = await imgHave(rel), want = imgWant();
+  return { want: want.length, have: want.filter(p => have.has(p)).length, missing: want.filter(p => !have.has(p)).slice(0, 40) };
+}
+
 async function siteHandle(req, env, url, ctx) {
   const host = url.hostname.toLowerCase();
   const isSite = SITE_HOSTS.includes(host);
   const p = url.pathname.replace(/\/+$/, "") || "/";
   if (/^\/(lockstep\/)?download(\/\d+\.\d+\.\d+)?$/.test(p)) return siteDownload(req, env, url, ctx);
   { const im = p.match(/^\/img\/([a-z0-9_]+)\.webp$/); if (im && SITE_IMG[im[1]]) { const b = Uint8Array.from(atob(SITE_IMG[im[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/webp", "cache-control": "public, max-age=604800" } }); } }
-  { const dm = p.match(/^\/lockstep\/bd\/([a-z]+)\.png$/); if (dm && BD_IMG[dm[1]]) { const b = Uint8Array.from(atob(BD_IMG[dm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } }); } }
-  { const fm = p.match(/^\/lockstep\/fr\/([a-z]+)\.png$/); if (fm && FR_IMG[fm[1]]) { const b = Uint8Array.from(atob(FR_IMG[fm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/png", "cache-control": "public, max-age=2592000, immutable" } }); } }
-  { const bm = p.match(/^\/lockstep\/bn\/([a-z]+)\.jpg$/); if (bm && (BN_IMG[bm[1]] || PG_IMG[bm[1]])) { const b = Uint8Array.from(atob(BN_IMG[bm[1]] || PG_IMG[bm[1]]), c => c.charCodeAt(0)); return new Response(b, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=2592000, immutable" } }); } }
+  { const im = p.match(/^\/lockstep\/(bn\/[a-z0-9_]+\.jpg|fr\/[a-z0-9_]+\.png|bd\/[a-z0-9_]+\.png|th\/(?:bn|pg|fr|bd)\/[a-z0-9_]+\.webp)$/); if (im) { const r = await imgServe(req, env, ctx, im[1]); return r || new Response("нет картинки", { status: 404, headers: { "cache-control": "no-store" } }); } }
   if (p === "/favicon.ico") return Response.redirect(`${url.origin}/favicon.svg`, 301);
   if (p === "/favicon.svg") return new Response(siteLogo(64, "f").replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
   if (p === "/lockstep/r2") {  // проверка хранилища установщиков
     const rel = siteRel(env); let files = null, err = "";
-    if (rel) { try { files = (await rel.list()).objects.map(o => ({ name: o.key, size: o.size })); } catch (e) { err = String(e && e.message || e); } }
-    return new Response(JSON.stringify({ build: SITE_BUILD, binding: !!rel, bindings: Object.keys(env).filter(k => env[k] && typeof env[k].list === "function"), files, err }, null, 1), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    if (rel) { try { files = (await rel.list()).objects.filter(o => !o.key.startsWith("img/")).map(o => ({ name: o.key, size: o.size })); } catch (e) { err = String(e && e.message || e); } }
+    let img = null; try { img = await imgReport(env); } catch (e) { img = { err: String(e && e.message || e) }; }
+    return new Response(JSON.stringify({ build: SITE_BUILD, binding: !!rel, bindings: Object.keys(env).filter(k => env[k] && typeof env[k].list === "function"), files, img, err }, null, 1), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
   if (p === "/lockstep/latest.json") {  // для программы: то же, что latest.json на GitHub, но установщик - со своего сайта
     const lv = await latestVer();
@@ -5072,6 +5217,7 @@ export default {
     ctx.waitUntil(grpSweep(env.DB, Date.now()).catch(e => console.log("sweep", e && e.message)));
     ctx.waitUntil(ocrSweep(env.DB, env, Date.now()).catch(e => console.log("ocr sweep", e && e.message)));
     ctx.waitUntil(loadSweep(env.DB, Date.now()));
+    ctx.waitUntil(imgSync(env).catch(e => console.log("img sync", e && e.message)));
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -5117,6 +5263,7 @@ export default {
       if (req.method === "POST" && url.pathname === "/stats/pbg") return await handlePbgAdm(req, env);
       if (req.method === "POST" && url.pathname === "/stats/frame") return await handleFrameAdm(req, env);
       if (req.method === "GET" && url.pathname === "/stats/awards") return await handleAwardsPage(req, env);
+      if (req.method === "POST" && url.pathname === "/stats/awards/apply") return await handleAwardApply(req, env);
       if (req.method === "GET" && url.pathname === "/stats/acc") return await handleAccAdmin(req, env, url);
       if (req.method === "GET" && url.pathname === "/stats/bans") return await handleBansPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/reports") return await handleReportsPage(req, env);
