@@ -507,7 +507,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         accLock(); g_accBd = L"dev"; accUnlock();
         pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile_me");
         // правка профиля: кисточка и места значков, затем окна выбора
-        g_pfEdit = true; g_bdLoaded = true; g_bdL[1] = {L"dev", L"beta", L"bee"}; g_bdSelS[1] = L"dev";
+        g_pfEdit = true; g_bdLoaded = true; g_bdL[1] = {L"dev", L"beta", L"bee", L"wprism", L"creator"}; g_bdSelS[1] = L"dev";
         InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(800); shotWnd(g_pfWnd, L"look_profile_edit");
         g_pfScroll = 400; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_edit_scroll"); g_pfScroll = 0;
         g_bdL[2] = {L"creator"}; g_bdSelS[2] = L"creator"; accLock(); g_accBd = L"dev,creator"; accUnlock();
@@ -524,7 +524,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
             g_bdL[2].clear(); accLock(); g_accBd = L"dev"; accUnlock();
         }
         g_frHotAct = PFA_BANNER; g_frHotArg = L""; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_edit_hot"); g_frHotAct = 0;
-        pkShow(1); shotPump(600); if (g_pkWnd) shotWnd(g_pkWnd, L"look_pick_badge");
+        pkShow(1); shotPump(600); if (g_pkWnd) { shotWnd(g_pkWnd, L"look_pick_badge"); g_pkHot = 2; InvalidateRect(g_pkWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pkWnd, L"look_pick_badge_hot"); g_pkHot = -1; }
         if (g_pkWnd) DestroyWindow(g_pkWnd);
         {
             g_bnList.clear(); g_bnSel = L"speranza";

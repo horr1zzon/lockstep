@@ -1840,8 +1840,8 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     drawTextFit(g, it.title.c_str(), &fn, it.own ? P.text : P.muted, RectF(r.X + FS(8), ir.GetBottom() + FS(4), r.Width - FS(16), FS(18)), 0);
                     if (!it.sub.empty()) drawTextFit(g, it.sub.c_str(), &fs, P.muted, RectF(ir.X + FS(6), ir.GetBottom() - FS(22), ir.Width - FS(12), FS(18)), 0);
                 } else {
-                    REAL s2 = g_pkMode == 4 ? FS(100) : FS(60);
-                    RectF ir(r.X + (r.Width - s2) / 2, r.Y + (g_pkMode == 4 ? FS(6) : FS(12)), s2, s2);
+                    REAL s2 = g_pkMode == 4 ? FS(100) : FS(76);  // 15.12: значки без подписи, крупнее; название и описание - при наведении
+                    RectF ir(r.X + (r.Width - s2) / 2, g_pkMode == 4 ? r.Y + FS(6) : r.Y + (r.Height - s2) / 2, s2, s2);
                     if (g_pkMode == 4) {  // своя аватарка в рамке
                         std::wstring myAv, myNick;
                         accLock(); myAv = g_accAvatar; myNick = g_accNick; accUnlock();
@@ -1851,11 +1851,32 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     } else if (it.k == L"-") {
                         Pen pl(withA(P.text, 120), FS(1.4f)); pl.SetDashStyle(DashStyleDash);
                         g.DrawEllipse(&pl, ir.X + FS(8), ir.Y + FS(8), ir.Width - FS(16), ir.Height - FS(16));
-                    } else bdDraw(g, it.k, ir);
-                    drawTextFit(g, it.title.c_str(), &fn, it.own ? P.text : P.muted, RectF(r.X + FS(6), ir.GetBottom() + FS(10), r.Width - FS(12), FS(18)), 1);
+                    } else { bdShadow(g, ir); bdDraw(g, it.k, ir); }
+                    if (g_pkMode == 4) drawTextFit(g, it.title.c_str(), &fn, it.own ? P.text : P.muted, RectF(r.X + FS(6), ir.GetBottom() + FS(10), r.Width - FS(12), FS(18)), 1);
                 }
                 if (it.sel) strokeRound(g, P.accent, FS(2), RectF(r.X + FS(1), r.Y + FS(1), r.Width - FS(2), r.Height - FS(2)), FS(11));
                 else if (hot) strokeRound(g, withA(P.accent, 160), FS(1.2f), r, FS(12));
+            }
+            if ((g_pkMode == 1 || g_pkMode == 2) && g_pkHot >= 0 && g_pkHot < (int)g_pkItems.size() && g_pkHot < (int)g_pkRects.size()) {
+                // подсказка значка: название и описание под ячейкой (у нижнего края - над ней)
+                const PkIt& it = g_pkItems[g_pkHot];
+                RectF c = g_pkRects[g_pkHot];
+                Font f1(g_ffSemi, FS(13), g_semiStyle, UnitPixel), f2(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+                const wchar_t* ds = it.k == L"-" ? L"" : bdDesc(it.k);
+                REAL tw = min((REAL)rc.right - FS(24), FS(260)), tp = FS(10);
+                StringFormat sf; sf.SetAlignment(StringAlignmentCenter);
+                RectF m1, m2;
+                g.MeasureString(it.title.c_str(), -1, &f1, RectF(0, 0, tw - tp * 2, 400), &sf, &m1);
+                if (*ds) g.MeasureString(ds, -1, &f2, RectF(0, 0, tw - tp * 2, 400), &sf, &m2);
+                REAL th = tp * 2 + m1.Height + (m2.Height > 0 ? FS(2) + m2.Height : 0);
+                REAL ty = c.GetBottom() + FS(6);
+                if (ty + th > rc.bottom - FS(6)) ty = c.Y - th - FS(6);
+                RectF tb(max(FS(10), min(c.X + c.Width / 2 - tw / 2, rc.right - FS(10) - tw)), max(FS(6), ty), tw, th);
+                fillRound(g, Color(245, 22, 24, 30), tb, FS(10));
+                strokeRound(g, withA(P.text, 40), 1.0f, tb, FS(10));
+                SolidBrush b1(P.text), b2(P.muted);
+                g.DrawString(it.title.c_str(), -1, &f1, RectF(tb.X + tp, tb.Y + tp, tw - tp * 2, m1.Height + 2), &sf, &b1);
+                if (m2.Height > 0) g.DrawString(ds, -1, &f2, RectF(tb.X + tp, tb.Y + tp + m1.Height + FS(2), tw - tp * 2, m2.Height + 2), &sf, &b2);
             }
         }
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
@@ -1871,8 +1892,10 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         for (size_t i = 0; i < g_pkRects.size(); ++i) if (g_pkRects[i].Contains((REAL)p.x, (REAL)p.y)) h = (int)i;
         if (h != g_pkHot) { g_pkHot = h; InvalidateRect(w, nullptr, FALSE); }
         SetCursor(LoadCursorW(nullptr, h >= 0 && g_pkItems[h].own ? IDC_HAND : IDC_ARROW));
+        TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
         return 0;
     }
+    case WM_MOUSELEAVE: if (g_pkHot != -1) { g_pkHot = -1; InvalidateRect(w, nullptr, FALSE); } return 0;
     case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT) return TRUE; break;
     case WM_LBUTTONUP: {
         POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
