@@ -2,7 +2,7 @@
 # Проверка чтения кода лобби на скриншотах: python3 gen_test.py (пересобрать из detect.inc), затем ./run.sh
 set -e
 cd "$(dirname "$0")"
-g++ -O1 -std=c++17 ocr_test.cpp -o /tmp/ocr_test
+g++ -O2 -std=c++17 -I../../src/friends ocr_test.cpp -o /tmp/ocr_test
 for f in *.png; do
   python3 -c "
 from PIL import Image; import struct,sys

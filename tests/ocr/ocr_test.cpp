@@ -566,13 +566,21 @@ static std::wstring ocrCodeAll(const BYTE* px, int w, int h) {
     return L"";
 }
 // справа от кода бывают белые значки (микрофон, компас; снимки 13.12): не вышло - читаем ещё раз, закрыв правые 8% снимка
+// запасное чтение по шаблонам «обводки» (ocr_ncc.inc, 15.12): светлый фон, снег, песок - там, где маска белых точек не делит буквы
+#include "ocr_ncc.inc"
+static const float OT_MIN_SCORE = 0.65f;
 static std::wstring ocrCode(const BYTE* px, int w, int h) {
     std::wstring c = ocrCodeAll(px, w, h);
     if (!c.empty() || w < 100 || h < 8) return c;
     std::vector<BYTE> cp(px, px + (size_t)w * h * 4);
     int x0 = w - w * 8 / 100;
     for (int y = 0; y < h; ++y) for (int x = x0; x < w; ++x) { BYTE* q = &cp[((size_t)y * w + x) * 4]; q[0] = q[1] = q[2] = 0; }
-    return ocrCodeAll(cp.data(), w, h);
+    c = ocrCodeAll(cp.data(), w, h);
+    if (!c.empty()) return c;
+    float sc = 0;
+    c = ocrCodeTpl(px, w, h, &sc);
+    if (c.size() == 17 && sc >= OT_MIN_SCORE) return c;
+    return L"";
 }
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     int y0, y1;
