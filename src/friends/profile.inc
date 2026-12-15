@@ -1015,7 +1015,7 @@ static void pfLayout(Graphics* g) {
         RectF bc = cell(27, 26, 22, 12);
         tile(bc);
         label(bc.X + FS(20), bc.Y + FS(16), bc.Width - FS(40), L"ВИТРИНА ЗНАЧКОВ");
-        if (d.badges.size() > 4) {  // 15.12: все значки - окно справа под списком друзей (pfbShow)
+        if (!d.badges.empty()) {  // 15.12 (при любом числе значков - решение пользователя): все значки - окно справа под списком друзей (pfbShow)
             wchar_t mb[48]; swprintf(mb, 48, T(L"все %d"), (int)d.badges.size());
             REAL lw = FS(84);
             RectF mr(bc.GetRight() - FS(14) - lw, bc.Y + FS(10), lw, FS(24));
@@ -2183,7 +2183,7 @@ static void pfColumn(int& frY, int& frH, int& bdY, int& bdH) {
     MONITORINFO mi = {sizeof(mi)};
     GetMonitorInfoW(MonitorFromWindow(g_pfWnd, MONITOR_DEFAULTTONEAREST), &mi);
     int gap = (int)FS(8), top = cr.top + (int)FS(40), colH = (int)(cr.bottom - cr.top) - (int)FS(40);  // низ окна значков = низ профиля
-    bool hasFr = g_pfFrMore && !g_pf.fr.empty(), hasBd = g_pf.badges.size() > 4;
+    bool hasFr = g_pfFrMore && !g_pf.fr.empty(), hasBd = !g_pf.badges.empty();
     int frC = (int)(pflTop() + g_pf.fr.size() * pflRowH() + FS(12)), bdC = (int)(pfbTop() + pfbRows() * pfbCellH() + FS(12));
     int bdMin = min(bdC, (int)FS(250));
     frH = 0;
@@ -2527,7 +2527,7 @@ static LRESULT CALLBACK pfbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 static void pfbShow() {
     if (g_pfbWnd) { if (g_pfbClosing) { g_pfbClosing = false; g_pfbAnimAt = GetTickCount64(); SetTimer(g_pfbWnd, 77, 15, nullptr); } else pfbHide(); return; }
-    if (!g_pfWnd || g_pf.badges.size() <= 4) return;
+    if (!g_pfWnd || g_pf.badges.empty()) return;
     static bool reg = false;
     if (!reg) {
         WNDCLASSW wc = {}; wc.lpfnWndProc = pfbProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepPfBadges";
