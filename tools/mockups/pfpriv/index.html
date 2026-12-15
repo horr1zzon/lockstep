@@ -147,7 +147,7 @@
   <b>Анимация панелей</b>
   <span>Открытие:</span><select id="anIn"></select>
   <span>Закрытие:</span><select id="anOut"></select>
-  <select id="anWho"><option value="0">Приватность</option><option value="1">Список друзей</option><option value="2">Все значки</option></select><button class="go" id="anPlay">Открыть и закрыть</button>
+  <span>Закрытие у друзей:</span><select id="anOutFr"></select><select id="anWho"><option value="0">Приватность</option><option value="1">Список друзей</option><option value="2">Все значки</option></select><button class="go" id="anPlay">Открыть и закрыть</button>
 </div>
 <div class="bar" style="padding-top:0">
   <span>Открытие</span><input type="range" id="msIn" min="150" max="2000" step="10"><b id="msInV" style="min-width:52px"></b>
@@ -198,12 +198,12 @@
 
   <div class="pv" id="pv">
     <div class="hd">Настройки приватности</div>
-    <div class="ico x" id="pvX" title="Закрыть"><svg viewBox="0 0 24 24"><g class="halo"><path d="M6 15l6 -6l6 6"/></g><g class="ln"><path d="M6 15l6 -6l6 6"/></g></svg></div>
+    <div class="ico x" id="pvX" title="Закрыть"><svg viewBox="0 0 24 24"><g class="halo"><path d="M15 6l-6 6l6 6"/></g><g class="ln"><path d="M15 6l-6 6l6 6"/></g></svg></div>
     <div id="pvRows"></div>
     <div class="ft">Изменения сохранятся по кнопке «Применить».</div>
   </div>
-  <div class="pnl" id="pfl"><div class="hd">Друзья 12</div><div class="ico x" title="Закрыть"><svg viewBox="0 0 24 24"><g class="halo"><path d="M6 15l6 -6l6 6"/></g><g class="ln"><path d="M6 15l6 -6l6 6"/></g></svg></div><div class="frl"><div class="fr"><img src="i/user_1.png" alt=""><div><b>user_1</b><span class="g">в рейде</span></div></div><div class="fr"><img src="i/user_2.png" alt=""><div><b>user_2</b><span class="g">в рейде</span></div></div><div class="fr"><img src="i/user_3.png" alt=""><div><b>user_3</b><span class="b">в сети</span></div></div><div class="fr"><img src="i/user_4.png" alt=""><div><b>user_4</b><span class="b">в сети</span></div></div><div class="fr"><img src="i/user_5.png" alt=""><div><b>user_5</b><span class="r">не беспокоить</span></div></div><div class="fr"><img src="i/user_6.png" alt=""><div><b>user_6</b><span class="m">был вчера</span></div></div><div class="fr"><img src="i/user_7.png" alt=""><div><b>user_7</b><span class="m">был 2 дн. назад</span></div></div><div class="fr"><img src="i/user_8.png" alt=""><div><b>user_8</b><span class="b">в сети</span></div></div><div class="fr"><img src="i/user_9.png" alt=""><div><b>user_9</b><span class="m">был 3 дн. назад</span></div></div><div class="fr"><img src="i/user_10.png" alt=""><div><b>user_10</b><span class="m">не в сети</span></div></div><div class="fr"><img src="i/user_11.png" alt=""><div><b>user_11</b><span class="m">не в сети</span></div></div><div class="fr"><img src="i/user_12.png" alt=""><div><b>user_12</b><span class="m">не в сети</span></div></div></div></div>
-  <div class="pnl" id="pfb"><div class="hd">Значки 7</div><div class="ico x" title="Закрыть"><svg viewBox="0 0 24 24"><g class="halo"><path d="M6 9l6 6l6 -6"/></g><g class="ln"><path d="M6 9l6 6l6 -6"/></g></svg></div><div class="bdg"><div class="bc"><img src="i/beta_128.png" alt=""></div><div class="bc"><img src="i/bee_128.png" alt=""></div><div class="bc"><img src="i/dev_128.png" alt=""></div><div class="bc"><img src="i/creator_128.png" alt=""></div><div class="bc"><img src="i/wprism_128.png" alt=""></div><div class="bc"><img src="i/beta_128.png" alt=""></div><div class="bc"><img src="i/bee_128.png" alt=""></div></div></div>
+  <div class="pnl" id="pfl"><div class="hd">Друзья 12</div><div class="ico x" title="Закрыть"><svg viewBox="0 0 24 24"><g class="halo"><path d="M9 6l6 6l-6 6"/></g><g class="ln"><path d="M9 6l6 6l-6 6"/></g></svg></div><div class="frl"><div class="fr"><img src="i/user_1.png" alt=""><div><b>user_1</b><span class="g">в рейде</span></div></div><div class="fr"><img src="i/user_2.png" alt=""><div><b>user_2</b><span class="g">в рейде</span></div></div><div class="fr"><img src="i/user_3.png" alt=""><div><b>user_3</b><span class="b">в сети</span></div></div><div class="fr"><img src="i/user_4.png" alt=""><div><b>user_4</b><span class="b">в сети</span></div></div><div class="fr"><img src="i/user_5.png" alt=""><div><b>user_5</b><span class="r">не беспокоить</span></div></div><div class="fr"><img src="i/user_6.png" alt=""><div><b>user_6</b><span class="m">был вчера</span></div></div><div class="fr"><img src="i/user_7.png" alt=""><div><b>user_7</b><span class="m">был 2 дн. назад</span></div></div><div class="fr"><img src="i/user_8.png" alt=""><div><b>user_8</b><span class="b">в сети</span></div></div><div class="fr"><img src="i/user_9.png" alt=""><div><b>user_9</b><span class="m">был 3 дн. назад</span></div></div><div class="fr"><img src="i/user_10.png" alt=""><div><b>user_10</b><span class="m">не в сети</span></div></div><div class="fr"><img src="i/user_11.png" alt=""><div><b>user_11</b><span class="m">не в сети</span></div></div><div class="fr"><img src="i/user_12.png" alt=""><div><b>user_12</b><span class="m">не в сети</span></div></div></div></div>
+  <div class="pnl" id="pfb"><div class="hd">Значки 7</div><div class="ico x" title="Закрыть"><svg viewBox="0 0 24 24"><g class="halo"><path d="M15 6l-6 6l6 6"/></g><g class="ln"><path d="M15 6l-6 6l6 6"/></g></svg></div><div class="bdg"><div class="bc"><img src="i/beta_128.png" alt=""></div><div class="bc"><img src="i/bee_128.png" alt=""></div><div class="bc"><img src="i/dev_128.png" alt=""></div><div class="bc"><img src="i/creator_128.png" alt=""></div><div class="bc"><img src="i/wprism_128.png" alt=""></div><div class="bc"><img src="i/beta_128.png" alt=""></div><div class="bc"><img src="i/bee_128.png" alt=""></div></div></div>
   <div class="toast" id="toast"></div>
 </div>
 </div></div>
@@ -407,6 +407,9 @@
     { n: 'Шторка слева направо', i: 600, o: 420, ein: eio, eout: eio, f: function (v, P) {
         var W = P.el.offsetWidth, h = v.s * (W + 90), m = 'linear-gradient(to right, #000 0, #000 ' + Math.max(0, h - 90) + 'px, transparent ' + h + 'px)';
         P.el.style.webkitMaskImage = m; P.el.style.maskImage = m; } },
+    { n: 'Шторка справа налево', i: 600, o: 420, ein: eio, eout: eio, f: function (v, P) {
+        var W = P.el.offsetWidth, h = v.s * (W + 90), m = 'linear-gradient(to left, #000 0, #000 ' + Math.max(0, h - 90) + 'px, transparent ' + h + 'px)';
+        P.el.style.webkitMaskImage = m; P.el.style.maskImage = m; } },
     { n: 'Капля', i: 700, o: 460, ein: eo3, eout: eio, f: function (v, P) {
         var W = P.el.offsetWidth, H = P.el.offsetHeight, y = P.bottom ? H : 0, r = v.s * Math.hypot(W, H) * 0.9;
         P.el.style.clipPath = 'ellipse(' + r * 1.1 + 'px ' + r * 1.3 + 'px at 50% ' + y + 'px)'; } },
@@ -472,10 +475,11 @@
         P.el.style.transformOrigin = '50% 50%'; P.el.style.transform = 'perspective(1300px) translateX(' + (1 - v.s) * 220 + 'px) rotateY(' + (1 - v.s) * -45 + 'deg) scale(' + (0.85 + 0.15 * v.s) + ')';
         P.el.style.opacity = v.s; } }
   ];
-  var selIn = document.getElementById('anIn'), selOut = document.getElementById('anOut');
+  var selIn = document.getElementById('anIn'), selOut = document.getElementById('anOut'), selOutFr = document.getElementById('anOutFr');
   A.forEach(function (x, i) {
     selIn.add(new Option(x.n + ' · ' + (x.i / 1000).toFixed(2).replace('.', ',') + ' с', i));
     selOut.add(new Option(x.n + ' · ' + (x.o / 1000).toFixed(2).replace('.', ',') + ' с', i));
+    document.getElementById('anOutFr').add(new Option(x.n, i));
   });
   var msIn = document.getElementById('msIn'), msOut = document.getElementById('msOut'), pvA = document.getElementById('pvA');
   function sec(ms) { return (ms / 1000).toFixed(2).replace('.', ',') + ' с'; }
@@ -486,9 +490,12 @@
   function setA() { var a = +pvA.value; PANELS.forEach(function (P) { P.el.style.background = 'rgba(15,16,20,' + (a / 100) + ')'; }); document.getElementById('pvAV').textContent = a + '%'; }
   pvA.oninput = setA;
   // выбор пользователя 15.12: открытие - 3D-откидка 0,76 с, закрытие - сканер 0,46 с, плотность 95%
-  selIn.value = 4; selOut.value = 8; msIn.value = 760; msOut.value = 460; pvA.value = 95; showMs(); setA();
+  // выбор 15.12 (второй): открытие «Из кнопки» 0,56 с, закрытие «Шторка слева направо» 0,42 с, у друзей «Шторка справа налево»
+  function ix(n) { return A.findIndex(function (x) { return x.n === n; }); }
+  selIn.value = ix('Из кнопки'); selOut.value = ix('Шторка слева направо'); selOutFr.value = ix('Шторка справа налево');
+  msIn.value = 560; msOut.value = 420; pvA.value = 95; showMs(); setA();
 
-  function V(P) { return A[+(P.st.closing ? selOut.value : selIn.value)]; }
+  function V(P) { return A[+(P.st.closing ? (P === FR ? selOutFr.value : selOut.value) : selIn.value)]; }
   function dur(P) { return (P.st.closing ? +msOut.value : +msIn.value) * SPEED; }
   function rawNow(P) { return P.st.t0 ? cl((Date.now() - P.st.t0) / dur(P)) : 1; }
   function reset(P) {
