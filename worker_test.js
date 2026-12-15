@@ -2254,6 +2254,7 @@ const A_ONLINE_MS = 3 * 60000;          // "в сети", если сигнал 
 const A_SEEN_WRITE_MS = 2 * 60000;      // время "в сети" пишем в базу не чаще раза в 2 минуты
 const A_STEAM_TTL = 2 * 60000;          // статус Steam обновляем не чаще раза в 2 минуты
 const A_RAID_TTL = 3 * 3600000;
+const SAME_HOLD_MS = 60000;  // «в одном рейде» держится минуту после последнего подтверждения (15.12), если код тот же и никто не в Сперанце
 const A_MENU_END_MS = 3 * 60000;     // столько в Сперанце - прежний рейд закончен         // код рейда старше 3 часов не сравниваем
 const A_PENDING_MS = 10 * 60000;        // на вход в браузере - 10 минут
 const A_LOGIN = new Set(["steam", "discord"]);
@@ -2303,7 +2304,7 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0", "bd_sel TEXT", "bd_sel2 TEXT", "pv TEXT", "pbg TEXT", "frame TEXT"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0", "bd_sel TEXT", "bd_sel2 TEXT", "pv TEXT", "pbg TEXT", "frame TEXT", "rs_at INTEGER DEFAULT 0"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
@@ -2586,7 +2587,7 @@ async function grpPush(env, ctx, db, gid, self, extra) {
   const now = Date.now();
   const send = (id, body) => ctx.waitUntil(env.BELL.get(env.BELL.idFromName(id)).fetch("https://bell/push", { method: "POST", body }).catch(() => null));
   const g = await db.prepare(`SELECT * FROM grp WHERE id = ?1`).bind(gid).first();
-  const mem = g ? ((await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, a.dnd, a.frame, (${BD_SHOW("a")}) bd,
+  const mem = g ? ((await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.rs_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, a.dnd, a.frame, (${BD_SHOW("a")}) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 ORDER BY m.joined`).bind(gid).all()).results || []) : [];
   const ids = new Set(mem.map(r => r.id));
   for (const x of extra || []) if (x && x !== self && !ids.has(x)) send(x, '{"gx":1}');
@@ -2598,7 +2599,8 @@ async function grpPush(env, ctx, db, gid, self, extra) {
     const raid = me.game && (me.loc === 2 || me.loc === 3) && me.raid && now - (me.raid_at || 0) < A_RAID_TTL ? me.raid : "";
     const row = r => {  // как rowOf в сигнале, по сохранённым данным
       const online = now - (r.seen || 0) < A_ONLINE_MS, st = online ? (r.game ? 2 : 1) : 0;
-      const same = online && raid && r.game && (r.loc === 2 || r.loc === 3) && r.raid === raid && now - (r.raid_at || 0) < A_RAID_TTL ? 1 : 0;
+      const same = (online && raid && r.game && (r.loc === 2 || r.loc === 3) && r.raid === raid && now - (r.raid_at || 0) < A_RAID_TTL) ||
+        (online && me.game && r.game && me.loc !== 1 && r.loc !== 1 && me.raid && r.raid === me.raid && now - (r.rs_at || 0) < SAME_HOLD_MS && now - (me.rs_at || 0) < SAME_HOLD_MS) ? 1 : 0;
       return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", ...(r.frame && FR_IMG[r.frame] ? { fm: r.frame } : {}), st, loc: st === 2 ? (r.loc || 0) : 0,
         rt: st === 2 && r.loc === 2 && r.raid && r.raid_at ? Math.max(0, Math.floor((now - r.raid_at) / 60000)) : -1,
         ss: online ? (r.dnd ? 2 : r.steam_st || 0) : 0, ...(online && r.dnd ? { dnd: 1 } : {}), same, down: online && r.game && r.down ? 1 : 0, idle: online && r.idle ? 1 : 0,
@@ -3487,16 +3489,19 @@ async function aHeartbeat(req, acc, db, env, ctx) {
   const keepRaid = game && !raid && acc.raid && now - (acc.raid_at || 0) < A_RAID_TTL && !menuLong;
   const raidStore = raid || (keepRaid ? acc.raid : "");
   const raidChanged = raidStore !== (acc.raid || "");
+  // последнее подтверждение «в рейде с кодом» (для выдержки «в одном рейде»): пишем не чаще раза в 20 с, в Сперанце - сразу 0
+  const rsConfirm = game && (loc === 2 || loc === 3) && !!raid;
+  const rsAt = rsConfirm ? (raidChanged || now - (acc.rs_at || 0) > 20000 ? now : acc.rs_at) : (loc === 1 || !game || !raidStore ? 0 : acc.rs_at || 0);
   if (raidChanged || game !== (acc.game || 0) || idle !== (acc.idle || 0) || loc !== (acc.loc || 0) || down !== (acc.down || 0) ||
-      hp !== (acc.hp ?? null) || ar !== (acc.ar || 0) || an !== (acc.an || 0) || dnd !== (acc.dnd || 0) || menuAt !== (acc.menu_at || 0) || bld !== (acc.bld || 0) || now - (acc.seen || 0) > A_SEEN_WRITE_MS || ver !== (acc.ver || "")) {
+      hp !== (acc.hp ?? null) || ar !== (acc.ar || 0) || an !== (acc.an || 0) || dnd !== (acc.dnd || 0) || menuAt !== (acc.menu_at || 0) || bld !== (acc.bld || 0) || rsAt !== (acc.rs_at || 0) || now - (acc.seen || 0) > A_SEEN_WRITE_MS || ver !== (acc.ver || "")) {
     // статистика: время с прошлой записи засчитываем туда, где человек был (рейд / Сперанца), не больше 5 минут за раз
     const dt = acc.seen && now - acc.seen < A_ONLINE_MS + 120000 ? Math.min(now - acc.seen, 5 * 60000) / 60000 : 0;
     const inRaid = acc.game && acc.loc === 2 ? dt : 0, inSper = acc.game && acc.loc === 1 ? dt : 0;
     const wk = weekAdd(acc.wk, now, acc.game ? dt : 0);
     const st = [db.prepare(`UPDATE acc SET seen = ?1, game = ?2, raid = ?3, raid_at = ?4, ver = ?5, idle = ?6, loc = ?7,
-        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = COALESCE(raids, 0) + ?11, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17, menu_at = ?18, bld = ?19 WHERE id = ?12`)
+        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = COALESCE(raids, 0) + ?11, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17, menu_at = ?18, bld = ?19, rs_at = ?20 WHERE id = ?12`)
       .bind(now, game, raidStore || null, raidStore ? (raidChanged ? now : acc.raid_at) : null, ver || null, idle, loc,
-        inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an, dnd, menuAt, bld)];
+        inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an, dnd, menuAt, bld, rsAt)];
     acc.dnd = dnd;
     if (raidChanged) {
       st.push(db.prepare(`UPDATE acc_raids SET end = ?1 WHERE acc = ?2 AND end IS NULL`).bind(now, acc.id));
@@ -3524,7 +3529,7 @@ async function aHeartbeat(req, acc, db, env, ctx) {
   const banDue = now - (hbBanAt.get(acc.id) || 0) > 30000 && (acc.device || acc.uid);
   if (banDue) { hbBanAt.set(acc.id, now); if (hbBanAt.size > 5000) hbBanAt.clear(); }
   const pBan = banDue ? findBan(db, acc.uid || "", acc.device || "", { u: null, m: null, v: null }, netOf(req).ip).catch(() => null) : null;
-  const rows = ((await db.prepare(`SELECT f.a, f.b, f.status, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.dnd, a.frame,
+  const rows = ((await db.prepare(`SELECT f.a, f.b, f.status, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.rs_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.dnd, a.frame,
       a.steam_st, a.steam_at, (${BD_SHOW("a")}) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM acc_friends f
       JOIN acc a ON a.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END WHERE f.a = ?1 OR f.b = ?1`).bind(acc.id).all()).results) || [];
@@ -3562,7 +3567,11 @@ async function aHeartbeat(req, acc, db, env, ctx) {
   const rowOf = r => {
     const online = now - (r.seen || 0) < A_ONLINE_MS;
     const st = online ? (r.game ? 2 : 1) : 0;
-    const same = online && raid && r.game && (r.loc === 2 || r.loc === 3) && r.raid === raid && now - (r.raid_at || 0) < A_RAID_TTL && now - myRaidAt < A_RAID_TTL ? 1 : 0;
+    const sameLive = online && raid && r.game && (r.loc === 2 || r.loc === 3) && r.raid === raid && now - (r.raid_at || 0) < A_RAID_TTL && now - myRaidAt < A_RAID_TTL;
+    // выдержка (15.12): на секунду пропал код/компас (карта, инвентарь, сбой распознавания) - не сбрасываем, пока никто не в Сперанце
+    const sameHold = online && game && r.game && loc !== 1 && r.loc !== 1 && raidStore && r.raid === raidStore &&
+      now - (r.rs_at || 0) < SAME_HOLD_MS && now - (rsAt || 0) < SAME_HOLD_MS;
+    const same = sameLive || sameHold ? 1 : 0;
     return { id: r.id, nick: r.nick, av: r.avatar || "", sid: r.sid || "", bd: r.bd || "", ...(r.frame && FR_IMG[r.frame] ? { fm: r.frame } : {}), st, loc: st === 2 ? (r.loc || 0) : 0,
       rt: st === 2 && r.loc === 2 && r.raid && r.raid_at ? Math.max(0, Math.floor((now - r.raid_at) / 60000)) : -1,  // минут в рейде
       ss: online ? (r.dnd ? 2 : ssOf(r.id, r.steam_st)) : 0, ...(online && r.dnd ? { dnd: 1 } : {}), same, down: online && r.game && r.down ? 1 : 0, idle: online && r.idle ? 1 : 0, seen: online ? 0 : Math.round((now - (r.seen || 0)) / 60000),
@@ -4408,7 +4417,7 @@ async function gHbPart(db, acc, now, gm, rowOf, gr, lite, ring) {
   // группа не менялась - участников не шлем (программа оставит прежних); в рейде шлём всегда: «в одном рейде», ХП и броня
   // нужны и у тех, кто не в друзьях (оверлей друзей показывает их в золотой рамке, 13.12)
   const memSame = !full && lite && lite.gv === g.ver && !(acc.raid || lite.raid);
-  const mem = memSame ? null : (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, (${BD_SHOW("a")}) bd,
+  const mem = memSame ? null : (await db.prepare(`SELECT m.ready, m.joined, a.id, a.nick, a.seen, a.game, a.raid, a.raid_at, a.rs_at, a.avatar, a.idle, a.loc, a.down, a.hp, a.ar, a.an, a.steam_st, (${BD_SHOW("a")}) bd,
       (SELECT ext_id FROM acc_links l WHERE l.acc = a.id AND l.provider = 'steam') sid FROM grp_mem m JOIN acc a ON a.id = m.acc WHERE m.gid = ?1 ORDER BY m.joined`).bind(g.id).all()).results || [];
   const since = Math.max(0, gm | 0);
   // новые сообщения и те, у которых с прошлого сигнала поменялись реакции (gr - время сервера в прошлом ответе)
@@ -4497,7 +4506,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-14 pf-fr300";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-15 same-hold";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

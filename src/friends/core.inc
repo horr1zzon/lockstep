@@ -970,7 +970,9 @@ static void accHeartbeat0() {
     }
     if (awAny && g_hwnd) PostMessageW(g_hwnd, WM_AWARD, 0, 0);
     parseRows(j[L"friends"], g_fr);
-    { bool any = false; for (auto& f : g_fr) if (f.same) any = true; for (auto& m : g_grp.mem) if (m.same && !m.me) any = true; g_frAnySame = any; }  // и участник группы не из друзей
+    { bool any = false; for (auto& f : g_fr) if (f.same) any = true; for (auto& m : g_grp.mem) if (m.same && !m.me) any = true;
+      static ULONGLONG anyAt = 0; if (any) anyAt = GetTickCount64();
+      g_frAnySame = any || (anyAt && GetTickCount64() - anyAt < 60000); }  // ещё минуту раз в секунду: вернётся в рейд - увидим сразу (15.12)  // и участник группы не из друзей
     parseRows(j[L"inc"], g_frIn);
     parseRows(j[L"out"], g_frOut);
     std::vector<std::wstring> gNotes;
