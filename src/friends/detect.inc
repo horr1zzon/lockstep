@@ -1633,18 +1633,15 @@ static void mapDepartSeen(HWND gw, ULONGLONG now);
 // в Сперанце: запомнить панель назначения (раз в 4 с) и нижнюю строку (раз в 4 с, во время поиска матча - раз в секунду,
 // чтобы не пропустить «Отправление»)
 static void mapLobbyTick(HWND gw, ULONGLONG now) {
-    static ULONGLONG at = 0, barAt = 0;
+    static ULONGLONG at = 0;
     if (!g_mapShots || !accLoggedIn()) return;
-    // ищем матч (карта снизу прочитана) или язык игры ещё не знаем (ни разу не прочиталась) - строка раз в секунду,
-    // чтобы не пропустить «Отправление» (на английском DEPARTING ещё нет образца - 14.12)
-    bool searching = (!g_mapBarName.empty() && now - barAt < 15000) || (g_mapBar.read.empty() && g_mapPanel.read.empty());
-    bool doPanel = now - at >= 4000, doBar = now - barAt >= (ULONGLONG)(searching ? 1000 : 4000);
-    if (!doPanel && !doBar) return;
+    if (now - at < 4000) return;
     RECT rc = {};
     if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;
-    // панель справа над кнопкой «Играть» (2560x1440: x 1995-2440, y 990-1040) с запасом; нижняя строка - от 30% до 95% ширины
-    const double PX = 0.66, PY = 0.60, PW = 0.34, PH = 0.18, BX = 0.30, BY = 0.90, BW = 0.65, BH = 0.10;
-    MapCrop a, b;
+    // панель справа над кнопкой «Играть» (2560x1440: x 1995-2440, y 990-1040) с запасом
+    const double PX = 0.66, PY = 0.60, PW = 0.34, PH = 0.18;
+    bool doPanel = true;
+    MapCrop a;
     if (doPanel && grabPart(gw, PX, PY, PW, PH, 40, a.px, a.w, a.h)) {
         at = now;
         a.at = now; a.cx = (int)(PX * rc.right); a.cy = (int)(PY * rc.bottom);
@@ -1657,7 +1654,22 @@ static void mapLobbyTick(HWND gw, ULONGLONG now) {
             g_mapPanel = std::move(a);
         }
     }
-    if (doBar && grabPart(gw, BX, BY, BW, BH, 30, b.px, b.w, b.h)) {
+}
+// нижняя строка (15.12): во время поиска матча там по очереди имя карты, затем «ОТПРАВЛЕНИЕ» / «DEPARTING» - на одном месте.
+// Строка видна и поверх хранилища, инвентаря и других экранов Сперанцы, поэтому читаем её не только при логотипе меню,
+// а всегда вне рейда (пока компаса нет): в Сперанце и от нового кода до компаса. Во время поиска - раз в секунду
+static void mapBarTick(HWND gw, ULONGLONG now) {
+    static ULONGLONG barAt = 0;
+    if (!g_mapShots || !accLoggedIn()) return;
+    // ищем матч (карта снизу прочитана) или язык игры ещё не знаем (ни разу не прочиталась) - раз в секунду,
+    // чтобы не пропустить смену имени карты на «Отправление»
+    bool searching = !g_mapBarName.empty() || (g_mapBar.read.empty() && g_mapPanel.read.empty());
+    if (now - barAt < (ULONGLONG)(searching ? 1000 : 4000)) return;
+    RECT rc = {};
+    if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;
+    const double BX = 0.30, BY = 0.90, BW = 0.65, BH = 0.10;  // нижняя строка - от 30% до 95% ширины
+    MapCrop b;
+    if (grabPart(gw, BX, BY, BW, BH, 30, b.px, b.w, b.h)) {
         barAt = now;
         b.at = now; b.cx = (int)(BX * rc.right); b.cy = (int)(BY * rc.bottom);
         std::wstring r = mapBarRead(b.px.data(), b.w, b.h, rc.bottom, BX, BW, &b.guess);
@@ -2181,6 +2193,8 @@ static DWORD WINAPI raidThread(LPVOID) {
                     logo = logo || stash;
                     mapDepartTick(gw, now, logo);
                     if (logo) { g_menuSeenAt = now; mapLobbyTick(gw, now); }
+                    // имя карты и «Отправление» снизу - вне рейда на любом экране (хранилище, инвентарь, загрузка), пока нет компаса
+                    if (!comp && (logo || g_inMenu || (g_mapRep.armed && !g_mapRep.raidAt))) mapBarTick(gw, now);
                     else mapRaidTick(gw, now, true);
                     menuHits = logo ? menuHits + 1 : 0;
                     compHits = comp ? compHits + 1 : 0;
