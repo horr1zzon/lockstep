@@ -524,6 +524,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
             g_bdL[2].clear(); accLock(); g_accBd = L"dev"; accUnlock();
         }
         g_frHotAct = PFA_BANNER; g_frHotArg = L""; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_edit_hot"); g_frHotAct = 0;
+        g_pfHotAct = g_frHotAct = PFA_PBG; g_pfHotArg = g_frHotArg = L""; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_edit_hot_pbg"); g_pfHotAct = g_frHotAct = PFA_PVOPEN; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_edit_hot_pv"); g_pfHotAct = g_frHotAct = 0;
         pkShow(1); shotPump(600); if (g_pkWnd) { shotWnd(g_pkWnd, L"look_pick_badge"); g_pkHot = 2; InvalidateRect(g_pkWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pkWnd, L"look_pick_badge_hot"); g_pkHot = -1; }
         if (g_pkWnd) DestroyWindow(g_pkWnd);
         {

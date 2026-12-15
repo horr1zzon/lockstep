@@ -744,6 +744,11 @@ static void pfLinePath(GraphicsPath& p, int kind, REAL x0, REAL y0, REAL k) {
         p.AddArc(x0 + 14.5f * k - 0.414f * k, y0 + 5.5f * k - 2.414f * k, 4 * k, 4 * k, 45, -270);
         p.AddLine(P(14.5f, 5.5f), P(4, 16)); p.AddLine(P(4, 16), P(4, 20));
         p.StartFigure(); p.AddLine(P(13.5f, 6.5f), P(17.5f, 10.5f));
+    } else if (kind == 3) {  // фото
+        p.StartFigure(); roundPath(p, x0 + 3 * k, y0 + 3 * k, 18 * k, 18 * k, 3 * k);
+        p.StartFigure(); p.AddEllipse(x0 + 14 * k, y0 + 7 * k, 2 * k, 2 * k);
+        p.StartFigure(); p.AddLine(P(3, 16), P(8, 11)); p.AddBezier(P(8, 11), P(8.928f, 10.107f), P(10.072f, 10.107f), P(11, 11)); p.AddLine(P(11, 11), P(16, 16));
+        p.StartFigure(); p.AddLine(P(14, 14), P(15, 13)); p.AddBezier(P(15, 13), P(15.928f, 12.107f), P(17.072f, 12.107f), P(18, 13)); p.AddLine(P(18, 13), P(21, 16));
     } else {
         p.StartFigure(); roundPath(p, x0 + 5 * k, y0 + 11 * k, 14 * k, 10 * k, 2 * k);
         p.StartFigure(); p.AddEllipse(x0 + 11 * k, y0 + 15 * k, 2 * k, 2 * k);
@@ -991,18 +996,25 @@ static void pfLayout(Graphics* g) {
                 drawTextIn(*g, T(L"Применить"), &fbtn, CARBON_TEXT, ab, 1);
             }
             frBtn(g, P, RectF(br.X + FS(148), br.Y, FS(110), br.Height), L"Отмена", PFA_EDCANCEL, L"", 0, &fbtn);
-            frBtn(g, P, RectF(br.X + FS(266), br.Y, FS(150), br.Height), L"Фон профиля", PFA_PBG, L"", 0, &fbtn);
-            {   // 15.12: «Настройки приватности» - панель сверху (pfvShow); пока открыта - кнопка синяя
-                std::wstring lb = T(L"Настройки приватности");
-                REAL lw = frMeasure(lb, &fbtn);
-                RectF vb(br.X + FS(424), br.Y, lw + FS(54), br.Height);
-                g_pfPvBtn = vb;
-                frHit(vb, PFA_PVOPEN);
-                if (g) {
-                    bool on = pfvIsOpen();
-                    premiumBtn(*g, P, vb, FS(9), on ? 1 : 0, frIsHot(PFA_PVOPEN) ? 1.0f : 0.0f);
-                    pfLineIcon(*g, 2, vb.X + FS(20), vb.Y + vb.Height / 2, FS(17), CARBON_TEXT, false);
-                    drawTextIn(*g, lb.c_str(), &fbtn, CARBON_TEXT, RectF(vb.X + FS(34), vb.Y, vb.Width - FS(40), vb.Height), 0);
+            {   // 15.12: «Фон профиля» и «Настройки приватности» - квадратные кнопки с иконками, подпись при наведении
+                RectF ib[2] = {RectF(br.X + FS(266), br.Y, br.Height, br.Height), RectF(br.X + FS(266) + br.Height + FS(8), br.Y, br.Height, br.Height)};
+                int act[2] = {PFA_PBG, PFA_PVOPEN}, ico[2] = {3, 2};
+                const wchar_t* tip[2] = {L"Фон профиля", L"Настройки приватности"};
+                g_pfPvBtn = ib[1];
+                for (int i = 0; i < 2; ++i) {
+                    frHit(ib[i], act[i]);
+                    if (!g) continue;
+                    bool on = i == 1 && pfvIsOpen();
+                    premiumBtn(*g, P, ib[i], FS(9), on ? 1 : 0, frIsHot(act[i]) ? 1.0f : 0.0f);
+                    pfLineIcon(*g, ico[i], ib[i].X + ib[i].Width / 2, ib[i].Y + ib[i].Height / 2, FS(19), CARBON_TEXT, false);
+                }
+                for (int i = 0; i < 2 && g; ++i) if (frIsHot(act[i])) {  // подсказка над кнопкой (в шапке, блоки ниже её не закроют)
+                    std::wstring t = T(tip[i]);
+                    REAL tw = frMeasure(t, &fs) + FS(20), th = FS(28);
+                    RectF tb(ib[i].X + ib[i].Width / 2 - tw / 2, ib[i].Y - th - FS(6), tw, th);
+                    fillRound(*g, Color(240, 22, 24, 30), tb, FS(8));
+                    strokeRound(*g, withA(P.text, 40), 1.0f, tb, FS(8));
+                    drawTextIn(*g, t.c_str(), &fs, P.text, tb, 1);
                 }
             }
         }
