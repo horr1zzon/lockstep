@@ -458,10 +458,8 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         {   // 15.12: все значки под списком друзей
             ProfData f = d; f.badges = {{L"beta", 0}, {L"bee", 0}, {L"dev", 0}, {L"creator", 0}, {L"wprism", 0}, {L"beta", 0}, {L"bee", 0}}; f.fr[0].bd = L"dev"; f.fr[1].bd = L"beta,bee"; f.fr[3].bd = L"creator";
             accLock(); g_pf = f; accUnlock(); InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_bdmore");
-            pflShow(); pfbShow(); shotPump(600);
-            if (g_pflWnd) shotWnd(g_pflWnd, L"look_pfl"); if (g_pfbWnd) { g_pfbHot = 2; g_pfbXHot = true; InvalidateRect(g_pfbWnd, nullptr, FALSE); shotPump(200); shotWnd(g_pfbWnd, L"look_pfb"); g_pfbHot = -1; g_pfbXHot = false; }
-            { RECT a2, b2, c2; GetWindowRect(g_pfWnd, &a2); if (g_pflWnd) GetWindowRect(g_pflWnd, &b2); if (g_pfbWnd) GetWindowRect(g_pfbWnd, &c2);
-              FILE* lf = _wfopen(L"pf_side_pos.txt", L"w"); if (lf) { fprintf(lf, "pf %ld %ld %ld %ld\nfl %ld %ld %ld %ld\nbd %ld %ld %ld %ld\n", a2.left, a2.top, a2.right, a2.bottom, b2.left, b2.top, b2.right, b2.bottom, c2.left, c2.top, c2.right, c2.bottom); fclose(lf); } }
+            pflShow(); pfbShow(); shotPump(600); g_pfbHot = 2; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_panels"); g_pfbHot = -1;
+            g_pfbHot = -1;
             if (g_pflWnd) DestroyWindow(g_pflWnd); if (g_pfbWnd) DestroyWindow(g_pfbWnd);
             accLock(); g_pf = d; accUnlock();
         }
