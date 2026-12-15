@@ -455,6 +455,16 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile");
         g_pfScroll = 700; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_scroll"); g_pfScroll = 0;
         { PfNav n; n.id = L"x"; g_pfBack.push_back(n); g_pfHotAct = PFA_BACK; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_nav"); g_pfBack.clear(); g_pfHotAct = 0; }
+        {   // 15.12: все значки под списком друзей
+            ProfData f = d; f.badges = {{L"beta", 0}, {L"bee", 0}, {L"dev", 0}, {L"creator", 0}, {L"wprism", 0}, {L"beta", 0}, {L"bee", 0}};
+            accLock(); g_pf = f; accUnlock(); InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_bdmore");
+            pflShow(); pfbShow(); shotPump(600);
+            if (g_pflWnd) shotWnd(g_pflWnd, L"look_pfl"); if (g_pfbWnd) { g_pfbHot = 2; g_pfbXHot = true; InvalidateRect(g_pfbWnd, nullptr, FALSE); shotPump(200); shotWnd(g_pfbWnd, L"look_pfb"); g_pfbHot = -1; g_pfbXHot = false; }
+            { RECT a2, b2, c2; GetWindowRect(g_pfWnd, &a2); if (g_pflWnd) GetWindowRect(g_pflWnd, &b2); if (g_pfbWnd) GetWindowRect(g_pfbWnd, &c2);
+              FILE* lf = _wfopen(L"pf_side_pos.txt", L"w"); if (lf) { fprintf(lf, "pf %ld %ld %ld %ld\nfl %ld %ld %ld %ld\nbd %ld %ld %ld %ld\n", a2.left, a2.top, a2.right, a2.bottom, b2.left, b2.top, b2.right, b2.bottom, c2.left, c2.top, c2.right, c2.bottom); fclose(lf); } }
+            if (g_pflWnd) DestroyWindow(g_pflWnd); if (g_pfbWnd) DestroyWindow(g_pfbWnd);
+            accLock(); g_pf = d; accUnlock();
+        }
         {   // рамки аватара (13.12): fr_<код>.png рядом с exe
             const wchar_t* fk[7] = {L"orbit", L"crown", L"bloom", L"prism", L"amethyst", L"wings", L"honey"};
             const wchar_t* ft[7] = {L"Орбита", L"Королевская корона", L"Цветущая ветвь", L"Призма", L"Аметистовые крылья", L"Хрустальные крылья", L"Медовые соты"};
