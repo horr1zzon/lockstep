@@ -86,9 +86,9 @@
   .lower2 { left:650px; top:770px; width:522px; height:60px; }
 
   /* панель приватности */
-  /* как панель значков: снизу во всю ширину, отступы 14 слева/справа/снизу, высота - половина окна */
-  .pv { position:absolute; left:14px; right:14px; bottom:14px; height:400px; border-radius:12px; display:none;
-        background:rgba(15,16,20,.88); border:1px solid rgba(236,238,242,.13); padding:14px 22px 14px 16px; transform-origin:50% 100%; }
+  /* как панель значков, но сверху: во всю ширину, отступы 14 слева/справа, от верха как у списка друзей, высота - половина окна */
+  .pv { position:absolute; left:14px; right:14px; top:52px; height:400px; border-radius:12px; display:none;
+        background:rgba(15,16,20,.88); border:1px solid rgba(236,238,242,.13); padding:14px 22px 14px 16px; transform-origin:50% 0; }
   .pv .hd { font-size:11.5px; font-weight:600; letter-spacing:.04em; color:var(--muted); text-transform:uppercase; margin:0 0 18px 0; }
   .pv .x { right:10px; top:8px; }
   .pr { display:flex; align-items:center; justify-content:space-between; gap:14px; height:58px; padding:0 8px; border-top:1px solid rgba(255,255,255,.05); }
@@ -160,7 +160,7 @@
 
   <div class="pv" id="pv">
     <div class="hd">Настройки приватности</div>
-    <div class="ico x" id="pvX" title="Закрыть"><svg viewBox="0 0 24 24"><g class="halo"><path d="M6 9l6 6l6 -6"/></g><g class="ln"><path d="M6 9l6 6l6 -6"/></g></svg></div>
+    <div class="ico x" id="pvX" title="Закрыть"><svg viewBox="0 0 24 24"><g class="halo"><path d="M6 15l6 -6l6 6"/></g><g class="ln"><path d="M6 15l6 -6l6 6"/></g></svg></div>
     <div id="pvRows"></div>
     <div class="ft">Изменения сохранятся по кнопке «Применить».</div>
   </div>
@@ -260,11 +260,11 @@
   function turn(pos, closing) { var lo = 0, hi = 1; for (var i = 0; i < 24; i++) { var m = (lo + hi) / 2, p = anAt(m, closing).p; if (closing ? p > pos : p < pos) lo = m; else hi = m; } return lo; }
   function cur() { if (!st.t0) return { p: st.open ? 1 : 0, a: st.open ? 1 : 0, raw: -1 }; return anAt((Date.now() - st.t0) / ((st.closing ? OUT : IN) * SPEED), st.closing); }
   function frame() {
-    var v = cur(), s = 0.955 + 0.045 * v.p, dy = (1 - v.p) * 30;
+    var v = cur(), s = 0.955 + 0.045 * v.p, dy = -(1 - v.p) * 30;
     pv.style.opacity = v.a.toFixed(3); pv.style.transform = 'translateY(' + dy.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')';
     for (var i = 0; i < rows.length; i++) {
       var k = v.raw < 0 ? 1 : cubic(cl((v.raw - 0.06 - Math.min(0.32, i * 0.045)) / 0.5));
-      rows[i].style.transform = 'translateY(' + ((1 - k) * 16).toFixed(2) + 'px)'; rows[i].style.opacity = (0.25 + 0.75 * k).toFixed(3);
+      rows[i].style.transform = 'translateY(' + ((1 - k) * -14).toFixed(2) + 'px)'; rows[i].style.opacity = (0.25 + 0.75 * k).toFixed(3);
     }
     var dur = (st.closing ? OUT : IN) * SPEED;
     if (st.t0 && Date.now() - st.t0 >= dur) {
