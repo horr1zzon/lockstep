@@ -460,13 +460,15 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
             accLock(); g_pf = f; accUnlock(); InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_bdmore");
             {   // кадры анимации панелей (15.12)
                 float ts[4] = {0.1f, 0.2f, 0.32f, 0.5f};
-                pflShow(); KillTimer(g_pflWnd, 77);
+                pfPanPtFrom(0, PFA_FRMORE); pflShow(); KillTimer(g_pflWnd, 77);
                 for (int k = 0; k < 4; k++) { g_pfAnimFreeze = ts[k]; wchar_t n[40]; swprintf(n, 40, L"anim_pfl_in%d", k); shotWnd(g_pfWnd, n); }
                 g_pflClosing = true; KillTimer(g_pflWnd, 77);
                 for (int k = 0; k < 3; k++) { g_pfAnimFreeze = ts[k + 1]; wchar_t n[40]; swprintf(n, 40, L"anim_pfl_out%d", k); shotWnd(g_pfWnd, n); }
                 g_pfAnimFreeze = -1; DestroyWindow(g_pflWnd); shotPump(200);
-                pfbShow(); KillTimer(g_pfbWnd, 77);
+                pfPanPtFrom(1, PFA_BDMORE); pfbShow(); KillTimer(g_pfbWnd, 77);
                 for (int k = 0; k < 4; k++) { g_pfAnimFreeze = ts[k]; wchar_t n[40]; swprintf(n, 40, L"anim_pfb_in%d", k); shotWnd(g_pfWnd, n); }
+                g_pfbClosing = true;
+                for (int k = 0; k < 3; k++) { g_pfAnimFreeze = ts[k + 1]; wchar_t n[40]; swprintf(n, 40, L"anim_pfb_out%d", k); shotWnd(g_pfWnd, n); }
                 g_pfAnimFreeze = -1; DestroyWindow(g_pfbWnd); shotPump(200);
             }
             pflShow(); shotPump(800); shotWnd(g_pfWnd, L"look_profile_pfl"); pfbShow(); shotPump(1400); g_pfbHot = 2; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_pfb"); g_pfbHot = -1;
@@ -507,7 +509,20 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         // правка профиля: кисточка и места значков, затем окна выбора
         g_pfEdit = true; g_bdLoaded = true; g_bdL[1] = {L"dev", L"beta", L"bee"}; g_bdSelS[1] = L"dev";
         InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(800); shotWnd(g_pfWnd, L"look_profile_edit");
-        g_pfScroll = 400; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_edit_pv"); g_pfScroll = 0;
+        g_pfScroll = 400; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_edit_scroll"); g_pfScroll = 0;
+        g_bdL[2] = {L"creator"}; g_bdSelS[2] = L"creator"; accLock(); g_accBd = L"dev,creator"; accUnlock();
+        InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(400); shotWnd(g_pfWnd, L"look_profile_edit2");
+        {   // 15.12: настройки приватности - кадры открытия/закрытия и открытая панель
+            float ts[4] = {0.1f, 0.2f, 0.32f, 0.5f};
+            pfPanPtSet(2, g_pfPvBtn); pfvShow(); if (g_pfvWnd) KillTimer(g_pfvWnd, 77);
+            for (int k = 0; k < 4; k++) { g_pfAnimFreeze = ts[k]; wchar_t n[40]; swprintf(n, 40, L"anim_pfv_in%d", k); shotWnd(g_pfWnd, n); }
+            g_pfvClosing = true;
+            for (int k = 0; k < 3; k++) { g_pfAnimFreeze = ts[k + 1]; wchar_t n[40]; swprintf(n, 40, L"anim_pfv_out%d", k); shotWnd(g_pfWnd, n); }
+            g_pfAnimFreeze = -1; g_pfvClosing = false; g_pfvAnimAt = 0;
+            g_pfPPv[0] = 0; g_pfvHot = 21; InvalidateRect(g_pfvWnd, nullptr, FALSE); InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(500); shotWnd(g_pfWnd, L"look_profile_edit_pv");
+            g_pfvHot = -1; g_pfPPv[0] = -1; if (g_pfvWnd) DestroyWindow(g_pfvWnd); shotPump(200);
+            g_bdL[2].clear(); accLock(); g_accBd = L"dev"; accUnlock();
+        }
         g_frHotAct = PFA_BANNER; g_frHotArg = L""; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"look_profile_edit_hot"); g_frHotAct = 0;
         pkShow(1); shotPump(600); if (g_pkWnd) shotWnd(g_pkWnd, L"look_pick_badge");
         if (g_pkWnd) DestroyWindow(g_pkWnd);
