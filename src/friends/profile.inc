@@ -997,7 +997,8 @@ static void pfLayout(Graphics* g) {
             }
             frBtn(g, P, RectF(br.X + FS(148), br.Y, FS(110), br.Height), L"Отмена", PFA_EDCANCEL, L"", 0, &fbtn);
             {   // 15.12: «Фон профиля» и «Настройки приватности» - квадратные кнопки с иконками, подпись при наведении
-                RectF ib[2] = {RectF(br.X + FS(266), br.Y, br.Height, br.Height), RectF(br.X + FS(266) + br.Height + FS(8), br.Y, br.Height, br.Height)};
+                // 15.12: справа внизу баннера, по правому краю ряда кнопок
+                RectF ib[2] = {RectF(br.GetRight() - br.Height * 2 - FS(8), br.Y, br.Height, br.Height), RectF(br.GetRight() - br.Height, br.Y, br.Height, br.Height)};
                 int act[2] = {PFA_PBG, PFA_PVOPEN}, ico[2] = {3, 2};
                 const wchar_t* tip[2] = {L"Фон профиля", L"Настройки приватности"};
                 g_pfPvBtn = ib[1];
@@ -1011,7 +1012,7 @@ static void pfLayout(Graphics* g) {
                 for (int i = 0; i < 2 && g; ++i) if (frIsHot(act[i])) {  // подсказка над кнопкой (в шапке, блоки ниже её не закроют)
                     std::wstring t = T(tip[i]);
                     REAL tw = frMeasure(t, &fs) + FS(20), th = FS(28);
-                    RectF tb(ib[i].X + ib[i].Width / 2 - tw / 2, ib[i].Y - th - FS(6), tw, th);
+                    RectF tb(min(ib[i].X + ib[i].Width / 2 - tw / 2, br.GetRight() - tw), ib[i].Y - th - FS(6), tw, th);
                     fillRound(*g, Color(240, 22, 24, 30), tb, FS(8));
                     strokeRound(*g, withA(P.text, 40), 1.0f, tb, FS(8));
                     drawTextIn(*g, t.c_str(), &fs, P.text, tb, 1);
