@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: правка профиля и приватность</title>
+<style>
+  :root { --bg:#101113; --card:#17181c; --line:rgba(255,255,255,.08); --text:#eceef2; --muted:#7d828c; --blue:#3b82f6; --blue2:#2a5fc4; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:#0a0b0d; color:var(--text); font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif; }
+  .bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:14px 18px; font-size:13px; color:var(--muted); }
+  .bar b { color:var(--text); font-weight:600; margin-right:6px; }
+  .seg { display:inline-flex; border:1px solid rgba(255,255,255,.14); border-radius:9px; overflow:hidden; }
+  .seg button { background:transparent; color:var(--muted); border:0; padding:6px 12px; font:inherit; cursor:pointer; }
+  .seg button.on { background:linear-gradient(#3b82f6,#2a5fc4); color:#fff; }
+  .stage { width:100%; overflow:hidden; padding:0 18px 18px; }
+  .scaler { transform-origin:0 0; width:1200px; height:800px; }
+
+  .win { position:relative; width:1200px; height:800px; border-radius:10px; overflow:hidden;
+         background: radial-gradient(600px 420px at 86% 8%, #090b16, transparent 70%), radial-gradient(235px 1200px at 8% 95%, #0e111a, transparent 70%), var(--bg);
+         border:1px solid rgba(255,255,255,.07); user-select:none; }
+  .tb { position:absolute; right:14px; top:14px; display:flex; gap:18px; color:#8b9099; font-size:18px; }
+  .card { position:absolute; background:rgba(28,29,34,.72); border:1px solid var(--line); border-radius:12px; }
+  .cap { position:absolute; left:20px; top:16px; font-size:12px; font-weight:600; letter-spacing:.04em; color:var(--muted); text-transform:uppercase; }
+
+  /* шапка */
+  .hdr { left:28px; top:56px; width:1144px; height:332px; }
+  .av { position:absolute; left:60px; top:80px; width:108px; height:108px; border-radius:14px; overflow:hidden; box-shadow:0 0 0 1.5px #3b82f6; }
+  .av img { width:100%; height:100%; display:block; }
+  .nick { position:absolute; left:212px; top:84px; font-size:28px; font-weight:600; }
+  .st { position:absolute; left:212px; top:126px; font-size:15px; color:#4e8ff7; }
+  .st:before { content:""; display:inline-block; width:8px; height:8px; border-radius:3px; background:#3b82f6; margin-right:7px; vertical-align:1px; }
+  .since { position:absolute; left:212px; top:154px; font-size:14px; color:var(--muted); }
+  .bnbrush { position:absolute; right:22px; top:18px; }
+
+  /* иконки: белая линия с тёмным ореолом, при наведении - полупрозрачный круг */
+  .ico { position:absolute; width:30px; height:30px; border-radius:50%; display:grid; place-items:center; cursor:pointer; transition:none; }
+  .ico svg { width:18px; height:18px; overflow:visible; }
+  .ico svg .halo { stroke:rgba(0,0,0,.55); stroke-width:4.2; }
+  .ico svg .ln { stroke:#fff; stroke-width:1.8; }
+  .ico svg path { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  .ico.hot, .ico:hover { background:rgba(255,255,255,.14); }
+  .ico:active { background:rgba(255,255,255,.22); }
+
+  /* значки у ника */
+  .slots { position:absolute; left:212px; top:80px; display:flex; gap:8px; }
+  .slot { position:relative; height:44px; display:flex; align-items:center; gap:2px; padding:0 4px 0 4px; border-radius:12px;
+          border:1px solid rgba(255,255,255,.22); background:rgba(128,133,145,.16); box-shadow:0 2px 10px rgba(0,0,0,.35); }
+  .slot img { width:34px; height:34px; display:block; filter:drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
+  .slot .ico { position:relative; width:28px; height:28px; }
+  .slot .ico svg { width:15px; height:15px; }
+  .slot.empty { padding:0 6px; color:#c8ccd4; font-size:13px; cursor:pointer; gap:6px; }
+  .slot.empty .plus { font-size:20px; line-height:1; color:#fff; width:34px; text-align:center; }
+
+  /* кнопки - плитки */
+  .btns { position:absolute; left:24px; bottom:24px; display:flex; gap:8px; }
+  .tile { height:40px; padding:0 22px; border-radius:9px; border:1px solid rgba(255,255,255,.12); background:#1d1e23; color:#fff;
+          font:600 14px "Segoe UI",system-ui,sans-serif; cursor:pointer; display:flex; align-items:center; gap:8px; }
+  .tile:hover { background:#25262c; border-color:rgba(255,255,255,.2); }
+  .tile.blue { background:linear-gradient(#3b82f6,#2a5fc4); border-color:#4b8df8; }
+  .tile.blue:hover { filter:brightness(1.08); }
+  .tile.sel { border-color:#3b82f6; box-shadow:inset 0 0 0 1px rgba(59,130,246,.5); background:#1f2433; }
+  .tile svg { width:16px; height:16px; fill:none; stroke:#fff; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+
+  /* блоки */
+  .about { left:28px; top:406px; width:594px; height:164px; }
+  .about .txt { position:absolute; left:20px; top:44px; right:52px; font-size:15px; line-height:1.45; }
+  .about textarea { position:absolute; left:16px; top:40px; right:16px; height:72px; background:rgba(0,0,0,.25); color:#fff; border:1px solid #3b82f6;
+                    border-radius:8px; font:15px "Segoe UI",system-ui,sans-serif; padding:6px 8px; resize:none; outline:none; display:none; }
+  .about .abtn { position:absolute; right:16px; bottom:12px; display:none; gap:6px; }
+  .about .abtn .tile { height:30px; padding:0 14px; font-size:13px; }
+  .about .pen { right:12px; top:10px; }
+  .show { left:650px; top:406px; width:522px; height:164px; }
+  .show img { position:absolute; top:62px; width:76px; height:76px; filter:drop-shadow(0 6px 6px rgba(0,0,0,.45)); }
+  .stat { left:28px; top:588px; width:594px; height:164px; }
+  .wk { left:650px; top:588px; width:256px; height:164px; }
+  .mt { left:916px; top:588px; width:256px; height:164px; }
+  .big { position:absolute; font-size:24px; font-weight:600; }
+  .sm { position:absolute; font-size:14px; color:var(--muted); }
+  .bars { position:absolute; left:20px; right:20px; bottom:30px; height:40px; display:flex; gap:22px; align-items:flex-end; }
+  .bars div { flex:1; background:linear-gradient(#6b6e75,#45474d); border-radius:3px; }
+  .row { position:absolute; left:14px; right:14px; height:26px; display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; }
+  .row img { width:22px; height:22px; border-radius:5px; }
+  .row span:last-child { margin-left:auto; color:var(--muted); font-size:12px; }
+  .lower { left:28px; top:770px; width:594px; height:60px; }
+  .lower2 { left:650px; top:770px; width:522px; height:60px; }
+
+  /* панель приватности */
+  .pv { position:absolute; left:50%; top:52px; width:660px; margin-left:-330px; border-radius:12px; display:none;
+        background:rgba(15,16,20,.9); border:1px solid rgba(255,255,255,.13); box-shadow:0 18px 50px rgba(0,0,0,.55);
+        padding:16px 18px 14px; transform-origin:50% 0; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+  .pv .hd { font-size:12px; font-weight:600; letter-spacing:.04em; color:var(--muted); text-transform:uppercase; margin:0 0 10px 2px; }
+  .pv .x { right:10px; top:8px; }
+  .pr { display:flex; align-items:center; justify-content:space-between; gap:14px; height:46px; padding:0 4px; border-top:1px solid rgba(255,255,255,.05); }
+  .pr:first-of-type { border-top:0; }
+  .pr .q { font-size:14px; color:#dfe2e8; }
+  .grp { display:flex; gap:2px; padding:3px; border-radius:10px; border:1px solid rgba(255,255,255,.1); background:rgba(255,255,255,.03); }
+  .opt { display:flex; align-items:center; gap:8px; padding:5px 11px 5px 8px; border-radius:8px; cursor:pointer; font-size:13px; color:#aeb3bc; }
+  .opt:hover { background:rgba(255,255,255,.06); color:#fff; }
+  .opt.on { color:#fff; }
+  .dot { position:relative; width:18px; height:18px; border-radius:50%; border:1.5px solid rgba(255,255,255,.3); background:rgba(255,255,255,.04); flex:none; }
+  .opt:hover .dot { border-color:rgba(255,255,255,.55); }
+  .dot i { position:absolute; inset:-1.5px; border-radius:50%; background:linear-gradient(#4a8ef8,#2a5fc4); box-shadow:0 0 0 3px rgba(59,130,246,.18); transform:scale(0); }
+  .dot i:after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; border-radius:50%; background:#fff; }
+  .pv .ft { font-size:12px; color:var(--muted); margin:10px 4px 0; }
+
+  .toast { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); background:#22252c; border:1px solid rgba(255,255,255,.14);
+           padding:9px 16px; border-radius:9px; font-size:13px; opacity:0; pointer-events:none; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>Макет правки профиля</b>
+  <span>Значки у ника:</span>
+  <span class="seg" id="segBd"><button data-v="1" class="on">1 значок</button><button data-v="2">2 значка</button><button data-v="0">нет значков</button></span>
+  <span>Скорость анимации:</span>
+  <span class="seg" id="segSp"><button data-v="1" class="on">как в программе</button><button data-v="3">в 3 раза медленнее</button></span>
+</div>
+<div class="stage"><div class="scaler" id="scaler">
+<div class="win" id="win">
+  <div class="tb"><span>&#8212;</span><span>&#10005;</span></div>
+
+  <div class="card hdr" id="hdr">
+    <div class="ico bnbrush" data-t="Откроется выбор баннера" title="Баннер"><svg viewBox="0 0 24 24"><g class="halo"><path d="M3 21v-4a4 4 0 1 1 4 4h-4"/><path d="M21 3a16 16 0 0 0 -12.8 10.2"/><path d="M21 3a16 16 0 0 1 -10.2 12.8"/><path d="M10.6 9a9 9 0 0 1 4.4 4.4"/></g><g class="ln"><path d="M3 21v-4a4 4 0 1 1 4 4h-4"/><path d="M21 3a16 16 0 0 0 -12.8 10.2"/><path d="M21 3a16 16 0 0 1 -10.2 12.8"/><path d="M10.6 9a9 9 0 0 1 4.4 4.4"/></g></svg></div>
+    <div class="av"><img src="i/me.png" alt=""></div>
+    <div class="ico" style="left:172px;top:70px" data-t="Откроется выбор рамки" title="Рамка"><svg viewBox="0 0 24 24"><g class="halo"><path d="M3 21v-4a4 4 0 1 1 4 4h-4"/><path d="M21 3a16 16 0 0 0 -12.8 10.2"/><path d="M21 3a16 16 0 0 1 -10.2 12.8"/><path d="M10.6 9a9 9 0 0 1 4.4 4.4"/></g><g class="ln"><path d="M3 21v-4a4 4 0 1 1 4 4h-4"/><path d="M21 3a16 16 0 0 0 -12.8 10.2"/><path d="M21 3a16 16 0 0 1 -10.2 12.8"/><path d="M10.6 9a9 9 0 0 1 4.4 4.4"/></g></svg></div>
+    <div class="nick" id="nick">horr1zzon</div>
+    <div class="slots" id="slots"></div>
+    <div class="st">в сети</div>
+    <div class="since">в Lockstep с 5 декабря 2026</div>
+    <div class="btns">
+      <button class="tile blue" data-t="Изменения сохранены">Применить</button>
+      <button class="tile" data-t="Правка отменена">Отмена</button>
+      <button class="tile" data-t="Откроется выбор фона профиля">Фон профиля</button>
+      <button class="tile" id="pvBtn"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/><path d="M8 11v-4a4 4 0 1 1 8 0v4"/></svg>Настройки приватности</button>
+    </div>
+  </div>
+
+  <div class="card about" id="about">
+    <div class="cap">О себе</div>
+    <div class="ico pen" id="pen" title="Изменить «О себе»"><svg viewBox="0 0 24 24"><g class="halo"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></g><g class="ln"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></g></svg></div>
+    <div class="txt" id="aboutTxt">Играю по вечерам, чаще всего в Голубых вратах. Беру в группу всех, кто не уходит без лута.</div>
+    <textarea id="aboutEd" maxlength="300"></textarea>
+    <div class="abtn" id="aboutBtns"><button class="tile" id="abCancel">Отмена</button><button class="tile blue" id="abSave">Сохранить</button></div>
+  </div>
+  <div class="card show"><div class="cap">Витрина значков</div><span class="sm" style="right:20px;top:15px;font-size:12px">все 2 &#8250;</span>
+    <img src="i/beta_128.png" style="left:46px" alt=""><img src="i/bee_128.png" style="left:162px" alt=""></div>
+  <div class="card stat"><div class="cap">Статистика Lockstep</div>
+    <div class="big" style="left:20px;top:40px">214</div><div class="sm" style="left:20px;top:72px">рейдов</div>
+    <div class="big" style="left:205px;top:40px">96 ч</div><div class="sm" style="left:205px;top:72px">в рейдах</div>
+    <div class="big" style="left:390px;top:40px">41 ч</div><div class="sm" style="left:390px;top:72px">в Сперанце</div>
+    <div class="bars"><div style="height:25%"></div><div style="height:50%"></div><div style="height:18%"></div><div style="height:62%"></div><div style="height:88%"></div><div style="height:95%"></div><div style="height:55%"></div></div></div>
+  <div class="card wk"><div class="cap">За неделю</div><div class="big" style="left:16px;top:44px;font-size:34px">7 ч</div><div class="sm" style="left:16px;top:90px">в игре за 7 дней</div><div class="sm" style="left:16px;top:130px;color:#dfe2e8">214 рейдов всего</div></div>
+  <div class="card mt"><div class="cap">Частые напарники</div>
+    <div class="row" style="top:42px"><img src="i/user_2.png" alt=""><span>user_2</span><span>48</span></div>
+    <div class="row" style="top:74px"><img src="i/user_3.png" alt=""><span>user_3</span><span>21</span></div>
+    <div class="row" style="top:106px"><img src="i/user_5.png" alt=""><span>user_5</span><span>9</span></div></div>
+  <div class="card lower"><div class="cap">ARC Raiders</div></div>
+  <div class="card lower2"><div class="cap">Привязанные аккаунты</div></div>
+
+  <div class="pv" id="pv">
+    <div class="hd">Настройки приватности</div>
+    <div class="ico x" id="pvX" title="Закрыть"><svg viewBox="0 0 24 24"><g class="halo"><path d="M6 15l6 -6l6 6"/></g><g class="ln"><path d="M6 15l6 -6l6 6"/></g></svg></div>
+    <div id="pvRows"></div>
+    <div class="ft">Изменения сохранятся по кнопке «Применить».</div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+</div></div>
+
+<script>
+(function () {
+  // масштаб под ширину страницы
+  var sc = document.getElementById('scaler');
+  function fit() { var w = sc.parentNode.clientWidth - 36; var k = Math.min(1, w / 1200); sc.style.transform = 'scale(' + k + ')'; sc.parentNode.style.height = (800 * k + 18) + 'px'; }
+  window.addEventListener('resize', fit); fit();
+
+  var SPEED = 1;
+  function seg(id, cb) { var s = document.getElementById(id); s.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; [].forEach.call(s.children, function (x) { x.classList.toggle('on', x === b); }); cb(b.getAttribute('data-v')); }); }
+
+  // подсказка внизу окна
+  var toastEl = document.getElementById('toast'), toastT = null;
+  function toast(t) { toastEl.textContent = t; toastEl.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(function () { toastEl.style.opacity = 0; }, 1400); }
+  document.querySelectorAll('[data-t]').forEach(function (el) { el.addEventListener('click', function (e) { e.stopPropagation(); toast(el.getAttribute('data-t')); }); });
+
+  // значки у ника: сплошная обводка, серая подложка, кисточка справа; сам значок не нажимается
+  var BRUSH = '<svg viewBox="0 0 24 24"><g class="halo"><path d="M3 21v-4a4 4 0 1 1 4 4h-4"/><path d="M21 3a16 16 0 0 0 -12.8 10.2"/><path d="M21 3a16 16 0 0 1 -10.2 12.8"/><path d="M10.6 9a9 9 0 0 1 4.4 4.4"/></g><g class="ln"><path d="M3 21v-4a4 4 0 1 1 4 4h-4"/><path d="M21 3a16 16 0 0 0 -12.8 10.2"/><path d="M21 3a16 16 0 0 1 -10.2 12.8"/><path d="M10.6 9a9 9 0 0 1 4.4 4.4"/></g></svg>';
+  var slots = document.getElementById('slots'), nick = document.getElementById('nick');
+  function slotHtml(img, n) { return '<div class="slot"><img src="i/' + img + '" alt=""><div class="ico" data-n="' + n + '" title="Сменить значок">' + BRUSH + '</div></div>'; }
+  function renderSlots(n) {
+    var h = '';
+    if (n == 0) h = '<div class="slot empty" data-n="1"><span class="plus">+</span></div>';
+    if (n >= 1) h += slotHtml('dev_128.png', 1);
+    if (n >= 2) h += slotHtml('creator_128.png', 2);
+    slots.innerHTML = h;
+    var w = nick.getBoundingClientRect().width / (sc.getBoundingClientRect().width / 1200);
+    slots.style.left = (212 + w + 14) + 'px'; slots.style.top = '78px';
+    slots.querySelectorAll('.ico, .slot.empty').forEach(function (el) { el.addEventListener('click', function (e) { e.stopPropagation(); toast('Откроется выбор значка (место ' + el.getAttribute('data-n') + ')'); }); });
+  }
+  seg('segBd', function (v) { renderSlots(+v); });
+  setTimeout(function () { renderSlots(1); }, 30);
+  seg('segSp', function (v) { SPEED = +v; });
+
+  // «О себе»: карандаш открывает поле прямо в блоке
+  var pen = document.getElementById('pen'), at = document.getElementById('aboutTxt'), ed = document.getElementById('aboutEd'), ab = document.getElementById('aboutBtns');
+  function abEdit(on) { at.style.display = on ? 'none' : ''; ed.style.display = on ? 'block' : 'none'; ab.style.display = on ? 'flex' : 'none'; pen.style.display = on ? 'none' : ''; if (on) { ed.value = at.textContent; ed.focus(); } }
+  pen.addEventListener('click', function (e) { e.stopPropagation(); abEdit(true); });
+  document.getElementById('abCancel').addEventListener('click', function (e) { e.stopPropagation(); abEdit(false); });
+  document.getElementById('abSave').addEventListener('click', function (e) { e.stopPropagation(); at.textContent = ed.value.trim() || '...'; abEdit(false); });
+
+  // настройки приватности
+  var ROWS = [['fr', 'Кто может видеть мой список друзей', 1], ['ac', 'Кто видит привязанные аккаунты', 1], ['mt', 'Кому доступна информация о частых напарниках', 1],
+              ['cm', 'Кто может видеть комментарии', 2], ['cw', 'Кто может оставлять комментарии', 1]];
+  var OPTS = ['Друзья', 'Все', 'Никто'];
+  var rowsEl = document.getElementById('pvRows'), dots = [];
+  ROWS.forEach(function (r, ri) {
+    var d = document.createElement('div'); d.className = 'pr';
+    var h = '<span class="q">' + r[1] + '</span><span class="grp">';
+    OPTS.forEach(function (o, oi) { h += '<span class="opt' + (oi + 1 == r[2] ? ' on' : '') + '" data-r="' + ri + '" data-o="' + (oi + 1) + '"><span class="dot"><i></i></span>' + o + '</span>'; });
+    d.innerHTML = h + '</span>'; rowsEl.appendChild(d);
+  });
+  // точки: выбранная заливается синим и чуть пружинит, прежняя гаснет
+  var dotAnim = {};  // key -> {from, to, t0}
+  function dotSet(el, on, anim) {
+    var i = el.querySelector('.dot i'), k = el.getAttribute('data-r') + ':' + el.getAttribute('data-o');
+    var cur = parseFloat(i.getAttribute('data-k') || (on && !anim ? 1 : 0));
+    if (!anim) { i.setAttribute('data-k', on ? 1 : 0); i.style.transform = 'scale(' + (on ? 1 : 0) + ')'; return; }
+    dotAnim[k] = { el: i, from: cur, to: on ? 1 : 0, t0: Date.now() };
+  }
+  document.querySelectorAll('.opt').forEach(function (el) { dotSet(el, el.classList.contains('on'), false); });
+  setInterval(function () {
+    var now = Date.now();
+    Object.keys(dotAnim).forEach(function (k) {
+      var a = dotAnim[k], dur = (a.to ? 300 : 180) * SPEED, t = Math.min(1, (now - a.t0) / dur), v;
+      if (a.to) { var s = 1.70158 * 1.2; t = t - 1; v = a.from + (1 - a.from) * (t * t * ((s + 1) * t + s) + 1); }  // мягкая пружинка
+      else v = a.from * (1 - t * t);
+      a.el.style.transform = 'scale(' + Math.max(0, v).toFixed(3) + ')'; a.el.setAttribute('data-k', v);
+      if ((now - a.t0) >= dur) { a.el.style.transform = 'scale(' + a.to + ')'; a.el.setAttribute('data-k', a.to); delete dotAnim[k]; }
+    });
+  }, 15);
+  rowsEl.addEventListener('click', function (e) {
+    var el = e.target.closest('.opt'); if (!el) return; e.stopPropagation();
+    if (el.classList.contains('on')) return;
+    var r = el.getAttribute('data-r');
+    rowsEl.querySelectorAll('.opt[data-r="' + r + '"]').forEach(function (x) { if (x.classList.contains('on')) { x.classList.remove('on'); dotSet(x, false, true); } });
+    el.classList.add('on'); dotSet(el, true, true);
+  });
+
+  // анимация панели - как у списков друзей и значков в профиле: 620 мс открытие, 440 мс закрытие
+  var pv = document.getElementById('pv'), pvBtn = document.getElementById('pvBtn'), rows = rowsEl.children;
+  var IN = 620, OUT = 440, st = { open: false, closing: false, t0: 0, timer: null };
+  function quint(t) { var u = 1 - t; return 1 - u * u * u * u * u; }
+  function cubic(t) { var u = 1 - t; return 1 - u * u * u; }
+  function cl(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
+  function at(t, closing) {
+    t = cl(t);
+    if (!closing) return { p: quint(t), a: cubic(cl(t / 0.55)), raw: t };
+    var a = cl(t / 0.9); return { p: 1 - t * t * (0.45 + 0.55 * t), a: 1 - a * a * (3 - 2 * a), raw: -1 };
+  }
+  function turn(pos, closing) { var lo = 0, hi = 1; for (var i = 0; i < 24; i++) { var m = (lo + hi) / 2, p = at(m, closing).p; if (closing ? p > pos : p < pos) lo = m; else hi = m; } return lo; }
+  function cur() { if (!st.t0) return { p: st.open ? 1 : 0, a: st.open ? 1 : 0, raw: -1 }; return at((Date.now() - st.t0) / ((st.closing ? OUT : IN) * SPEED), st.closing); }
+  function frame() {
+    var v = cur(), s = 0.955 + 0.045 * v.p, dy = -(1 - v.p) * 30;
+    pv.style.opacity = v.a.toFixed(3); pv.style.transform = 'translateY(' + dy.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')';
+    for (var i = 0; i < rows.length; i++) {
+      var k = v.raw < 0 ? 1 : cubic(cl((v.raw - 0.06 - Math.min(0.32, i * 0.045)) / 0.5));
+      rows[i].style.transform = 'translateY(' + ((1 - k) * -14).toFixed(2) + 'px)'; rows[i].style.opacity = (0.25 + 0.75 * k).toFixed(3);
+    }
+    var dur = (st.closing ? OUT : IN) * SPEED;
+    if (st.t0 && Date.now() - st.t0 >= dur) {
+      st.t0 = 0; clearInterval(st.timer); st.timer = null;
+      if (st.closing) { st.closing = false; st.open = false; pv.style.display = 'none'; }
+      frame();
+    }
+  }
+  function run() { if (!st.timer) st.timer = setInterval(frame, 15); frame(); }
+  function show() {
+    pvBtn.classList.add('sel');
+    if (st.open && st.closing) { var p = cur().p; st.closing = false; st.t0 = Date.now() - turn(p, false) * IN * SPEED; run(); return; }
+    if (st.open) return;
+    st.open = true; st.closing = false; pv.style.display = 'block'; st.t0 = Date.now(); run();
+  }
+  function hide() {
+    if (!st.open || st.closing) return;
+    pvBtn.classList.remove('sel');
+    var p = cur().p; st.closing = true; st.t0 = Date.now() - turn(p, true) * OUT * SPEED; run();
+  }
+  pvBtn.addEventListener('click', function (e) { e.stopPropagation(); if (st.open && !st.closing) hide(); else show(); });
+  document.getElementById('pvX').addEventListener('click', function (e) { e.stopPropagation(); hide(); });
+  pv.addEventListener('click', function (e) { e.stopPropagation(); });
+  document.getElementById('win').addEventListener('click', function () { hide(); });  // клик мимо панели - закрыть
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(); });
+})();
+</script>
+</body>
+</html>
