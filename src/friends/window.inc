@@ -21,6 +21,7 @@ static ULONGLONG g_frConfirmAt = 0;
 static std::wstring g_frConfirmId;
 void grpShow();
 static void dndSet(bool on);  // notify.inc
+static REAL g_frUmX = 0;    // левый край меню своего ника в окне друзей
 static void grpShowSettings(bool create);
 static void grpJoinByCode();
 enum { FA_NONE, FA_CLOSE, FA_TAB0, FA_TAB1, FA_LOGIN_STEAM, FA_LOGIN_DISCORD, FA_CANCEL, FA_ADD, FA_ACCEPT, FA_DECLINE, FA_REMOVE, FA_CANCELREQ,
@@ -781,7 +782,9 @@ static void frLayout(Graphics* g) {
             Color sc = frRowColor(P, me);
             REAL tx = pad + FS(56);
             // 16.12: аватарка, ник и статус - одна область, нажатие открывает меню своего ника (usermenu.inc)
-            if (sub.empty()) frHit(RectF(av.X - FS(6), FS(6), FS(228), FS(62)), FA_UMENU, L"");
+            // зона только по аватарке, нику и строке статуса - значки рядом не задевает
+            g_frUmX = av.X - FS(4);
+            if (sub.empty()) frHit(RectF(av.X - FS(4), av.Y - FS(4), av.Width + FS(8), av.Height + FS(8)), FA_UMENU, L"");
             else frHit(av, FA_PROFILE, L"me");
             if (g) {
                 frAvatarFm(*g, P, myAv, title, av, sub.empty() ? &sc : nullptr, false, g_accFm, 1.0f);  // своя рамка
@@ -790,6 +793,10 @@ static void frLayout(Graphics* g) {
             REAL bdW = bdList(myBd).size() * FS(26);
             REAL tw = W0 - tx - FS(126) - (me.idle && sub.empty() ? FS(24) : 0) - bdW;  // до кнопок свернуть/развернуть/закрыть
             REAL bx = tx + min(tw, frMeasure(title, &fh)) + FS(6);
+            if (sub.empty()) {
+                frHit(RectF(av.GetRight() + FS(4), FS(10), bx - FS(4) - av.GetRight() - FS(4), FS(26)), FA_UMENU, L"");  // ник до значков
+                frHit(RectF(av.GetRight() + FS(4), FS(36), min(tw, frMeasure(frStText(me), &fs) + FS(17)) + tx - av.GetRight() - FS(4), FS(22)), FA_UMENU, L"");  // статус
+            }
             bx += frBadges(g, myBd, bx, FS(25), FS(22), L"me");
             if (g) {
                 drawTextFit(*g, title.c_str(), &fh, P.text, RectF(tx, FS(13), tw, FS(24)), 0);
@@ -2031,7 +2038,7 @@ static void frClick(int idx) {
     case FA_BADGE: return;  // значок - только подсказка
     case FA_DND: dndSet(!g_dnd); return;
     case FA_UMENU: {  // меню своего ника: под шапкой, по левому краю аватарки
-        POINT a = {(LONG)(h.r.X), (LONG)FS(6)}, b = {(LONG)(h.r.X + FS(228)), (LONG)FS(62)};
+        POINT a = {(LONG)g_frUmX, (LONG)FS(6)}, b = {(LONG)(g_frUmX + FS(228)), (LONG)FS(62)};
         ClientToScreen(g_frWnd, &a); ClientToScreen(g_frWnd, &b);
         umToggle(g_frWnd, RECT{a.x, a.y, b.x, b.y}, 1);
         return;
