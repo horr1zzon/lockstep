@@ -311,18 +311,37 @@ static void settingsUI(UI& u, int cw, int ch) {
     }
     if (pa < 1) g.ResetTransform();  // новая вкладка въезжает снизу (без заливки - под ней фон-аврора)
 
-    // канал в Telegram - тихой строкой под обратной связью: значок Telegram, подпись приглушённая, при наведении ярче
+    // канал в Telegram - под обратной связью: тихая карточка с голубым оттенком Telegram (не кнопка, не кричит),
+    // значок - круг с градиентом и самолётиком, две строки; при наведении оттенок и рамка ярче, самолётик чуть взлетает
     {
-        RectF tr(SF(18), SF(442), SF(164), SF(28));
+        RectF tr(SF(18), SF(444), SF(164), SF(40));
         bool th = uiRegion(u, W_TGLINK, tr);
         if (u.mode == UI_PAINT) {
-            if (th) fillRound(g, P.hover, tr, SF(8));
-            REAL cx = tr.X + SF(23), cy = tr.Y + tr.Height / 2, rr = SF(8);
-            fillCircle(g, th ? Color(255, 42, 171, 238) : Color(200, 42, 171, 238), cx, cy, rr);
-            PointF pl[4] = {PointF(cx - rr * 0.52f, cy + rr * 0.02f), PointF(cx + rr * 0.50f, cy - rr * 0.42f),
-                            PointF(cx + rr * 0.30f, cy + rr * 0.46f), PointF(cx - rr * 0.08f, cy + rr * 0.20f)};
+            static ULONGLONG hotAt = 0; static bool was = false;
+            if (th && !was) hotAt = GetTickCount64();
+            was = th;
+            REAL k = th ? min(1.0f, (GetTickCount64() - hotAt) / 180.0f) : 0;
+            if (th && k < 1) InvalidateRect(g_set, nullptr, FALSE);
+            {   // фон: слева голубой оттенок, к правому краю гаснет
+                GraphicsPath gp; roundPath(gp, tr.X, tr.Y, tr.Width, tr.Height, SF(10));
+                LinearGradientBrush lb(PointF(tr.X, 0), PointF(tr.X + tr.Width, 0),
+                                       Color((BYTE)(26 + 22 * k), 42, 171, 238), Color((BYTE)(6 + 8 * k), 42, 171, 238));
+                g.FillPath(&lb, &gp);
+                Pen pn(Color((BYTE)(46 + 50 * k), 64, 180, 240), SF(1)); g.DrawPath(&pn, &gp);
+            }
+            REAL cx = tr.X + SF(19), cy = tr.Y + tr.Height / 2, rr = SF(11);
+            {   // круг с градиентом как у Telegram
+                GraphicsPath cp; cp.AddEllipse(cx - rr, cy - rr, rr * 2, rr * 2);
+                LinearGradientBrush cb(PointF(cx, cy - rr), PointF(cx, cy + rr), Color(255, 55, 174, 226), Color(255, 30, 150, 200));
+                g.FillPath(&cb, &cp);
+            }
+            REAL dx = SF(1.2f) * k, dy = -SF(1.2f) * k;
+            PointF pl[4] = {PointF(cx - rr * 0.52f + dx, cy + rr * 0.02f + dy), PointF(cx + rr * 0.50f + dx, cy - rr * 0.42f + dy),
+                            PointF(cx + rr * 0.30f + dx, cy + rr * 0.46f + dy), PointF(cx - rr * 0.08f + dx, cy + rr * 0.20f + dy)};
             SolidBrush wb(Color(255, 255, 255, 255)); g.FillPolygon(&wb, pl, 4);
-            drawTextIn(g, L"Новости в Telegram", sSmall, th ? P.text : P.muted, RectF(tr.X + SF(40), tr.Y, tr.Width - SF(40), tr.Height));
+            REAL tx = tr.X + SF(36), tw = tr.Width - SF(40);
+            drawTextIn(g, L"Наш Telegram", sSmallSemi, th ? P.text : Color(235, 225, 232, 240), RectF(tx, tr.Y + SF(3), tw, SF(18)));
+            drawTextIn(g, L"новости проекта", sSmall, Color((BYTE)(150 + 60 * k), 120, 190, 235), RectF(tx, tr.Y + SF(19), tw, SF(16)));
         }
     }
     // обратная связь - в боковом меню, под вкладками
