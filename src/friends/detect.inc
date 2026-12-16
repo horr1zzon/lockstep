@@ -1560,9 +1560,14 @@ static std::wstring mapRead(const BYTE* px, int w, int h, std::wstring* guess = 
 // нижняя строка белого текста правее 40% экрана, и образец (kind 2 - карта, 3 - «Отправление») прикладывается
 // к каждому месту строки без деления на слова (тонкие буквы рвутся), с допуском в 1 точку. Возвращает название,
 // L"@depart" или пусто. bx0 - доля экрана, с которой начинается снимок; bw - его ширина в долях экрана
-static std::wstring mapBarRead(const BYTE* px, int w, int h, int gh, double bx0, double bw, std::wstring* guess = nullptr) {
+// 16.12: строка ищется только между 40% и 86% ширины экрана (правее - код лобби и уведомления Steam/Telegram, их строка
+// ниже и раньше бралась вместо карты); масштаб интерфейса - по меньшей стороне (у 4:3 1920x1440 интерфейс как у 1920x1080).
+// line - нашлась ли сама строка (плашка поиска или «Отправление»)
+static std::wstring mapBarRead(const BYTE* px, int w, int h, int gh, double bx0, double bw, std::wstring* guess = nullptr, int gw = 0, bool* line = nullptr) {
+    if (line) *line = false;
     if (w < 200 || h < 20 || gh < 360) return L"";
-    double sc = gh / 1080.0;
+    if (gw <= 0) gw = gh * 16 / 9;
+    double sc = min(gh / 1080.0, gw / 1920.0);
     int H = (int)(h / sc), W = (int)(w / sc);
     if (H < 20 || W < 200) return L"";
     std::vector<char> m((size_t)H * W);
@@ -1575,7 +1580,9 @@ static std::wstring mapBarRead(const BYTE* px, int w, int h, int gh, double bx0,
             m[(size_t)Y * W + X] = lo > 200 && hi - lo < 40;
         }
     }
-    int x0 = max(0, (int)((0.40 - bx0) / bw * W));
+    int x0 = max(0, (int)((0.40 - bx0) / bw * W)), x1 = min(W, (int)((0.86 - bx0) / bw * W));
+    if (x1 - x0 < 200) x1 = W;
+    for (int y = 0; y < H; ++y) for (int x = x1; x < W; ++x) m[(size_t)y * W + x] = 0;  // правее 86% - не строка поиска
     std::vector<int> cnt(H, 0);
     for (int y = 0; y < H; ++y) for (int x = x0; x < W; ++x) cnt[y] += m[(size_t)y * W + x];
     int ls = -1, le = -1, run = 0;
@@ -1591,6 +1598,7 @@ static std::wstring mapBarRead(const BYTE* px, int w, int h, int gh, double bx0,
         run = 0;
     }
     if (ls < 0) return L"";
+    if (line) *line = true;
     int SW = W - x0;
     std::vector<char> b((size_t)MAP_TH * SW), db((size_t)MAP_TH * SW, 0);
     for (int r = 0; r < MAP_TH; ++r) {
@@ -1648,7 +1656,7 @@ static void mapLobbyTick(HWND gw, ULONGLONG now) {
     if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;
     // панель справа над кнопкой «Играть» (2560x1440: x 1995-2440, y 990-1040) с запасом
     const double PX = 0.66, PY = 0.60, PW = 0.34, PH = 0.18;
-    bool doPanel = true;
+    bool doPanel = false;  // 16.12 (решение пользователя): карта читается только из нижней строки поиска, панель не снимаем
     MapCrop a;
     if (doPanel && grabPart(gw, PX, PY, PW, PH, 40, a.px, a.w, a.h)) {
         at = now;
@@ -1671,7 +1679,7 @@ static void mapBarTick(HWND gw, ULONGLONG now) {
     if (!g_mapShots || !accLoggedIn()) return;
     // ищем матч (карта снизу прочитана) или язык игры ещё не знаем (ни разу не прочиталась) - раз в секунду,
     // чтобы не пропустить смену имени карты на «Отправление»
-    bool searching = !g_mapBarName.empty() || (g_mapBar.read.empty() && g_mapPanel.read.empty());
+    bool searching = !g_mapBarName.empty() || g_mapBar.read.empty();
     if (now - barAt < (ULONGLONG)(searching ? 1000 : 4000)) return;
     RECT rc = {};
     if (!GetClientRect(gw, &rc) || rc.right < 640 || rc.bottom < 360) return;
@@ -1680,19 +1688,24 @@ static void mapBarTick(HWND gw, ULONGLONG now) {
     if (grabPart(gw, BX, BY, BW, BH, 30, b.px, b.w, b.h)) {
         barAt = now;
         b.at = now; b.cx = (int)(BX * rc.right); b.cy = (int)(BY * rc.bottom);
-        std::wstring r = mapBarRead(b.px.data(), b.w, b.h, rc.bottom, BX, BW, &b.guess);
+        bool line = false;
+        std::wstring r = mapBarRead(b.px.data(), b.w, b.h, rc.bottom, BX, BW, &b.guess, rc.right, &line);
+        // 16.12: снимок строки с картой больше не затирается ни «Отправлением», ни кадром без строки (карта, инвентарь,
+        // загрузка) - раньше в отчёт почти всегда уходил кадр уже после поиска, и карта в нём не читалась
         if (r == L"@depart") {
             if (!g_mapDepartAt || now - g_mapDepartAt > 120000) { g_mapDepartAt = now; logLine(L"карта: Отправление"); mapDepartSeen(gw, now); }
             b.read = L"Отправление";
-            g_mapBar = std::move(b);  // снимок строки с «Отправлением» - тоже образец
-        } else {
-            if (!r.empty() && r != g_mapBarName) logLine(L"карта (снизу): %ls", r.c_str());
-            // карта уже прочитана, а строка вдруг не узнана (там текст) - скорее всего «Отправление» на языке без образца:
-            // держим её отдельно и шлём как кадр «Отправления»
-            if (r.empty() && !g_mapBarName.empty() && !b.guess.empty() && b.guess != L"~?") g_mapBarDep = b;
-            if (!r.empty()) g_mapBarName = r;
+            g_mapBarDep = std::move(b);  // образец «Отправления» - отдельно
+        } else if (!r.empty()) {
+            if (r != g_mapBarName) logLine(L"карта (снизу): %ls", r.c_str());
+            g_mapBarName = r;
             b.read = r;
-            if (!r.empty() || g_mapBar.read.empty()) g_mapBar = std::move(b);
+            g_mapBar = std::move(b);  // последний кадр, где карта прочиталась
+        } else if (line) {
+            // строка есть, но не узнана: карта уже известна - скорее всего «Отправление» на языке без образца;
+            // карты ещё нет - новая карта или язык: держим последний такой кадр как образец
+            if (!g_mapBarName.empty()) g_mapBarDep = std::move(b);
+            else g_mapBar = std::move(b);
         }
     }
 }
