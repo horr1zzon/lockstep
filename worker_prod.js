@@ -412,7 +412,7 @@ function toast(t){let e=document.getElementById("toast");e.textContent=t;e.class
 async function fa(rid,a,extra){
  if(a==="purge"&&!await uiConfirm("Сообщение и вложения удалятся без возможности восстановить.",{title:"Удалить навсегда?",ok:"Удалить",danger:1}))return;
  const card=document.getElementById("fb"+rid),view=document.body.dataset.view||"";
- const body=Object.assign({rid,a,view},extra||{});
+ const body=Object.assign({rid,a,view,ap:document.body.dataset.ap?1:0},extra||{});
  let r;try{r=await fetch("/stats/fb/act",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)})}catch(e){toast("Нет связи с сервером");return}
  if(!r.ok){toast("Ошибка: "+r.status);return}
  const j=await r.json();
@@ -529,23 +529,26 @@ async function meAct(a,o){const r=await fetch("/stats/me",{method:"POST",headers
  if(j.codes)document.getElementById("rcout").innerHTML=j.codes.map(c=>"<div>"+c+"</div>").join("");else if(a!=="pw")setTimeout(()=>location.reload(),600);else document.querySelectorAll("input[type=password],#mc1").forEach(i=>i.value="")}
 `;
 
+// обжалования блокировок (16.12): своя вкладка в админке, из «Обратной связи» убраны
+const FB_AP = `(cat = 6 OR subject LIKE '[Обжалование блокировки]%')`;
 async function navCounts(db) {
-  const r = (await db.prepare(`SELECT (SELECT COUNT(*) FROM feedback WHERE status = 0 AND deleted_at IS NULL) n,
+  const r = (await db.prepare(`SELECT (SELECT COUNT(*) FROM feedback WHERE status = 0 AND deleted_at IS NULL AND NOT ${FB_AP}) n,
+    (SELECT COUNT(*) FROM feedback WHERE status = 0 AND deleted_at IS NULL AND ${FB_AP}) ap,
     (SELECT COUNT(DISTINCT COALESCE(device, uid)) FROM bans WHERE until IS NULL OR until > ?1) b`).bind(Date.now()).first()) || {};
   let reps = 0;
   try { reps = ((await db.prepare(`SELECT COUNT(*) n FROM reports WHERE status = 0`).first()) || {}).n || 0; } catch (e) {}  // таблицы может ещё не быть
-  return { n: r.n || 0, b: r.b || 0, r: reps };
+  return { n: r.n || 0, b: r.b || 0, r: reps, ap: r.ap || 0 };
 }
 function page(title, body, opt = {}) {
   const adm = opt.adm, P = x => !adm || adm.perms.has(x);
-  const nfb = opt.unread || 0, nb = opt.bans || 0;
+  const nfb = opt.unread || 0, nb = opt.bans || 0, nap = opt.aps || 0;
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["load", "/stats/load", "▦", "Нагрузка", "Нагрузка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
-    ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"],
+    ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"], ["ap", "/stats/fb?ap=1", "⚖", "Обжалования", "Обжал.", nap, "fb"],
     ["awards", "/stats/awards", "★", "Награды", "Награды", 0, "badge"], ["reports", "/stats/reports", "⚠", "Жалобы", "Жалобы", opt.reps || 0, "rep"], ["ublocks", "/stats/ublocks", "⊘", "Блокировки игроков", "Блок. игроков", 0, "rep"], ["groups", "/stats/groups", "◎", "Группы", "Группы", 0, "ban"],
     ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["shots", "/stats/ocr", "▤", "Скрины (ТЕСТ)", "Скрины", 0, "ocr", [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"]]], ["shotsa", "/stats/ocr/arch", "▥", "Скрины (АРХИВ)", "Архив скринов", 0, "ocr", [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]]], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
-  const bd = n => n > 0 ? ` <span class="badge" data-cnt="new">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
+  const bd = (n, id) => n > 0 ? ` <span class="badge" data-cnt="${id === "ap" ? "apnew" : id === "fb" ? "fbnew" : "x" + id}">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
-${items.map(([id, h, ic, l, , n, , sub]) => sub ? `<div class="nvg${sub.some(x => x[0] === opt.tab) ? " op" : ""}"><a class="nv ${sub.some(x => x[0] === opt.tab) ? "on" : ""}" href="${h}" onclick="this.parentNode.classList.toggle('op');return false"><b>${ic}</b>${l}<i class="car">▾</i></a><div class="nvs">${sub.map(([sid, sh, sl]) => `<a class="nv ${opt.tab === sid ? "on" : ""}" href="${sh}">${sl}</a>`).join("")}</div></div>` : `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" ? ` <span class="badge" data-cnt="new" style="${n ? "" : "display:none"}">${n}</span>` : bd(n)}</a>`).join("")}
+${items.map(([id, h, ic, l, , n, , sub]) => sub ? `<div class="nvg${sub.some(x => x[0] === opt.tab) ? " op" : ""}"><a class="nv ${sub.some(x => x[0] === opt.tab) ? "on" : ""}" href="${h}" onclick="this.parentNode.classList.toggle('op');return false"><b>${ic}</b>${l}<i class="car">▾</i></a><div class="nvs">${sub.map(([sid, sh, sl]) => `<a class="nv ${opt.tab === sid ? "on" : ""}" href="${sh}">${sl}</a>`).join("")}</div></div>` : `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" || id === "ap" ? ` <span class="badge" data-cnt="${id === "ap" ? "apnew" : "fbnew"}" style="${n ? "" : "display:none"}">${n}</span>` : bd(n, id)}</a>`).join("")}
 <style>.nvg .nvs{display:none}.nvg.op .nvs{display:block}.nvg .car{margin-left:auto;font-style:normal;opacity:.6;transition:transform .15s}.nvg.op .car{transform:rotate(180deg)}.nvs a.nv{padding-left:44px;font-size:13px}</style>
 <div class="sp"></div><a class="nv ${opt.tab === "me" ? "on" : ""}" href="/stats/me"><b>☺</b>${esc(adm.login)} <span class="s" style="margin-left:auto">${esc(adm.roleTitle)}</span></a>
 <div class="env">обновлено ${fmt(Date.now())} · <a href="javascript:location.reload()">обновить</a><br><a href="/stats/logout">выйти</a></div></aside>` : "";
@@ -559,7 +562,7 @@ ${items.map(([id, h, ic, l, , n, , sub]) => sub ? `<div class="nvg${sub.some(x =
   return new Response(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#0D1016"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>${CSS}</style></head><body class="${pcls}" data-view="${esc(opt.view || "")}"><div class="app">${side}<main class="w">${body}</main></div>${mtab}
+<style>${CSS}</style></head><body class="${pcls}" data-view="${esc(opt.view || "")}" data-ap="${opt.ap ? 1 : ""}"><div class="app">${side}<main class="w">${body}</main></div>${mtab}
 <div class="shade" id="dsh" onclick="drwClose()"></div><aside class="drw" id="drw"><button class="x" onclick="drwClose()" aria-label="Закрыть">×</button><div id="drwb"></div></aside>
 <div class="toast" id="toast"></div><script>${JS}</script></body></html>`,
     { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", "referrer-policy": "no-referrer" } });
@@ -1045,7 +1048,7 @@ ${rows || `<tr><td colspan="12" class="s">пока нет данных</td></tr>
 async function adminCtxLite(req, env) {
   const db = env.DB, nc = await navCounts(db);
   await alog(db, req, "view", new URL(req.url).pathname, "", 60000);
-  return { db, now: Date.now(), k: "", adm: req.adm, nav: { adm: req.adm, unread: nc.n, bans: nc.b, reps: nc.r } };
+  return { db, now: Date.now(), k: "", adm: req.adm, nav: { adm: req.adm, unread: nc.n, bans: nc.b, reps: nc.r, aps: nc.ap } };
 }
 async function adminCtx(req, env) {
   const url = new URL(req.url), key = "";
@@ -1059,7 +1062,7 @@ async function adminCtx(req, env) {
   for (const u of users) { u.acc = accFor(u, idx); u.st = ustat(u, u.acc, now); }
   await alog(db, req, "view", url.pathname, viewDetail(url), 60000);
   const nc = await navCounts(db);
-  return { url, key, k: encodeURIComponent(key), db, now, rows, users, bans, accs, idx, R: verRank(users, await latestVer().catch(() => null)), adm, nav: { adm, unread: nc.n, bans: nc.b, reps: nc.r } };
+  return { url, key, k: encodeURIComponent(key), db, now, rows, users, bans, accs, idx, R: verRank(users, await latestVer().catch(() => null)), adm, nav: { adm, unread: nc.n, bans: nc.b, reps: nc.r, aps: nc.ap } };
 }
 const svgLines = (days, series, h = 200) => {
   const W = 1000, max = Math.max(1, ...series.flatMap(s => s.d)), n = days.length, px = i => n < 2 ? W / 2 : 30 + (W - 40) * i / (n - 1), py = v => 10 + (h - 34) * (1 - v / max);
@@ -1328,7 +1331,7 @@ ${iph.length > 1 ? `<div class="lbl">История IP</div><div style="overflow
   await alog(db, req, "card", u.uid, title + (PII ? " · с личными данными" : "") , 60000);
   if (frag) return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   const nc = await navCounts(db);
-  return page(`Lockstep - ${title}`, `<div class="sub"><a href="/stats/users">← все пользователи</a></div>${html}`, { adm: req.adm, unread: nc.n, bans: nc.b, tab: "users" });
+  return page(`Lockstep - ${title}`, `<div class="sub"><a href="/stats/users">← все пользователи</a></div>${html}`, { adm: req.adm, unread: nc.n, bans: nc.b, aps: nc.ap, tab: "users" });
 }
 
 // --- обратная связь: карточка и управление ---
@@ -1365,12 +1368,15 @@ const FB_VIEWS = {
   done: { t: "Решено", w: "deleted_at IS NULL AND status = 3" },
   trash: { t: "Корзина", w: "deleted_at IS NOT NULL" },
 };
-async function fbCounts(db) {
+async function fbCounts(db, ap) {
   const r = await db.prepare(`SELECT
     SUM(deleted_at IS NULL AND status <> 3) inbox, SUM(deleted_at IS NULL AND status = 0) new, SUM(deleted_at IS NULL AND fav = 1) fav,
-    SUM(deleted_at IS NULL AND status = 2) progress, SUM(deleted_at IS NULL AND status = 3) done, SUM(deleted_at IS NOT NULL) trash FROM feedback`).first() || {};
+    SUM(deleted_at IS NULL AND status = 2) progress, SUM(deleted_at IS NULL AND status = 3) done, SUM(deleted_at IS NOT NULL) trash,
+    SUM(deleted_at IS NULL AND status = 0 AND NOT ${FB_AP}) fbnew, SUM(deleted_at IS NULL AND status = 0 AND ${FB_AP}) apnew
+    FROM feedback`.replace(/SUM\(([^)]*?)\) (inbox|new|fav|progress|done|trash)\b/g, (m, c, n) => `SUM(${c} AND ${ap ? "" : "NOT "}${FB_AP}) ${n}`)).first() || {};
   const o = {};
   for (const v of Object.keys(FB_VIEWS)) o[v] = r[v] || 0;
+  o.fbnew = r.fbnew || 0; o.apnew = r.apnew || 0;  // значки меню «Обратная связь» и «Обжалования»
   return o;
 }
 
@@ -1382,17 +1388,19 @@ async function handleFbPage(req, env) {
   await alog(db, req, "view", "/stats/fb", viewDetail(url), 60000);
   const now = Date.now();
   const view = FB_VIEWS[url.searchParams.get("v")] ? url.searchParams.get("v") : "inbox";
-  const cat = url.searchParams.get("c"), q = (url.searchParams.get("q") || "").trim().slice(0, 80), sort = url.searchParams.get("s") === "old" ? "ASC" : "DESC";
-  let where = FB_VIEWS[view].w;
+  const ap = url.searchParams.get("ap") === "1";  // вкладка «Обжалования»
+  const cat = ap ? null : url.searchParams.get("c"), q = (url.searchParams.get("q") || "").trim().slice(0, 80), sort = url.searchParams.get("s") === "old" ? "ASC" : "DESC";
+  let where = FB_VIEWS[view].w + ` AND ${ap ? "" : "NOT "}${FB_AP}`;
   const args = [];
   if (cat !== null && /^[0-9]$/.test(cat)) { args.push(Number(cat)); where += ` AND cat = ?${args.length}`; }
   if (q) { args.push("%" + q + "%"); where += ` AND (subject LIKE ?${args.length} OR body LIKE ?${args.length} OR nick LIKE ?${args.length} OR note LIKE ?${args.length})`; }
   const rows = await fbAttachFiles(db, (await db.prepare(`SELECT rowid AS rid, * FROM feedback WHERE ${where} ORDER BY ts ${sort} LIMIT 300`).bind(...args).all()).results || []);
-  const counts = await fbCounts(db);
+  const counts = await fbCounts(db, ap);
   const ccount = Object.fromEntries(((await db.prepare(`SELECT cat, COUNT(*) n FROM feedback WHERE ${FB_VIEWS[view].w} GROUP BY cat`).all()).results || []).map(r => [r.cat, r.n]));
   const k = encodeURIComponent(key);
   const link = (o) => {
     const p = new URLSearchParams({ v: view });
+    if (ap) p.set("ap", "1");
     if (cat !== null) p.set("c", cat);
     if (q) p.set("q", q);
     if (sort === "ASC") p.set("s", "old");
@@ -1401,21 +1409,21 @@ async function handleFbPage(req, env) {
   };
   const views = Object.entries(FB_VIEWS).map(([v, o]) => `<a class="${v === view ? "on" : ""}" href="${link({ v, c: null })}">${v === "fav" ? "★ " : v === "trash" ? "🗑 " : ""}${o.t}<em data-cnt="${v}">${counts[v]}</em></a>`).join("");
   const cats = `<a class="${cat === null ? "on" : ""}" href="${link({ c: null })}">Все категории</a>` +
-    FB_CATS.map((c, i) => `<a class="${cat === String(i) ? "on" : ""}" href="${link({ c: String(i) })}">${c}<em>${ccount[i] || 0}</em></a>`).join("");
+    FB_CATS.map((c, i) => i === 6 ? "" : `<a class="${cat === String(i) ? "on" : ""}" href="${link({ c: String(i) })}">${c}<em>${ccount[i] || 0}</em></a>`).join("");
   const emptyText = { inbox: "входящих нет - всё решено или в корзине", new: "новых сообщений нет - всё прочитано", fav: "в избранном пусто - нажмите ☆ у сообщения",
     progress: "сейчас ничего не в работе", done: "решенных пока нет", trash: "корзина пуста" }[view];
-  return page("Lockstep - обратная связь", `<div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:18px"><div><h1>Обратная связь</h1>
-<div class="sub" style="margin:0">Сообщения из программы. Отмечайте прочитанные, добавляйте в избранное, ведите статус и заметки.</div></div><span style="flex:1"></span>
+  return page(ap ? "Lockstep - обжалования" : "Lockstep - обратная связь", `<div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:18px"><div><h1>${ap ? "Обжалования" : "Обратная связь"}</h1>
+<div class="sub" style="margin:0">${ap ? "Обжалования блокировок из программы. Причина и дата блокировки - в теме и тексте. Снять блокировку - во вкладке «Блокировки»." : "Сообщения из программы. Отмечайте прочитанные, добавляйте в избранное, ведите статус и заметки."}</div></div><span style="flex:1"></span>
 ${counts.new && view !== "trash" ? `<button class="btn" onclick="fa(0,'readall')">✓ Отметить все прочитанными</button>` : ""}
 ${view === "trash" && counts.trash ? `<button class="btn danger" onclick="uiConfirm('Все сообщения из корзины удалятся без возможности восстановить.',{title:'Очистить корзину?',ok:'Очистить',danger:1}).then(x=>x&&fa(0,'emptytrash'))">Очистить корзину</button>` : ""}</div>
 <div class="seg" style="margin-bottom:10px">${views}</div>
-<div class="tools"><div class="seg">${cats}</div></div>
-<form class="tools" method="get" action="/stats/fb"><input type="hidden" name="key" value="${esc(key)}"><input type="hidden" name="v" value="${view}">
+${ap ? "" : `<div class="tools"><div class="seg">${cats}</div></div>`}
+<form class="tools" method="get" action="/stats/fb"><input type="hidden" name="key" value="${esc(key)}"><input type="hidden" name="v" value="${view}">${ap ? `<input type="hidden" name="ap" value="1">` : ""}
 ${cat !== null ? `<input type="hidden" name="c" value="${esc(cat)}">` : ""}<input class="q" name="q" value="${esc(q)}" placeholder="Поиск по теме, тексту, нику, заметке...">
 <button class="btn">Найти</button>${q ? `<a href="${link({ q: null })}">сбросить</a>` : ""}<span style="flex:1"></span>
 <div class="seg"><a class="${sort === "DESC" ? "on" : ""}" href="${link({ s: null })}">Сначала новые</a><a class="${sort === "ASC" ? "on" : ""}" href="${link({ s: "old" })}">Сначала старые</a></div></form>
 ${rows.length ? rows.map(f => fbCard(f, k, now)).join("") : `<div class="p empty">${emptyText}${q || cat !== null ? " (с учетом фильтра)" : ""}</div>`}`,
-    { adm: req.adm, tab: "fb", unread: counts.new, bans: (await navCounts(db)).b, view });
+    { adm: req.adm, tab: ap ? "ap" : "fb", unread: counts.fbnew, aps: counts.apnew, bans: (await navCounts(db)).b, view, ap });
 }
 
 // POST /stats/fb/act?key=...  {rid, a, view, note}
@@ -1426,7 +1434,7 @@ async function handleFbAct(req, env) {
   try { b = await req.json(); } catch { return new Response("bad json", { status: 400 }); }
   const db = env.DB;
   await ensureSchema(db);
-  const now = Date.now(), rid = Number(b.rid), a = String(b.a || "");
+  const now = Date.now(), rid = Number(b.rid), a = String(b.a || ""), apW = ` AND ${b.ap === 1 ? "" : "NOT "}${FB_AP}`;  // «прочитать все» и корзина - только своей вкладки
   const SQL = {
     read: ["status = 1", "Отмечено прочитанным"], unread: ["status = 0", "Отмечено как новое"], progress: ["status = 2", "Взято в работу"],
     done: ["status = 3", "Отмечено решенным"], fav: ["fav = 1", "Добавлено в избранное"], unfav: ["fav = 0", "Убрано из избранного"],
@@ -1434,7 +1442,7 @@ async function handleFbAct(req, env) {
   };
   let msg = "Готово";
   if (a === "readall" || a === "emptytrash") {
-    const n0 = ((await db.prepare(a === "readall" ? `SELECT COUNT(*) n FROM feedback WHERE status = 0 AND deleted_at IS NULL` : `SELECT COUNT(*) n FROM feedback WHERE deleted_at IS NOT NULL`).first()) || {}).n || 0;
+    const n0 = ((await db.prepare(a === "readall" ? `SELECT COUNT(*) n FROM feedback WHERE status = 0 AND deleted_at IS NULL${apW}` : `SELECT COUNT(*) n FROM feedback WHERE deleted_at IS NOT NULL${apW}`).first()) || {}).n || 0;
     await alog(db, req, "fb:" + a, "", a === "readall" ? `статус: Новое → Прочитано у ${n0} сообщений` : `удалено навсегда из корзины: ${n0} сообщений`);
   }
   else if (Number.isInteger(rid)) {
@@ -1448,11 +1456,11 @@ async function handleFbAct(req, env) {
     }
   }
   if (a === "readall") {
-    await db.prepare(`UPDATE feedback SET status = 1 WHERE status = 0 AND deleted_at IS NULL`).run();
+    await db.prepare(`UPDATE feedback SET status = 1 WHERE status = 0 AND deleted_at IS NULL${apW}`).run();
     msg = "Все отмечены прочитанными";
   } else if (a === "emptytrash") {
-    await fbFilesDeleteFor(env, "deleted_at IS NOT NULL");
-    await db.prepare(`DELETE FROM feedback WHERE deleted_at IS NOT NULL`).run();
+    await fbFilesDeleteFor(env, "deleted_at IS NOT NULL" + apW);
+    await db.prepare(`DELETE FROM feedback WHERE deleted_at IS NOT NULL${apW}`).run();
     msg = "Корзина очищена";
   } else if (a === "purge") {
     if (!Number.isInteger(rid)) return new Response("bad data", { status: 400 });
@@ -1469,7 +1477,7 @@ async function handleFbAct(req, env) {
       try { await ensureAcc(db); const o = await fbOwner(db, rid); if (o) await db.batch(notifPush(db, o.id, "fb", { k: a, s: o.s })); } catch {}
     }
   } else return new Response("bad data", { status: 400 });
-  const counts = await fbCounts(db);
+  const counts = await fbCounts(db, b.ap === 1);
   let html = null, keep = false;
   if (Number.isInteger(rid) && rid > 0 && a !== "purge") {
     const f = await db.prepare(`SELECT rowid AS rid, * FROM feedback WHERE rowid = ?1`).bind(rid).first();
@@ -1885,7 +1893,7 @@ async function handleBansPage(req, env) {
 <td data-l="Обжалования" data-v="${u.ap}">${u.ap ? u.ap + (u.apNew ? ` · <span class="wa">ждёт ответа</span>` : "") : "-"}</td><td data-l="Страна">${esc(u.country || "-")}</td><td data-l="Версия" data-v="${verNum(u.version)}">${vchip(u.version, R)}</td></tr>`;
   }).join("");
   const b = (f, l, n, on) => `<button class="${on ? "on" : ""}" onclick="bf('${f}',this)">${l}<em>${n}</em></button>`;
-  return page("Lockstep - блокировки", `<div class="hd"><h1>Блокировки</h1><span class="s">активных: ${list.length}${waiting ? ` · обжалований ждут ответа: <span class="wa">${waiting}</span> · <a href="/stats/fb?q=${encodeURIComponent("[Обжалование")}">открыть</a>` : ""}</span></div>
+  return page("Lockstep - блокировки", `<div class="hd"><h1>Блокировки</h1><span class="s">активных: ${list.length}${waiting ? ` · обжалований ждут ответа: <span class="wa">${waiting}</span> · <a href="/stats/fb?ap=1&q=${encodeURIComponent("[Обжалование")}">открыть</a>` : ""}</span></div>
 <div class="p"><h3>Список<span class="rt seg" id="bfl">${b("all", "все", list.length, 1)}${b("full", "заблокированы", nf)}${b("fb", "заблокирована обратная связь", nb)}</span></h3>
 <div class="tools"><input class="q" id="bq" placeholder="Ник, причина, ID ПК" oninput="bfApply()"></div>
 ${bulkBar("bans")}<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall"></th><th title="Номер аккаунта">№</th><th>Ник</th><th>Что заблокировано</th><th>Причина</th><th>С</th><th>До</th><th>Обжалования</th><th>Страна</th><th>Версия</th></tr>
@@ -4707,7 +4715,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-16 bans-num-fix";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-16 fb-appeals-tab";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
