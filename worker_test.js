@@ -2039,7 +2039,7 @@ async function handleBannerAdm(req, env) {
   const a = HEX.test(String(b.acc || "")) ? await db.prepare(`SELECT id, nick FROM acc WHERE id = ?1`).bind(b.acc).first() : null;
   if (!a) return J2({ err: "Нет аккаунта" }, 400);
   const before = await bnOwned(db, a.id);
-  if (b.v) await db.prepare(`INSERT OR IGNORE INTO acc_banners (acc, bn, at, by) VALUES (?1, ?2, ?3, ?4)`).bind(a.id, k, Date.now(), req.adm ? req.adm.login : null).run();
+  if (b.v) await db.prepare(`INSERT OR IGNORE INTO acc_banners (acc, bn, at, by, nw) VALUES (?1, ?2, ?3, ?4, 1)`).bind(a.id, k, Date.now(), req.adm ? req.adm.login : null).run();
   else await db.prepare(`DELETE FROM acc_banners WHERE acc = ?1 AND bn = ?2`).bind(a.id, k).run();
   await awAfter(db, a.id, before, null);
   await alog(db, req, b.v ? "banner" : "unbanner", a.id, `${a.nick || "?"} · «${BANNERS[k].t}»`);
@@ -2053,9 +2053,9 @@ async function handleFrameAdm(req, env) {
   if (!FRAMES[k]) return J2({ err: "Нет такой рамки" }, 400);
   const a = HEX.test(String(b.acc || "")) ? await db.prepare(`SELECT id, nick FROM acc WHERE id = ?1`).bind(b.acc).first() : null;
   if (!a) return J2({ err: "Нет аккаунта" }, 400);
-  if (b.v) await db.prepare(`INSERT OR IGNORE INTO acc_frames (acc, k, at, by) VALUES (?1, ?2, ?3, ?4)`).bind(a.id, k, Date.now(), req.adm ? req.adm.login : null).run();
+  if (b.v) await db.prepare(`INSERT OR IGNORE INTO acc_frames (acc, k, at, by, nw) VALUES (?1, ?2, ?3, ?4, 1)`).bind(a.id, k, Date.now(), req.adm ? req.adm.login : null).run();
   else await db.batch([db.prepare(`DELETE FROM acc_frames WHERE acc = ?1 AND k = ?2`).bind(a.id, k), db.prepare(`UPDATE acc SET frame = NULL WHERE id = ?1 AND frame = ?2`).bind(a.id, k)]);
-  await db.batch(awPush(db, a.id, { k: "rev" }));
+  await db.batch([...awPush(db, a.id, { k: "rev", ...(b.v ? { its: [{ t: "fm", k, n: FRAMES[k].t }] } : {}) }), ...(b.v ? notifPush(db, a.id, "aw", { its: [{ t: "fm", k, n: FRAMES[k].t }] }) : [])]);
   await alog(db, req, b.v ? "frame" : "unframe", a.id, `${a.nick || "?"} · рамка «${FRAMES[k].t}»`);
   return J2({ ok: 1 });
 }
@@ -2067,9 +2067,9 @@ async function handlePbgAdm(req, env) {
   if (!PBGS[k]) return J2({ err: "Нет такого фона" }, 400);
   const a = HEX.test(String(b.acc || "")) ? await db.prepare(`SELECT id, nick FROM acc WHERE id = ?1`).bind(b.acc).first() : null;
   if (!a) return J2({ err: "Нет аккаунта" }, 400);
-  if (b.v) await db.prepare(`INSERT OR IGNORE INTO acc_pbgs (acc, k, at, by) VALUES (?1, ?2, ?3, ?4)`).bind(a.id, k, Date.now(), req.adm ? req.adm.login : null).run();
+  if (b.v) await db.prepare(`INSERT OR IGNORE INTO acc_pbgs (acc, k, at, by, nw) VALUES (?1, ?2, ?3, ?4, 1)`).bind(a.id, k, Date.now(), req.adm ? req.adm.login : null).run();
   else await db.batch([db.prepare(`DELETE FROM acc_pbgs WHERE acc = ?1 AND k = ?2`).bind(a.id, k), db.prepare(`UPDATE acc SET pbg = NULL WHERE id = ?1 AND pbg = ?2`).bind(a.id, k)]);
-  await db.batch(awPush(db, a.id, { k: "rev" }));
+  await db.batch([...awPush(db, a.id, { k: "rev", ...(b.v ? { its: [{ t: "pb", k, n: PBGS[k].t }] } : {}) }), ...(b.v ? notifPush(db, a.id, "aw", { its: [{ t: "pb", k, n: PBGS[k].t }] }) : [])]);
   await alog(db, req, b.v ? "pbg" : "unpbg", a.id, `${a.nick || "?"} · фон «${PBGS[k].t}»`);
   return J2({ ok: 1 });
 }
@@ -2116,13 +2116,14 @@ async function handleAwardApply(req, env) {
   const add = pick(b.add), del = pick(b.del);
   if (!add.length && !del.length) return J2({ err: "Ничего не выбрано" }, 400);
   const cur = await awData(db, a), own = new Set(cur.items.filter(x => x.own && !x.lock).map(x => x.t + "|" + x.k));
-  const before = await bnOwned(db, a.id), st = [], newBd = [], logs = [];
+  const before = await bnOwned(db, a.id), st = [], newBd = [], logs = [], its = [];
   const LG = { bd: ["badge", "unbadge", ""], bn: ["banner", "unbanner", ""], pb: ["pbg", "unpbg", "фон "], fm: ["frame", "unframe", "рамка "] };
   for (const [t, k] of add) {
     if (own.has(t + "|" + k)) continue;
     const K = AW_KIND[t];
-    st.push(db.prepare(`INSERT OR IGNORE INTO ${K.tb} (acc, ${K.col}, at, by) VALUES (?1, ?2, ?3, ?4)`).bind(a.id, k, now, by));
+    st.push(db.prepare(`INSERT OR IGNORE INTO ${K.tb} (acc, ${K.col}, at, by, nw) VALUES (?1, ?2, ?3, ?4, 1)`).bind(a.id, k, now, by));
     if (t === "bd") newBd.push(k);
+    its.push({ t, k, n: cat[t][k].t });
     logs.push([LG[t][0], `${a.nick || "?"} · ${LG[t][2]}«${cat[t][k].t}»`]);
   }
   for (const [t, k] of del) {
@@ -2135,7 +2136,7 @@ async function handleAwardApply(req, env) {
   }
   if (st.length) {
     await db.batch(st);
-    await awAfter(db, a.id, before, newBd.length ? { k: "badge", c: newBd[0], t: BADGES[newBd[0]].t } : null);
+    await awAfter(db, a.id, before, newBd.length ? { k: "badge", c: newBd[0], t: BADGES[newBd[0]].t } : null, its);
     for (const [act, det] of logs) await alog(db, req, act, a.id, det);
   }
   return J2({ ok: 1, n: logs.length, data: await awData(db, a) });
@@ -2252,7 +2253,7 @@ async function handleBadge(req, env) {
     const had = !!(await db.prepare(`SELECT 1 FROM acc_badges WHERE acc = ?1 AND badge = ?2`).bind(a.id, k).first());
     if (had === !!v) continue;  // уже так
     const before = await bnOwned(db, a.id);
-    await db.prepare(v ? `INSERT OR IGNORE INTO acc_badges (acc, badge, at, by) VALUES (?1, ?2, ?3, ?4)` : `DELETE FROM acc_badges WHERE acc = ?1 AND badge = ?2`).bind(...(v ? [a.id, k, now, by] : [a.id, k])).run();
+    await db.prepare(v ? `INSERT OR IGNORE INTO acc_badges (acc, badge, at, by, nw) VALUES (?1, ?2, ?3, ?4, 1)` : `DELETE FROM acc_badges WHERE acc = ?1 AND badge = ?2`).bind(...(v ? [a.id, k, now, by] : [a.id, k])).run();
     await awAfter(db, a.id, before, v ? { k: "badge", c: k, t: BADGES[k].t } : null);
   }
   for (const a of accs) await alog(db, req, v ? "badge" : "unbadge", a.id, `${a.nick || "?"} · «${BADGES[k].t}»`);
@@ -2392,9 +2393,13 @@ async function ensureAcc(db) {
       "st_created INTEGER DEFAULT 0", "st_level INTEGER DEFAULT -1", "st_vac INTEGER DEFAULT 0", "st_gban INTEGER DEFAULT 0",
       "st_ban_days INTEGER DEFAULT 0", "st_comm INTEGER DEFAULT 0", "st_bans_ok INTEGER DEFAULT 0", "st_x_at INTEGER DEFAULT 0",
       "about TEXT", "nick_at INTEGER DEFAULT 0", "down INTEGER DEFAULT 0",
-      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0", "bd_sel TEXT", "bd_sel2 TEXT", "pv TEXT", "pbg TEXT", "frame TEXT", "rs_at INTEGER DEFAULT 0"]) {
+      "hp INTEGER", "ar INTEGER DEFAULT 0", "an INTEGER DEFAULT 0", "num INTEGER", "dnd INTEGER DEFAULT 0", "menu_at INTEGER DEFAULT 0", "bld INTEGER DEFAULT 0", "banner TEXT", "aw INTEGER DEFAULT 0", "nn INTEGER DEFAULT 0", "bd_sel TEXT", "bd_sel2 TEXT", "pv TEXT", "pbg TEXT", "frame TEXT", "rs_at INTEGER DEFAULT 0"]) {
     try { await db.prepare(`ALTER TABLE acc ADD COLUMN ${col}`).run(); } catch {}
   }
+  // награды (16.12): nw = 1 - ещё не просмотрена игроком (старые - просмотренные); лента уведомлений notif, acc.nn - непрочитанных
+  for (const t of ["acc_badges", "acc_banners", "acc_pbgs", "acc_frames"]) { try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN nw INTEGER DEFAULT 0`).run(); } catch {} }
+  for (const q of [`CREATE TABLE IF NOT EXISTS notif (id INTEGER PRIMARY KEY AUTOINCREMENT, acc TEXT, at INTEGER, kind TEXT, j TEXT, rd INTEGER DEFAULT 0)`,
+    `CREATE INDEX IF NOT EXISTS notif_acc ON notif (acc, id)`]) { try { await db.prepare(q).run(); } catch {} }
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
   for (const col of ["act INTEGER DEFAULT 0", "prov TEXT"]) { try { await db.prepare(`ALTER TABLE acc_sessions ADD COLUMN ${col}`).run(); } catch {} }
   // индексы под частые запросы сигнала (12.12: проверка тестера при каждом сигнале перебирала acc и acc_sessions целиком)
@@ -2492,16 +2497,66 @@ async function bnOwned(db, id) {
 const awPush = (db, id, o) => [db.prepare(`INSERT INTO acc_aw (acc, at, j) VALUES (?1, ?2, ?3)`).bind(id, Date.now(), JSON.stringify(o)),
   db.prepare(`UPDATE acc SET aw = COALESCE(aw, 0) + 1 WHERE id = ?1`).bind(id)];
 // после смены значков/баннеров: что открылось, что закрылось; выбранный закрытый баннер снимается
-async function awAfter(db, id, before, o) {
+// its (16.12) - вся пачка выданного одним разом [{t: bd|bn|pb|fm, k, n}]: одна карточка и одна строка в ленте уведомлений
+async function awAfter(db, id, before, o, its) {
   const after = await bnOwned(db, id);
   const opened = [...after].filter(k => !before.has(k)).map(k => ({ k, t: BANNERS[k].t }));
   const lost = [...before].some(k => !after.has(k));
   const q = [];
   if (lost) q.push(db.prepare(`UPDATE acc SET banner = NULL WHERE id = ?1 AND banner IS NOT NULL AND banner NOT IN (${[...after].map(k => `'${k}'`).join(",") || "''"})`).bind(id));
-  if (o) q.push(...awPush(db, id, { ...o, bn: opened }));
-  else if (opened.length) q.push(...awPush(db, id, { k: "bn", bn: opened }));
-  else q.push(...awPush(db, id, { k: "rev" }));
+  const pack = (its || (o && o.k === "badge" ? [{ t: "bd", k: o.c, n: o.t }] : [])).slice();
+  for (const b of opened) if (!pack.some(x => x.t === "bn" && x.k === b.k)) pack.push({ t: "bn", k: b.k, n: b.t });
+  const ex = pack.length ? { its: pack } : {};
+  if (o) q.push(...awPush(db, id, { ...o, bn: opened, ...ex }));
+  else if (opened.length) q.push(...awPush(db, id, { k: "bn", bn: opened, ...ex }));
+  else q.push(...awPush(db, id, { k: "rev", ...ex }));
+  if (pack.length) q.push(...notifPush(db, id, "aw", { its: pack }));
   await db.batch(q);
+}
+// лента уведомлений (16.12): награды (aw), заявки в друзья (fr), приглашения в группу (gi); acc.nn - сколько непрочитанных
+const notifPush = (db, id, kind, j) => [db.prepare(`INSERT INTO notif (acc, at, kind, j) VALUES (?1, ?2, ?3, ?4)`).bind(id, Date.now(), kind, JSON.stringify(j)),
+  db.prepare(`UPDATE acc SET nn = COALESCE(nn, 0) + 1 WHERE id = ?1`).bind(id)];
+const AW_TB = { bd: ["acc_badges", "badge"], bn: ["acc_banners", "bn"], pb: ["acc_pbgs", "k"], fm: ["acc_frames", "k"] };
+// POST /a/aw {a: list} - мои награды с датой и пометкой «новое»; {a: seen, its: [[вид, код]...]} / {a: seenAll}
+async function aAwards(req, acc, db) {
+  const b = await readJson(req);
+  if (b.a === "seen" || b.a === "seenAll") {
+    const st = [];
+    if (b.a === "seenAll") for (const t in AW_TB) st.push(db.prepare(`UPDATE ${AW_TB[t][0]} SET nw = 0 WHERE acc = ?1 AND nw = 1`).bind(acc.id));
+    else for (const x of (Array.isArray(b.its) ? b.its : []).slice(0, 400)) {
+      const T = AW_TB[String(x && x[0])]; if (!T) continue;
+      st.push(db.prepare(`UPDATE ${T[0]} SET nw = 0 WHERE acc = ?1 AND ${T[1]} = ?2`).bind(acc.id, String(x[1] || "")));
+    }
+    if (st.length) await db.batch(st);
+    return J({ ok: 1 });
+  }
+  const q = t => db.prepare(`SELECT ${AW_TB[t][1]} k, at, nw FROM ${AW_TB[t][0]} WHERE acc = ?1`).bind(acc.id).all();
+  const [r1, r2, r3, r4] = await Promise.all([q("bd"), q("bn"), q("pb"), q("fm")]);
+  const cat = { bd: BADGES, bn: BANNERS, pb: PBGS, fm: FRAMES }, out = [];
+  const add = (t, rows) => { for (const r of (rows.results || [])) { const c = cat[t][r.k]; if (c) out.push({ t, k: r.k, n: c.t, ...(c.d ? { d: c.d } : {}), at: r.at || 0, nw: r.nw ? 1 : 0 }); } };
+  add("bd", r1); add("bn", r2); add("pb", r3); add("fm", r4);
+  const beta = out.find(x => x.t === "bd" && x.k === "beta");
+  if (beta) for (const k in BANNERS) if (BANNERS[k].how === "beta" && !out.some(x => x.t === "bn" && x.k === k)) out.push({ t: "bn", k, n: BANNERS[k].t, at: beta.at, nw: 0, via: "beta" });
+  out.sort((a, b) => b.at - a.at);
+  return J({ items: out, fv: FR_VER, bv: BN_VER, pv: PG_VER });
+}
+// POST /a/notif {a: list} - последние 40 (заявки: pend - ещё ждёт ответа; приглашения: act - ещё действует); {a: read} - все прочитаны
+async function aNotif(req, acc, db) {
+  const b = await readJson(req), now = Date.now();
+  if (b.a === "read") {
+    await db.batch([db.prepare(`UPDATE notif SET rd = 1 WHERE acc = ?1 AND rd = 0`).bind(acc.id), db.prepare(`UPDATE acc SET nn = 0 WHERE id = ?1`).bind(acc.id)]);
+    return J({ ok: 1 });
+  }
+  const rows = (await db.prepare(`SELECT id, at, kind, j, rd FROM notif WHERE acc = ?1 ORDER BY id DESC LIMIT 40`).bind(acc.id).all()).results || [];
+  const items = [];
+  for (const r of rows) {
+    let j = {}; try { j = JSON.parse(r.j) || {}; } catch {}
+    const it = { id: r.id, at: r.at, kind: r.kind, rd: r.rd ? 1 : 0, ...j };
+    if (r.kind === "fr" && j.f) it.pend = (await db.prepare(`SELECT 1 FROM acc_friends WHERE a = ?1 AND b = ?2 AND status = 0`).bind(j.f, acc.id).first()) ? 1 : 0;
+    if (r.kind === "gi" && j.g) it.act = (await db.prepare(`SELECT 1 FROM grp_inv WHERE gid = ?1 AND to_acc = ?2 AND exp > ?3`).bind(j.g, acc.id, now).first()) ? 1 : 0;
+    items.push(it);
+  }
+  return J({ items, nn: acc.nn || 0 });
 }
 async function aBanner(req, acc, db) {
   const b = await readJson(req);
@@ -3395,7 +3450,7 @@ async function aFriends(req, acc, db) {
     }
     const out = await db.prepare(`SELECT COUNT(*) n FROM acc_friends WHERE a = ?1 AND status = 0`).bind(acc.id).first();
     if (out && out.n >= 50) return J({ err: "Слишком много неотвеченных запросов" });
-    await db.prepare(`INSERT INTO acc_friends (a, b, status, ts) VALUES (?1, ?2, 0, ?3)`).bind(acc.id, t.id, now).run();
+    await db.batch([db.prepare(`INSERT INTO acc_friends (a, b, status, ts) VALUES (?1, ?2, 0, ?3)`).bind(acc.id, t.id, now), ...notifPush(db, t.id, "fr", { f: acc.id, n: acc.nick || "" })]);
     return J({ ok: true, msg: `Запрос отправлен: ${t.nick}` });
   }
   const id = String(b.id || "");
@@ -3699,7 +3754,7 @@ async function aHeartbeat(req, acc, db, env, ctx) {
   const gp = await gHbPart(db, acc, now, b.gm, rowOf, b.gr, lite, gid => grpPush(env, ctx, db, gid, acc.id, []));
   const dp = await dmHbPart(db, acc, now, b);
   if (dp._rd) { try { bellRing(env, ctx, [dp._rd], acc.id); } catch (e) {} delete dp._rd; }
-  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, fm: acc.frame && FRAMES[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await pSf; return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
+  return J({ nick: acc.nick, av: myAv, ss: ssOf(acc.id, acc.steam_st), bd: myBd, nn: acc.nn || 0, fm: acc.frame && FRAMES[acc.frame] ? acc.frame : "", fmv: FR_VER, friends, inc, out, ...gp, ...dp, ...(upd ? { upd } : {}), ...(ban ? { ban } : {}), ...(aw && aw.length ? { aw } : {}), ...(await (async () => { const sf = await pSf; return { ...(sf.map ? { msh: 1 } : {}), ...(sf.code ? {} : { osh: 0 }), ...(sf.hp ? {} : { hsh: 0 }) }; })()) });
 }
 
 // ================= Группы (docs/GROUPS.md) =================
@@ -3834,10 +3889,10 @@ async function aGroup(req, acc, db) {
       if (accInRaid(to, now) && verN(to.ver) >= verN("2.7.6")) {  // в рейде окно не всплывает: приглашение приходит в чат с другом (программа с чатом - с 2.7.6)
         await ensureDm(db);
         await dmPut(db, acc.id, to.id, now, "r", 1, g.id, g.name);  // r - пришло во время рейда
-        await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen, dm) VALUES (?1, ?2, ?3, ?4, ?5, ?4, 1)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT).run();
+        await db.batch([db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen, dm) VALUES (?1, ?2, ?3, ?4, ?5, ?4, 1)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT), ...notifPush(db, to.id, "gi", { f: acc.id, n: acc.nick || "", g: g.id, gn: g.name || "", r: 1 })]);
         return J({ ok: 1, raid: 1 });
       }
-      await db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen, dm) VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT).run();
+      await db.batch([db.prepare(`INSERT OR REPLACE INTO grp_inv (gid, to_acc, from_acc, at, exp, seen, dm) VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0)`).bind(g.id, to.id, acc.id, now, now + G_INV_WAIT), ...notifPush(db, to.id, "gi", { f: acc.id, n: acc.nick || "", g: g.id, gn: g.name || "" })]);
       // следующий сигнал получателя будет полным (даже облегчённый): иначе приглашение ждало полного ответа до 30-60 с
       await db.prepare(`UPDATE acc SET ginvp = 1 WHERE id = ?1`).bind(to.id).run();
       return J({ ok: 1 });
@@ -4568,6 +4623,8 @@ async function handleAccounts(req, env, url, ctx) {
   if (req.method === "POST" && p === "/a/search") return aSearch(req, acc, db);
   if (req.method === "POST" && p === "/a/about") return aAbout(req, acc, db);
   if (req.method === "POST" && p === "/a/banner") return aBanner(req, acc, db);
+  if (req.method === "POST" && p === "/a/aw") return aAwards(req, acc, db);
+  if (req.method === "POST" && p === "/a/notif") return aNotif(req, acc, db);
   if (req.method === "POST" && p === "/a/pbg") return aPbg(req, acc, db);
   if (req.method === "POST" && p === "/a/frame") return aFrame(req, acc, db);
   if (req.method === "POST" && p === "/a/pv") return aPv(req, acc, db);
@@ -4599,7 +4656,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-15 img-r2-only";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-16 notif";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -5215,6 +5272,7 @@ export default {
     ctx.waitUntil(ocrSweep(env.DB, env, Date.now()).catch(e => console.log("ocr sweep", e && e.message)));
     ctx.waitUntil(loadSweep(env.DB, Date.now()));
     ctx.waitUntil(imgSync(env).catch(e => console.log("img sync", e && e.message)));
+    ctx.waitUntil(env.DB.prepare(`DELETE FROM notif WHERE at < ?1`).bind(Date.now() - 30 * 86400000).run().catch(() => {}));
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);

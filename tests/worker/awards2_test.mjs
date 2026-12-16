@@ -36,6 +36,7 @@ ok(D.items.filter(x => x.lock).length === 4, 'бесплатные баннер�
 let x = await adm('/stats/awards/apply', { acc: AID, add: [['bd', 'beta'], ['bd', 'dev'], ['bn', 'sunset'], ['pb', 'valley'], ['fm', 'crown'], ['bn', 'dam'], ['xx', 'y']] });
 ok(x[0] === 200 && x[1].n === 5, 'выдано 5 одним запросом ' + JSON.stringify(x[1] && x[1].n));
 let h = await HBx(); ok(h.aw && h.aw.length === 1 && h.aw[0].k === 'badge' && h.aw[0].bn.length === 3, 'одно уведомление: значок + 3 баннера ' + JSON.stringify(h.aw));
+ok(h.aw[0].its && h.aw[0].its.length === 7 && h.nn === 1, 'пачка из 7 (2 значка, баннер, фон, рамка + 2 открытых баннера) и одна строка в ленте ' + JSON.stringify(h.aw[0].its && h.aw[0].its.length) + ' nn ' + h.nn);
 const own = x[1].data.items.filter(i => i.own && !i.lock).map(i => i.t + i.k).sort().join(',');
 ok(own === 'bdbeta,bddev,bnsunset,fmcrown,pbvalley', 'выдано по ответу ' + own);
 // поставить рамку и фон, потом забрать - должны сняться
