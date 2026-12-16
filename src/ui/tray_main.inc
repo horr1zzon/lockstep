@@ -1232,11 +1232,27 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 #endif
     case WM_BANNED: {  // полная блокировка: показать причину и закрыться
         if (InterlockedExchange(&g_banShown, 1)) return 0;
+        logLine(L"блокировка: показ окна, закрываю остальные окна");
+        // всё, что держит мышь или висит поверх, - снять: захват, перетаскивание, открытое меню/подтверждение
+        ReleaseCapture();
+        if (g_pop.kind) g_pop.done = true;
         if (g_set) DestroyWindow(g_set);
         if (g_fb) DestroyWindow(g_fb);
         g_hidden = true;
         updateVisibility(GetTickCount64());
         ShowWindow(hwnd, SW_HIDE);
+        // спрятать и разблокировать все окна программы (друзья, профиль, группа, чат, YouTube, карточки, панели, оверлеи):
+        // раньше оставались открытыми, а отключённое модальным окном так и оставалось отключённым
+        EnumThreadWindows(GetCurrentThreadId(), [](HWND w, LPARAM) -> BOOL {
+            if (!IsWindowEnabled(w)) EnableWindow(w, TRUE);
+            if (IsWindowVisible(w)) ShowWindow(w, SW_HIDE);
+            return TRUE;
+        }, 0);
+        // запасной выход: после «Закрыть» процесс снимается сам, даже если выход повиснет
+        static auto hardExit = [](DWORD ms) {
+            CloseHandle(CreateThread(nullptr, 0, [](LPVOID p) -> DWORD { Sleep((DWORD)(UINT_PTR)p); TerminateProcess(GetCurrentProcess(), 0); return 0; },
+                                     (LPVOID)(UINT_PTR)ms, 0, nullptr));
+        };
         static wchar_t m[700], until[64];
         if (g_banUntil > 0) {  // срок - в местном времени
             ULONGLONG ft = (ULONGLONG)g_banUntil * 10000ULL + 116444736000000000ULL;
@@ -1258,8 +1274,10 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 DispatchMessageW(&q);
             }
         }
+        logLine(L"блокировка: выход");
+        hardExit(3000);  // выход не должен зависнуть (выгрузка библиотек, сеть): через 3 с процесс снимается сам
         quitApp();
-        ExitProcess(0);  // могли быть во вложенном окне (знакомство) - выходим сразу
+        TerminateProcess(GetCurrentProcess(), 0);  // без выгрузки библиотек: ExitProcess мог повиснуть, а окна оставались на экране
         return 0;
     }
     case WM_ENDSESSION:  // выключение/выход из Windows - отметить, что программа закрыта
