@@ -437,12 +437,12 @@ function filterUsers(){const g=id=>(document.getElementById(id)||{}).value||"",q
   vr.querySelector(".vmt").innerHTML=(open?"▾ ":"▸ ")+"Проверки антивирусом: <b>"+vn+"</b> · последняя "+ago+(open?" · свернуть":"")}
  const c=document.getElementById("ushown");if(c)c.textContent=n;if(typeof bulkUpd==="function")bulkUpd()}
 // сортировка таблиц class="srt": клик по заголовку - сначала от большего к меньшему, повторный - наоборот.
-// Значение ячейки - data-v (число или строка), иначе текст.
+// Значение ячейки - data-v (число или строка), иначе текст. Ячейки с data-e (нет значения, напр. без аккаунта) - всегда внизу.
 function srt(th){const t=th.closest("table"),i=[...th.parentNode.children].indexOf(th),d=th.dataset.d==="d"?"a":"d";
  t.querySelectorAll("th").forEach(x=>delete x.dataset.d);th.dataset.d=d;
  const rows=[...t.querySelectorAll("tr")].filter(r=>r.id!=="vmrow"&&r.querySelector("td")&&r.children.length>i);
  const val=r=>{const c=r.children[i],v=c.dataset.v!==undefined?c.dataset.v:c.textContent.trim();const n=Number(v);return v!==""&&!isNaN(n)?n:v.toLowerCase()};
- rows.sort((a,b)=>{const x=val(a),y=val(b),r=typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y),"ru");return d==="d"?-r:r});
+ rows.sort((a,b)=>{const ea="e" in a.children[i].dataset,eb="e" in b.children[i].dataset;if(ea!==eb)return ea?1:-1;const x=val(a),y=val(b),r=typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y),"ru");return d==="d"?-r:r});
  const p=rows[0]&&rows[0].parentNode;rows.forEach(r=>p.appendChild(r));const vr=t.querySelector("#vmrow");if(vr&&p)p.appendChild(vr)}
 document.addEventListener("click",e=>{const th=e.target.closest("table.srt th");if(th)srt(th)});
 function uf(f,el){document.body.dataset.uf=f;document.querySelectorAll("#ufl button").forEach(b=>b.classList.toggle("on",b===el));filterUsers()}
@@ -1032,15 +1032,15 @@ function usersTable(list, ctx, opt = {}) {
   const rows = list.map(u => {
     const a = u.acc;
     return `<tr class="lnk ${u.active ? "" : "off"}" data-u data-uid="${u.uid}" data-f="${flags(u)}" data-ver="${esc(u.version || "")}" data-cc="${esc(u.country || "")}" data-first="${u.first || 0}" data-last="${u.last || 0}" data-s="${esc(((u.nick || "") + " " + (a ? a.nick + " " + a.lk.map(l => l.name).join(" ") : "") + " " + (u.name || "") + " " + (u.country || "") + " " + (u.version || "") + " " + (HW ? (u.gpu || "") + " " + (u.cpu || "") : "") + " " + (PII ? (u.ip || "") + " " + (u.city || "") + " " + (u.org || "") + " " + u.uid : "")).toLowerCase())}">
-<td class="ck"><input type="checkbox" class="uck" value="${u.uid}"></td><td class="nk">${lnkU(u.uid, k, esc(u.nick || (a && a.nick) || "-"))}${userTags2(u)}</td><td data-v="${u.st.v}">${schip(u.st)}</td>
+<td class="ck"><input type="checkbox" class="uck" value="${u.uid}"></td><td data-l="№" ${a && a.num ? `data-v="${a.num}"` : 'data-v="" data-e'}>${a && a.num ? "#" + a.num : "-"}</td><td class="nk">${lnkU(u.uid, k, esc(u.nick || (a && a.nick) || "-"))}${userTags2(u)}</td><td data-v="${u.st.v}">${schip(u.st)}</td>
 <td data-l="Версия" data-v="${verK(u.version || "", (a && a.bld) || 0)}">${vchip(u.version, R, a && a.bld)}</td><td data-l="Страна">${esc(u.country || "-")}${PII && u.city && !opt.short ? ' <span class="s">' + esc(u.city) + "</span>" : ""}</td>
 <td data-l="Друзья" data-v="${a ? a.fr : -1}">${a ? a.fr : "-"}</td><td data-l="Рейдов 7 дн" data-v="${a ? a.r7 : -1}">${a ? a.r7 : "-"}</td><td data-l="Экран">${HW ? esc(u.res || "-") : "-"}</td>
 ${opt.short ? "" : `<td data-l="Впервые" data-v="${u.first || 0}">${fmt(u.first)}</td>`}<td data-l="Был" data-v="${u.last || 0}" title="${fmt(u.last)}">${u.st.v >= 4 ? "сейчас" : ago(u.last, now)}</td>
 ${opt.short ? "" : `<td data-l="Уст./запусков" data-v="${u.starts || 0}">${u.installs.length} / ${u.starts}</td>`}</tr>`;
   }).join("");
-  return `<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall" title="Отметить всех показанных"></th><th>Ник</th><th>Статус</th><th>Версия</th><th>Страна</th><th>Друзья</th><th>Рейдов 7 дн</th><th>Экран</th>
+  return `<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall" title="Отметить всех показанных"></th><th title="Номер аккаунта">№</th><th>Ник</th><th>Статус</th><th>Версия</th><th>Страна</th><th>Друзья</th><th>Рейдов 7 дн</th><th>Экран</th>
 ${opt.short ? "" : "<th>Впервые</th>"}<th>Последний раз</th>${opt.short ? "" : '<th title="Установок / запусков">Уст. / зап.</th>'}</tr>
-${rows || `<tr><td colspan="11" class="s">пока нет данных</td></tr>`}${opt.vmFold && list.some(u => u.sandbox) ? `<tr id="vmrow" style="display:none"><td colspan="11"><button type="button" class="vmt" onclick="vmToggle()" style="background:none;border:0;color:#8d97a8;font:inherit;cursor:pointer;padding:6px 2px"></button></td></tr>` : ""}</table></div>`;
+${rows || `<tr><td colspan="12" class="s">пока нет данных</td></tr>`}${opt.vmFold && list.some(u => u.sandbox) ? `<tr id="vmrow" style="display:none"><td colspan="12"><button type="button" class="vmt" onclick="vmToggle()" style="background:none;border:0;color:#8d97a8;font:inherit;cursor:pointer;padding:6px 2px"></button></td></tr>` : ""}</table></div>`;
 }
 async function adminCtxLite(req, env) {
   const db = env.DB, nc = await navCounts(db);
@@ -1709,8 +1709,11 @@ async function testRel(db) {
   try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); j = r ? JSON.parse(r.j) : null; } catch {}
   try {
     const r = await xfetch(TEST_JSON + "?t=" + Math.floor(now / 60000), { cf: { cacheTtl: 60 } });
-    if (r.ok) { const f = await r.json(); if (f && f.v && f.url) j = { ...(j || {}), v: String(f.v), build: f.build | 0, url: String(f.url), sha256: String(f.sha256 || ""), notes: f.notes || "", file: 1 }; }
+    if (r.ok) { const f = await r.json(); if (f && f.v && f.url) testCache.file = { v: String(f.v), build: f.build | 0, url: String(f.url), sha256: String(f.sha256 || ""), notes: f.notes || "", file: 1 }; }
   } catch {}
+  // GitHub не ответил за 3 с - берём прошлый удачный test.json, а не test_cfg: иначе тестерам на один сигнал пропадала версия
+  // и программа снимала «Доступно обновление» прямо при открытом окне обновления (16.12)
+  if (testCache.file) j = { ...(j || {}), ...testCache.file };
   testCache.at = now; testCache.v = j;
   return j;
 }
@@ -1876,7 +1879,7 @@ async function handleBansPage(req, env) {
   const tr = list.map(u => {
     const b = u.bans.find(x => x.full) || u.bans[0];
     return `<tr class="lnk" data-u data-uid="${u.uid}" data-f="${u.banFull ? "full" : "fb"}" data-s="${esc(((u.nick || "") + " " + (b.reason || "") + " " + u.uid).toLowerCase())}">
-<td class="ck"><input type="checkbox" class="uck" value="${u.uid}"></td><td class="nk">${lnkU(u.uid, k, esc(u.nick || (u.acc && u.acc.nick) || "-"))}</td>
+<td class="ck"><input type="checkbox" class="uck" value="${u.uid}"></td><td data-l="№" ${a && a.num ? `data-v="${a.num}"` : 'data-v="" data-e'}>${a && a.num ? "#" + a.num : "-"}</td><td class="nk">${lnkU(u.uid, k, esc(u.nick || (u.acc && u.acc.nick) || "-"))}</td>
 <td data-v="${u.banFull ? 1 : 0}"><span class="chip ban">${u.banFull ? "заблокирован" : "обратная связь заблокирована"}</span></td>
 <td data-l="Причина" style="white-space:normal;min-width:160px">${esc(b.reason || "не указана")}</td><td data-l="С" data-v="${b.ts || 0}">${fmt(b.ts)}${b.by ? ` <span class="s">${esc(b.by)}</span>` : ""}</td><td data-l="До" data-v="${b.until || 9e15}">${b.until ? fmt(b.until) : "навсегда"}</td>
 <td data-l="Обжалования" data-v="${u.ap}">${u.ap ? u.ap + (u.apNew ? ` · <span class="wa">ждёт ответа</span>` : "") : "-"}</td><td data-l="Страна">${esc(u.country || "-")}</td><td data-l="Версия" data-v="${verNum(u.version)}">${vchip(u.version, R)}</td></tr>`;
@@ -1941,14 +1944,14 @@ async function handleAccAdmin(req, env, url) {
     const u = uByKey.get(a.device) || uByKey.get(a.uid);
     const st = u ? u.st : accOnline(a, now) ? { c: "on", t: "в сети", v: 4 } : { c: "", t: "не в сети", v: 2 };
     return `<tr class="lnk" data-u ${u ? `data-uid="${u.uid}"` : ""} data-f="" data-s="${esc((a.nick + " " + a.lk.map(l => l.name).join(" ") + " " + (a.num || "")).toLowerCase())}">
-<td class="nk">${a.num ? `<span class="s">#${a.num}</span> ` : ""}${u ? lnkU(u.uid, k, esc(a.nick)) : esc(a.nick)}</td><td data-v="${st.v}">${schip(st)}</td>
+<td data-l="№" ${a.num ? `data-v="${a.num}"` : 'data-v="" data-e'}>${a.num ? "#" + a.num : "-"}</td><td class="nk">${u ? lnkU(u.uid, k, esc(a.nick)) : esc(a.nick)}</td><td data-v="${st.v}">${schip(st)}</td>
 <td data-l="Привязки" style="white-space:normal">${a.lk.map(l => `<span class="tag">${esc(A_NAMES[l.p] || l.p)}</span>`).join(" ") || "-"}</td><td data-l="Друзей" data-v="${a.fr}">${a.fr}</td>
 <td data-l="Рейдов 7 дн" data-v="${a.r7}">${a.r7}</td><td data-l="Версия" data-v="${verK(a.ver || "", a.bld || 0)}">${vchip(a.ver, R, a.bld)}</td><td data-l="Создан" data-v="${a.created || 0}">${fmt(a.created)}</td><td data-l="Был" data-v="${a.seen || 0}">${st.v >= 4 ? "сейчас" : ago(a.seen, now)}</td></tr>`;
   }).join("");
   return page("Lockstep - аккаунты", `<div class="hd"><h1>Аккаунты</h1><span class="s">всего: ${accs.length} · показано: <span id="ushown">${accs.length}</span></span></div>
 <div class="tools"><input class="q" id="uq" placeholder="Ник, номер, Steam, Discord" oninput="filterUsers()"></div>
-<div class="p" style="padding:6px 8px;overflow-x:auto"><table class="srt cards"><tr><th>Ник</th><th>Статус</th><th>Привязки</th><th>Друзей</th><th>Рейдов 7 дн</th><th>Версия</th><th>Создан</th><th>Последний раз</th></tr>
-${tr || '<tr><td colspan="8" class="empty">аккаунтов нет</td></tr>'}</table></div>`, { ...c.nav, tab: "acc" });
+<div class="p" style="padding:6px 8px;overflow-x:auto"><table class="srt cards"><tr><th title="Номер аккаунта">№</th><th>Ник</th><th>Статус</th><th>Привязки</th><th>Друзей</th><th>Рейдов 7 дн</th><th>Версия</th><th>Создан</th><th>Последний раз</th></tr>
+${tr || '<tr><td colspan="9" class="empty">аккаунтов нет</td></tr>'}</table></div>`, { ...c.nav, tab: "acc" });
 }
 
 async function handleBan(req, env) {
@@ -4704,7 +4707,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-16 yt";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-16 acc-num-sort";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

@@ -243,7 +243,7 @@ static void nfLoad() {
 static void nfClick(int id) {
     if (id == 900) { accLock(); for (auto& it : g_nfItems) it.rd = 1; accUnlock(); InterlockedExchange(&g_nn, 0); if (g_nfWnd) InvalidateRect(g_nfWnd, nullptr, FALSE); return; }
     if (id == 901) { nfHide(); awwShow(); return; }
-    if (id == 800) { nfHide(); updDownload(); return; }
+    if (id == 800) { nfHide(); updStart(); return; }
     int i = id / 10, part = id % 10;
     NfItem it;
     accLock(); bool ok = i >= 0 && i < (int)g_nfItems.size(); if (ok) it = g_nfItems[i]; accUnlock();

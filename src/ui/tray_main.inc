@@ -637,7 +637,16 @@ static REAL g_utK = 1;
 static RectF g_utBtn[2];
 static const int UT_W = 384, UT_H = 132;
 static void updStart() {
+    // окно обновления показано, а состояние за это время сменилось (проверка ответила «последняя», сбой сети):
+    // версия известна и новее - всё равно качаем, загрузка сама перечитает latest.json
+    if (g_updState == UPD_DOWNLOADING) { flash(T(L"скачиваю обновление..."), 2500); return; }
+    if (g_updState != UPD_AVAILABLE && g_updState != UPD_FAILED && g_updState != UPD_CHECKING && g_updVer[0] && g_updUrl[0]
+        && verKey(g_updVer, g_updBuild) > verKey(APP_VERSION, APP_BUILD)) {
+        logLine(L"обновление: состояние %ld, качаю %ls.%d по нажатию", (long)g_updState, g_updVer, g_updBuild);
+        InterlockedExchange(&g_updState, UPD_AVAILABLE);
+    }
     if (g_updState == UPD_AVAILABLE || g_updState == UPD_FAILED) { flash(T(L"скачиваю обновление..."), 2500); updDownload(); }
+    else { logLine(L"обновление: нажато «Обновить», состояние %ld - нечего качать", (long)g_updState); updCheck(true); }
 }
 static HICON g_iconUpd = nullptr;
 static void trayIconSync() {  // значок в трее: с золотой точкой, пока есть новая версия
@@ -1144,8 +1153,14 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_UPD_HB:  // сервер сообщил о новой версии - сразу (не ждем проверки раз в 20 минут)
-        if (!wp) {  // сервер перестал предлагать тестовую версию
+        if (!wp) {  // сервер перестал предлагать тестовую версию: только если 3 сигнала подряд за минуту и окно обновления не открыто
+            static int miss = 0; static ULONGLONG missAt = 0;
+            ULONGLONG nw = GetTickCount64();
+            if (!miss || nw - missAt > 120000) { miss = 0; missAt = nw; }
+            if (++miss < 3 || nw - missAt < 60000 || g_ut) return 0;
+            miss = 0;
             if (g_updTest && g_updState == UPD_AVAILABLE && !g_updAsked) {
+                logLine(L"обновления: тестовую версию больше не предлагают");
                 g_updTest = false; g_updPending = false; g_updBuild = 0;
                 InterlockedExchange(&g_updState, UPD_LATEST);
                 updAvailSync();

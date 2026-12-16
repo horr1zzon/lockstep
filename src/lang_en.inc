@@ -310,6 +310,7 @@
 {L"Введите настоящее имя или оставьте поле пустым", L"Enter a real name or leave the field empty"},
 {L"Тестовая сборка - обновления отключены", L"Test build - updates are disabled"},
 {L"Обратная связь", L"Feedback"},
+{L"Новости в Telegram", L"News on Telegram"},
 {L"Обратная связь...", L"Feedback..."},
 {L"Lockstep - обратная связь", L"Lockstep - feedback"},
 {L"Идеи, ошибки, вопросы - автор прочитает каждое сообщение. Все поля обязательны.", L"Ideas, bugs, questions - the author reads every message. All fields are required."},

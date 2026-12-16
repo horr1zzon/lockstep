@@ -616,6 +616,7 @@ static void nfToggle();   // список уведомлений под коло
 static void nfHide();
 static bool nfIsOpen();
 static HWND g_umWnd = nullptr, g_umOwner = nullptr;
+static void updStart();
 static void umToggle(HWND owner, RECT anchor, int mode);  // меню своего ника (usermenu.inc)
 static bool umIsOpen();
 static void umHide();

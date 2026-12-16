@@ -293,8 +293,8 @@ static DWORD WINAPI updDownloadThread(LPVOID) {
     GetTempPathW(MAX_PATH, tmp);
     if (g_updTest && !g_updSha[0]) {  // тестовая сборка - только с проверкой sha256
         logLine(L"обновление: тестовая сборка без sha256, загрузка отменена");
-        InterlockedExchange(&g_updState, UPD_ERROR);
-        if (g_hwnd) PostMessageW(g_hwnd, WM_UPD_RESULT, 0, 0);
+        InterlockedExchange(&g_updDone, -1);
+        if (g_hwnd) PostMessageW(g_hwnd, WM_UPD_READY, 0, 0);  // «обновление не удалось», а не молча
         return 0;
     }
     swprintf(g_updFile, MAX_PATH, L"%lsLockstep-Setup_v%ls_b%d.exe", tmp, g_updVer, g_updBuild);

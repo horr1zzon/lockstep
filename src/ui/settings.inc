@@ -311,6 +311,20 @@ static void settingsUI(UI& u, int cw, int ch) {
     }
     if (pa < 1) g.ResetTransform();  // новая вкладка въезжает снизу (без заливки - под ней фон-аврора)
 
+    // канал в Telegram - тихой строкой под обратной связью: значок Telegram, подпись приглушённая, при наведении ярче
+    {
+        RectF tr(SF(18), SF(442), SF(164), SF(28));
+        bool th = uiRegion(u, W_TGLINK, tr);
+        if (u.mode == UI_PAINT) {
+            if (th) fillRound(g, P.hover, tr, SF(8));
+            REAL cx = tr.X + SF(23), cy = tr.Y + tr.Height / 2, rr = SF(8);
+            fillCircle(g, th ? Color(255, 42, 171, 238) : Color(200, 42, 171, 238), cx, cy, rr);
+            PointF pl[4] = {PointF(cx - rr * 0.52f, cy + rr * 0.02f), PointF(cx + rr * 0.50f, cy - rr * 0.42f),
+                            PointF(cx + rr * 0.30f, cy + rr * 0.46f), PointF(cx - rr * 0.08f, cy + rr * 0.20f)};
+            SolidBrush wb(Color(255, 255, 255, 255)); g.FillPolygon(&wb, pl, 4);
+            drawTextIn(g, L"Новости в Telegram", sSmall, th ? P.text : P.muted, RectF(tr.X + SF(40), tr.Y, tr.Width - SF(40), tr.Height));
+        }
+    }
     // обратная связь - в боковом меню, под вкладками
     uiButton(u, W_FEEDBACK, RectF(SF(18), SF(400), SF(164), SF(36)), L"Обратная связь", 0, 0xE8BD);
     // нижняя панель
@@ -1123,6 +1137,9 @@ static void settingsClick(HWND w, int id, POINT pt) {
         break;
     case W_FEEDBACK:
         showFeedbackDialog(w);
+        break;
+    case W_TGLINK:
+        ShellExecuteW(nullptr, L"open", L"https://t.me/lockstep_app", nullptr, nullptr, SW_SHOWNORMAL);
         break;
     case W_FRIENDS:
         showFriends();
