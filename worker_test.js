@@ -1464,6 +1464,9 @@ async function handleFbAct(req, env) {
     const st = db.prepare(`UPDATE feedback SET ${set} WHERE rowid = ?1`);
     await (set.includes("?2") ? st.bind(rid, arg) : st.bind(rid)).run();
     msg = m;
+    if (a === "done" || a === "progress") {  // 16.12: автору - в колокольчик «решено» / «взято в работу»
+      try { await ensureAcc(db); const o = await fbOwner(db, rid); if (o) await db.batch(notifPush(db, o.id, "fb", { k: a, s: o.s })); } catch {}
+    }
   } else return new Response("bad data", { status: 400 });
   const counts = await fbCounts(db);
   let html = null, keep = false;
@@ -2400,6 +2403,7 @@ async function ensureAcc(db) {
   for (const t of ["acc_badges", "acc_banners", "acc_pbgs", "acc_frames"]) { try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN nw INTEGER DEFAULT 0`).run(); } catch {} }
   for (const q of [`CREATE TABLE IF NOT EXISTS notif (id INTEGER PRIMARY KEY AUTOINCREMENT, acc TEXT, at INTEGER, kind TEXT, j TEXT, rd INTEGER DEFAULT 0)`,
     `CREATE INDEX IF NOT EXISTS notif_acc ON notif (acc, id)`]) { try { await db.prepare(q).run(); } catch {} }
+  try { await db.prepare(`ALTER TABLE pf_cm ADD COLUMN re INTEGER`).run(); } catch {}  // 16.12: ответ на комментарий (id)
   // входы: сколько активен (мс) и через что вошёл - для карточки в админке
   for (const col of ["act INTEGER DEFAULT 0", "prov TEXT"]) { try { await db.prepare(`ALTER TABLE acc_sessions ADD COLUMN ${col}`).run(); } catch {} }
   // индексы под частые запросы сигнала (12.12: проверка тестера при каждом сигнале перебирала acc и acc_sessions целиком)
@@ -2516,6 +2520,33 @@ async function awAfter(db, id, before, o, its) {
 // лента уведомлений (16.12): награды (aw), заявки в друзья (fr), приглашения в группу (gi); acc.nn - сколько непрочитанных
 const notifPush = (db, id, kind, j) => [db.prepare(`INSERT INTO notif (acc, at, kind, j) VALUES (?1, ?2, ?3, ?4)`).bind(id, Date.now(), kind, JSON.stringify(j)),
   db.prepare(`UPDATE acc SET nn = COALESCE(nn, 0) + 1 WHERE id = ?1`).bind(id)];
+// пропущенное в личке (16.12): получатель не в сети - одна строка на собеседника, пока не прочитана: «user_2: 3 сообщения»
+async function notifDm(db, to, frm, nick, txt) {
+  const u = await db.prepare(`SELECT seen FROM acc WHERE id = ?1`).bind(to).first();
+  if (!u || Date.now() - (u.seen || 0) < A_ONLINE_MS) return;
+  const ex = await db.prepare(`SELECT id, j FROM notif WHERE acc = ?1 AND kind = 'dm' AND rd = 0 AND j LIKE ?2 ORDER BY id DESC LIMIT 1`).bind(to, `%"f":"${frm}"%`).first();
+  const t = String(txt || "").slice(0, 80);
+  if (ex) {
+    let j = {}; try { j = JSON.parse(ex.j) || {}; } catch {}
+    j.c = (j.c | 0) + 1; j.t = t; j.n = nick || j.n || "";
+    await db.prepare(`UPDATE notif SET j = ?1, at = ?2 WHERE id = ?3`).bind(JSON.stringify(j), Date.now(), ex.id).run();
+  } else await db.batch(notifPush(db, to, "dm", { f: frm, n: nick || "", c: 1, t }));
+}
+// аккаунт автора обратной связи (по ПК или установке) - для уведомления о статусе
+// чат с другом открыли - его строка «пропущенные сообщения» прочитана
+async function notifDmRead(db, acc, peer) {
+  try {
+    const r = await db.prepare(`UPDATE notif SET rd = 1 WHERE acc = ?1 AND kind = 'dm' AND rd = 0 AND j LIKE ?2`).bind(acc, `%"f":"${peer}"%`).run();
+    const n = r.meta ? r.meta.changes | 0 : 0;
+    if (n) await db.prepare(`UPDATE acc SET nn = MAX(0, COALESCE(nn, 0) - ?1) WHERE id = ?2`).bind(n, acc).run();
+  } catch {}
+}
+async function fbOwner(db, rid) {
+  const f = await db.prepare(`SELECT uid, install, subject FROM feedback WHERE rowid = ?1`).bind(rid).first();
+  if (!f) return null;
+  const a = await db.prepare(`SELECT id FROM acc WHERE banned = 0 AND (uid = ?1 OR device = ?1 OR device = ?2 OR id IN (SELECT acc FROM acc_sessions WHERE device = ?1 OR device = ?2)) ORDER BY seen DESC LIMIT 1`).bind(f.uid || "", f.install || "").first();
+  return a ? { id: a.id, s: f.subject || "" } : null;
+}
 const AW_TB = { bd: ["acc_badges", "badge"], bn: ["acc_banners", "bn"], pb: ["acc_pbgs", "k"], fm: ["acc_frames", "k"] };
 // POST /a/aw {a: list} - мои награды с датой и пометкой «новое»; {a: seen, its: [[вид, код]...]} / {a: seenAll}
 async function aAwards(req, acc, db) {
@@ -2640,7 +2671,16 @@ async function aPfc(req, acc, db) {
   const last = await db.prepare(`SELECT COUNT(*) n, MAX(at) m FROM pf_cm WHERE frm = ?1 AND at > ?2`).bind(acc.id, now - 86400000).first();
   if (last && last.m && now - last.m < 10000) return J({ err: "Подождите несколько секунд" });
   if (last && last.n >= 40) return J({ err: "На сегодня хватит комментариев" });
-  const ins = await db.prepare(`INSERT INTO pf_cm (to_acc, frm, at, t) VALUES (?1, ?2, ?3, ?4)`).bind(to, acc.id, now, t).run();
+  // 16.12: ответ на комментарий (re - id комментария в этом же профиле): его автору - «ответил(а) вам», владельцу - «новый комментарий»
+  const re = b.re | 0, rc = re ? await db.prepare(`SELECT frm FROM pf_cm WHERE id = ?1 AND to_acc = ?2`).bind(re, to).first() : null;
+  const ins = await db.prepare(`INSERT INTO pf_cm (to_acc, frm, at, t, re) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(to, acc.id, now, t, rc ? re : null).run();
+  const nq = [], snip = t.slice(0, 80);
+  if (rc && rc.frm && rc.frm !== acc.id) {
+    const owner = to === acc.id ? acc : await db.prepare(`SELECT nick FROM acc WHERE id = ?1`).bind(to).first();
+    nq.push(...notifPush(db, rc.frm, "cr", { f: acc.id, n: acc.nick || "", p: to, pn: (owner && owner.nick) || "", t: snip }));
+  }
+  if (to !== acc.id && !(rc && rc.frm === to)) nq.push(...notifPush(db, to, "cm", { f: acc.id, n: acc.nick || "", t: snip }));
+  if (nq.length) await db.batch(nq);
   return J({ ok: 1, id: ins.meta ? ins.meta.last_row_id : 0 });
 }
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -3365,6 +3405,9 @@ async function handleReportsPost(req, env) {
   const b = await req.json().catch(() => ({}));
   const id = parseInt(b.id) || 0, who = (req.adm && req.adm.login) || "";
   if (b.a === "done" || b.a === "open") await db.prepare(`UPDATE reports SET status = ?1, by = ?2 WHERE id = ?3`).bind(b.a === "done" ? 1 : 0, who, id).run();
+  if (b.a === "done") {  // 16.12: автору жалобы - «жалоба рассмотрена»
+    try { await ensureAcc(db); const r = await db.prepare(`SELECT r.frm, a.nick FROM reports r LEFT JOIN acc a ON a.id = r.to_acc WHERE r.id = ?1`).bind(id).first(); if (r && r.frm) await db.batch(notifPush(db, r.frm, "rp", { n: r.nick || "" })); } catch {}
+  }
   else if (b.a === "note") await db.prepare(`UPDATE reports SET note = ?1, by = ?2 WHERE id = ?3`).bind(String(b.note || "").slice(0, 500), who, id).run();
   else return J({ err: "bad act" }, 400);
   await alog(db, req, "report", String(id), b.a);
@@ -3445,7 +3488,7 @@ async function aFriends(req, acc, db) {
     if (ex && ex.status === 1) return J({ err: `${t.nick} уже у вас в друзьях` });
     if (ex && ex.a === acc.id) return J({ err: "Запрос уже отправлен" });
     if (ex && ex.a === t.id) {  // встречный запрос - сразу дружба
-      await db.prepare(`UPDATE acc_friends SET status = 1, ts = ?1 WHERE a = ?2 AND b = ?3`).bind(now, t.id, acc.id).run();
+      await db.batch([db.prepare(`UPDATE acc_friends SET status = 1, ts = ?1 WHERE a = ?2 AND b = ?3`).bind(now, t.id, acc.id), ...notifPush(db, t.id, "fa", { f: acc.id, n: acc.nick || "" })]);
       return J({ ok: true, msg: `${t.nick} теперь у вас в друзьях` });
     }
     const out = await db.prepare(`SELECT COUNT(*) n FROM acc_friends WHERE a = ?1 AND status = 0`).bind(acc.id).first();
@@ -3457,6 +3500,7 @@ async function aFriends(req, acc, db) {
   if (!/^[0-9a-f]{32}$/.test(id)) return J({ err: "bad id" }, 400);
   if (act === "accept") {
     const r = await db.prepare(`UPDATE acc_friends SET status = 1, ts = ?1 WHERE a = ?2 AND b = ?3 AND status = 0`).bind(now, id, acc.id).run();
+    if (r.meta && r.meta.changes) await db.batch(notifPush(db, id, "fa", { f: acc.id, n: acc.nick || "" }));  // 16.12: «user_3 принял вашу заявку»
     return J(r.meta && r.meta.changes ? { ok: true } : { err: "Запрос не найден" });
   }
   if (act === "decline") {
@@ -4098,6 +4142,7 @@ async function aDm(req, acc, db) {
       const rows = ((await db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND at > ?2 ${before ? "AND id < ?3" : ""} ORDER BY id DESC LIMIT ${DM_PAGE}`)
         .bind(...[dmPk(acc.id, peer), now - DM_KEEP_MS, ...(before ? [before] : [])]).all()).results || []).reverse();
       await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
+      if (/^[0-9a-f]{32}$/.test(peer)) await notifDmRead(db, acc.id, peer);
       const rr = await db.prepare(`SELECT rd FROM dm_unread WHERE acc = ?1 AND peer = ?2`).bind(peer, acc.id).first();
       return J({ ok: 1, msgs: await dmRows(db, rows, acc.id, now), more: rows.length === DM_PAGE ? 1 : 0, now, rd: rr ? rr.rd || 0 : 0 });
     }
@@ -4109,10 +4154,12 @@ async function aDm(req, acc, db) {
       const last = await db.prepare(`SELECT at FROM dm WHERE pk = ?1 AND frm = ?2 ORDER BY id DESC LIMIT 1`).bind(dmPk(acc.id, peer), acc.id).first();
       if (last && now - last.at < DM_GAP) return J({ err: "Слишком часто" }, 429);
       const id = await dmPut(db, acc.id, peer, now, txt);
+      try { await ensureAcc(db); await notifDm(db, peer, acc.id, acc.nick, txt); } catch {}  // 16.12: друг не в сети - в его колокольчик
       return J({ ok: 1, id, at: now });
     }
     case "read": {
       await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
+      if (/^[0-9a-f]{32}$/.test(peer)) await notifDmRead(db, acc.id, peer);
       return J({ ok: 1 });
     }
     case "join": {  // вступить по пропущенному приглашению
@@ -4656,7 +4703,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-16 notif";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-16 notif2";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

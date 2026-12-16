@@ -560,12 +560,12 @@ static REAL g_pfChipNickW = 0;
 static bool pfBellRinging() { return g_nnRingAt && GetTickCount64() - g_nnRingAt < 3200; }
 static void pfBellDraw(Graphics& g, const RectF& b, bool hot) {
     bool on = g_nn > 0, open = nfIsOpen();
-    fillRound(g, open ? Color(56, 59, 130, 246) : Color(hot ? 23 : 10, 255, 255, 255), b, FS(7));
-    strokeRound(g, open ? Color(255, 59, 130, 246) : Color(26, 255, 255, 255), 1.0f, b, FS(7));
+    fillRound(g, open ? Color(56, 59, 130, 246) : Color(hot ? 23 : 10, 255, 255, 255), b, FS(8));
+    strokeRound(g, open ? Color(255, 59, 130, 246) : Color(26, 255, 255, 255), 1.0f, b, FS(8));
     REAL cx = b.X + b.Width / 2, cy = b.Y + b.Height / 2;
     if (on) {  // мягкое жёлтое свечение под значком
         float t = (GetTickCount64() % 2600) / 2600.0f, k = pfBellRinging() ? 0.6f + 0.4f * sinf(t * 6.2832f) : 0.75f;
-        GraphicsPath gp; REAL rr = FS(10);
+        GraphicsPath gp; REAL rr = FS(12);
         gp.AddEllipse(cx - rr, cy - rr, rr * 2, rr * 2);
         PathGradientBrush pg(&gp); Color c0((BYTE)(110 * k), 245, 197, 66), c1(0, 245, 197, 66); int nn = 1;
         pg.SetCenterColor(c0); pg.SetSurroundColors(&c1, &nn); g.FillPath(&pg, &gp);
@@ -576,7 +576,7 @@ static void pfBellDraw(Graphics& g, const RectF& b, bool hot) {
         g.TranslateTransform(cx, b.Y + FS(6)); g.RotateTransform(ang); g.TranslateTransform(-cx, -(b.Y + FS(6)));
     }
     {   // колокольчик линией (как Tabler bell): купол, ободок, язычок
-        REAL k = FS(14) / 24.0f, ox = cx - 12 * k, oy = cy - 12 * k;
+        REAL k = FS(16) / 24.0f, ox = cx - 12 * k, oy = cy - 12 * k;
         auto P = [&](REAL x, REAL y) { return PointF(ox + x * k, oy + y * k); };
         GraphicsPath gp;
         gp.AddArc(ox + 10 * k, oy + 3 * k, 4 * k, 4 * k, 180, 180);
@@ -596,6 +596,18 @@ static void pfBellDraw(Graphics& g, const RectF& b, bool hot) {
         g.DrawPath(&pn, &gp);
     }
     g.Restore(st);
+    if (on) {  // 16.12: число непрочитанных - белая цифра на красном, без обводки, в правом верхнем углу
+        int n = (int)g_nn;
+        wchar_t t[8]; if (n > 99) wcscpy(t, L"99+"); else swprintf(t, 8, L"%d", n);
+        Font f(g_ffUI, FS(9.5f), FontStyleBold, UnitPixel);
+        RectF mb; g.MeasureString(t, -1, &f, PointF(0, 0), &mb);
+        REAL h = FS(14), w = max(h, mb.Width + FS(6));
+        RectF r(b.GetRight() - w + FS(5), b.Y - FS(4), w, h);
+        fillRound(g, Color(255, 229, 72, 77), r, h / 2);
+        StringFormat sf; sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter);
+        SolidBrush wb(Color(255, 255, 255, 255));
+        g.DrawString(t, -1, &f, RectF(r.X, r.Y + FS(0.5f), r.Width, r.Height), &sf, &wb);
+    }
 }
 static bool g_pfEdit = false;
 static RectF g_pfPvBtn;  // кнопка «Настройки приватности» (откуда растёт панель)
@@ -1500,12 +1512,12 @@ static void pfLayout(Graphics* g) {
         RectF r(W0 - BW, 0, BW, BH), n(W0 - BW * 2, 0, BW, BH);
         // плашка своего ника (16.12): аватарка 18, ник, стрелка; нажатие - меню (usermenu.inc). Слева от неё колокольчик 24
         std::wstring myNick, myAv; accLock(); myNick = g_accNick; myAv = g_accAvatar; accUnlock();
-        Font fchip(g_ffUI, FS(12.5f), FontStyleBold, UnitPixel);
+        Font fchip(g_ffUI, FS(13.5f), FontStyleBold, UnitPixel);
         REAL nickW = 0;
         if (g && !myNick.empty()) { RectF mb; g->MeasureString(myNick.c_str(), -1, &fchip, PointF(0, 0), &mb); nickW = mb.Width; g_pfChipNickW = nickW; } else nickW = g_pfChipNickW;
-        REAL chipW = myNick.empty() ? 0 : min(FS(190), max(FS(96), FS(3 + 18 + 7) + nickW + FS(7 + 10 + 9)));
-        RectF chip(W0 - BW * 2 - FS(8) - chipW, (BH - FS(24)) / 2, chipW, FS(24));
-        RectF bell((chipW > 0 ? chip.X - FS(8) : W0 - BW * 2 - FS(8)) - FS(24), (BH - FS(24)) / 2, FS(24), FS(24));
+        REAL chipW = myNick.empty() ? 0 : min(FS(190), max(FS(104), FS(3 + 22 + 8) + nickW + FS(8 + 10 + 10)));
+        RectF chip(W0 - BW * 2 - FS(8) - chipW, (BH - FS(28)) / 2, chipW, FS(28));
+        RectF bell((chipW > 0 ? chip.X - FS(8) : W0 - BW * 2 - FS(8)) - FS(28), (BH - FS(28)) / 2, FS(28), FS(28));
         g_pfBellRc = bell; g_pfChipRc = chip;
         frHit(r, PFA_CLOSE);
         frHit(n, PFA_MIN);
@@ -1558,16 +1570,16 @@ static void pfLayout(Graphics* g) {
         if (g) pfBellDraw(*g, bell, frIsHot(PFA_BELL));
         if (g && chipW > 0) {
             bool open = umIsOpen() && g_umOwner == g_pfWnd, hot = frIsHot(PFA_UMENU);
-            fillRound(*g, open ? Color(46, 59, 130, 246) : Color(hot ? 23 : 10, 255, 255, 255), chip, FS(7));
-            strokeRound(*g, open ? Color(255, 59, 130, 246) : Color(26, 255, 255, 255), 1.0f, chip, FS(7));
-            RectF ar(chip.X + FS(3), chip.Y + FS(3), FS(18), FS(18));
-            drawAvatar(*g, myAv, myNick, ar, FS(5));
+            fillRound(*g, open ? Color(46, 59, 130, 246) : Color(hot ? 23 : 10, 255, 255, 255), chip, FS(8));
+            strokeRound(*g, open ? Color(255, 59, 130, 246) : Color(26, 255, 255, 255), 1.0f, chip, FS(8));
+            RectF ar(chip.X + FS(3), chip.Y + FS(3), FS(22), FS(22));
+            drawAvatar(*g, myAv, myNick, ar, FS(6));
             Color sc = g_dnd ? Color(255, 245, 158, 11) : Color(255, 59, 130, 246);
             fillCircle(*g, Color(255, 18, 19, 23), ar.GetRight() - FS(1), ar.GetBottom() - FS(1), FS(4.5f));
             fillCircle(*g, sc, ar.GetRight() - FS(1), ar.GetBottom() - FS(1), FS(3));
-            REAL tx = ar.GetRight() + FS(7), cw = chip.GetRight() - FS(9) - FS(10) - FS(7) - tx;
+            REAL tx = ar.GetRight() + FS(8), cw = chip.GetRight() - FS(10) - FS(10) - FS(8) - tx;
             drawTextIn(*g, myNick.c_str(), &fchip, Color(255, 230, 232, 236), RectF(tx, chip.Y, cw, chip.Height), 0);
-            REAL cx = chip.GetRight() - FS(9) - FS(5), cy = chip.Y + chip.Height / 2, a = FS(3);  // стрелка, при открытом меню вверх
+            REAL cx = chip.GetRight() - FS(10) - FS(5), cy = chip.Y + chip.Height / 2, a = FS(3.5f);  // стрелка, при открытом меню вверх
             Pen q(Color(255, 174, 179, 188), FS(1.5f)); q.SetStartCap(LineCapRound); q.SetEndCap(LineCapRound); q.SetLineJoin(LineJoinRound);
             REAL dy = open ? -a / 2 : a / 2;
             PointF pts[3] = {PointF(cx - a, cy - dy), PointF(cx, cy + dy), PointF(cx + a, cy - dy)};
