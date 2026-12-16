@@ -454,6 +454,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
             const wchar_t* cn[3] = {L"horr1zzon", L"user_2", L"user_3"};
             const wchar_t* ct[3] = {L"Отличный напарник, всегда прикрывает. Играли вместе почти каждый вечер на прошлой неделе.", L"Спасибо за рейд на Плотине, вытащил меня из-под дрона.", L"Лучший лидер группы, отсчёт всегда вовремя."};
             for (int i = 0; i < 3; i++) { ProfData::Cm c; c.id = 10 - i; c.frm = shotId(i == 0 ? 1 : i + 2); c.nick = cn[i]; c.t = ct[i]; c.at = (sysNow() - 3600.0 * 30 * (i + 1)) * 1000.0; c.del = i == 0; d.cm.push_back(c); }
+            { ProfData::Cm c; c.id = 11; c.frm = shotId(5); c.nick = L"user_4"; c.t = L"Вот наш рейд: https://www.youtube.com/watch?v=eBGIQ7ZuuiU"; c.at = (sysNow() - 600) * 1000.0; d.cm.insert(d.cm.begin(), c); }
             d.cmN = 3; d.cmCan = true;
         }
         g_frProfId = shotId(2); accLock(); g_pf = d; accUnlock();

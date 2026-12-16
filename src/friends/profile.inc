@@ -3,6 +3,9 @@ static RECT g_dwRc;
 // DirectWrite-текст со смайликами (определены в group.inc)
 static REAL dwHeight(const std::wstring& t, REAL px, REAL w, bool bold);
 static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, const Color& c, bool wrap, int align, bool bold, const RectF* clip, int valign);
+static std::vector<std::pair<RectF, std::wstring>> dwLinkRects(const std::wstring& t, const RectF& r, REAL px, bool wrap);  // group.inc
+static void linkOpen(const std::wstring& url);
+static bool g_dwLinkOn = false;  // ссылки в тексте DirectWrite подчёркиваются (пока только в комментариях профиля)
 // ---------- окно "Добавить друга": поиск игроков по нику ----------
 // Ищет среди всех игроков Lockstep, кроме тех, кто уже в друзьях. Самые подходящие - сверху (сортирует сервер).
 // Аватарка, ник или кнопка с человечком - открыть профиль игрока в окне друзей, не добавляя его.
@@ -553,7 +556,7 @@ static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 // g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
-       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU, PFA_CMREPLY };
+       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU, PFA_CMREPLY, PFA_LINK };
 // верхняя панель профиля (16.12, по доске «Профиль» на макете): высота, плотность (0,55 x 0,95)
 static const int PF_BAR_H = 44, PF_BAR_A = 133;
 static RectF g_pfBellRc, g_pfChipRc;
@@ -1403,7 +1406,16 @@ static void pfLayout(Graphics* g) {
                     REAL nw2 = textW(*g, c.nick.c_str(), &fn);
                     drawTextFit(*g, c.nick.c_str(), &fn, P.text, RectF(nx, ly - FS(1), min(nw2 + FS(2), tw), FS(20)), 0);
                     drawTextFit(*g, cmTime(c.at).c_str(), &fx, P.muted, RectF(nx + min(nw2, tw) + FS(10), ly + FS(1), FS(160), FS(18)), 0);
+                    g_dwLinkOn = true;
                     dwDraw(*g, c.t, RectF(nx, ly + FS(21), tw, th + FS(4)), FS(12.5f), P.text, true, 0, false, &cc, 0);
+                    g_dwLinkOn = false;
+                }
+                {   // 16.12: ссылки в комментарии нажимаются (YouTube - своим окном)
+                    REAL nx = cc.X + FS(18) + FS(44);
+                    for (auto& lr : dwLinkRects(c.t, RectF(nx, ly + FS(21), tw, th + FS(4)), FS(12.5f), true)) {
+                        RectF hr = lr.first; if (hr.Y < cc.Y || hr.GetBottom() > cc.GetBottom()) continue;
+                        frHit(hr, PFA_LINK, lr.second);
+                    }
                 }
                 if (cmEdShown && c.frm != g_accId) {  // 16.12: ответить - стрелка слева от крестика, в поле подставляется @ник
                     RectF rb(cc.GetRight() - FS(16) - FS(26) - (c.del ? FS(30) : 0), ly, FS(26), FS(26));
@@ -2286,6 +2298,7 @@ static void pfClick(int act, const std::wstring& arg) {
         for (auto& h : g_pfHits) if (h.act == PFA_CMEMO) { gEmojiPanel(h.r, g_pfWnd, g_pfCmEd); break; }  // 14.12: искали в g_frHits (окно друзей) - панель не открывалась
         return;
     case PFA_CMDEL: pfCommentDel(arg); return;
+    case PFA_LINK: linkOpen(arg); return;
     case PFA_CMREPLY: {  // ответить: @ник в начало поля, курсор в конец
         long long id = _wtoi64(arg.c_str());
         std::wstring nick;

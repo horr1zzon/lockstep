@@ -22,6 +22,23 @@ static bool dwInit() {
 }
 #include "emoji.inc"
 
+// ссылки в тексте (16.12): http(s)://... или www. до пробела; хвостовая пунктуация не входит
+struct DwLink { UINT32 at, len; std::wstring url; };
+static std::vector<DwLink> dwLinksOf(const std::wstring& t) {
+    std::vector<DwLink> v;
+    for (size_t i = 0; i < t.size();) {
+        bool h = (t.compare(i, 7, L"http://") == 0 || t.compare(i, 8, L"https://") == 0), w = t.compare(i, 4, L"www.") == 0;
+        if ((h || w) && (i == 0 || iswspace(t[i - 1]) || t[i - 1] == L'(' || t[i - 1] == L'«')) {
+            size_t e = i; while (e < t.size() && !iswspace(t[e]) && t[e] != L'»') ++e;
+            while (e > i && wcschr(L".,;:!?)\"'", t[e - 1])) --e;
+            if (e - i > (h ? 8u : 5u)) { std::wstring u = t.substr(i, e - i); if (w) u = L"https://" + u; v.push_back({(UINT32)i, (UINT32)(e - i), u}); }
+            i = e; continue;
+        }
+        ++i;
+    }
+    return v;
+}
+static Color g_dwLinkC(255, 120, 170, 255);
 static IDWriteTextLayout* dwLayout(const std::wstring& t, REAL px, bool bold, REAL w, bool wrap, int align = 0) {
     if (!dwInit() || t.empty()) return nullptr;
     IDWriteTextFormat* f = nullptr;
@@ -37,6 +54,7 @@ static IDWriteTextLayout* dwLayout(const std::wstring& t, REAL px, bool bold, RE
     g_dwf->CreateTextLayout(t.c_str(), (UINT32)t.size(), f, max(1.0f, w), 10000.0f, &l);
     f->Release();
     emoInlineAll(l, t, px);  // наши смайлики - картинками Noto
+    if (l && g_dwLinkOn) for (auto& k : dwLinksOf(t)) l->SetUnderline(TRUE, {k.at, k.len});
     return l;
 }
 static REAL dwHeight(const std::wstring& t, REAL px, REAL w, bool bold = false) {
@@ -123,8 +141,13 @@ static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, 
         g_dcrt->CreateSolidColorBrush(D2D1::ColorF(c.GetR() / 255.0f, c.GetG() / 255.0f, c.GetB() / 255.0f, c.GetA() / 255.0f), &br);
         REAL y = r.Y;
         if (valign == 1) { DWRITE_TEXT_METRICS m; l->GetMetrics(&m); y = r.Y + (r.Height - m.height) / 2; }
+        ID2D1SolidColorBrush* lbr = nullptr;  // ссылки - своим цветом
+        auto lk = g_dwLinkOn ? dwLinksOf(t) : std::vector<DwLink>();
+        if (!lk.empty() && SUCCEEDED(g_dcrt->CreateSolidColorBrush(D2D1::ColorF(g_dwLinkC.GetR() / 255.0f, g_dwLinkC.GetG() / 255.0f, g_dwLinkC.GetB() / 255.0f, c.GetA() / 255.0f), &lbr)))
+            for (auto& k : lk) l->SetDrawingEffect(lbr, {k.at, k.len});
         if (br) g_dcrt->DrawTextLayout(D2D1::Point2F(r.X, y), l, br, (D2D1_DRAW_TEXT_OPTIONS)4 /* ENABLE_COLOR_FONT */);
         if (br) br->Release();
+        if (lbr) lbr->Release();
         if (clip) g_dcrt->PopAxisAlignedClip();
 #ifdef SITE_SHOTS
         g_dcrt->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -132,6 +155,78 @@ static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, 
         if (g_dcrt->EndDraw() == D2DERR_RECREATE_TARGET) { emoD2Reset(); g_dcrt->Release(); g_dcrt = nullptr; }
     }
     l->Release();
+}
+// места ссылок в тексте (для нажатия): прямоугольники строк каждой ссылки
+static std::vector<std::pair<RectF, std::wstring>> dwLinkRects(const std::wstring& t, const RectF& r, REAL px, bool wrap) {
+    std::vector<std::pair<RectF, std::wstring>> out;
+    auto lk = dwLinksOf(t);
+    if (lk.empty()) return out;
+    IDWriteTextLayout* l = dwLayout(t, px, false, r.Width, wrap);
+    if (!l) return out;
+    for (auto& k : lk) {
+        UINT32 n = 0; l->HitTestTextRange(k.at, k.len, r.X, r.Y, nullptr, 0, &n);
+        if (!n) continue;
+        std::vector<DWRITE_HIT_TEST_METRICS> m(n);
+        if (SUCCEEDED(l->HitTestTextRange(k.at, k.len, r.X, r.Y, m.data(), n, &n)))
+            for (UINT32 q = 0; q < n; ++q) out.push_back({RectF(m[q].left, m[q].top, m[q].width, m[q].height), k.url});
+    }
+    l->Release();
+    return out;
+}
+// открыть ссылку: только http/https, в браузере по умолчанию (YouTube - своим окном, если есть)
+static bool ytOpen(const std::wstring& url);
+static void linkOpen(const std::wstring& url) {
+    if (url.compare(0, 7, L"http://") != 0 && url.compare(0, 8, L"https://") != 0) return;
+    if (ytOpen(url)) return;
+    ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+// YouTube (16.12): ролик открывается отдельным окном без панелей браузера (Edge в режиме приложения) по центру экрана.
+// id из youtube.com/watch?v=, youtu.be/, /shorts/, /live/; метка времени t сохраняется. Нет Edge - обычный браузер.
+static std::wstring ytId(const std::wstring& url, std::wstring* tm) {
+    std::wstring u = url, low = url;
+    for (auto& ch : low) ch = towlower(ch);
+    size_t h = low.find(L"://"); if (h == std::wstring::npos) return L"";
+    size_t ps = low.find(L'/', h + 3);
+    std::wstring host = low.substr(h + 3, ps == std::wstring::npos ? std::wstring::npos : ps - h - 3), path = ps == std::wstring::npos ? L"" : u.substr(ps);
+    if (host.compare(0, 4, L"www.") == 0) host = host.substr(4);
+    if (host.compare(0, 2, L"m.") == 0) host = host.substr(2);
+    auto qarg = [&](const wchar_t* k) -> std::wstring {
+        size_t q = path.find(L'?'); if (q == std::wstring::npos) return L"";
+        std::wstring qs = L"&" + path.substr(q + 1), key = std::wstring(L"&") + k + L"=";
+        size_t p = qs.find(key); if (p == std::wstring::npos) return L"";
+        size_t e = qs.find_first_of(L"&#", p + key.size());
+        return qs.substr(p + key.size(), e == std::wstring::npos ? std::wstring::npos : e - p - key.size());
+    };
+    std::wstring id;
+    if (host == L"youtu.be") { id = path.substr(1); }
+    else if (host == L"youtube.com" || host == L"music.youtube.com") {
+        if (path.compare(0, 6, L"/watch") == 0) id = qarg(L"v");
+        else for (const wchar_t* pre : {L"/shorts/", L"/live/", L"/embed/"}) if (path.compare(0, wcslen(pre), pre) == 0) { id = path.substr(wcslen(pre)); break; }
+    }
+    size_t e = id.find_first_of(L"?&#/"); if (e != std::wstring::npos) id = id.substr(0, e);
+    if (id.size() < 6 || id.size() > 20) return L"";
+    for (wchar_t ch : id) if (!iswalnum(ch) && ch != L'-' && ch != L'_') return L"";
+    if (tm) { *tm = qarg(L"t"); for (wchar_t ch : *tm) if (!iswalnum(ch)) { tm->clear(); break; } }
+    return id;
+}
+static bool ytOpen(const std::wstring& url) {
+    std::wstring tm, id = ytId(url, &tm);
+    if (id.empty()) return false;
+    wchar_t edge[MAX_PATH] = {}; DWORD sz = sizeof(edge);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\msedge.exe", nullptr, RRF_RT_REG_SZ, nullptr, edge, &sz) != ERROR_SUCCESS) {
+        sz = sizeof(edge);
+        if (RegGetValueW(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\msedge.exe", nullptr, RRF_RT_REG_SZ, nullptr, edge, &sz) != ERROR_SUCCESS) return false;
+    }
+    if (GetFileAttributesW(edge) == INVALID_FILE_ATTRIBUTES) return false;
+    POINT cp; GetCursorPos(&cp);
+    MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(MonitorFromPoint(cp, MONITOR_DEFAULTTONEAREST), &mi);
+    int mw = mi.rcWork.right - mi.rcWork.left, mh = mi.rcWork.bottom - mi.rcWork.top;
+    int w = min(1280, mw * 3 / 4), h = w * 9 / 16 + 40;
+    int x = mi.rcWork.left + (mw - w) / 2, y = mi.rcWork.top + (mh - h) / 2;
+    std::wstring target = L"https://www.youtube.com/watch?v=" + id + (tm.empty() ? L"" : L"&t=" + tm);
+    wchar_t args[1024];
+    swprintf(args, 1024, L"--app=\"%ls\" --window-size=%d,%d --window-position=%d,%d", target.c_str(), w, h, x, y);
+    return (INT_PTR)ShellExecuteW(nullptr, L"open", edge, args, nullptr, SW_SHOWNORMAL) > 32;
 }
 // смайлики для панели и быстрых реакций
 static const wchar_t* G_EMOJI[] = {L"\U0001F44D", L"\u2764\uFE0F", L"\U0001F602", L"\U0001F525", L"\U0001F44C", L"\U0001F62E", L"\U0001F622", L"\U0001F621",
