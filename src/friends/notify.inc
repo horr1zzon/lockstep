@@ -143,7 +143,7 @@ static void ntOpen(NToast* t) {  // нажатие на карточку
     case NT_INVITE: if (ntInvAlive(&c)) grpShowInvite(c.inv); else showFriends(); break;
     case NT_DM: dmOpen(c.peer, c.nick); break;
     case NT_FRIEND: showFriends(); break;
-    case NT_AWARD: frOpenProfile(L"me"); break;
+    case NT_AWARD: awwShow(); break;
     case NT_GROUP: case NT_NOTE: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else showFriends(); break; }
     }
 }
@@ -363,6 +363,25 @@ static void ntAward(const AwNote& a) {
     NToast n; n.kind = NT_AWARD; n.key = L"aw|" + a.kind + L"|" + a.code + std::to_wstring(GetTickCount64()); n.life = 12000;
     std::wstring bn;
     for (auto& k : a.bn) { const wchar_t* t = bnTitle(k); if (!*t) continue; if (!bn.empty()) bn += L", "; bn += t; }
+    if (a.its.size() > 1 || (a.its.size() == 1 && a.kind == L"rev")) {  // пачка (16.12): одна карточка на всё выданное разом
+        std::wstring names;
+        for (auto& x : a.its) {
+            std::wstring nm = x.t == L"bd" && bdKnown(x.k) ? std::wstring(bdTitle(x.k)) : x.t == L"bn" && *bnTitle(x.k) ? std::wstring(bnTitle(x.k)) : std::wstring(T(x.n.c_str()));
+            if (x.t == L"fm") nm = std::wstring(T(L"рамка")) + L" «" + nm + L"»";
+            else if (x.t == L"pb") nm = std::wstring(T(L"фон")) + L" «" + nm + L"»";
+            else if (x.t == L"bn") nm = std::wstring(T(L"баннер")) + L" «" + nm + L"»";
+            if (!names.empty()) names += L", ";
+            names += nm;
+            if (n.peer.empty() && x.t == L"bd" && bdKnown(x.k)) n.peer = x.k;
+        }
+        wchar_t b[96]; swprintf(b, 96, T(L"Новые награды: %d"), (int)a.its.size());
+        n.title = a.its.size() > 1 ? b : T(L"Новая награда");
+        n.text = names;
+        n.hint = T(L"Нажми, чтобы открыть награды.");
+        n.h = 104;
+        ntPush(n);
+        return;
+    }
     if (a.kind == L"badge" && bdKnown(a.code)) {
         n.peer = a.code;
         n.title = T(L"Новый значок");
@@ -372,7 +391,7 @@ static void ntAward(const AwNote& a) {
         n.title = a.bn.size() > 1 ? T(L"Новые баннеры") : T(L"Новый баннер");
         n.text = (a.bn.size() > 1 ? std::wstring(T(L"Открыты баннеры: ")) : std::wstring(T(L"Открыт баннер: "))) + bn;
     } else return;
-    n.hint = T(L"Нажми, чтобы открыть профиль.");
+    n.hint = T(L"Нажми, чтобы открыть награды.");
     n.h = 104;
     ntPush(n);
 }

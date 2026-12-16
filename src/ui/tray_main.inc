@@ -527,6 +527,7 @@ static void showMenu() {
     }
     // 14.12 (пользователь): Мой профиль, Друзья | Настройки, Обратная связь | плитки
     add(MK_ITEM, ID_MYPROFILE, -1, L"Мой профиль", 0xE77B);
+    add(MK_ITEM, ID_AWARDS, -1, L"Мои награды", 0xE734);
     add(MK_ITEM, ID_FRIENDS, A_FRWIN, L"Друзья", 0xE716);
     { bool gin; accLock(); gin = g_grp.in; accUnlock(); if (gin) add(MK_ITEM, ID_OPENGRP, -1, L"Открыть группу", 0xE902); }
     add(MK_SEP, 0, -1, nullptr, 0);
@@ -608,6 +609,7 @@ static void showMenu() {
     case ID_FRIENDS: showFriends(); break;
     case ID_OPENGRP: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else showFriends(); break; }
     case ID_MYPROFILE: if (accLoggedIn()) frOpenProfile(L"me"); else showFriends(); break;  // без входа - окно друзей (там вход)
+    case ID_AWARDS: if (accLoggedIn()) awwShow(); else showFriends(); break;
     case ID_RESYNC: doAction(A_RESYNC); break;
     case ID_QUIT: if (grpQuitAsk()) quitApp(); break;
     case ID_UPDATE: updStart(); break;
@@ -1134,8 +1136,10 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_AWARD: {  // выдали/забрали значок или баннер: карточка и свежий профиль, если открыт свой
         std::vector<AwNote> q;
         accLock(); q.swap(g_awQ); accUnlock();
-        for (auto& a : q) if (a.kind != L"rev") ntAward(a);
-        if (g_pfWnd && g_frProfId == L"me") pfReloadMe();
+        for (auto& a : q) if (a.kind != L"rev" || !a.its.empty()) ntAward(a);
+        if (g_pfWnd && g_frProfId == L"me" && !q.empty()) pfReloadMe();
+        if (g_pfWnd) InvalidateRect(g_pfWnd, nullptr, FALSE);  // колокольчик
+        if (!q.empty()) awwReload();
         if (g_frWnd) InvalidateRect(g_frWnd, nullptr, FALSE);
         return 0;
     }

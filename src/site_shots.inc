@@ -506,6 +506,40 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         d.nick = L"horr1zzon"; d.together = -1; g_frProfId = L"me"; accLock(); g_pf = d; accUnlock();
         accLock(); g_accBd = L"dev"; accUnlock();
         pfShow(); shotPump(1200); shotWnd(g_pfWnd, L"look_profile_me");
+        {   // 16.12: верхняя панель, колокольчик, список уведомлений, окно «Мои награды»
+            auto loadImg = [](const wchar_t* file, const std::wstring& url, int big) {
+                std::string data; if (FILE* f = _wfopen(file, L"rb")) { char b[8192]; size_t n; while ((n = fread(b, 1, sizeof(b), f)) > 0) data.append(b, n); fclose(f); }
+                if (!data.empty()) { accLock(); g_av[url] = avDecode(data, big); accUnlock(); }
+            };
+            loadImg(L"bn_sunset.jpg", awImgUrl(L"bn", L"sunset"), 2); loadImg(L"bn_speranza.jpg", awImgUrl(L"bn", L"speranza"), 2);
+            loadImg(L"bg_valley.jpg", awImgUrl(L"pb", L"valley"), 2); loadImg(L"bg_lake.jpg", awImgUrl(L"pb", L"lake"), 2);
+            loadImg(L"fr_crown.png", awImgUrl(L"fm", L"crown"), 4); loadImg(L"fr_orbit.png", awImgUrl(L"fm", L"orbit"), 4);
+            InterlockedExchange(&g_nn, 0); InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"nf_bar_off");
+            InterlockedExchange(&g_nn, 3); InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"nf_bar_on");
+            g_pfHotAct = g_frHotAct = PFA_CLOSE; InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"nf_bar_close_hot"); g_pfHotAct = g_frHotAct = 0;
+            double now = (double)time(nullptr) * 1000.0;
+            NfItem a; a.kind = L"aw"; a.at = now - 20000; a.rd = 0; a.its = {{L"bd", L"dev", L"Cadenta Studio"}, {L"bd", L"bee", L"Пчёлка"}, {L"bn", L"sunset", L"Машина на закате"}};
+            NfItem f; f.kind = L"fr"; f.at = now - 120000; f.rd = 0; f.pend = 1; f.n = L"user_4"; f.f = shotId(5);
+            NfItem gi; gi.kind = L"gi"; gi.at = now - 18 * 60000.0; gi.rd = 1; gi.n = L"user_1"; gi.gn = L"Рейд"; gi.act = 0;
+            NfItem f2; f2.kind = L"fr"; f2.at = now - 26 * 3600000.0; f2.rd = 1; f2.pend = 0; f2.n = L"user_2";
+            accLock(); g_nfItems = {a, f, gi, f2}; accUnlock();
+            nfToggle(); shotPump(600); shotWnd(g_pfWnd, L"nf_list");
+            g_nfHot = 11; InvalidateRect(g_nfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"nf_list_hot"); g_nfHot = -1;
+            nfHide(); shotPump(200);
+            auto it = [](const wchar_t* t, const wchar_t* k, const wchar_t* n, double at, int nw) { AwwIt x; x.t = t; x.k = k; x.n = n; x.at = at; x.nw = nw; return x; };
+            accLock();
+            g_awwItems = {it(L"bd", L"dev", L"Cadenta Studio", now - 60000, 1), it(L"bd", L"bee", L"Пчёлка", now - 60000, 1), it(L"bn", L"sunset", L"Машина на закате", now - 60000, 1),
+                          it(L"pb", L"lake", L"Горное озеро", now - 2 * 86400000.0, 0), it(L"bd", L"creator", L"Создатель контента", now - 3 * 86400000.0, 0),
+                          it(L"fm", L"orbit", L"Орбита", now - 3.2 * 86400000.0, 0), it(L"pb", L"valley", L"Долина", now - 3.3 * 86400000.0, 0),
+                          it(L"fm", L"crown", L"Королевская корона", now - 3.4 * 86400000.0, 0), it(L"bd", L"beta", L"Бета-тестер", now - 4 * 86400000.0, 0),
+                          it(L"bn", L"speranza", L"Сперанца", now - 4 * 86400000.0, 0)};
+            accUnlock();
+            awwShow(); shotPump(900); shotWnd(g_awwWnd, L"aww_all");
+            awwClick(3); shotPump(300); shotWnd(g_awwWnd, L"aww_banners");
+            awwClick(1); g_awwOpened[0] = true; awwClick(100); shotPump(300); shotWnd(g_awwWnd, L"aww_seen_one");
+            if (g_awwWnd) DestroyWindow(g_awwWnd);
+            InterlockedExchange(&g_nn, 0);
+        }
         // правка профиля: кисточка и места значков, затем окна выбора
         g_pfEdit = true; g_bdLoaded = true; g_bdL[1] = {L"dev", L"beta", L"bee", L"wprism", L"creator"}; g_bdSelS[1] = L"dev";
         InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(800); shotWnd(g_pfWnd, L"look_profile_edit");

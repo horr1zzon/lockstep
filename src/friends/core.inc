@@ -606,7 +606,15 @@ static const wchar_t* bnTitle(const std::wstring& k) {
     return L"";
 }
 // уведомления о наградах из сигнала (aw): значок, открытые баннеры; rev - только обновить профиль
-struct AwNote { std::wstring kind, code; std::vector<std::wstring> bn; };
+struct AwIt { std::wstring t, k, n; };  // награда из пачки: вид (bd, bn, pb, fm), код, название
+struct AwNote { std::wstring kind, code; std::vector<std::wstring> bn; std::vector<AwIt> its; };
+static volatile LONG g_nn = 0;           // непрочитанных уведомлений (лента, 16.12) - колокольчик в профиле
+static ULONGLONG g_nnRingAt = 0;         // пришло новое: колокольчик покачивается несколько секунд
+static void awwShow();    // окно «Мои награды» (awards.inc)
+static void awwReload();
+static void nfToggle();   // список уведомлений под колокольчиком профиля
+static void nfHide();
+static bool nfIsOpen();
 static std::vector<AwNote> g_awQ;
 enum { WM_AWARD = WM_APP + 90, WM_PF_BNMENU = WM_APP + 91, WM_PF_CMBACK = WM_APP + 93 };
 static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"Особый значок Lockstep") : k == L"dev" ? T(L"Разработчик Lockstep") : k == L"creator" ? T(L"Делает видео и стримы о Lockstep") : k == L"wprism" ? T(L"Уникальный значок, выданный Основателем Cadenta Studio") : L""; }
@@ -970,8 +978,14 @@ static void accHeartbeat0() {
     for (auto& x : j[L"aw"].a) {  // награды: выдали или забрали значок, открылись баннеры
         AwNote a; a.kind = x[L"k"].str(); a.code = x[L"c"].str();
         for (auto& b : x[L"bn"].a) a.bn.push_back(b[L"k"].str());
+        for (auto& b : x[L"its"].a) a.its.push_back({b[L"t"].str(), b[L"k"].str(), b[L"n"].str()});
         g_awQ.push_back(a);
         awAny = true;
+    }
+    if (j[L"nn"].t) {  // лента уведомлений: число непрочитанных
+        LONG v = (LONG)j[L"nn"].num(), old = InterlockedExchange(&g_nn, v);
+        if (v > old) g_nnRingAt = GetTickCount64();
+        if (v != old && !awAny && g_hwnd) PostMessageW(g_hwnd, WM_AWARD, 1, 0);
     }
     if (awAny && g_hwnd) PostMessageW(g_hwnd, WM_AWARD, 0, 0);
     parseRows(j[L"friends"], g_fr);
