@@ -1876,7 +1876,7 @@ async function handleBansPage(req, env) {
   }
   const nf = list.filter(u => u.banFull).length, nb = list.length - nf, waiting = list.reduce((s, u) => s + u.apNew, 0);
   const tr = list.map(u => {
-    const b = u.bans.find(x => x.full) || u.bans[0];
+    const b = u.bans.find(x => x.full) || u.bans[0], a = u.acc;  // a - аккаунт: номер в колонке «№»
     return `<tr class="lnk" data-u data-uid="${u.uid}" data-f="${u.banFull ? "full" : "fb"}" data-s="${esc(((u.nick || "") + " " + (b.reason || "") + " " + u.uid).toLowerCase())}">
 <td class="ck"><input type="checkbox" class="uck" value="${u.uid}"></td><td data-l="№" ${a && a.num ? `data-v="${a.num}"` : 'data-v="" data-e'}>${a && a.num ? "#" + a.num : "-"}</td><td class="nk">${lnkU(u.uid, k, esc(u.nick || (u.acc && u.acc.nick) || "-"))}</td>
 <td data-v="${u.banFull ? 1 : 0}"><span class="chip ban">${u.banFull ? "заблокирован" : "обратная связь заблокирована"}</span></td>
@@ -1887,8 +1887,8 @@ async function handleBansPage(req, env) {
   return page("Lockstep - блокировки", `<div class="hd"><h1>Блокировки</h1><span class="s">активных: ${list.length}${waiting ? ` · обжалований ждут ответа: <span class="wa">${waiting}</span> · <a href="/stats/fb?q=${encodeURIComponent("[Обжалование")}">открыть</a>` : ""}</span></div>
 <div class="p"><h3>Список<span class="rt seg" id="bfl">${b("all", "все", list.length, 1)}${b("full", "заблокированы", nf)}${b("fb", "заблокирована обратная связь", nb)}</span></h3>
 <div class="tools"><input class="q" id="bq" placeholder="Ник, причина, ID ПК" oninput="bfApply()"></div>
-${bulkBar("bans")}<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall"></th><th>Ник</th><th>Что заблокировано</th><th>Причина</th><th>С</th><th>До</th><th>Обжалования</th><th>Страна</th><th>Версия</th></tr>
-${tr || '<tr><td colspan="9" class="empty">заблокированных нет</td></tr>'}</table></div></div>`, { ...c.nav, tab: "bans" });
+${bulkBar("bans")}<div style="overflow-x:auto"><table class="srt cards hasck"><tr><th class="ck"><input type="checkbox" class="ckall"></th><th title="Номер аккаунта">№</th><th>Ник</th><th>Что заблокировано</th><th>Причина</th><th>С</th><th>До</th><th>Обжалования</th><th>Страна</th><th>Версия</th></tr>
+${tr || '<tr><td colspan="10" class="empty">заблокированных нет</td></tr>'}</table></div></div>`, { ...c.nav, tab: "bans" });
 }
 
 async function handleRaids(req, env) {
@@ -4706,7 +4706,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-16 fb-appeal";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-16 bans-num-fix";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
