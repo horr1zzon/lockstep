@@ -482,11 +482,24 @@ static void frOpenProfile(const std::wstring& id) {
     accUnlock();
     std::wstring sid = id == L"me" ? L"" : id;
     accPushLoad([sid]() {
+        // 16.12: сбой связи или сервера - ещё попытка через 1,5 с; уже показанный профиль ошибкой не затираем
+        // (было: профиль становился пустым - без статистики, значков и комментариев, - а текст ошибки уходил в самый низ)
         std::string out;
-        int code = apiCall(L"POST", L"/a/profile", "{\"id\":\"" + u8(sid) + "\"}", &out);
-        ProfData d = frParseProfile(code, out);
+        int code = 0;
+        ProfData d;
+        for (int a = 0; a < 2; ++a) {
+            out.clear();
+            code = apiCall(L"POST", L"/a/profile", "{\"id\":\"" + u8(sid) + "\"}", &out);
+            d = frParseProfile(code, out);
+            if (d.err.empty() || (code >= 400 && code < 500)) break;
+            Sleep(1500);
+        }
         accLock();
-        if ((g_frProfId == L"me" && sid.empty()) || g_frProfId == sid) g_pf = d;
+        if ((g_frProfId == L"me" && sid.empty()) || g_frProfId == sid) {
+            bool have = g_pf.loaded && g_pf.err.empty() && !g_pf.nick.empty();
+            if (d.err.empty() || !have) g_pf = d;
+            else { accUnlock(); accSetMsg(d.err.c_str(), true); accLock(); }
+        }
         pfWantImages(d);
         accUnlock();
         avFetchMissing();  // баннер, фон и аватарки - сразу, не ждём следующего сигнала

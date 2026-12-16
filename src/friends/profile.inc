@@ -556,7 +556,7 @@ static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 // g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
-       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU, PFA_CMREPLY, PFA_LINK };
+       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU, PFA_CMREPLY, PFA_LINK, PFA_MATEPF, PFA_CMAUTHOR };
 // верхняя панель профиля (16.12, по доске «Профиль» на макете): высота, плотность (0,55 x 0,95)
 static const int PF_BAR_H = 44, PF_BAR_A = 133;
 static RectF g_pfBellRc, g_pfChipRc;
@@ -1250,9 +1250,9 @@ static void pfLayout(Graphics* g) {
             for (size_t i = 0; i < d.mates.size() && ry + rhh <= mc.GetBottom() - FS(8); ++i, ry += rhh) {
                 auto& m = d.mates[i];
                 RectF rr(mc.X + FS(10), ry, mc.Width - FS(20), rhh - FS(4));
-                frHit(rr, PFA_OPENPF, m.id);
+                frHit(rr, PFA_MATEPF, m.id);
                 if (g) {
-                    if (frIsHot(PFA_OPENPF, m.id)) fillRound(*g, withA(P.text, 16), rr, FS(8));
+                    if (frIsHot(PFA_MATEPF, m.id)) fillRound(*g, withA(P.text, 16), rr, FS(8));
                     frAvatar(*g, P, m.av, m.nick, RectF(rr.X + FS(4), rr.Y + FS(2), FS(24), FS(24)), nullptr, false);
                     wchar_t nb[16]; swprintf(nb, 16, L"%d", m.n);
                     drawTextIn(*g, nb, &fchip, P.muted, RectF(rr.X, rr.Y, rr.Width - FS(6), rr.Height), 2);
@@ -1402,11 +1402,12 @@ static void pfLayout(Graphics* g) {
                 RectF row(cc.X + FS(10), ly - FS(6), cc.Width - FS(20), FS(22) + th + FS(12));
                 if (!c.frm.empty()) {  // 16.12: аватарка и ник автора - переход в его профиль
                     REAL nx = cc.X + FS(18) + FS(44);
-                    frHit(RectF(cc.X + FS(18), ly, FS(34), FS(34)), PFA_OPENPF, c.frm);
-                    frHit(RectF(nx, ly - FS(1), min(frMeasure(c.nick, &fn) + FS(4), tw), FS(20)), PFA_OPENPF, c.frm);
+                    std::wstring ca = c.frm + L"#" + std::to_wstring(c.id);  // у каждого комментария своё: подсвечивается только он
+                    frHit(RectF(cc.X + FS(18), ly, FS(34), FS(34)), PFA_CMAUTHOR, ca);
+                    frHit(RectF(nx, ly - FS(1), min(frMeasure(c.nick, &fn) + FS(4), tw), FS(20)), PFA_CMAUTHOR, ca);
                 }
                 if (g) {
-                    bool ho = !c.frm.empty() && frIsHot(PFA_OPENPF, c.frm);
+                    bool ho = !c.frm.empty() && frIsHot(PFA_CMAUTHOR, c.frm + L"#" + std::to_wstring(c.id));
                     frAvatar(*g, P, c.av, c.nick, RectF(cc.X + FS(18), ly, FS(34), FS(34)), nullptr, false);
                     REAL nx = cc.X + FS(18) + FS(44);
                     REAL nw2 = textW(*g, c.nick.c_str(), &fn);
@@ -2318,7 +2319,7 @@ static void pfClick(int act, const std::wstring& arg) {
         SendMessageW(g_pfCmEd, EM_SETSEL, t.size(), t.size());
         return;
     }
-    case PFA_OPENPF: if (!arg.empty()) { std::wstring id = arg == g_accId ? std::wstring(L"me") : arg; g_pfEdit = false; pfPendReset(); frOpenProfile(id); } return;
+    case PFA_MATEPF: case PFA_CMAUTHOR: case PFA_OPENPF: if (!arg.empty()) { std::wstring id0 = arg.substr(0, arg.find(L'#')); std::wstring id = id0 == g_accId ? std::wstring(L"me") : id0; g_pfEdit = false; pfPendReset(); frOpenProfile(id); } return;
     case PFA_PV: { int v = _wtoi(arg.c_str()); if (v / 10 >= 0 && v / 10 < 5) g_pfPPv[v / 10] = v % 10; break; }
     case PFA_EDIT:  // войти в правку; в правке - «Применить»: выбранное уходит на сервер
         if (!g_pfEdit) { pfPendReset(); g_pfEdit = true; pfBadgeLoad(0); break; }

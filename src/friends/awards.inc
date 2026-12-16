@@ -257,8 +257,12 @@ static void nfClick(int id) {
         return;
     }
     if (it.kind == L"fr" || it.kind == L"gi" || it.kind == L"fa") { if (!it.f.empty()) { nfHide(); frOpenProfile(it.f); } return; }
-    if (it.kind == L"cm") { nfHide(); frOpenProfile(L"me"); return; }
-    if (it.kind == L"cr" && !it.p.empty()) { nfHide(); frOpenProfile(it.p == g_accId ? std::wstring(L"me") : it.p); return; }
+    if (it.kind == L"cm" || (it.kind == L"cr" && !it.p.empty())) {  // этот профиль уже открыт - только обновить, без сброса страницы
+        std::wstring id = it.kind == L"cm" || it.p == g_accId ? std::wstring(L"me") : it.p;
+        nfHide();
+        if (g_pfWnd && (g_frProfId == id || (id == L"me" && g_frProfId == g_accId))) pfReload(); else frOpenProfile(id);
+        return;
+    }
     if (it.kind == L"dm" && !it.f.empty()) { nfHide(); dmOpen(it.f, it.n); return; }
 }
 static LRESULT CALLBACK nfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
