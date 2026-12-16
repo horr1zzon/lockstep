@@ -2518,6 +2518,7 @@ const BANNERS = {
   depths: { t: "Затерянные глубины", how: "ach" }, signal: { t: "Перехват сигнала", how: "ach" }, waste: { t: "Сквозь пустошь", how: "ach" }, match: { t: "Последний матч", how: "ach" },
   eclipse: { t: "Солнечное затмение", how: "ach" }, workshop: { t: "Мастерская рейдера", how: "ach" }, park: { t: "Заброшенный парк", how: "ach" }, autumn: { t: "Осенняя находка", how: "ach" },
   chase: { t: "Погоня", how: "ach" }, bunker: { t: "Подземный комплекс", how: "ach" },
+  bee_real: { t: "Пчёлы", how: "ach" }, bee_neon: { t: "Неоновые пчёлы", how: "ach" }, bee_toon: { t: "Пчёлки", how: "ach" }, bee_side: { t: "Пчёлка и соты", how: "ach" },
 };
 const BN_VER = 1;  // менять при замене картинок - программа скачает заново
 const bnUrl = k => k && BANNERS[k] ? `https://api.cadentastudio.com/lockstep/bn/${k}.jpg?v=${BN_VER}` : "";
@@ -2634,7 +2635,7 @@ async function aBanner(req, acc, db) {
 }
 // фоны профиля (13.12): только выданные админом (acc_pbgs); картинки - те же, что у баннеров
 // 13.12: старые фоны (картинки баннеров, пикселили) убраны; новые - свои картинки 3:2 в worker_pbg.js
-const PBGS = { valley: { t: "Долина" }, coast: { t: "Побережье" }, city: { t: "Городок на холме" }, storm: { t: "Перед грозой" }, snowpass: { t: "Перевал" }, canyon: { t: "Каньон" }, forest: { t: "Лесной робот" }, harbor: { t: "Ночной порт" }, lab: { t: "Северное сияние" }, field: { t: "Подсолнухи" }, tunnel: { t: "Тоннель" }, rain: { t: "Дождь" }, dunes: { t: "Дюны" }, lake: { t: "Горное озеро" }, night: { t: "Млечный путь" }, autumnhill: { t: "Осенний холм" } };
+const PBGS = { valley: { t: "Долина" }, coast: { t: "Побережье" }, city: { t: "Городок на холме" }, storm: { t: "Перед грозой" }, snowpass: { t: "Перевал" }, canyon: { t: "Каньон" }, forest: { t: "Лесной робот" }, harbor: { t: "Ночной порт" }, lab: { t: "Северное сияние" }, field: { t: "Подсолнухи" }, tunnel: { t: "Тоннель" }, rain: { t: "Дождь" }, dunes: { t: "Дюны" }, lake: { t: "Горное озеро" }, night: { t: "Млечный путь" }, autumnhill: { t: "Осенний холм" }, beebg_real: { t: "Пчёлы" }, beebg_neon: { t: "Неоновые пчёлы" }, beebg_toon: { t: "Пчёлки" }, beebg_low: { t: "Соты" } };
 const PG_VER = 2;
 const pbgUrl = k => k && PBGS[k] ? `https://api.cadentastudio.com/lockstep/bn/${k}.jpg?v=${PG_VER}` : "";
 // рамки аватара (13.12): выдаёт только админ (acc_frames), выбранная - acc.frame. Картинки - worker_frames.js, /lockstep/fr/<код>.png
@@ -4736,7 +4737,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-16 raids-counted";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-17 bee-awards";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

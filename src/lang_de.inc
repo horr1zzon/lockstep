@@ -1317,3 +1317,8 @@
 {L"Ваша жалоба на %ls рассмотрена", L"Deine Meldung zu %ls wurde geprüft"},
 {L"Ваша жалоба рассмотрена", L"Deine Meldung wurde geprüft"},
 {L"Спасибо, что помогаете", L"Danke für deine Hilfe"},
+{L"Пчёлы", L"Bienen"},
+{L"Неоновые пчёлы", L"Neon-Bienen"},
+{L"Пчёлки", L"Bienchen"},
+{L"Пчёлка и соты", L"Biene und Waben"},
+{L"Соты", L"Waben"},

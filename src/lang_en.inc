@@ -1317,3 +1317,8 @@
 {L"Ваша жалоба на %ls рассмотрена", L"Your report about %ls has been reviewed"},
 {L"Ваша жалоба рассмотрена", L"Your report has been reviewed"},
 {L"Спасибо, что помогаете", L"Thanks for helping"},
+{L"Пчёлы", L"Bees"},
+{L"Неоновые пчёлы", L"Neon bees"},
+{L"Пчёлки", L"Little bees"},
+{L"Пчёлка и соты", L"Bee and honeycomb"},
+{L"Соты", L"Honeycomb"},
