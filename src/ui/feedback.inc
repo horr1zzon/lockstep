@@ -19,7 +19,7 @@ static bool g_fbStatusBad = false;
 static int g_fbHover = 0;
 static ULONGLONG g_fbLastSent = 0;
 static const int FB_W = 520, FB_H = 716;
-enum { WM_FB_SENT = WM_APP + 20, WM_FB_PROG = WM_APP + 21 };
+enum { WM_FB_SENT = WM_APP + 20, WM_FB_PROG = WM_APP + 21, WM_FB_FOCUS = WM_APP + 22 };
 static RectF fbBtn(int b) {
     return b == 2 ? RectF(PS(FB_W - 24 - 120 - 12 - 150), PS(FB_H - 24 - 38), PS(150), PS(38))  // «Отправить» слева, «Отмена» справа
                   : RectF(PS(FB_W - 24 - 120), PS(FB_H - 24 - 38), PS(120), PS(38));
@@ -1100,6 +1100,9 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         InvalidateRect(w, nullptr, FALSE);
         return 0;
+    case WM_FB_FOCUS:
+        if (IsWindow((HWND)wp)) SetFocus((HWND)wp);
+        return 0;
     case WM_FB_PROG:
         if (wp) swprintf(g_fbStatus, 160, T(L"Загрузка вложений %d из %d..."), (int)wp, (int)lp);
         else wcscpy(g_fbStatus, T(L"Отправка..."));
@@ -1194,13 +1197,31 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 
 static LRESULT CALLBACK fbEditProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (e == g_fbCat && g_fbDrop.list && (msg == WM_KEYDOWN || msg == WM_CHAR)) return DefSubclassProc(e, msg, wp, lp);
+    // поле только для чтения (ник, причина блокировки) - заблокировано как список категории: ни курсора ввода, ни выделения, ни меню
+    if (e != g_fbCat && (GetWindowLongW(e, GWL_STYLE) & ES_READONLY)) {
+        switch (msg) {
+        case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_MBUTTONDOWN:
+        case WM_CONTEXTMENU:
+            return 0;
+        case WM_SETCURSOR: SetCursor(LoadCursorW(nullptr, IDC_ARROW)); return TRUE;
+        case WM_SETFOCUS: {  // попали Tab-ом или программно - сразу дальше, в «Обращение»
+            HWND to = g_fbText && g_fbText != e ? g_fbText : g_fbContact;
+            PostMessageW(g_fb, WM_FB_FOCUS, (WPARAM)to, 0);
+            HideCaret(e);
+            return 0;
+        }
+        }
+    }
     if (msg == WM_KEYDOWN) {
         if (wp == VK_ESCAPE) { SendMessageW(g_fb, WM_CLOSE, 0, 0); return 0; }
         if (wp == VK_TAB) {
             HWND order[4] = {g_fbContact, g_fbCat, g_fbSubj, g_fbText};
             int i = 0;
             while (i < 4 && order[i] != e) ++i;
-            SetFocus(order[(i + (GetKeyState(VK_SHIFT) < 0 ? 3 : 1)) % 4]);
+            int step = GetKeyState(VK_SHIFT) < 0 ? 3 : 1, j = (i + step) % 4;
+            for (int k = 0; k < 4 && (!IsWindowEnabled(order[j]) || (order[j] != g_fbCat && (GetWindowLongW(order[j], GWL_STYLE) & ES_READONLY))); ++k)
+                j = (j + step) % 4;  // заблокированные поля пропускаются
+            SetFocus(order[j]);
             return 0;
         }
         if (wp == VK_RETURN && e != g_fbText) { fbSend(); return 0; }
