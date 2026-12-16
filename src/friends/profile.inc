@@ -551,20 +551,21 @@ static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 // g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
-       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL };
+       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU };
 // верхняя панель профиля (16.12, по доске «Профиль» на макете): высота, плотность (0,55 x 0,95)
 static const int PF_BAR_H = 44, PF_BAR_A = 133;
-static RectF g_pfBellRc;
+static RectF g_pfBellRc, g_pfChipRc;
+static REAL g_pfChipNickW = 0;
 // колокольчик: есть непрочитанное - жёлтый со свечением; пришло новое - несколько секунд покачивается
 static bool pfBellRinging() { return g_nnRingAt && GetTickCount64() - g_nnRingAt < 3200; }
 static void pfBellDraw(Graphics& g, const RectF& b, bool hot) {
     bool on = g_nn > 0, open = nfIsOpen();
-    fillRound(g, open ? Color(56, 59, 130, 246) : Color(hot ? 22 : 10, 255, 255, 255), b, FS(9));
-    strokeRound(g, open ? Color(255, 59, 130, 246) : Color(26, 255, 255, 255), 1.0f, b, FS(9));
+    fillRound(g, open ? Color(56, 59, 130, 246) : Color(hot ? 23 : 10, 255, 255, 255), b, FS(7));
+    strokeRound(g, open ? Color(255, 59, 130, 246) : Color(26, 255, 255, 255), 1.0f, b, FS(7));
     REAL cx = b.X + b.Width / 2, cy = b.Y + b.Height / 2;
     if (on) {  // мягкое жёлтое свечение под значком
         float t = (GetTickCount64() % 2600) / 2600.0f, k = pfBellRinging() ? 0.6f + 0.4f * sinf(t * 6.2832f) : 0.75f;
-        GraphicsPath gp; REAL rr = FS(13);
+        GraphicsPath gp; REAL rr = FS(10);
         gp.AddEllipse(cx - rr, cy - rr, rr * 2, rr * 2);
         PathGradientBrush pg(&gp); Color c0((BYTE)(110 * k), 245, 197, 66), c1(0, 245, 197, 66); int nn = 1;
         pg.SetCenterColor(c0); pg.SetSurroundColors(&c1, &nn); g.FillPath(&pg, &gp);
@@ -572,10 +573,10 @@ static void pfBellDraw(Graphics& g, const RectF& b, bool hot) {
     GraphicsState st = g.Save();
     if (on && pfBellRinging()) {  // покачивание, затухает
         float t = (GetTickCount64() - g_nnRingAt) / 1000.0f, ang = 14.0f * expf(-t * 1.1f) * sinf(t * 11.0f);
-        g.TranslateTransform(cx, b.Y + FS(9)); g.RotateTransform(ang); g.TranslateTransform(-cx, -(b.Y + FS(9)));
+        g.TranslateTransform(cx, b.Y + FS(6)); g.RotateTransform(ang); g.TranslateTransform(-cx, -(b.Y + FS(6)));
     }
     {   // колокольчик линией (как Tabler bell): купол, ободок, язычок
-        REAL k = FS(19) / 24.0f, ox = cx - 12 * k, oy = cy - 12 * k;
+        REAL k = FS(14) / 24.0f, ox = cx - 12 * k, oy = cy - 12 * k;
         auto P = [&](REAL x, REAL y) { return PointF(ox + x * k, oy + y * k); };
         GraphicsPath gp;
         gp.AddArc(ox + 10 * k, oy + 3 * k, 4 * k, 4 * k, 180, 180);
@@ -1031,7 +1032,7 @@ static void pfLayout(Graphics* g) {
         }
         // кнопки внизу шапки
         RectF br(hc.X + FS(24), hc.GetBottom() - FS(24) - FS(38), hc.Width - FS(48), FS(38));
-        if (me && !edit) frBtn(g, P, RectF(br.X, br.Y, FS(210), br.Height), L"Редактировать профиль", PFA_EDIT, L"", 3, &fbtn);
+        if (me && !edit) {}  // 16.12: «Редактировать профиль» - в меню своего ника (плашка в верхней панели)
         else if (me) {  // правка: «Готово» и «О себе»; баннер - кисточкой, значки - нажатием у ника
             RectF ab(br.X, br.Y, FS(140), br.Height);  // «Применить» - зелёная, как «Сохранить» в настройках
             frHit(ab, PFA_EDIT);
@@ -1497,11 +1498,19 @@ static void pfLayout(Graphics* g) {
     {
         REAL BH = FS(PF_BAR_H), BW = FS(46);
         RectF r(W0 - BW, 0, BW, BH), n(W0 - BW * 2, 0, BW, BH);
-        RectF bell(W0 - BW * 2 - FS(26) - FS(36), (BH - FS(36)) / 2, FS(36), FS(36));
-        g_pfBellRc = bell;
+        // плашка своего ника (16.12): аватарка 18, ник, стрелка; нажатие - меню (usermenu.inc). Слева от неё колокольчик 24
+        std::wstring myNick, myAv; accLock(); myNick = g_accNick; myAv = g_accAvatar; accUnlock();
+        Font fchip(g_ffUI, FS(12.5f), FontStyleBold, UnitPixel);
+        REAL nickW = 0;
+        if (g && !myNick.empty()) { RectF mb; g->MeasureString(myNick.c_str(), -1, &fchip, PointF(0, 0), &mb); nickW = mb.Width; g_pfChipNickW = nickW; } else nickW = g_pfChipNickW;
+        REAL chipW = myNick.empty() ? 0 : min(FS(190), max(FS(96), FS(3 + 18 + 7) + nickW + FS(7 + 10 + 9)));
+        RectF chip(W0 - BW * 2 - FS(8) - chipW, (BH - FS(24)) / 2, chipW, FS(24));
+        RectF bell((chipW > 0 ? chip.X - FS(8) : W0 - BW * 2 - FS(8)) - FS(24), (BH - FS(24)) / 2, FS(24), FS(24));
+        g_pfBellRc = bell; g_pfChipRc = chip;
         frHit(r, PFA_CLOSE);
         frHit(n, PFA_MIN);
         frHit(bell, PFA_BELL);
+        if (chipW > 0) frHit(chip, PFA_UMENU);
         if (g) {
             SolidBrush bb(Color(PF_BAR_A, 13, 14, 18)); g->FillRectangle(&bb, RectF(0, 0, W0, BH));
             SolidBrush ln(Color(19, 255, 255, 255)); g->FillRectangle(&ln, RectF(0, BH - 1, W0, 1));
@@ -1547,6 +1556,23 @@ static void pfLayout(Graphics* g) {
             g->DrawLine(&x, cx - c, cy + c, cx + c, cy - c);
         }
         if (g) pfBellDraw(*g, bell, frIsHot(PFA_BELL));
+        if (g && chipW > 0) {
+            bool open = umIsOpen() && g_umOwner == g_pfWnd, hot = frIsHot(PFA_UMENU);
+            fillRound(*g, open ? Color(46, 59, 130, 246) : Color(hot ? 23 : 10, 255, 255, 255), chip, FS(7));
+            strokeRound(*g, open ? Color(255, 59, 130, 246) : Color(26, 255, 255, 255), 1.0f, chip, FS(7));
+            RectF ar(chip.X + FS(3), chip.Y + FS(3), FS(18), FS(18));
+            drawAvatar(*g, myAv, myNick, ar, FS(5));
+            Color sc = g_dnd ? Color(255, 245, 158, 11) : Color(255, 59, 130, 246);
+            fillCircle(*g, Color(255, 18, 19, 23), ar.GetRight() - FS(1), ar.GetBottom() - FS(1), FS(4.5f));
+            fillCircle(*g, sc, ar.GetRight() - FS(1), ar.GetBottom() - FS(1), FS(3));
+            REAL tx = ar.GetRight() + FS(7), cw = chip.GetRight() - FS(9) - FS(10) - FS(7) - tx;
+            drawTextIn(*g, myNick.c_str(), &fchip, Color(255, 230, 232, 236), RectF(tx, chip.Y, cw, chip.Height), 0);
+            REAL cx = chip.GetRight() - FS(9) - FS(5), cy = chip.Y + chip.Height / 2, a = FS(3);  // стрелка, при открытом меню вверх
+            Pen q(Color(255, 174, 179, 188), FS(1.5f)); q.SetStartCap(LineCapRound); q.SetEndCap(LineCapRound); q.SetLineJoin(LineJoinRound);
+            REAL dy = open ? -a / 2 : a / 2;
+            PointF pts[3] = {PointF(cx - a, cy - dy), PointF(cx, cy + dy), PointF(cx + a, cy - dy)};
+            g->DrawLines(&q, pts, 3);
+        }
     }
     if (g) dlgChrome(*g, P, (int)(W0 * 96.0f / g_frDpi), (int)(H0 * 96.0f / g_frDpi), false, false);
     if (g) {
@@ -2171,6 +2197,13 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_MAX: pfToggleMax(); return;
     case PFA_MIN: waMin(g_pfWnd); return;
     case PFA_BELL: nfToggle(); return;
+    case PFA_UMENU: {  // меню своего ника под плашкой
+        if (nfIsOpen()) nfHide();
+        POINT a = {(LONG)g_pfChipRc.X, (LONG)g_pfChipRc.Y}, b = {(LONG)g_pfChipRc.GetRight(), (LONG)g_pfChipRc.GetBottom()};
+        ClientToScreen(g_pfWnd, &a); ClientToScreen(g_pfWnd, &b);
+        umToggle(g_pfWnd, RECT{a.x, a.y, b.x, b.y}, 0);
+        return;
+    }
     case PFA_BACK: pfNav(-1); return;
     case PFA_FWD: pfNav(1); return;
     case PFA_DM: if (!g_frProfId.empty() && g_frProfId != L"me") dmOpen(g_frProfId, arg); return;
@@ -3148,8 +3181,8 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         int h = pfHitAt((short)LOWORD(lp), (short)HIWORD(lp));
         {   // открыта панель друзей или значков: клик по профилю (кроме кнопок панелей и окна) её закрывает
             int a = h >= 0 ? g_pfHits[h].act : 0;
-            if (nfIsOpen() && a != PFA_BELL) { nfHide(); if (a != PFA_CLOSE && a != PFA_MIN) return 0; }  // список уведомлений: клик мимо закрывает
-            bool keep = a == PFA_FRMORE || a == PFA_BDMORE || a == PFA_PVOPEN || a == PFA_CLOSE || a == PFA_MIN || a == PFA_BELL;
+            if (nfIsOpen() && a != PFA_BELL && a != PFA_UMENU) { nfHide(); if (a != PFA_CLOSE && a != PFA_MIN) return 0; }  // список уведомлений: клик мимо закрывает
+            bool keep = a == PFA_FRMORE || a == PFA_BDMORE || a == PFA_PVOPEN || a == PFA_CLOSE || a == PFA_MIN || a == PFA_BELL || a == PFA_UMENU;
             if (!keep && pfPanelOpen()) { pfPanelsClose(); return 0; }
         }
         if (h >= 0) {

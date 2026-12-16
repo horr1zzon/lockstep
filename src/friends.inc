@@ -7,5 +7,6 @@
 #include "friends/dm.inc"
 #include "friends/notify.inc"
 #include "friends/awards.inc"
+#include "friends/usermenu.inc"
 #include "friends/overlay.inc"
 #include "friends/account.inc"

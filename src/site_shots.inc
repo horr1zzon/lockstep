@@ -306,6 +306,11 @@ static void shotUi() {
     accUnlock();
     showFriends(); shotPump(1200);
     shotWnd(g_frWnd, L"ui_friends");
+    {   // 16.12: меню своего ника из окна друзей
+        g_umSnapFn = shotSave; g_umForceT = 900; g_umSnapName = L"um_friends_menu";
+        RECT a = {0, 0, 200, 62}; umToggle(g_frWnd, a, 1); shotPump(200);
+        g_umForceT = -1; umHide(); shotPump(150);
+    }
     {   // мини-профиль с баннером (как при наведении на аватарку user_1)
         ProfData d; d.loaded = true; d.since = 1796515200000.0; d.together = 48; d.togetherMin = 21 * 60; d.raids = 214;
         d.bn = L"speranza"; d.bnUrl = L"https://api.cadentastudio.com/lockstep/bn/speranza.jpg?v=1";
@@ -539,6 +544,17 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
             awwClick(1); g_awwOpened[0] = true; awwClick(100); shotPump(300); shotWnd(g_awwWnd, L"aww_seen_one");
             if (g_awwWnd) DestroyWindow(g_awwWnd);
             InterlockedExchange(&g_nn, 0);
+            // 16.12: плашка своего ника и меню (кадры анимации и готовое)
+            accLock(); g_accNick = L"horr1zzon"; g_pf.bnUrl = L"https://api.cadentastudio.com/lockstep/bn/speranza.jpg?v=1"; accUnlock();
+            loadImg(L"bn_speranza.jpg", bnThumb(g_pf.bnUrl, 3), 3);
+            InvalidateRect(g_pfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"um_bar");
+            g_umSnapFn = shotSave; InterlockedExchange(&g_umNewAw, 3);
+            pfClick(PFA_UMENU, L""); shotPump(200);
+            const float ts[5] = {60, 140, 220, 340, 900}; const wchar_t* tn[5] = {L"um_anim0", L"um_anim1", L"um_anim2", L"um_anim3", L"um_menu"};
+            for (int i = 0; i < 5; ++i) { g_umForceT = ts[i]; g_umSnapName = tn[i]; umRender(); }
+            g_umHot = UM_AWARDS; g_umSnapName = L"um_menu_hot"; umRender(); g_umHot = 0;
+            shotWnd(g_pfWnd, L"um_bar_open");
+            g_umForceT = -1; umHide(); shotPump(200);
         }
         // правка профиля: кисточка и места значков, затем окна выбора
         g_pfEdit = true; g_bdLoaded = true; g_bdL[1] = {L"dev", L"beta", L"bee", L"wprism", L"creator"}; g_bdSelS[1] = L"dev";

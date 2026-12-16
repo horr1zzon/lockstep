@@ -24,7 +24,7 @@ static void dndSet(bool on);  // notify.inc
 static void grpShowSettings(bool create);
 static void grpJoinByCode();
 enum { FA_NONE, FA_CLOSE, FA_TAB0, FA_TAB1, FA_LOGIN_STEAM, FA_LOGIN_DISCORD, FA_CANCEL, FA_ADD, FA_ACCEPT, FA_DECLINE, FA_REMOVE, FA_CANCELREQ,
-       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN, FA_CHAT, FA_DND };
+       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN, FA_CHAT, FA_DND, FA_UMENU };
 enum { AD_CLOSE = 300, AD_PROF, AD_ADD, AD_ACCEPT, AD_CANCEL, AD_ROW };  // поиск игроков (profile.inc): отдельное окно и панель в окне друзей
 struct FrHit { RectF r; int act; std::wstring arg; };
 static std::vector<FrHit> g_frHits;
@@ -780,26 +780,25 @@ static void frLayout(Graphics* g) {
             RectF av(pad, FS(16), FS(42), FS(42));
             Color sc = frRowColor(P, me);
             REAL tx = pad + FS(56);
-            frHit(av, FA_PROFILE, L"me");  // профиль - только нажатием на аватарку
+            // 16.12: аватарка, ник и статус - одна область, нажатие открывает меню своего ника (usermenu.inc)
+            if (sub.empty()) frHit(RectF(av.X - FS(6), FS(6), FS(228), FS(62)), FA_UMENU, L"");
+            else frHit(av, FA_PROFILE, L"me");
             if (g) {
-                if (frIsHot(FA_PROFILE, L"me")) fillRound(*g, withA(P.text, 30), RectF(av.X - FS(3), av.Y - FS(3), av.Width + FS(6), av.Height + FS(6)), FS(10));
                 frAvatarFm(*g, P, myAv, title, av, sub.empty() ? &sc : nullptr, false, g_accFm, 1.0f);  // своя рамка
             }
             std::wstring myBd; accLock(); myBd = g_accBd; accUnlock();
             REAL bdW = bdList(myBd).size() * FS(26);
             REAL tw = W0 - tx - FS(126) - (me.idle && sub.empty() ? FS(24) : 0) - bdW;  // до кнопок свернуть/развернуть/закрыть
             REAL bx = tx + min(tw, frMeasure(title, &fh)) + FS(6);
-            if (sub.empty()) frHit(RectF(tx, FS(36), min(tw, FS(300)), FS(21)), FA_DND, L"");
             bx += frBadges(g, myBd, bx, FS(25), FS(22), L"me");
             if (g) {
                 drawTextFit(*g, title.c_str(), &fh, P.text, RectF(tx, FS(13), tw, FS(24)), 0);
                 if (me.idle && sub.empty()) drawZzz(*g, bx, FS(26), FS(16), withA(P.muted, 200));
                 if (sub.empty()) {  // свой статус: нажатие включает и выключает «Не беспокоить»
                     std::wstring stt = frStText(me);
-                    if (frIsHot(FA_DND)) stt += std::wstring(L"  ·  ") + T(g_dnd ? L"выключить «Не беспокоить»" : L"включить «Не беспокоить»");
                     Color hsc = lStatOwn ? Color(g_look[E_FL_STAT].color) : sc;  // свой цвет статуса из «Внешнего вида» - и у точки
                     fillCircle(*g, hsc, tx + FS(4), FS(38) + FS(17) / 2, FS(3.6f));
-                    drawTextIn(*g, stt.c_str(), &fs, frIsHot(FA_DND) ? P.text : hsc, RectF(tx + FS(13), FS(38), FS(300), FS(17)));
+                    drawTextIn(*g, stt.c_str(), &fs, hsc, RectF(tx + FS(13), FS(38), FS(300), FS(17)));
                 } else drawTextIn(*g, sub.c_str(), &fs, P.bad, RectF(tx, FS(38), FS(330), FS(17)));
             }
         } else if (g) {
@@ -2031,6 +2030,12 @@ static void frClick(int idx) {
     case FA_PROFILE: case FA_AVATAR: g_miniId.clear(); frOpenProfile(h.arg); break;
     case FA_BADGE: return;  // значок - только подсказка
     case FA_DND: dndSet(!g_dnd); return;
+    case FA_UMENU: {  // меню своего ника: под шапкой, по левому краю аватарки
+        POINT a = {(LONG)(h.r.X), (LONG)FS(6)}, b = {(LONG)(h.r.X + FS(228)), (LONG)FS(62)};
+        ClientToScreen(g_frWnd, &a); ClientToScreen(g_frWnd, &b);
+        umToggle(g_frWnd, RECT{a.x, a.y, b.x, b.y}, 1);
+        return;
+    }
     case FA_ROW: break;  // нажатие на строку ничего не делает - профиль только по аватарке
     case FA_FAVHINT: g_frFavHint = false; frCfgSave(); break;
     case FA_MIN: waMin(g_frWnd); return;

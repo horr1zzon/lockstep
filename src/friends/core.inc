@@ -615,6 +615,10 @@ static void awwReload();
 static void nfToggle();   // список уведомлений под колокольчиком профиля
 static void nfHide();
 static bool nfIsOpen();
+static HWND g_umWnd = nullptr, g_umOwner = nullptr;
+static void umToggle(HWND owner, RECT anchor, int mode);  // меню своего ника (usermenu.inc)
+static bool umIsOpen();
+static void umHide();
 static std::vector<AwNote> g_awQ;
 enum { WM_AWARD = WM_APP + 90, WM_PF_BNMENU = WM_APP + 91, WM_PF_CMBACK = WM_APP + 93 };
 static const wchar_t* bdDesc(const std::wstring& k) { return k == L"beta" ? T(L"Участник тестирования Lockstep") : k == L"bee" ? T(L"Особый значок Lockstep") : k == L"dev" ? T(L"Разработчик Lockstep") : k == L"creator" ? T(L"Делает видео и стримы о Lockstep") : k == L"wprism" ? T(L"Уникальный значок, выданный Основателем Cadenta Studio") : L""; }
