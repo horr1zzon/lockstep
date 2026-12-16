@@ -306,6 +306,12 @@ static void shotUi() {
     accUnlock();
     showFriends(); shotPump(1200);
     shotWnd(g_frWnd, L"ui_friends");
+    {   // 16.12: окно YouTube (рамка и панель; плеер под wine не открывается)
+        ytWinOpen(L"eBGIQ7ZuuiU", L""); g_ytTitle = L"Как пройти рейд на Плотине за 10 минут"; InvalidateRect(g_ytWnd, nullptr, FALSE); shotPump(400);
+        shotWnd(g_ytWnd, L"yt_win");
+        g_ytHot = YTB_CLOSE; InvalidateRect(g_ytWnd, nullptr, FALSE); shotPump(200); shotWnd(g_ytWnd, L"yt_win_close_hot"); g_ytHot = 0;
+        DestroyWindow(g_ytWnd); shotPump(100);
+    }
     {   // 16.12: меню своего ника из окна друзей
         g_umSnapFn = shotSave; g_umForceT = 900; g_umSnapName = L"um_friends_menu";
         RECT a = {0, 0, 200, 62}; umToggle(g_frWnd, a, 1); shotPump(200);

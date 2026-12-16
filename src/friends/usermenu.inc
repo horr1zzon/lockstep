@@ -282,7 +282,7 @@ static void umToggle(HWND owner, RECT anchor, int mode) {
     }
     g_umMode = mode; g_umOwner = owner; g_umHot = 0; g_umCopiedAt = 0;
     g_umItems.clear();
-    if (mode == 1) g_umItems.push_back(UM_MYPF);
+    g_umItems.push_back(UM_MYPF);  // 16.12: «Мой профиль» сверху и в профиле (из чужого профиля - к своему)
     g_umItems.insert(g_umItems.end(), {UM_EDIT, UM_AWARDS, UM_COPY, UM_DND, UM_DIV});
     if (mode == 0) g_umItems.push_back(UM_FRIENDS);
     g_umItems.push_back(UM_SETTINGS);

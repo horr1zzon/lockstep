@@ -209,9 +209,9 @@ static std::wstring ytId(const std::wstring& url, std::wstring* tm) {
     if (tm) { *tm = qarg(L"t"); for (wchar_t ch : *tm) if (!iswalnum(ch)) { tm->clear(); break; } }
     return id;
 }
-static bool ytOpen(const std::wstring& url) {
-    std::wstring tm, id = ytId(url, &tm);
-    if (id.empty()) return false;
+static bool ytWinOpen(const std::wstring& id, const std::wstring& tm);  // ytwin.inc: плеер в своём окне (WebView2)
+// Edge в режиме приложения: запасной путь, если WebView2 нет
+static bool ytEdgeApp(const std::wstring& target) {
     wchar_t edge[MAX_PATH] = {}; DWORD sz = sizeof(edge);
     if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\msedge.exe", nullptr, RRF_RT_REG_SZ, nullptr, edge, &sz) != ERROR_SUCCESS) {
         sz = sizeof(edge);
@@ -223,10 +223,15 @@ static bool ytOpen(const std::wstring& url) {
     int mw = mi.rcWork.right - mi.rcWork.left, mh = mi.rcWork.bottom - mi.rcWork.top;
     int w = min(1280, mw * 3 / 4), h = w * 9 / 16 + 40;
     int x = mi.rcWork.left + (mw - w) / 2, y = mi.rcWork.top + (mh - h) / 2;
-    std::wstring target = L"https://www.youtube.com/watch?v=" + id + (tm.empty() ? L"" : L"&t=" + tm);
     wchar_t args[1024];
     swprintf(args, 1024, L"--app=\"%ls\" --window-size=%d,%d --window-position=%d,%d", target.c_str(), w, h, x, y);
     return (INT_PTR)ShellExecuteW(nullptr, L"open", edge, args, nullptr, SW_SHOWNORMAL) > 32;
+}
+static bool ytOpen(const std::wstring& url) {
+    std::wstring tm, id = ytId(url, &tm);
+    if (id.empty()) return false;
+    if (ytWinOpen(id, tm)) return true;
+    return ytEdgeApp(L"https://lockstep.cadentastudio.com/yt?v=" + id + (tm.empty() ? L"" : L"&t=" + tm));
 }
 // смайлики для панели и быстрых реакций
 static const wchar_t* G_EMOJI[] = {L"\U0001F44D", L"\u2764\uFE0F", L"\U0001F602", L"\U0001F525", L"\U0001F44C", L"\U0001F62E", L"\U0001F622", L"\U0001F621",
