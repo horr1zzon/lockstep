@@ -952,14 +952,31 @@ async function handleMe(req, env) {
 // ===== общие помощники новой панели =====
 const accOnline = (a, now) => a && now - (a.seen || 0) < A_ONLINE_MS;
 const RAID_CAP = 45 * 60000;  // рейд без отметки конца (программу закрыли в рейде) считаем не дольше 45 минут
+// Засчитанный рейд (16.12): один код рейда = один рейд, время всех его кусков вместе - не меньше 10 минут.
+// Раньше считалась каждая смена кода: неверно прочитанный код или пропавший и вернувшийся код давали новый «рейд»
+// (у horr1zzon 747 рейдов за 7 дней). Куски без конца - не дольше RAID_CAP.
+const RAID_MIN_MS = 10 * 60000;
+const RAID_DUR = (now) => `MIN(COALESCE(end, start + ${RAID_CAP}), start + ${RAID_CAP}, ${Math.floor(now)}) - start`;
+// засчитанные рейды по аккаунтам: { acc -> {all, r7, days: {day: n}} }; since - с какого времени смотреть куски
+async function raidsCounted(db, now, accId) {
+  const rows = (await db.prepare(`SELECT acc, MIN(start) s FROM acc_raids WHERE ${accId ? "acc = ?1" : "1"} GROUP BY acc, raid HAVING SUM(${RAID_DUR(now)}) >= ${RAID_MIN_MS}`)
+    .bind(...(accId ? [accId] : [])).all()).results || [];
+  const m = new Map();
+  for (const r of rows) {
+    let o = m.get(r.acc); if (!o) m.set(r.acc, o = { all: 0, r7: 0, starts: [] });
+    o.all++; if (r.s >= now - 7 * DAY) o.r7++; o.starts.push(r.s);
+  }
+  return m;
+}
 async function loadAcc(db, now) {
   await ensureAcc(db);
   const rows = (await db.prepare(`SELECT a.id, a.num, a.nick, a.created, a.seen, a.game, a.loc, a.raid, a.raid_at, a.device, a.uid, a.ver, a.bld, a.raids, a.raid_min,
       a.down, a.hp, a.avatar, a.idle,
       (SELECT COUNT(*) FROM acc_friends f WHERE (f.a = a.id OR f.b = a.id) AND f.status = 1) fr,
-      (SELECT COUNT(*) FROM acc_raids r WHERE r.acc = a.id AND r.start >= ?1) r7,
+      0 r7,
       (SELECT group_concat(provider || '|' || ext_id || '|' || COALESCE(name, ''), char(10)) FROM acc_links l WHERE l.acc = a.id) links
-      FROM acc a`).bind(now - 7 * DAY).all()).results || [];
+      FROM acc a`).all()).results || [];
+  try { const rc = await raidsCounted(db, now); for (const a of rows) { const o = rc.get(a.id); a.r7 = o ? o.r7 : 0; a.raids = o ? o.all : 0; } } catch {}
   const idx = new Map();
   for (const a of rows) {
     a.lk = (a.links || "").split("\n").filter(Boolean).map(s => { const [p, ext, ...n] = s.split("|"); return { p, ext, name: n.join("|") }; });
@@ -1112,7 +1129,7 @@ async function handleStats(req, env) {
   const ev = {};
   for (const r of await all(`SELECT day, n FROM events WHERE day >= ?1 AND ev = 'install'`, from)) ev[r.day] = r.n;
   const rd = {};
-  for (const r of await all(`SELECT start FROM acc_raids WHERE start >= ?1`, now - range * DAY)) { const d = dayOf(r.start); rd[d] = (rd[d] || 0) + 1; }
+  for (const o of (await raidsCounted(db, now)).values()) for (const st of o.starts) if (st >= now - range * DAY) { const d = dayOf(st); rd[d] = (rd[d] || 0) + 1; }
   const chart = svgLines(days, [{ n: "рейды", c: "#FFB020", d: days.map(d => rd[d] || 0) }, { n: "активные", c: "#4DA3FF", fill: "rgba(77,163,255,.10)", d: days.map(d => (sets[d] || new Set()).size) },
     { n: "новые установки", c: "#3DDC84", d: days.map(d => ev[d] || 0) }]);
   const vers = countBy(active, u => uVer(u) || null).sort((a, b) => vkf(b.k) - vkf(a.k));
@@ -1229,7 +1246,9 @@ async function handleUser(req, env) {
     links = await q(`SELECT provider p, ext_id ext, name FROM acc_links WHERE acc = ?1`, a.id);
     friends = await q(`SELECT a.id, a.nick, a.device, a.uid, a.seen, a.game, a.loc FROM acc_friends f JOIN acc a ON a.id = CASE WHEN f.a = ?1 THEN f.b ELSE f.a END
       WHERE (f.a = ?1 OR f.b = ?1) AND f.status = 1 ORDER BY a.seen DESC`, a.id);
-    for (const r of await q(`SELECT start FROM acc_raids WHERE acc = ?1 AND start >= ?2`, a.id, now - 30 * DAY)) { const d = dayOf(r.start); rday[d] = (rday[d] || 0) + 1; }
+    const rcA = (await raidsCounted(db, now, a.id)).get(a.id) || { all: 0, r7: 0, starts: [] };
+    a.raids = rcA.all;
+    for (const st of rcA.starts) if (st >= now - 30 * DAY) { const d = dayOf(st); rday[d] = (rday[d] || 0) + 1; }
     const E = "MIN(COALESCE(x.end, x.start + ?3), x.start + ?3, ?2)", E2 = "MIN(COALESCE(y.end, y.start + ?3), y.start + ?3, ?2)";
     const OV = `MIN(${E}, ${E2}) - MAX(x.start, y.start)`;
     mates = await q(`SELECT y.acc id, m.nick, m.device, m.uid, COUNT(*) n, SUM(${OV}) t, MAX(MAX(x.start, y.start)) last
@@ -1240,7 +1259,8 @@ async function handleUser(req, env) {
         WHERE x.acc = ?1 AND ${OV} > 60000 ORDER BY s DESC LIMIT 12`).bind(a.id, now, RAID_CAP, m.id)));
       mates.forEach((m, i) => m.list = res[i].results || []);
     }
-    const w = await q(`SELECT x.start, (SELECT COUNT(*) FROM acc_raids y WHERE y.raid = x.raid AND y.acc <> x.acc) o FROM acc_raids x WHERE x.acc = ?1 AND x.start >= ?2`, a.id, now - 7 * DAY);
+    const w = await q(`SELECT x.raid, MIN(x.start) s, (SELECT COUNT(*) FROM acc_raids y WHERE y.raid = x.raid AND y.acc <> x.acc) o FROM acc_raids x WHERE x.acc = ?1
+      GROUP BY x.raid HAVING SUM(${RAID_DUR(now).replace(/\b(end|start)\b/g, "x.$1")}) >= ${RAID_MIN_MS} AND MIN(x.start) >= ?2`, a.id, now - 7 * DAY);
     r7 = w.length; r7f = w.filter(r => r.o > 0).length;
   }
   const fmtD = ts => new Date(ts).toLocaleDateString("ru-RU", { timeZone: "Asia/Almaty", day: "2-digit", month: "2-digit", year: "numeric" });
@@ -3598,10 +3618,12 @@ async function aProfile(req, acc, db, env) {
   if (sl) u = await steamExtra(env, db, u, sl.ext_id, now);
   let w;
   try { w = JSON.parse(weekAdd(u.wk, now, 0)); } catch { w = { m: [0, 0, 0, 0, 0, 0, 0] }; }
+  const rcAll = ((await raidsCounted(db, now, id)).get(id) || { all: 0 }).all;
+  if (rcAll !== (u.raids || 0)) await db.prepare(`UPDATE acc SET raids = ?1 WHERE id = ?2`).bind(rcAll, id).run();  // поле для поиска игроков - тоже засчитанные
   const out = { id, nick: u.nick, av: u.avatar || "", created: u.created || 0, since, me: id === acc.id ? 1 : 0, rel, about: u.about || "",
     // привязки (ссылки на Steam, Discord...) видны только друзьям
     links: pvCan("ac") ? ls.filter(x => x.p !== "telegram").map(x => ({ p: x.p, name: x.name || "", url: linkUrl(x.p, x.ext_id, x.name) })) : [],
-    raids: u.raids || 0, raidMin: Math.round(u.raid_min || 0), sperMin: Math.round(u.sper_min || 0), week: w.m.map(Math.round), badges: await badgesOf(db, id) };
+    raids: rcAll, raidMin: Math.round(u.raid_min || 0), sperMin: Math.round(u.sper_min || 0), week: w.m.map(Math.round), badges: await badgesOf(db, id) };
   out.bds = ((await db.prepare(`SELECT ${BD_SHOW("a")} s FROM acc a WHERE a.id = ?1`).bind(id).first()) || {}).s || "";  // значок у ника
   // баннер шапки: только если он всё ещё открыт у владельца
   if (u.banner && BANNERS[u.banner] && (await bnOwned(db, id)).has(u.banner)) { out.bn = u.banner; out.bnUrl = bnUrl(u.banner); }
@@ -3698,7 +3720,7 @@ async function aHeartbeat(req, acc, db, env, ctx) {
     const inRaid = acc.game && acc.loc === 2 ? dt : 0, inSper = acc.game && acc.loc === 1 ? dt : 0;
     const wk = weekAdd(acc.wk, now, acc.game ? dt : 0);
     const st = [db.prepare(`UPDATE acc SET seen = ?1, game = ?2, raid = ?3, raid_at = ?4, ver = ?5, idle = ?6, loc = ?7,
-        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = COALESCE(raids, 0) + ?11, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17, menu_at = ?18, bld = ?19, rs_at = ?20 WHERE id = ?12`)
+        raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = CASE WHEN ?11 = 1 THEN COALESCE(raids, 0) ELSE COALESCE(raids, 0) END, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17, menu_at = ?18, bld = ?19, rs_at = ?20 WHERE id = ?12`)
       .bind(now, game, raidStore || null, raidStore ? (raidChanged ? now : acc.raid_at) : null, ver || null, idle, loc,
         inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an, dnd, menuAt, bld, rsAt)];
     acc.dnd = dnd;
@@ -4715,7 +4737,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-16 fb-appeals-tab";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-16 raids-counted";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
