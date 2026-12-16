@@ -19,7 +19,7 @@ const ONLINE_MS = 12 * 60000;  // сигнал "в сети" приходит р
 const DAY = 86400000;
 const SOUNDS = ["Мягкий", "Колокольчик", "Маримба", "Кристалл", "Капля", "Сканер", "Трофей", "Щелчок", "8-бит"];
 const HEX = /^[0-9a-f]{32}$/;
-const FB_CATS = ["Предложение по улучшению", "Ошибка в работе программы", "Вопрос", "Внешний вид и интерфейс", "Звуки и уведомления", "Другое"];
+const FB_CATS = ["Предложение по улучшению", "Ошибка в работе программы", "Вопрос", "Внешний вид и интерфейс", "Звуки и уведомления", "Другое", "Обжалование наказания"];
 
 // Схема базы проверяется один раз на экземпляр воркера, а не на каждый запрос (лимиты бесплатного тарифа).
 const COLS = { device: "TEXT", cpu: "TEXT", gpu: "TEXT", ram: "INTEGER", os: "TEXT", res: "TEXT", hz: "INTEGER", mon: "INTEGER",
@@ -78,10 +78,10 @@ function fpOf(b) {
 // действующая блокировка: совпадение по номеру компьютера/установки, любому хешу отпечатка или IP
 async function findBan(db, uid, dev, fp, ip) {
   // истекшие (until в прошлом) не действуют; из нескольких - самая строгая, у нее самый поздний срок
-  return await db.prepare(`SELECT full, reason, until FROM bans WHERE (uid = ?1 OR device = ?2 OR fp_u = ?3 OR fp_m = ?4 OR fp_v = ?5 OR ip = ?6)
+  return await db.prepare(`SELECT full, reason, until, ts FROM bans WHERE (uid = ?1 OR device = ?2 OR fp_u = ?3 OR fp_m = ?4 OR fp_v = ?5 OR ip = ?6)
       AND (until IS NULL OR until > ?7) ORDER BY full DESC, until IS NULL DESC, until DESC LIMIT 1`).bind(uid, dev, fp.u, fp.m, fp.v, ip, Date.now()).first();
 }
-const banJson = ban => ({ ban: { full: ban.full ? 1 : 0, reason: ban.reason || "", until: ban.until || 0 } });
+const banJson = ban => ({ ban: { full: ban.full ? 1 : 0, reason: ban.reason || "", until: ban.until || 0, at: ban.ts || 0 } });  // at - когда заблокировали (для обжалования)
 const banResponse = ban => ban ? new Response(JSON.stringify(banJson(ban)),
   { status: 200, headers: { "content-type": "application/json; charset=utf-8" } }) : new Response(null, { status: 204 });
 
@@ -282,7 +282,7 @@ td.ck,th.ck{width:30px;padding-right:0}input[type=checkbox],input[type=radio]{ac
 .tag.install{color:#7be3a3;border-color:#1f5a3c}.tag.uninstall{color:#ff9aa2;border-color:#5a2626}.tag.update{color:#8fc0ff;border-color:#24466e}
 .tag.profile{color:#cdb4ff;border-color:#45366b}.tag.stop{color:#9aa4b8}.tag.start{color:#c9d3e3}
 .tag.cat0{color:#7be3a3;border-color:#1f5a3c}.tag.cat1{color:#ff9aa2;border-color:#5a2626}.tag.cat2{color:#8fc0ff;border-color:#24466e}
-.tag.cat3{color:#cdb4ff;border-color:#45366b}.tag.cat4{color:#ffd47a;border-color:#6b5520}.tag.cat5{color:#c3cad8}
+.tag.cat3{color:#cdb4ff;border-color:#45366b}.tag.cat4{color:#ffd47a;border-color:#6b5520}.tag.cat5{color:#c3cad8}.tag.cat6{color:#ff9a9a;border-color:#6b2a2a}
 .tag.nonick{color:#9aa4b8}.tag.vm{color:#ffd47a;border-color:#6b5520}
 .banbox{border-color:#5a2626}.frm{display:grid;gap:10px}.frm label{display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer}
 .frm input[type=text],.frm input[type=password]{background:var(--tr);border:1px solid var(--line);border-radius:8px;padding:9px 12px;color:var(--text);font:inherit;outline:none}
@@ -1623,7 +1623,7 @@ async function handleFeedback(req, env) {
   const nick = clean(b.k, 32), name = clean(b.n, 32), subject = clean(b.s, 80), body = clean(b.t, 2000), contact = clean(b.m, 100);
   const cat = Number.isInteger(b.c) && b.c >= 0 && b.c < FB_CATS.length ? b.c : -1;
   const v = String(b.v || ""), l = String(b.l || "");
-  if (!HEX.test(id) || nick.length < 3 || cat < 0 || subject.length < 5 || body.length < 20 || !/^[0-9.]{1,12}$/.test(v) || !/^(ru|en|de)$/.test(l))
+  if (!HEX.test(id) || nick.length < 3 || cat < 0 || subject.length < (cat === 6 ? 1 : 5) || body.length < 20 || !/^[0-9.]{1,12}$/.test(v) || !/^(ru|en|de)$/.test(l))
     return new Response("bad data", { status: 400 });
   const now = Date.now(), uid = dev || id;
   const db = env.DB;
@@ -4706,7 +4706,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-16 acc-num-sort";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-16 fb-appeal";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

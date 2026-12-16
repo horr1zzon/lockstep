@@ -1,8 +1,10 @@
 // --- обратная связь ---
 // Окно: никнейм, категория (список), тема, текст - все обязательны. Отправка на сервер статистики (POST /fb).
 static const wchar_t* const FB_CATS[] = {L"Предложение по улучшению", L"Ошибка в работе программы", L"Вопрос",
-                                         L"Внешний вид и интерфейс", L"Звуки и уведомления", L"Другое"};
-static const int FB_NCATS = 6;
+                                         L"Внешний вид и интерфейс", L"Звуки и уведомления", L"Другое",
+                                         L"Обжалование наказания"};
+static const int FB_NCATS = 7;
+static const int FB_CAT_APPEAL = 6;  // «Обжалование наказания»: тема = причина блокировки (из сервера), под ней дата блокировки
 // жалоба на игрока (12.12): то же окно, другие подписи и причины, отправка в /a/report от имени аккаунта
 static const wchar_t* const REP_CATS[] = {L"Оскорбления или травля", L"Читы или нечестная игра", L"Спам или реклама",
                                           L"Обман или мошенничество", L"Неприемлемый ник, аватар или баннер", L"Другое"};
@@ -708,7 +710,13 @@ static LRESULT CALLBACK dropFieldProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 Font f(g_ffUI, dS(d, 14.5f), FontStyleRegular, UnitPixel);
                 drawTextIn(g, d->placeholder ? d->placeholder : L"", &f, P.muted, tr);
             }
-            drawChevron(g, (REAL)rc.right - dS(d, 18), (REAL)rc.bottom / 2, dS(d, 4.5f), dS(d, 1.8f), open || foc ? P.accent : P.muted, open);
+            if (!IsWindowEnabled(w)) {  // выбор закреплён (обжалование из окна блокировки) - замок вместо стрелки
+                REAL lx = (REAL)rc.right - dS(d, 18), ly = (REAL)rc.bottom / 2;
+                Pen lp(withA(P.muted, 200), dS(d, 1.4f));
+                g.DrawArc(&lp, lx - dS(d, 3.5f), ly - dS(d, 7), dS(d, 7), dS(d, 7), 180, 180);
+                fillRound(g, withA(P.muted, 200), RectF(lx - dS(d, 5), ly - dS(d, 3), dS(d, 10), dS(d, 8)), dS(d, 1.5f));
+            } else
+                drawChevron(g, (REAL)rc.right - dS(d, 18), (REAL)rc.bottom / 2, dS(d, 4.5f), dS(d, 1.8f), open || foc ? P.accent : P.muted, open);
         }
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
         SelectObject(mdc, old);
@@ -814,7 +822,39 @@ static void fontChanged(int i) {
     lookChanged(true);
 }
 static const wchar_t* fbCatLabel(int i) { return T(g_fbRep ? REP_CATS[i] : FB_CATS[i]); }
+static bool fbAppeal() { return !g_fbRep && g_fbDrop.sel == FB_CAT_APPEAL; }
+// причина блокировки известна (сервер прислал) - поле «Причина блокировки» заполнено и только для чтения
+static bool fbAppealLocked() { return fbAppeal() && g_banReason[0]; }
+static bool g_fbSubjAuto = false;  // текст темы подставлен программой (при смене категории - убрать)
+static void fbApplyCat() {
+    if (!g_fbSubj) return;
+    bool lock = fbAppealLocked();
+    if (lock) {
+        SetWindowTextW(g_fbSubj, g_banReason);
+        g_fbSubjAuto = true;
+    } else if (g_fbSubjAuto) {
+        SetWindowTextW(g_fbSubj, L"");
+        g_fbSubjAuto = false;
+    }
+    SendMessageW(g_fbSubj, EM_SETREADONLY, lock, 0);
+    SetWindowPos(g_fbSubj, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);  // перерисовать крестик очистки
+    LONG_PTR st = GetWindowLongPtrW(g_fbSubj, GWL_STYLE);
+    SetWindowLongPtrW(g_fbSubj, GWL_STYLE, lock ? st & ~WS_TABSTOP : st | WS_TABSTOP);
+}
+// дата и время блокировки в местном времени; пусто - не знаем
+static std::wstring fbBanAt() {
+    if (g_banAt <= 0) return L"";
+    ULONGLONG ft = (ULONGLONG)g_banAt * 10000ULL + 116444736000000000ULL;
+    FILETIME fu = {(DWORD)ft, (DWORD)(ft >> 32)}, fl;
+    SYSTEMTIME st;
+    FileTimeToLocalFileTime(&fu, &fl);
+    FileTimeToSystemTime(&fl, &st);
+    wchar_t b[64];
+    swprintf(b, 64, L"%02d.%02d.%04d %02d:%02d", st.wDay, st.wMonth, st.wYear, st.wHour, st.wMinute);
+    return b;
+}
 static void fbCatChanged(int) {
+    fbApplyCat();
     if (g_fb) SendMessageW(g_fb, WM_COMMAND, MAKEWPARAM(0, CBN_SELCHANGE), (LPARAM)g_fbCat);
 }
 static int countLetters(const wchar_t* s) {
@@ -831,7 +871,9 @@ static void fbValidate() {
     GetWindowTextW(g_fbSubj, subj, 128);
     profileClean(subj);
     int ns = (int)wcslen(subj);
-    g_fbErr[2] = ns == 0 ? T(L"Укажите тему") : ns < 5 ? T(L"Тема: минимум 5 символов") : ns > 80 ? T(L"Тема: максимум 80 символов")
+    if (fbAppealLocked()) g_fbErr[2] = nullptr;
+    else if (fbAppeal()) g_fbErr[2] = ns == 0 ? T(L"Укажите причину блокировки") : nullptr;
+    else g_fbErr[2] = ns == 0 ? T(L"Укажите тему") : ns < 5 ? T(L"Тема: минимум 5 символов") : ns > 80 ? T(L"Тема: максимум 80 символов")
                : countLetters(subj) < 3 ? T(L"Тема должна содержать слова") : hasRun(subj, 5) ? T(L"Слишком много одинаковых символов подряд") : nullptr;
     int nt = GetWindowTextLengthW(g_fbText);
     std::wstring t(nt + 1, L'\0');
@@ -984,7 +1026,8 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             drawTextWrap(g, T(g_fbRep ? L"Жалобу увидит только администрация, игрок не узнает, кто её отправил. Можно приложить снимки экрана."
                                       : L"Идеи, ошибки, вопросы - автор прочитает каждое сообщение. Поля со звездочкой обязательны."), &fb, P.muted,
                          RectF(PS(72), PS(46), PS(FB_W - 96), PS(44)));
-            const wchar_t* labs[5] = {L"Никнейм (из аккаунта)", L"Категория *", L"Тема *", L"Текст *", L"Связь с вами (необязательно)"};
+            const wchar_t* labs[5] = {L"Никнейм (из аккаунта)", L"Категория *", fbAppeal() ? L"Причина блокировки" : L"Тема *", L"Обращение *",
+                                     L"Связь с вами (необязательно)"};
             if (g_fbRep) { labs[0] = L"На кого"; labs[1] = L"Причина *"; labs[4] = L"Ссылка на видео (необязательно)"; }
             HWND eds[5] = {g_fbNick, g_fbCat, g_fbSubj, g_fbText, g_fbContact};
             for (int i = 0; i < 5; ++i) {
@@ -1000,12 +1043,19 @@ static LRESULT CALLBACK fbProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                     Pen lp(withA(P.muted, 200), PS(1.4f));
                     g.DrawArc(&lp, lx - PS(3.5f), ly - PS(7), PS(7), PS(7), 180, 180);
                     fillRound(g, withA(P.muted, 200), RectF(lx - PS(5), ly - PS(3), PS(10), PS(8)), PS(1.5f));
+                } else if (i == 2 && fbAppealLocked()) {  // причина блокировки - только для чтения, как ник
+                    fillRound(g, P.chip, box, PS(8));
+                    strokeRound(g, withA(P.chipEdge, 140), 1.0f, box, PS(8));
                 } else if (i != 1) {  // у списка своя рамка
                     fillRound(g, P.chip, box, PS(8));
                     strokeRound(g, bad ? P.bad : (GetFocus() == eds[i] ? P.accent : P.chipEdge), bad || GetFocus() == eds[i] ? 1.5f : 1.0f, box, PS(8));
                 }
                 REAL ey = y + PS(20) + bh + PS(3);
-                if (g_fbErr[i]) drawTextFit(g, g_fbErr[i], &fe, bad ? P.bad : P.muted, RectF(box.X + PS(2), ey, i == 3 ? PS(FB_W - 140) : box.Width - PS(2), PS(18)), 0);
+                if (i == 2 && fbAppealLocked()) {  // под причиной - когда заблокировали
+                    std::wstring at = fbBanAt();
+                    if (!at.empty()) drawTextFit(g, (std::wstring(T(L"Дата и время блокировки: ")) + at).c_str(), &fe, P.muted,
+                                                 RectF(box.X + PS(2), ey, box.Width - PS(2), PS(18)), 0);
+                } else if (g_fbErr[i]) drawTextFit(g, g_fbErr[i], &fe, bad ? P.bad : P.muted, RectF(box.X + PS(2), ey, i == 3 ? PS(FB_W - 140) : box.Width - PS(2), PS(18)), 0);
                 if (i == 3) {
                     wchar_t cnt[32];
                     swprintf(cnt, 32, L"%d / 2000", GetWindowTextLengthW(g_fbText));
@@ -1238,8 +1288,8 @@ static void showFeedbackDialog(HWND owner) {
     g_fbNick = mkEdit(0, ES_AUTOHSCROLL | ES_READONLY, g_fbRep ? g_fbRepNick.c_str() : g_profNick, 32);  // ник - из аккаунта, здесь не меняется
     SetWindowLongPtrW(g_fbNick, GWL_STYLE, GetWindowLongPtrW(g_fbNick, GWL_STYLE) & ~WS_TABSTOP);
     g_fbDrop = DropCtl{};
-    g_fbDrop.count = FB_NCATS;
-    g_fbDrop.sel = -1;
+    g_fbDrop.count = g_fbRep ? 6 : FB_NCATS;
+    g_fbDrop.sel = g_banAppeal && !g_fbRep ? FB_CAT_APPEAL : -1;  // из окна блокировки - сразу «Обжалование наказания», сменить нельзя
     g_fbDrop.label = fbCatLabel;
     g_fbDrop.placeholder = T(g_fbRep ? L"Выберите причину..." : L"Выберите категорию...");
     g_fbDrop.onChange = fbCatChanged;
@@ -1250,6 +1300,9 @@ static void showFeedbackDialog(HWND owner) {
     g_fbSubj = mkEdit(2, ES_AUTOHSCROLL, L"", 80);
     g_fbText = mkEdit(3, ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL, L"", 2000);
     g_fbContact = mkEdit(4, ES_AUTOHSCROLL, L"", g_fbRep ? 300 : 100);
+    g_fbSubjAuto = false;
+    fbApplyCat();
+    if (g_banAppeal && !g_fbRep) EnableWindow(g_fbCat, FALSE);
     SendMessageW(g_fbContact, EM_SETCUEBANNER, FALSE, (LPARAM)T(g_fbRep ? L"YouTube, Twitch или облако" : L"Telegram, Discord или e-mail"));
     g_fbStatus[0] = 0;
     g_fbSending = false;
@@ -1264,7 +1317,7 @@ static void showFeedbackDialog(HWND owner) {
     waIn(g_fb);
     ShowWindow(g_fb, SW_SHOWNORMAL);
     SetForegroundWindow(g_fb);
-    SetFocus(g_fbCat);
+    SetFocus(g_banAppeal && !g_fbRep ? g_fbText : g_fbCat);
     MSG m;
     while (!g_fbDone && GetMessageW(&m, nullptr, 0, 0) > 0) {
         TranslateMessage(&m);

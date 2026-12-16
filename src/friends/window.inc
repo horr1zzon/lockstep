@@ -1593,7 +1593,7 @@ static void edxPaint(HWND w) {
     LOGBRUSH lb = {}; bool dark = true;
     if (br && GetObjectW(br, sizeof lb, &lb)) dark = GetRValue(lb.lbColor) + GetGValue(lb.lbColor) + GetBValue(lb.lbColor) < 384;
     FillRect(dc, &r, br ? br : (HBRUSH)GetStockObject(BLACK_BRUSH));
-    if (GetWindowTextLengthW(w) > 0) {
+    if (GetWindowTextLengthW(w) > 0 && !(GetWindowLongW(w, GWL_STYLE) & ES_READONLY)) {  // поле стало только для чтения - крестика нет
         bool hot = GetPropW(w, L"edxHot") != nullptr;
         Graphics g(dc);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -1638,7 +1638,7 @@ static LRESULT CALLBACK edxProc(HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PTR i
     case WM_NCLBUTTONDOWN:
     case WM_NCLBUTTONDBLCLK:
         if (wp == HTBORDER) {
-            if (GetWindowTextLengthW(w) > 0) {
+            if (GetWindowTextLengthW(w) > 0 && !(GetWindowLongW(w, GWL_STYLE) & ES_READONLY)) {
                 SendMessageW(w, EM_SETSEL, 0, -1);
                 SendMessageW(w, EM_REPLACESEL, TRUE, (LPARAM)L"");  // через замену - чтобы работала отмена и пришёл EN_CHANGE
             }

@@ -609,6 +609,19 @@ static void CALLBACK shotRepTimer(HWND, UINT, UINT_PTR id, DWORD) {
     if (g_fb) { SetWindowTextW(g_fbSubj, L"Оскорбления в чате группы"); SetWindowTextW(g_fbText, L"Весь рейд писал оскорбления в чат группы, снимки приложил.");
         g_fbDrop.sel = 0; fbValidate(); InvalidateRect(g_fb, nullptr, TRUE); UpdateWindow(g_fb); shotWnd(g_fb, L"report"); g_fbDone = true; DestroyWindow(g_fb); }
 }
+static void shotAppeal() {  // обжалование из окна блокировки: категория закреплена, причина и дата подставлены
+    g_shotSfx = L"_ru"; g_lang = cfg.lang = 0; makeOverlayFonts(); layout();
+    wcscpy(g_banReason, L"Использование читов"); g_banAt = 1797400800000LL; g_banAppeal = true;
+    SetTimer(nullptr, 0, 1200, [](HWND, UINT, UINT_PTR id, DWORD) {
+        KillTimer(nullptr, id);
+        SetWindowTextW(g_fbText, L"Я не пользовался читами, это ошибка. Прошу проверить ещё раз."); UpdateWindow(g_fb); shotPump(300);
+        InvalidateRect(g_fb, nullptr, FALSE); shotPump(300);
+        shotWnd(g_fb, L"fb_appeal");
+        g_fbDone = true; DestroyWindow(g_fb);
+    });
+    showFeedbackDialog(nullptr); shotPump(300);
+    g_banAppeal = false;
+}
 static void shotRep() { SetTimer(nullptr, 0, 900, shotRepTimer); showReportDialog(nullptr, L"x", L"user_3"); }
 static void shotTray() { SetTimer(nullptr, 0, 700, shotTrayTimer); showMenu(); }
 static void shotTut() {  // все шаги обучения
@@ -678,6 +691,7 @@ static void siteShots() {
     if (wcsstr(GetCommandLineW(), L"--tut-only")) { shotTut(); return; }
     if (wcsstr(GetCommandLineW(), L"--tray-only")) { shotTray(); return; }
     if (wcsstr(GetCommandLineW(), L"--rep-only")) { shotRep(); return; }
+    if (wcsstr(GetCommandLineW(), L"--appeal-only")) { shotAppeal(); return; }
     if (wcsstr(GetCommandLineW(), L"--set-only")) { shotSet(); return; }
     if (wcsstr(GetCommandLineW(), L"--fradd-only")) { shotFrAdd(); return; }
     if (wcsstr(GetCommandLineW(), L"--grp-fix")) { shotUi(); return; }
