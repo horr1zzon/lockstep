@@ -981,6 +981,7 @@ static bool ownWindowOver(const RECT& r) {
     EnumWindows(ownWinHit, (LPARAM)&c);
     return c.hit;
 }
+#include "wgc.inc"
 static ULONGLONG g_pwFailUntil = 0;  // PrintWindow отдал черный кадр - до этого времени не пробуем
 static bool grabGameFrame(HWND gw, int cw, int ch, std::vector<BYTE>*& out) {
     static std::vector<BYTE> frame;
@@ -988,8 +989,10 @@ static bool grabGameFrame(HWND gw, int cw, int ch, std::vector<BYTE>*& out) {
     static int fcw = 0, fch = 0;
     static ULONGLONG at = 0;
     ULONGLONG now = GetTickCount64();
-    if (now < g_pwFailUntil) return false;
     if (fw == gw && fcw == cw && fch == ch && now - at < 250 && !frame.empty()) { out = &frame; return true; }
+    // Windows 11: Windows Graphics Capture - только окно игры, без уведомлений и панели задач (wgc.inc)
+    if (wgcGrab(gw, cw, ch, frame)) { fw = gw; fcw = cw; fch = ch; at = now; out = &frame; return true; }
+    if (now < g_pwFailUntil) return false;
     HDC sdc = GetDC(nullptr);
     HDC mdc = CreateCompatibleDC(sdc);
     BITMAPINFO bi = {};

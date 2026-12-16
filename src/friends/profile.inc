@@ -2908,22 +2908,26 @@ static const int PFV_ORD[3] = {1, 0, 2};  // порядок на экране: �
 static const wchar_t* PFV_Q[5] = {L"Кто может видеть мой список друзей", L"Кто видит привязанные аккаунты",
     L"Кому доступна информация о частых напарниках", L"Кто может видеть комментарии", L"Кто может оставлять комментарии"};
 static const wchar_t* PFV_V[3] = {L"Все", L"Друзья", L"Никто"};
+#define PFV_RH FS(42)
+#define PFV_TOP FS(38)
 static RECT pfPvRect() {
     RECT rc; GetClientRect(g_pfWnd, &rc);
-    int m = (int)FS((REAL)g_pfPanM), h = rc.bottom * g_pfPanH / 100, t = (int)FS(52);
-    return {m, t, rc.right - m, min((int)rc.bottom - m, t + max(h, (int)FS(380)))};
+    // компактно (16.12): ширина по содержимому, у правого края (там кнопка), высота - ровно 5 строк
+    int m = (int)FS((REAL)g_pfPanM), t = (int)FS(52), w = min((int)(rc.right - 2 * m), (int)FS(650));
+    int h = (int)(PFV_TOP + 5 * PFV_RH + FS(34));
+    return {rc.right - m - w, t, rc.right - m, min((int)rc.bottom - m, t + h)};
 }
 static int pfvCur(int r) { int c = g_pfPPv[r] >= 0 ? g_pfPPv[r] : g_pf.pv[r]; return c < 0 || c > 2 ? 1 : c; }
 static RectF pfvOpt(HWND w, int r, int i, RectF* grp = nullptr) {  // вариант i (по порядку на экране) в строке r
     RECT rc; GetClientRect(w, &rc);
-    Font fo(g_ffUI, FS(13), FontStyleRegular, UnitPixel);
+    Font fo(g_ffUI, FS(12.5f), FontStyleRegular, UnitPixel);
     REAL ow[3], tot = FS(6) + FS(4);
-    for (int k = 0; k < 3; ++k) { ow[k] = FS(8) + FS(18) + FS(8) + frMeasure(T(PFV_V[PFV_ORD[k]]), &fo) + FS(11); tot += ow[k]; }
-    REAL ry = FS(48) + r * FS(58), gx = rc.right - FS(22) - FS(8) - tot, gy = ry + (FS(58) - FS(36)) / 2;
-    if (grp) *grp = RectF(gx, gy, tot, FS(36));
+    for (int k = 0; k < 3; ++k) { ow[k] = FS(7) + FS(15) + FS(6) + frMeasure(T(PFV_V[PFV_ORD[k]]), &fo) + FS(9); tot += ow[k]; }
+    REAL ry = PFV_TOP + r * PFV_RH, gx = rc.right - FS(16) - tot, gy = ry + (PFV_RH - FS(30)) / 2;
+    if (grp) *grp = RectF(gx, gy, tot, FS(30));
     REAL x = gx + FS(3);
     for (int k = 0; k < i; ++k) x += ow[k] + FS(2);
-    return RectF(x, gy + FS(3), ow[i], FS(30));
+    return RectF(x, gy + FS(3), ow[i], FS(24));
 }
 static float pfvDotK(int r, int v) {  // насколько залита точка варианта v (0..1), с пружинкой
     int cur = pfvCur(r);
@@ -2941,25 +2945,25 @@ static void pfvDraw(HDC mdc, HWND w) {
     Graphics g(mdc); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
     const Pal& P = pal();
     pfPanelBg(g, w, P);
-    Font fl(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel), fq(g_ffUI, FS(15), FontStyleRegular, UnitPixel),
-         fo(g_ffUI, FS(13), FontStyleRegular, UnitPixel), fx(g_ffUI, FS(12), FontStyleRegular, UnitPixel);
-    drawTextIn(g, T(L"НАСТРОЙКИ ПРИВАТНОСТИ"), &fl, P.muted, RectF(FS(16), FS(14), rc.right - FS(56), FS(18)));
+    Font fl(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel), fq(g_ffUI, FS(13.5f), FontStyleRegular, UnitPixel),
+         fo(g_ffUI, FS(12.5f), FontStyleRegular, UnitPixel), fx(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+    drawTextIn(g, T(L"НАСТРОЙКИ ПРИВАТНОСТИ"), &fl, P.muted, RectF(FS(16), FS(12), rc.right - FS(56), FS(18)));
     pfSideXDraw(g, P, pfSideXRect(w), g_pfvHot == 99, 0);
     for (int r = 0; r < 5; ++r) {
-        REAL ry = FS(48) + r * FS(58);
-        RectF row(FS(24), ry, rc.right - FS(54), FS(58));
+        REAL ry = PFV_TOP + r * PFV_RH;
+        RectF row(FS(18), ry, rc.right - FS(34), PFV_RH);
         if (r) { SolidBrush ln(Color(13, 255, 255, 255)); g.FillRectangle(&ln, RectF(row.X - FS(8), ry, row.Width + FS(16), 1)); }
         RectF grp; pfvOpt(w, r, 0, &grp);
-        drawTextFit(g, T(PFV_Q[r]), &fq, Color(255, 223, 226, 232), RectF(row.X, ry, grp.X - row.X - FS(14), FS(58)), 0);
-        fillRound(g, Color(8, 255, 255, 255), grp, FS(10));
-        strokeRound(g, Color(26, 255, 255, 255), 1.0f, grp, FS(10));
+        drawTextFit(g, T(PFV_Q[r]), &fq, Color(255, 223, 226, 232), RectF(row.X, ry, grp.X - row.X - FS(12), PFV_RH), 0);
+        fillRound(g, Color(8, 255, 255, 255), grp, FS(9));
+        strokeRound(g, Color(26, 255, 255, 255), 1.0f, grp, FS(9));
         int cur = pfvCur(r);
         for (int i = 0; i < 3; ++i) {
             int v = PFV_ORD[i];
             RectF o = pfvOpt(w, r, i);
             bool hot = g_pfvHot == r * 10 + i, on = cur == v;
-            if (hot) fillRound(g, Color(15, 255, 255, 255), o, FS(8));
-            REAL dx = o.X + FS(8) + FS(9), dy = o.Y + o.Height / 2, dr = FS(9);
+            if (hot) fillRound(g, Color(15, 255, 255, 255), o, FS(7));
+            REAL dx = o.X + FS(7) + FS(7.5f), dy = o.Y + o.Height / 2, dr = FS(7.5f);
             fillCircle(g, Color(10, 255, 255, 255), dx, dy, dr);
             Pen ring(Color(hot ? 140 : 77, 255, 255, 255), FS(1.5f));
             g.DrawEllipse(&ring, dx - dr + FS(0.75f), dy - dr + FS(0.75f), dr * 2 - FS(1.5f), dr * 2 - FS(1.5f));
@@ -2969,14 +2973,14 @@ static void pfvDraw(HDC mdc, HWND w) {
                 fillCircle(g, Color((BYTE)min(255.0f, 46 * k), 59, 130, 246), dx, dy, kr + FS(3));
                 LinearGradientBrush bl(PointF(dx, dy - kr - 1), PointF(dx, dy + kr + 1), Color(255, 74, 142, 248), Color(255, 42, 95, 196));
                 g.FillEllipse(&bl, dx - kr, dy - kr, kr * 2, kr * 2);
-                fillCircle(g, Color(255, 255, 255, 255), dx, dy, FS(3) * min(1.0f, k));
+                fillCircle(g, Color(255, 255, 255, 255), dx, dy, FS(2.5f) * min(1.0f, k));
             }
             drawTextIn(g, T(PFV_V[v]), &fo, on || hot ? Color(255, 255, 255, 255) : Color(255, 174, 179, 188),
-                       RectF(o.X + FS(8) + FS(18) + FS(8), o.Y, o.Width - FS(34), o.Height), 0);
+                       RectF(o.X + FS(7) + FS(15) + FS(6), o.Y, o.Width - FS(28), o.Height), 0);
         }
-        pfStagFade(g, RectF(row.X - FS(8), ry + 1, row.Width + FS(16), FS(57)), pfStagK(r));
+        pfStagFade(g, RectF(row.X - FS(8), ry + 1, row.Width + FS(16), PFV_RH - 1), pfStagK(r));
     }
-    drawTextIn(g, T(L"Изменения сохранятся по кнопке «Применить»."), &fx, P.muted, RectF(FS(24), rc.bottom - FS(16) - FS(18), rc.right - FS(48), FS(18)));
+    drawTextIn(g, T(L"Изменения сохранятся по кнопке «Применить»."), &fx, P.muted, RectF(FS(18), rc.bottom - FS(12) - FS(18), rc.right - FS(36), FS(18)));
 }
 static void pfvFollow() {
     if (!g_pfvWnd || !g_pfWnd) return;
