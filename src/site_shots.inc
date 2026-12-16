@@ -527,7 +527,11 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
             NfItem f; f.kind = L"fr"; f.at = now - 120000; f.rd = 0; f.pend = 1; f.n = L"user_4"; f.f = shotId(5);
             NfItem gi; gi.kind = L"gi"; gi.at = now - 18 * 60000.0; gi.rd = 1; gi.n = L"user_1"; gi.gn = L"Рейд"; gi.act = 0;
             NfItem f2; f2.kind = L"fr"; f2.at = now - 26 * 3600000.0; f2.rd = 1; f2.pend = 0; f2.n = L"user_2";
-            accLock(); g_nfItems = {a, f, gi, f2}; accUnlock();
+            NfItem fa; fa.kind = L"fa"; fa.at = now - 5 * 60000.0; fa.rd = 0; fa.n = L"user_3";
+            NfItem cm; cm.kind = L"cm"; cm.at = now - 9 * 60000.0; cm.rd = 0; cm.n = L"user_1"; cm.t = L"Хороший рейд был вчера";
+            NfItem dmi; dmi.kind = L"dm"; dmi.at = now - 40 * 60000.0; dmi.rd = 0; dmi.n = L"user_2"; dmi.c = 3; dmi.t = L"Заходи, собираем отряд";
+            NfItem fbi; fbi.kind = L"fb"; fbi.at = now - 3 * 3600000.0; fbi.rd = 1; fbi.k = L"done"; fbi.s = L"Не приходит приглашение";
+            accLock(); g_nfItems = {a, f, fa, cm, dmi, gi, fbi, f2}; accUnlock();
             nfToggle(); shotPump(600); shotWnd(g_pfWnd, L"nf_list");
             g_nfHot = 11; InvalidateRect(g_nfWnd, nullptr, FALSE); shotPump(300); shotWnd(g_pfWnd, L"nf_list_hot"); g_nfHot = -1;
             nfHide(); shotPump(200);

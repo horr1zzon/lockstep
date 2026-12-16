@@ -68,7 +68,14 @@ static std::wstring nfAgo(double ms) {  // «сейчас», «5 мин», «2 �
 }
 
 // ===== список уведомлений =====
-struct NfItem { int id = 0; double at = 0; std::wstring kind, n, f, gn; int rd = 1, pend = 0, act = 0; std::vector<AwIt> its; };
+struct NfItem { int id = 0; double at = 0; std::wstring kind, n, f, gn, t, p, pn, k, s; int rd = 1, pend = 0, act = 0, c = 0; std::vector<AwIt> its; };
+static bool nfKnown(const std::wstring& k) { return k == L"aw" || k == L"fr" || k == L"gi" || k == L"fa" || k == L"cm" || k == L"cr" || k == L"dm" || k == L"fb" || k == L"rp"; }
+// «1 сообщение», «3 сообщения», «5 сообщений»
+static std::wstring nfMsgs(int n) {
+    int a = n % 100, b = n % 10;
+    const wchar_t* w = (a >= 11 && a <= 14) ? L"%d сообщений" : b == 1 ? L"%d сообщение" : (b >= 2 && b <= 4) ? L"%d сообщения" : L"%d сообщений";
+    wchar_t o[48]; swprintf(o, 48, T(w), n); return o;
+}
 static std::vector<NfItem> g_nfItems;
 static bool g_nfLoaded = false;
 static HWND g_nfWnd = nullptr;
@@ -147,9 +154,10 @@ static void nfPaint(HDC hdc, HWND w) {
         g_nfHits.push_back({r, (int)i * 10});
         rowBg(r, !it.rd, (int)i);
         RectF ic(FS(14), y + FS(12), FS(38), FS(38));
-        REAL tx0 = FS(62), tw = W - tx0 - FS(96);
+        bool top1 = it.kind == L"aw";  // 16.12: у остальных время во второй строке - заголовок помещается целиком
+        REAL tx0 = FS(62), tw = top1 ? W - tx0 - FS(96) : W - tx0 - FS(30);
         std::wstring when = nfAgo(it.at);
-        drawTextIn(g, when.c_str(), &fs, mu, RectF(W - FS(90), y + FS(10), FS(64), FS(18)), 2);
+        drawTextIn(g, when.c_str(), &fs, mu, RectF(W - FS(90), y + (top1 ? FS(10) : FS(32)), FS(64), FS(18)), 2);
         if (it.kind == L"aw") {
             tile(ic, Color(255, 29, 42, 69), 0xE734, Color(255, 245, 197, 66));
             wchar_t b[64]; swprintf(b, 64, T(L"Новые награды: %d"), (int)it.its.size());
@@ -175,12 +183,25 @@ static void nfPaint(HDC hdc, HWND w) {
                 fillRound(g, g_nfHot == (int)i * 10 + 2 ? Color(255, 38, 42, 52) : Color(255, 28, 31, 38), d, FS(8));
                 strokeRound(g, Color(255, 51, 56, 74), 1.0f, d, FS(8));
                 drawTextIn(g, T(L"Отклонить"), &fl, tx, d, 1);
-            } else drawTextIn(g, T(L"Заявка уже обработана"), &fs, mu, RectF(tx0, y + FS(32), tw, FS(18)), 0);
+            } else drawTextIn(g, T(L"Заявка уже обработана"), &fs, mu, RectF(tx0, y + FS(32), tw - FS(70), FS(18)), 0);
         } else if (it.kind == L"gi") {
             tile(ic, Color(255, 58, 47, 74), 0xE716, Color(255, 196, 160, 255));
             std::wstring t = it.n + L" " + T(L"позвал(а) вас в группу") + (it.gn.empty() ? L"" : L" «" + it.gn + L"»");
             drawTextFit(g, t.c_str(), &fb, tx, RectF(tx0, y + FS(10), tw, FS(20)), 0);
-            drawTextIn(g, it.act ? T(L"Приглашение ещё действует") : T(L"Приглашение истекло"), &fs, it.act ? lk : mu, RectF(tx0, y + FS(32), tw, FS(18)), 0);
+            drawTextIn(g, it.act ? T(L"Приглашение ещё действует") : T(L"Приглашение истекло"), &fs, it.act ? lk : mu, RectF(tx0, y + FS(32), tw - FS(70), FS(18)), 0);
+        } else {  // 16.12: заявку приняли, комментарий, ответ, пропущенные сообщения, обратная связь, жалоба
+            std::wstring l1, l2; Color c2 = mu; wchar_t gl = 0xE8BD; Color tb(255, 29, 42, 69), tg(255, 143, 180, 255);
+            wchar_t b[200];
+            if (it.kind == L"fa") { swprintf(b, 200, T(L"%ls принял(а) вашу заявку в друзья"), it.n.c_str()); l1 = b; l2 = T(L"Открыть профиль"); c2 = lk; gl = 0xE8FA; tb = Color(255, 30, 52, 42); tg = Color(255, 120, 220, 160); }
+            else if (it.kind == L"cm") { swprintf(b, 200, T(L"%ls оставил(а) комментарий в профиле"), it.n.c_str()); l1 = b; l2 = L"«" + it.t + L"»"; gl = 0xE90A; }
+            else if (it.kind == L"cr") { swprintf(b, 200, T(L"%ls ответил(а) на ваш комментарий"), it.n.c_str()); l1 = b; l2 = L"«" + it.t + L"»"; gl = 0xE97A; }
+            else if (it.kind == L"dm") { l1 = it.n + L": " + nfMsgs(max(1, it.c)); l2 = it.t; gl = 0xE715; tb = Color(255, 22, 46, 70); }
+            else if (it.kind == L"fb") { l1 = it.k == L"done" ? T(L"Ваше обращение отмечено как решённое") : T(L"Ваше обращение взято в работу"); l2 = it.s.empty() ? std::wstring(T(L"Обратная связь")) : L"«" + it.s + L"»";
+                                         gl = it.k == L"done" ? 0xE930 : 0xE916; tb = Color(255, 30, 52, 42); tg = Color(255, 120, 220, 160); }
+            else if (it.kind == L"rp") { swprintf(b, 200, T(L"Ваша жалоба на %ls рассмотрена"), it.n.c_str()); l1 = it.n.empty() ? std::wstring(T(L"Ваша жалоба рассмотрена")) : std::wstring(b); l2 = T(L"Спасибо, что помогаете"); gl = 0xE7C1; tb = Color(255, 52, 40, 22); tg = Color(255, 245, 180, 90); }
+            tile(ic, tb, gl, tg);
+            drawTextFit(g, l1.c_str(), &fb, tx, RectF(tx0, y + FS(10), tw, FS(20)), 0);  // не влезает - чуть меньше, а не обрезка
+            if (!l2.empty()) drawTextIn(g, l2.c_str(), &fs, c2, RectF(tx0, y + FS(32), tw - FS(70), FS(18)), 0);
         }
         y += rh;
     }
@@ -206,8 +227,9 @@ static void nfLoad() {
         if (code == 200 && jParseUtf8(out, j)) for (auto& x : j[L"items"].a) {
             NfItem it; it.id = (int)x[L"id"].num(); it.at = x[L"at"].num(); it.kind = x[L"kind"].str(); it.n = x[L"n"].str(); it.f = x[L"f"].str();
             it.gn = x[L"gn"].str(); it.rd = (int)x[L"rd"].num(); it.pend = (int)x[L"pend"].num(); it.act = (int)x[L"act"].num();
+            it.t = x[L"t"].str(); it.p = x[L"p"].str(); it.pn = x[L"pn"].str(); it.k = x[L"k"].str(); it.s = x[L"s"].str(); it.c = (int)x[L"c"].num();
             for (auto& b : x[L"its"].a) it.its.push_back({b[L"t"].str(), b[L"k"].str(), b[L"n"].str()});
-            if (it.kind == L"aw" || it.kind == L"fr" || it.kind == L"gi") v.push_back(it);
+            if (nfKnown(it.kind)) v.push_back(it);
         }
         accLock(); if (code == 200) g_nfItems = v; g_nfLoaded = true; accUnlock();  // нет связи - прежний список
         avFetchMissing();
@@ -234,7 +256,10 @@ static void nfClick(int id) {
         if (g_nfWnd) InvalidateRect(g_nfWnd, nullptr, FALSE);
         return;
     }
-    if (it.kind == L"fr" || it.kind == L"gi") { if (!it.f.empty()) { nfHide(); frOpenProfile(it.f); } }
+    if (it.kind == L"fr" || it.kind == L"gi" || it.kind == L"fa") { if (!it.f.empty()) { nfHide(); frOpenProfile(it.f); } return; }
+    if (it.kind == L"cm") { nfHide(); frOpenProfile(L"me"); return; }
+    if (it.kind == L"cr" && !it.p.empty()) { nfHide(); frOpenProfile(it.p == g_accId ? std::wstring(L"me") : it.p); return; }
+    if (it.kind == L"dm" && !it.f.empty()) { nfHide(); dmOpen(it.f, it.n); return; }
 }
 static LRESULT CALLBACK nfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {

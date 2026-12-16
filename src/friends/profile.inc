@@ -528,6 +528,8 @@ static int PF_H = 720;
 static HWND g_pfAboutEd;  // поле "О себе" (только пока редактируем)
 static HWND g_pfCmEd;     // поле комментария прямо в блоке «Комментарии»
 static bool g_pfCmSending = false;
+static long long g_pfCmRe = 0;        // 16.12: ответ на комментарий (id), уходит с текстом, если он начинается с @ника
+static std::wstring g_pfCmReNick;
 static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed);  // group.inc
 static void gSmileIcon(Graphics& g, const RectF& r, bool hot);
 static void emoEditAttach(HWND e);
@@ -551,7 +553,7 @@ static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 // g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
-       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU };
+       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU, PFA_CMREPLY };
 // верхняя панель профиля (16.12, по доске «Профиль» на макете): высота, плотность (0,55 x 0,95)
 static const int PF_BAR_H = 44, PF_BAR_A = 133;
 static RectF g_pfBellRc, g_pfChipRc;
@@ -599,11 +601,11 @@ static void pfBellDraw(Graphics& g, const RectF& b, bool hot) {
     if (on) {  // 16.12: число непрочитанных - белая цифра на красном, без обводки, в правом верхнем углу
         int n = (int)g_nn;
         wchar_t t[8]; if (n > 99) wcscpy(t, L"99+"); else swprintf(t, 8, L"%d", n);
-        Font f(g_ffUI, FS(9.5f), FontStyleBold, UnitPixel);
+        Font f(g_ffUI, FS(11), FontStyleBold, UnitPixel);
         RectF mb; g.MeasureString(t, -1, &f, PointF(0, 0), &mb);
-        REAL h = FS(14), w = max(h, mb.Width + FS(6));
-        RectF r(b.GetRight() - w + FS(5), b.Y - FS(4), w, h);
-        fillRound(g, Color(255, 229, 72, 77), r, h / 2);
+        REAL h = FS(17), w = max(h, mb.Width + FS(6));  // как у Steam: крупная красная капля, видна сразу
+        RectF r(b.GetRight() - w + FS(8), b.Y - FS(6), w, h);
+        fillRound(g, Color(255, 232, 33, 39), r, h / 2);
         StringFormat sf; sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter);
         SolidBrush wb(Color(255, 255, 255, 255));
         g.DrawString(t, -1, &f, RectF(r.X, r.Y + FS(0.5f), r.Width, r.Height), &sf, &wb);
@@ -1403,6 +1405,22 @@ static void pfLayout(Graphics* g) {
                     drawTextFit(*g, cmTime(c.at).c_str(), &fx, P.muted, RectF(nx + min(nw2, tw) + FS(10), ly + FS(1), FS(160), FS(18)), 0);
                     dwDraw(*g, c.t, RectF(nx, ly + FS(21), tw, th + FS(4)), FS(12.5f), P.text, true, 0, false, &cc, 0);
                 }
+                if (cmEdShown && c.frm != g_accId) {  // 16.12: ответить - стрелка слева от крестика, в поле подставляется @ник
+                    RectF rb(cc.GetRight() - FS(16) - FS(26) - (c.del ? FS(30) : 0), ly, FS(26), FS(26));
+                    std::wstring ida = std::to_wstring(c.id);
+                    frHit(rb, PFA_CMREPLY, ida);
+                    if (g) {
+                        bool hr = frIsHot(PFA_CMREPLY, ida);
+                        if (hr) fillRound(*g, withA(P.text, 26), rb, FS(7));
+                        Pen rp(hr ? P.text : P.muted, FS(1.4f)); rp.SetStartCap(LineCapRound); rp.SetEndCap(LineCapRound); rp.SetLineJoin(LineJoinRound);
+                        REAL cx = rb.X + rb.Width / 2, cy = rb.Y + rb.Height / 2;
+                        PointF ar[3] = {PointF(cx - FS(1), cy - FS(5)), PointF(cx - FS(5.5f), cy - FS(1)), PointF(cx - FS(1), cy + FS(3))};
+                        g->DrawLines(&rp, ar, 3);
+                        GraphicsPath tp; tp.AddLine(cx - FS(5.5f), cy - FS(1), cx + FS(1), cy - FS(1));
+                        tp.AddBezier(PointF(cx + FS(1), cy - FS(1)), PointF(cx + FS(4.5f), cy - FS(1)), PointF(cx + FS(5.5f), cy + FS(1.5f)), PointF(cx + FS(5.5f), cy + FS(5)));
+                        g->DrawPath(&rp, &tp);
+                    }
+                }
                 if (c.del) {  // удалить: свой комментарий или в своём профиле
                     RectF xb(cc.GetRight() - FS(16) - FS(26), ly, FS(26), FS(26));
                     std::wstring ida = std::to_wstring(c.id);
@@ -1798,12 +1816,14 @@ static void pfCommentSend() {  // текст из поля в блоке «Ко�
     accLock();
     to = g_frProfId == L"me" ? g_accId : g_frProfId;
     accUnlock();
+    long long re = (g_pfCmRe && !g_pfCmReNick.empty() && t.compare(0, g_pfCmReNick.size() + 1, L"@" + g_pfCmReNick) == 0) ? g_pfCmRe : 0;
+    g_pfCmRe = 0; g_pfCmReNick.clear();
     g_pfCmSending = true;
     SetWindowTextW(g_pfCmEd, L"");
     InvalidateRect(g_pfWnd, nullptr, FALSE);
-    accPush([to, t]() {
+    accPush([to, t, re]() {
         std::string out;
-        int code = apiCall(L"POST", L"/a/pfc", "{\"to\":\"" + u8(to) + "\",\"t\":\"" + jEsc(t) + "\"}", &out);
+        int code = apiCall(L"POST", L"/a/pfc", "{\"to\":\"" + u8(to) + "\",\"t\":\"" + jEsc(t) + "\"" + (re ? ",\"re\":" + std::to_string(re) : std::string()) + "}", &out);
         JV j;
         bool ok = code == 200 && jParseUtf8(out, j) && j[L"ok"].t;
         g_pfCmSending = false;
@@ -2266,6 +2286,18 @@ static void pfClick(int act, const std::wstring& arg) {
         for (auto& h : g_pfHits) if (h.act == PFA_CMEMO) { gEmojiPanel(h.r, g_pfWnd, g_pfCmEd); break; }  // 14.12: искали в g_frHits (окно друзей) - панель не открывалась
         return;
     case PFA_CMDEL: pfCommentDel(arg); return;
+    case PFA_CMREPLY: {  // ответить: @ник в начало поля, курсор в конец
+        long long id = _wtoi64(arg.c_str());
+        std::wstring nick;
+        accLock(); for (auto& c : g_pf.cm) if (c.id == id) nick = c.nick; accUnlock();
+        if (nick.empty() || !g_pfCmEd) return;
+        g_pfCmRe = id; g_pfCmReNick = nick;
+        std::wstring t = L"@" + nick + L" ";
+        SetWindowTextW(g_pfCmEd, t.c_str());
+        SetFocus(g_pfCmEd);
+        SendMessageW(g_pfCmEd, EM_SETSEL, t.size(), t.size());
+        return;
+    }
     case PFA_OPENPF: if (!arg.empty()) { std::wstring id = arg == g_accId ? std::wstring(L"me") : arg; g_pfEdit = false; pfPendReset(); frOpenProfile(id); } return;
     case PFA_PV: { int v = _wtoi(arg.c_str()); if (v / 10 >= 0 && v / 10 < 5) g_pfPPv[v / 10] = v % 10; break; }
     case PFA_EDIT:  // войти в правку; в правке - «Применить»: выбранное уходит на сервер
