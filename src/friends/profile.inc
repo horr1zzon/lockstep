@@ -1400,11 +1400,18 @@ static void pfLayout(Graphics* g) {
                 float ekOld = emoSwapK(emoCmK(c.t, FS(12.5f)));  // смайлики: 20 в тексте, одни смайлики 24 (14.12)
                 REAL th = dwHeight(c.t, FS(12.5f), tw, false);  // смайлики в комментариях цветные
                 RectF row(cc.X + FS(10), ly - FS(6), cc.Width - FS(20), FS(22) + th + FS(12));
+                if (!c.frm.empty()) {  // 16.12: аватарка и ник автора - переход в его профиль
+                    REAL nx = cc.X + FS(18) + FS(44);
+                    frHit(RectF(cc.X + FS(18), ly, FS(34), FS(34)), PFA_OPENPF, c.frm);
+                    frHit(RectF(nx, ly - FS(1), min(frMeasure(c.nick, &fn) + FS(4), tw), FS(20)), PFA_OPENPF, c.frm);
+                }
                 if (g) {
+                    bool ho = !c.frm.empty() && frIsHot(PFA_OPENPF, c.frm);
                     frAvatar(*g, P, c.av, c.nick, RectF(cc.X + FS(18), ly, FS(34), FS(34)), nullptr, false);
                     REAL nx = cc.X + FS(18) + FS(44);
                     REAL nw2 = textW(*g, c.nick.c_str(), &fn);
-                    drawTextFit(*g, c.nick.c_str(), &fn, P.text, RectF(nx, ly - FS(1), min(nw2 + FS(2), tw), FS(20)), 0);
+                    drawTextFit(*g, c.nick.c_str(), &fn, ho ? Color(255, 143, 180, 255) : P.text, RectF(nx, ly - FS(1), min(nw2 + FS(2), tw), FS(20)), 0);
+                    if (ho) { Pen up(Color(200, 143, 180, 255), 1.0f); g->DrawLine(&up, nx, ly + FS(18), nx + min(nw2, tw), ly + FS(18)); }
                     drawTextFit(*g, cmTime(c.at).c_str(), &fx, P.muted, RectF(nx + min(nw2, tw) + FS(10), ly + FS(1), FS(160), FS(18)), 0);
                     g_dwLinkOn = true;
                     dwDraw(*g, c.t, RectF(nx, ly + FS(21), tw, th + FS(4)), FS(12.5f), P.text, true, 0, false, &cc, 0);
