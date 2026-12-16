@@ -1417,7 +1417,7 @@ static void pfLayout(Graphics* g) {
                         frHit(hr, PFA_LINK, lr.second);
                     }
                 }
-                if (cmEdShown && c.frm != g_accId) {  // 16.12: ответить - стрелка слева от крестика, в поле подставляется @ник
+                if (d.cmCan && c.frm != g_accId) {  // 16.12: ответить - стрелка слева от крестика, в поле подставляется @ник
                     RectF rb(cc.GetRight() - FS(16) - FS(26) - (c.del ? FS(30) : 0), ly, FS(26), FS(26));
                     std::wstring ida = std::to_wstring(c.id);
                     frHit(rb, PFA_CMREPLY, ida);
