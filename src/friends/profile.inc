@@ -2322,7 +2322,11 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_MATEPF: case PFA_CMAUTHOR: case PFA_OPENPF: if (!arg.empty()) { std::wstring id0 = arg.substr(0, arg.find(L'#')); std::wstring id = id0 == g_accId ? std::wstring(L"me") : id0; g_pfEdit = false; pfPendReset(); frOpenProfile(id); } return;
     case PFA_PV: { int v = _wtoi(arg.c_str()); if (v / 10 >= 0 && v / 10 < 5) g_pfPPv[v / 10] = v % 10; break; }
     case PFA_EDIT:  // войти в правку; в правке - «Применить»: выбранное уходит на сервер
-        if (!g_pfEdit) { pfPendReset(); g_pfEdit = true; pfBadgeLoad(0); break; }
+        if (!g_pfEdit) {
+            pfPendReset(); g_pfEdit = true; pfBadgeLoad(0);
+            if (g_pfScroll > 0) { g_pfUpFrom = g_pfScroll; g_pfUpAt = GetTickCount64(); SetTimer(g_pfWnd, 3, 16, nullptr); }  // 16.12: в правку - страница уезжает наверх
+            break;
+        }
         if (g_pfAboutEd) {  // «О себе» открыто: изменено - не применяем, пока не сохранят или не отменят; не изменено - просто закрыть
             int n = GetWindowTextLengthW(g_pfAboutEd);
             std::wstring t(n + 1, L'\0'); GetWindowTextW(g_pfAboutEd, &t[0], n + 1); t.resize(n);
