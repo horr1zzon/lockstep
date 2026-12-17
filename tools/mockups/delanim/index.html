@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: анимации удаления сообщения</title>
+<style>
+  :root{ --bg:#0f1114; --card:#15181d; --line:#262a31; --text:#e9ebef; --muted:#8b919c; --accent:#3b82f6; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--text); font-family:"Segoe UI",system-ui,Arial,sans-serif; }
+  header{ padding:22px 20px 8px; }
+  h1{ font-size:19px; margin:0 0 6px; font-weight:600; }
+  .sub{ color:var(--muted); font-size:13px; line-height:1.5; max-width:760px; }
+  .bar{ display:flex; gap:10px; flex-wrap:wrap; margin:14px 0 4px; }
+  .bar button{ background:#1c2027; color:var(--text); border:1px solid var(--line); border-radius:9px; padding:8px 14px; font-size:13px; cursor:pointer; }
+  .bar button:hover{ border-color:#3a4150; }
+  .grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px; padding:14px 20px 40px; }
+  .cell{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; }
+  .cell .top{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:8px; }
+  .cell .num{ font-size:12px; color:var(--muted); }
+  .cell .name{ font-size:13.5px; font-weight:600; }
+  canvas{ width:100%; height:112px; display:block; cursor:pointer; border-radius:10px; }
+  .cell .act{ display:flex; gap:8px; margin-top:9px; }
+  .cell .act button{ flex:1; background:#1c2027; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 0; font-size:12.5px; cursor:pointer; }
+  .cell .act button.del{ color:#ff8080; border-color:#45292c; }
+  .cell .act button:hover{ border-color:#3a4150; }
+  .hint{ color:var(--muted); font-size:12px; padding:0 20px 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Анимации удаления сообщения — 20 вариантов</h1>
+  <div class="sub">Нажми на сообщение или на кнопку «Удалить», чтобы проиграть анимацию. Пузырь оформлен как своё сообщение в чате. Скажи номер понравившегося варианта (можно несколько), скорость и размер частиц легко подкрутить.</div>
+  <div class="bar">
+    <button id="playAll">Проиграть все</button>
+    <button id="slow">Медленнее</button>
+    <button id="fast">Быстрее</button>
+  </div>
+</header>
+<div class="grid" id="grid"></div>
+<div class="hint">Текущая в тесте (сборка 5) — вариант 1 «Распыление».</div>
+
+<script>
+const DPR = Math.max(1, Math.min(2, window.devicePixelRatio||1));
+let SPEED = 1; // множитель длительности
+
+// случайное детерминированное по индексу ячейки
+function rnd(n){ let x = Math.sin(n*127.1+311.7)*43758.5453; return x - Math.floor(x); }
+const ease = p => p<0 ? 0 : p>1 ? 1 : p*p*(3-2*p);
+const easeIn = p => p*p;
+
+// ---- отрисовка пузыря в офскрин ----
+function makeBubble(){
+  const S = 2; // внутренний масштаб для чёткости
+  const bw = 150, bh = 46;
+  const c = document.createElement('canvas');
+  c.width = bw*S; c.height = bh*S;
+  const g = c.getContext('2d'); g.scale(S,S);
+  const r = 13;
+  const grad = g.createLinearGradient(0,0,0,bh);
+  grad.addColorStop(0,'#64666c'); grad.addColorStop(1,'#56585e');
+  g.fillStyle = grad;
+  rr(g,0,0,bw,bh,r); g.fill();
+  // текст
+  g.fillStyle = '#edeef2';
+  g.font = '600 15px "Segoe UI",system-ui,Arial';
+  g.textBaseline = 'middle';
+  g.fillText('312312', 12, bh/2);
+  // время
+  g.fillStyle = 'rgba(237,238,242,.74)';
+  g.font = '12px "Segoe UI",system-ui,Arial';
+  g.fillText('18:41', bw-52, bh/2+1);
+  // галочки
+  g.strokeStyle = 'rgba(237,238,242,.82)'; g.lineWidth = 1.4; g.lineCap='round'; g.lineJoin='round';
+  tick(g, bw-20, bh/2+5); tick(g, bw-16, bh/2+5);
+  return {canvas:c, bw, bh, S};
+}
+function rr(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+function tick(g,x,y){ g.beginPath(); g.moveTo(x,y); g.lineTo(x+2.6,y+2.6); g.lineTo(x+7,y-3); g.stroke(); }
+
+const BUB = makeBubble();
+
+// рисуем целый пузырь с трансформом
+function whole(ctx, bx,by,bw,bh, alpha, tf){
+  ctx.save(); ctx.globalAlpha = alpha; tf && tf(ctx);
+  ctx.drawImage(BUB.canvas, bx, by, bw, bh);
+  ctx.restore();
+}
+// рисуем ячейку (кусок пузыря) в точке назначения
+function cell(ctx, i,j,cols,rows, bx,by,bw,bh, dcx,dcy, rot, alpha, sc){
+  const sw = BUB.canvas.width/cols, sh = BUB.canvas.height/rows;
+  const cw = bw/cols, ch = bh/rows;
+  ctx.save(); ctx.globalAlpha = Math.max(0,Math.min(1,alpha));
+  ctx.translate(dcx,dcy); if(rot) ctx.rotate(rot); if(sc!==1) ctx.scale(sc,sc);
+  ctx.drawImage(BUB.canvas, i*sw, j*sh, sw, sh, -cw/2, -ch/2, cw, ch);
+  ctx.restore();
+}
+
+// ---- 20 анимаций: fn(ctx, W,H, bx,by,bw,bh, p) ----
+const ANIMS = [
+ {n:'1. Распыление частиц', dur:470, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=14,rows=5,pe=ease(p);
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){ const h=rnd(i*31+j*7); const a=h*6.28, sp=0.4+rnd(i+j*13)*1;
+     const dist=sp*pe*30; const cx=bx+(i+0.5)*bw/cols+Math.cos(a)*dist; const cy=by+(j+0.5)*bh/rows+Math.sin(a)*dist-pe*13;
+     cell(x,i,j,cols,rows,bx,by,bw,bh,cx,cy,0,(1-pe)*(1-pe),1-pe*0.7); } }},
+
+ {n:'2. Стекает вниз (капли)', dur:620, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=18,rows=1,pe=easeIn(p);
+   for(let i=0;i<cols;i++){ const d=pe*(40+rnd(i)*50); const sq=1+pe*1.5;
+     x.save(); x.globalAlpha=1-pe*0.9; const sw=BUB.canvas.width/cols, cw=bw/cols;
+     x.drawImage(BUB.canvas, i*sw,0,sw,BUB.canvas.height, bx+i*cw, by+d, cw, bh*sq); x.restore(); } }},
+
+ {n:'3. Схлопывание (как в Telegram)', dur:380, f:(x,W,H,bx,by,bw,bh,p)=>{ const pe=ease(p);
+   whole(x,bx,by+ (bh*pe)/2*0,bw,bh*(1-pe),(1-pe), null); }},
+
+ {n:'4. Улетает вправо', dur:420, f:(x,W,H,bx,by,bw,bh,p)=>{ const pe=easeIn(p);
+   whole(x,bx+pe*(W-bx),by,bw,bh,1-pe*0.8, null); }},
+
+ {n:'5. Сжатие в точку', dur:420, f:(x,W,H,bx,by,bw,bh,p)=>{ const pe=ease(p); const s=1-pe; const ccx=bx+bw/2, ccy=by+bh/2;
+   whole(x, ccx-bw*s/2, ccy-bh*s/2, bw*s, bh*s, 1-pe*0.6, null); }},
+
+ {n:'6. Пикселизация', dur:520, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=20,rows=6,pe=ease(p);
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){ const dl=rnd(i*5+j)*0.4; const q=Math.max(0,(pe-dl)/(1-dl));
+     const dx=(rnd(i+j*7)-0.5)*14*q, dy=(rnd(i*3+j)-0.5)*14*q;
+     cell(x,i,j,cols,rows,bx,by,bw,bh,bx+(i+0.5)*bw/cols+dx,by+(j+0.5)*bh/rows+dy,0,1-q,1-q); } }},
+
+ {n:'7. Осыпается пылью вниз', dur:640, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=16,rows=5;
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){ const dl=rnd(i+j*11)*0.35; const q=Math.max(0,(p-dl)/(1-dl));
+     const fall=q*q*70+ (j/rows)*6; const jit=(rnd(i*3+j*5)-0.5)*8*q;
+     cell(x,i,j,cols,rows,bx,by,bw,bh,bx+(i+0.5)*bw/cols+jit,by+(j+0.5)*bh/rows+fall,(rnd(i+j)-0.5)*q,1-q,1-q*0.5); } }},
+
+ {n:'8. Сдувает ветром', dur:560, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=16,rows=5,pe=easeIn(p);
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){ const lead=(i/cols)*0.3; const q=Math.max(0,Math.min(1,(pe-0)* (1+lead)));
+     const dx=q*q*(W*0.9)* (0.5+rnd(i+j)*0.8); const dy=(rnd(i*7+j)-0.5)*18*q - q*6;
+     cell(x,i,j,cols,rows,bx,by,bw,bh,bx+(i+0.5)*bw/cols+dx,by+(j+0.5)*bh/rows+dy,q*0.5,1-q,1-q*0.4); } }},
+
+ {n:'9. Воронка (вихрь)', dur:600, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=14,rows=5,pe=ease(p); const ccx=bx+bw/2, ccy=by+bh/2;
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){ const ox=(i+0.5)*bw/cols-bw/2, oy=(j+0.5)*bh/rows-bh/2;
+     let ang=Math.atan2(oy,ox)+pe*4.5; let rad=Math.hypot(ox,oy)*(1-pe);
+     cell(x,i,j,cols,rows,bx,by,bw,bh,ccx+Math.cos(ang)*rad,ccy+Math.sin(ang)*rad,pe*4.5,1-pe,1-pe*0.8); } }},
+
+ {n:'10. Сгорает с края', dur:620, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=24,rows=7,pe=p;
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){ const edge=i/cols + (rnd(i*2+j)-0.5)*0.12; const q=(pe-edge)/0.18;
+     if(q>=1) continue; const a= q<=0?1: 1-q;
+     // лёгкий «уголёк» на фронте горения
+     if(q>0 && q<1){ x.save(); x.globalAlpha=(1-q)*0.9; x.fillStyle='rgba(255,150,60,0.9)';
+       x.fillRect(bx+i*bw/cols, by+j*bh/rows, bw/cols+0.6, bh/rows+0.6); x.restore(); }
+     cell(x,i,j,cols,rows,bx,by,bw,bh,bx+(i+0.5)*bw/cols,by+(j+0.5)*bh/rows- (q>0?q*4:0),0,a,1); } }},
+
+ {n:'11. Разбивается (осколки)', dur:600, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=4,rows=3,pe=easeIn(p); const ccx=bx+bw/2, ccy=by+bh/2;
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){ const ox=(i+0.5)/cols-0.5, oy=(j+0.5)/rows-0.5;
+     const dx=ox*bw* pe*2.2, dy=oy*bh*pe*2.2 + pe*pe*30;
+     cell(x,i,j,cols,rows,bx,by,bw,bh,ccx+ox*bw+dx,ccy+oy*bh+dy,(rnd(i+j*3)-0.5)*pe*2.2,1-pe,1); } }},
+
+ {n:'12. Рябь и растворение', dur:560, f:(x,W,H,bx,by,bw,bh,p)=>{ const rows=14,pe=p;
+   for(let j=0;j<rows;j++){ const sh=BUB.canvas.height/rows, ch=bh/rows;
+     const off=Math.sin(j*0.9 + p*10)*pe*16;
+     x.save(); x.globalAlpha=1-pe; x.drawImage(BUB.canvas,0,j*sh,BUB.canvas.width,sh, bx+off, by+j*ch, bw, ch); x.restore(); } }},
+
+ {n:'13. Разрез пополам', dur:520, f:(x,W,H,bx,by,bw,bh,p)=>{ const pe=easeIn(p);
+   x.save(); x.globalAlpha=1-pe*0.8; x.drawImage(BUB.canvas,0,0,BUB.canvas.width/2,BUB.canvas.height, bx-pe*bw*0.7, by-pe*8, bw/2, bh); x.restore();
+   x.save(); x.globalAlpha=1-pe*0.8; x.drawImage(BUB.canvas,BUB.canvas.width/2,0,BUB.canvas.width/2,BUB.canvas.height, bx+bw/2+pe*bw*0.7, by+pe*8, bw/2, bh); x.restore(); }},
+
+ {n:'14. Глитч (сбой)', dur:460, f:(x,W,H,bx,by,bw,bh,p)=>{ const rows=12,pe=p;
+   for(let j=0;j<rows;j++){ const sh=BUB.canvas.height/rows, ch=bh/rows;
+     const g=(rnd(j*3+Math.floor(p*9))-0.5); const off=g*pe*40;
+     const vis = rnd(j+Math.floor(p*12))> pe;
+     if(!vis) continue;
+     x.save(); x.globalAlpha=1-pe*0.4; x.drawImage(BUB.canvas,0,j*sh,BUB.canvas.width,sh, bx+off, by+j*ch, bw, ch); x.restore(); } }},
+
+ {n:'15. Чернила растворяются', dur:600, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=20,rows=6,pe=p;
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){ const nz=rnd(i*13+j*57); if(nz<pe) continue;
+     cell(x,i,j,cols,rows,bx,by,bw,bh,bx+(i+0.5)*bw/cols,by+(j+0.5)*bh/rows,0,1,1); } }},
+
+ {n:'16. Сворачивается в рулон', dur:560, f:(x,W,H,bx,by,bw,bh,p)=>{ const pe=ease(p); const h=bh*(1-pe);
+   x.save(); x.globalAlpha=1; x.beginPath(); x.rect(bx,by,bw,h); x.clip();
+   x.drawImage(BUB.canvas, bx, by, bw, bh); x.restore();
+   // блик-«скрутка» на нижней кромке
+   if(h>1){ x.save(); x.fillStyle='rgba(255,255,255,0.08)'; x.fillRect(bx,by+h-3,bw,3); x.restore(); } }},
+
+ {n:'17. Падает с поворотом', dur:640, f:(x,W,H,bx,by,bw,bh,p)=>{ const ccx=bx+bw/2, ccy=by+bh/2;
+   whole(x,-bw/2,-bh/2,bw,bh,1-p*0.7, (c)=>{ c.translate(ccx, ccy+p*p*90); c.rotate(p*0.9); }); }},
+
+ {n:'18. Вспышка и пепел', dur:620, f:(x,W,H,bx,by,bw,bh,p)=>{ const cols=16,rows=5;
+   if(p<0.22){ const q=p/0.22; whole(x,bx,by,bw,bh,1,null);
+     x.save(); x.globalAlpha=q*0.9; x.fillStyle='#fff'; rr(x,bx,by,bw,bh,12); x.fill(); x.restore(); return; }
+   const pe=(p-0.22)/0.78;
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){ const fall=pe*pe*60; const jit=(rnd(i+j*5)-0.5)*10*pe;
+     x.save(); x.globalAlpha=(1-pe); x.translate(bx+(i+0.5)*bw/cols+jit, by+(j+0.5)*bh/rows+fall);
+     x.scale(1-pe*0.5,1-pe*0.5);
+     x.drawImage(BUB.canvas, i*BUB.canvas.width/cols, j*BUB.canvas.height/rows, BUB.canvas.width/cols, BUB.canvas.height/rows, -bw/cols/2,-bh/rows/2,bw/cols,bh/rows);
+     x.fillStyle='rgba(120,120,125,'+(pe*0.5)+')'; x.fillRect(-bw/cols/2,-bh/rows/2,bw/cols,bh/rows); x.restore(); } }},
+
+ {n:'19. Сжатие по ширине', dur:420, f:(x,W,H,bx,by,bw,bh,p)=>{ const pe=ease(p); const w=bw*(1-pe);
+   whole(x, bx+bw-w, by, w, bh, 1-pe*0.6, null); }},
+
+ {n:'20. Стирается снизу вверх', dur:500, f:(x,W,H,bx,by,bw,bh,p)=>{ const pe=ease(p); const vis=bh*(1-pe);
+   x.save(); x.beginPath(); x.rect(bx,by,bw,vis); x.clip(); x.globalAlpha=1; x.drawImage(BUB.canvas,bx,by,bw,bh); x.restore();
+   // мягкий край стирания
+   if(vis>0){ x.save(); const gr=x.createLinearGradient(0,by+vis-6,0,by+vis); gr.addColorStop(0,'rgba(21,24,29,0)'); gr.addColorStop(1,'rgba(21,24,29,0.9)'); x.fillStyle=gr; x.fillRect(bx,by+vis-6,bw,6); x.restore(); } }},
+];
+
+// ---- построение сетки ----
+const grid = document.getElementById('grid');
+const cards = ANIMS.map((a,idx)=>{
+  const el = document.createElement('div'); el.className='cell';
+  el.innerHTML = `<div class="top"><div class="name">${a.n.replace(/^\d+\.\s/,'')}</div><div class="num">#${idx+1}</div></div>`;
+  const cv = document.createElement('canvas'); el.appendChild(cv);
+  const act = document.createElement('div'); act.className='act';
+  act.innerHTML = `<button class="del">Удалить</button><button class="rep">Повтор</button>`;
+  el.appendChild(act); grid.appendChild(el);
+  const ctx = cv.getContext('2d');
+  const card = {cv, ctx, a, W:0,H:0, bx:0,by:0,bw:150,bh:46, t0:0, playing:false};
+  function size(){ const w=cv.clientWidth, h=cv.clientHeight; cv.width=w*DPR; cv.height=h*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); card.W=w; card.H=h;
+    card.bw=150; card.bh=46; card.bx=w-card.bw-14; card.by=(h-card.bh)/2; idle(card); }
+  card.size=size; size();
+  cv.addEventListener('click',()=>play(card));
+  act.querySelector('.del').addEventListener('click',()=>play(card));
+  act.querySelector('.rep').addEventListener('click',()=>play(card));
+  return card;
+});
+
+function clear(c){ c.ctx.clearRect(0,0,c.W,c.H); }
+function idle(c){ clear(c); whole(c.ctx, c.bx,c.by,c.bw,c.bh, 1, null); }
+function play(c){ c.t0=performance.now(); c.playing=true; requestAnimationFrame(ts=>frame(c,ts)); }
+function frame(c,ts){ if(!c.playing) return; const dur=c.a.dur*SPEED; let p=(ts-c.t0)/dur;
+  if(p>=1){ clear(c); c.playing=false; setTimeout(()=>idle(c), 420); return; }
+  clear(c); c.a.f(c.ctx, c.W,c.H, c.bx,c.by,c.bw,c.bh, p); requestAnimationFrame(t=>frame(c,t)); }
+
+document.getElementById('playAll').addEventListener('click',()=>cards.forEach((c,i)=>setTimeout(()=>play(c), i*90)));
+document.getElementById('slow').addEventListener('click',()=>{ SPEED=Math.min(3,SPEED*1.3); });
+document.getElementById('fast').addEventListener('click',()=>{ SPEED=Math.max(0.3,SPEED/1.3); });
+window.addEventListener('resize',()=>cards.forEach(c=>c.size()));
+</script>
+</body>
+</html>
