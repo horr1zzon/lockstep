@@ -57,6 +57,7 @@ static const int DM_DEL_MS = 1200;
 // кэш исходных пикселей удаляемого сообщения (пузырь с текстом рендерим один раз) + рабочий слой частиц
 struct DmDelSrc { int sw, sh, dw, dh, padX, padTop; std::vector<unsigned> s, d; };
 static std::map<long long, DmDelSrc> g_dmDelSrc;
+static std::map<long long, PointF> g_dmDelAnchor;  // точка пузыря на первом кадре удаления - распыление доигрывает на месте, пока верхние опускаются
 // распыление пузыря на мелкие частицы его же цветов (как в Telegram): p 0..1 (0 - целый, 1 - исчез)
 static void dmDissolve(Graphics& g, const RectF& b, bool me, REAL p, long long id,
                        const std::wstring& txt, REAL tPx, REAL tPad, bool cbOn) {
@@ -840,7 +841,10 @@ static void dwPaint(HWND w, Graphics& g) {
             }
             if (g_dmDelAnim.count(m.id)) {  // удаляется - распыление на частицы вместо пузыря
                 REAL dp = min(1.0f, (REAL)(GetTickCount64() - g_dmDelAnim[m.id]) / DM_DEL_MS);
-                dmDissolve(g, b, m.me, dp, m.id, m.txt, tPx, tPad, cbOn);
+                auto ai = g_dmDelAnchor.find(m.id);  // место фиксируется на первом кадре: частицы доигрывают на месте, верхние тем временем опускаются
+                if (ai == g_dmDelAnchor.end()) ai = g_dmDelAnchor.emplace(m.id, PointF(b.X, b.Y)).first;
+                RectF ab(ai->second.X, ai->second.Y, b.Width, b.Height);
+                dmDissolve(g, ab, m.me, dp, m.id, m.txt, tPx, tPad, cbOn);
                 y += h; continue;
             }
             if (m.id > 0) gHit(g_dHits, RectF(view.X, by, view.Width, bh), DA_MSG, std::to_wstring(m.id));  // невидимая зона во всю ширину: взять/тянуть выделение можно и мимо пузыря (пузырь и чипы добавляются позже и перекрывают для точных кликов)
@@ -1185,7 +1189,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             for (auto& kv : g_dmDelAnim) { if (now - kv.second >= (ULONGLONG)DM_DEL_MS) done.push_back(kv.first); else busy = true; }
             if (!done.empty()) {
                 accLock();
-                for (long long id : done) { for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == id) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; } g_dmDelAnim.erase(id); g_dmDelSrc.erase(id); }
+                for (long long id : done) { for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == id) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; } g_dmDelAnim.erase(id); g_dmDelSrc.erase(id); g_dmDelAnchor.erase(id); }
                 accUnlock();
             }
             InvalidateRect(w, nullptr, FALSE);
@@ -1336,7 +1340,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)
         accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; accUnlock();
         g_dmReply = 0; g_dmEditId = 0;
-        g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmAppInit = false; g_dmPressMid = 0; g_dmDragSel = false;
+        g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmAppInit = false; g_dmPressMid = 0; g_dmDragSel = false;
         accLock(); g_dmConfirm.clear(); accUnlock();
         dwFreeBuf();
         g_dmFastUntil = 0;
@@ -1349,7 +1353,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
