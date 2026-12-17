@@ -1274,16 +1274,16 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_dmPressMid) { KillTimer(w, 10); g_dmPressMid = 0; }  // отпустил до срабатывания - обычный клик
         if (g_dmDragSel) { g_dmDragSel = false; ReleaseCapture(); KillTimer(w, 13); }
         return 0;
-    case WM_MBUTTONDOWN:  // средняя кнопка - автопрокрутка перетягиванием (как в браузере)
-        g_dmMidPan = true; g_dmMidY0 = (short)HIWORD(lp); g_dmMouseY = (short)HIWORD(lp); g_dmMouseX = (short)LOWORD(lp);
-        SetCapture(w); SetTimer(w, 14, 16, nullptr);
-        return 0;
-    case WM_MBUTTONUP:
+    case WM_MBUTTONDOWN:  // средняя кнопка - автопрокрутка как в браузере: клик включает, ещё клик выключает
         if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); }
+        else { g_dmMidPan = true; g_dmMidY0 = (short)HIWORD(lp); g_dmMouseY = (short)HIWORD(lp); g_dmMouseX = (short)LOWORD(lp); SetCapture(w); SetTimer(w, 14, 16, nullptr); }
+        InvalidateRect(w, nullptr, FALSE);
         return 0;
+    case WM_MBUTTONUP: return 0;  // отпускание колёсика ничего не делает - режим держится до повторного клика
     case WM_SETCURSOR: if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE; break;  // над полем ввода - его курсор
     case WM_MOUSELEAVE: g_dHotH.act = -1; InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_MOUSEWHEEL: {  // плавный инерционный скролл: двигаем цель, к ней доезжаем по таймеру 12
+        if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); }  // крутанул колесо - выйти из автопрокрутки
         g_dScrollTo += (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(90);
         if (g_dScrollTo < 0) g_dScrollTo = 0;
         if (g_dScrollTo > g_dMaxScroll) g_dScrollTo = g_dMaxScroll;
@@ -1291,6 +1291,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONDBLCLK: {  // двойной клик по сообщению - ответить
+        if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); return 0; }
         if (g_dmPressMid) { KillTimer(w, 10); g_dmPressMid = 0; }  // двойной клик - не долгое нажатие
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) { long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid); dmSelSet(mid, ns); g_dmDragSel = true; g_dmDragAdd = ns; SetCapture(w); return 0; }
@@ -1299,6 +1300,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONDOWN: {
+        if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); return 0; }  // клик гасит автопрокрутку (сам клик не действует)
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // выделение: клик отмечает, протягивание выделяет цепочкой
             long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid);
@@ -1319,12 +1321,14 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_RBUTTONDOWN: {  // правый клик по сообщению - меню (реакции, ответ, правка, закреп, копировать, удалить)
+        if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); return 0; }  // клик гасит автопрокрутку
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (h >= 0 && g_dHits[h].act == DA_MSG) dmMsgMenu(_wtoi64(g_dHits[h].arg.c_str()));
         return 0;
     }
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) {
+            if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); return 0; }  // Esc выходит из автопрокрутки
             if (g_dmSelMode) { dmSelEnd(); return 0; }
             if (g_dmEditId || g_dmReply) { g_dmEditId = 0; g_dmReply = 0; if (g_dwEd) SetWindowTextW(g_dwEd, L""); InvalidateRect(w, nullptr, FALSE); return 0; }
             ShowWindow(w, SW_MINIMIZE);
