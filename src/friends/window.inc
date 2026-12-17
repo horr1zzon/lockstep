@@ -1395,7 +1395,7 @@ static void popPaint(HWND w, Graphics& g) {
             }
             RectF r(FS(6), y, all.Width - FS(12), popItemH());
             g_pop.hits.push_back(r);
-            bool hot = (int)i == g_pop.hot && !it.disabled;
+            bool hot = g_pop.hot == (int)i + popReactBase() && !it.disabled;  // хиты пунктов идут после полоски реакций
             if (hot) fillRound(g, it.danger ? withA(P.bad, 40) : P.hover, r, FS(7));
             Color c = it.disabled ? withA(P.muted, 140) : it.danger ? P.bad : P.text;
             if (it.flag >= 0) {  // пункт языка: флаг слева, галочка выбранного справа
