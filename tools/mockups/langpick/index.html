@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: выбор языка</title>
+<style>
+  :root{
+    --bg:#0d0e11; --panel:#15171c; --panel2:#1b1e24; --line:rgba(255,255,255,.09);
+    --txt:#e9ebf0; --muted:#878d98; --accent:#3b82f6; --accent2:#2a5fc4;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:
+      radial-gradient(900px 520px at 12% -5%, #10131d 0%, transparent 60%),
+      radial-gradient(700px 1200px at 108% 40%, #0e111a 0%, transparent 55%),
+      var(--bg);
+    color:var(--txt);
+    font-family:"Montserrat","Segoe UI",system-ui,sans-serif;
+    min-height:100vh; padding:28px 18px 60px;
+  }
+  .wrap{max-width:720px;margin:0 auto}
+  h1{font-size:19px;font-weight:700;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 22px;line-height:1.5}
+  .card{
+    background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.015)),var(--panel);
+    border:1px solid var(--line); border-radius:14px; padding:18px 18px 20px; margin-bottom:20px;
+    box-shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+  .cap{font-size:11px;letter-spacing:.14em;color:var(--muted);font-weight:600;margin:0 0 14px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .row .lbl{font-size:14px}
+  .row .hint{color:var(--muted);font-size:12px;margin-top:3px}
+
+  /* dropdown */
+  .dd{position:relative;user-select:none}
+  .dd-btn{
+    display:flex;align-items:center;gap:10px;cursor:pointer;
+    background:var(--panel2); border:1px solid var(--line); border-radius:10px;
+    padding:0 10px; height:38px; min-width:210px; transition:border-color .15s,background .15s;
+  }
+  .dd-btn:hover{border-color:rgba(255,255,255,.18);background:#20242b}
+  .dd.open .dd-btn{border-color:var(--accent)}
+  .dd-btn .nm{flex:1;font-size:14px}
+  .dd-btn .chev{color:var(--muted);transition:transform .18s}
+  .dd.open .dd-btn .chev{transform:rotate(180deg)}
+  .flag{width:24px;height:16px;border-radius:3px;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.35) inset;overflow:hidden;display:block}
+  .flag svg{display:block;width:100%;height:100%}
+
+  .dd-pop{
+    position:absolute;z-index:30;top:calc(100% + 6px);left:0;right:0;min-width:230px;
+    background:var(--panel2);border:1px solid var(--line);border-radius:11px;
+    box-shadow:0 18px 44px rgba(0,0,0,.5);
+    padding:6px;max-height:280px;overflow:auto;
+    opacity:0;transform:translateY(-6px) scale(.985);pointer-events:none;transition:opacity .16s,transform .16s;
+  }
+  .dd.up .dd-pop{top:auto;bottom:calc(100% + 6px);transform-origin:bottom}
+  .dd.open .dd-pop{opacity:1;transform:none;pointer-events:auto}
+  .opt{display:flex;align-items:center;gap:10px;padding:8px 9px;border-radius:8px;cursor:pointer;font-size:14px}
+  .opt:hover{background:rgba(255,255,255,.06)}
+  .opt.sel{background:rgba(59,130,246,.16)}
+  .opt .nm{flex:1}
+  .opt .ck{color:var(--accent);opacity:0;font-size:15px}
+  .opt.sel .ck{opacity:1}
+
+  /* login mock */
+  .gate{
+    position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    background:
+      radial-gradient(600px 300px at 20% 0%, #182033 0%, transparent 60%),
+      linear-gradient(180deg,#10131a,#0c0e13);
+    padding:30px 26px 34px;min-height:260px;
+  }
+  .gate .logo{font-weight:800;letter-spacing:.22em;font-size:20px}
+  .gate .tag{color:var(--muted);font-size:12.5px;margin-top:6px;max-width:300px;line-height:1.5}
+  .gate .btns{margin-top:26px;display:flex;flex-direction:column;gap:11px;max-width:320px}
+  .gbtn{height:46px;border-radius:11px;border:1px solid var(--line);background:#191d24;display:flex;align-items:center;justify-content:center;gap:10px;font-size:14px;font-weight:600;cursor:default}
+  .gbtn.steam{background:#1b2838;border-color:#2a3f54}
+  .gbtn.discord{background:#5865f2;border-color:#5865f2;color:#fff}
+  .gate .corner{position:absolute;top:16px;right:16px}
+  .dd.compact .dd-btn{height:34px;min-width:0;padding:0 9px}
+  .dd.compact .dd-btn .nm{font-size:13px;padding-right:2px}
+
+  .note{color:var(--muted);font-size:12px;margin-top:10px;line-height:1.5}
+  .tagline{display:inline-block;margin-top:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Выбор языка в Lockstep</h1>
+  <p class="sub">Два места, где меняется язык: окно настроек и окно входа при первом запуске. Сейчас это сегменты RU / EN / DE. С 12 языками ставим выпадающий список: флаг слева, название на своём языке. Выбор общий для обоих мест. Понажимай и скажи, что поправить.</p>
+
+  <!-- Settings -->
+  <div class="card">
+    <p class="cap">НАСТРОЙКИ · ВКЛАДКА «ОБЩИЕ»</p>
+    <div class="row">
+      <div>
+        <div class="lbl">Язык</div>
+        <div class="hint">Меняется сразу, сохраняется кнопкой «Применить».</div>
+      </div>
+      <div class="dd" data-dd></div>
+    </div>
+  </div>
+
+  <!-- Login -->
+  <div class="card">
+    <p class="cap">ОКНО ВХОДА · ПЕРВЫЙ ЗАПУСК</p>
+    <div class="gate">
+      <div class="corner"><div class="dd compact" data-dd></div></div>
+      <div class="logo">LOCKSTEP</div>
+      <div class="tag" data-tag>Таймер старта рейдов в одну секунду, с друзьями, группами и чатом.</div>
+      <div class="btns">
+        <div class="gbtn steam">Войти через Steam</div>
+        <div class="gbtn discord">Войти через Discord</div>
+      </div>
+    </div>
+    <p class="note">Выпадающий список в углу раскрывается вниз или вверх, смотря где больше места.</p>
+  </div>
+</div>
+
+<script>
+const F = {
+  ru:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#fff"/><rect y="5.33" width="24" height="5.34" fill="#0039A6"/><rect y="10.67" width="24" height="5.33" fill="#D52B1E"/></svg>',
+  en:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#012169"/><path d="M0 0l24 16M24 0L0 16" stroke="#fff" stroke-width="3.2"/><path d="M0 0l24 16M24 0L0 16" stroke="#C8102E" stroke-width="1.8"/><path d="M12 0v16M0 8h24" stroke="#fff" stroke-width="5.3"/><path d="M12 0v16M0 8h24" stroke="#C8102E" stroke-width="3.2"/></svg>',
+  de:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#000"/><rect y="5.33" width="24" height="5.34" fill="#DD0000"/><rect y="10.67" width="24" height="5.33" fill="#FFCE00"/></svg>',
+  uk:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#FFD500"/><rect width="24" height="8" fill="#005BBB"/></svg>',
+  be:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#CE1720"/><rect y="10.6" width="24" height="5.4" fill="#007C30"/><rect width="4.4" height="16" fill="#fff"/><g fill="#CE1720"><rect x="1" y="1" width="1.1" height="1.1"/><rect x="2.3" y="2.2" width="1.1" height="1.1"/><rect x="1" y="3.4" width="1.1" height="1.1"/><rect x="2.3" y="4.6" width="1.1" height="1.1"/><rect x="1" y="5.8" width="1.1" height="1.1"/></g></svg>',
+  pl:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#DC143C"/><rect width="24" height="8" fill="#fff"/></svg>',
+  es:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#AA151B"/><rect y="4" width="24" height="8" fill="#F1BF00"/></svg>',
+  'pt-BR':'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#009B3A"/><path d="M12 1.6L22.4 8 12 14.4 1.6 8z" fill="#FEDF00"/><circle cx="12" cy="8" r="3.4" fill="#002776"/></svg>',
+  fr:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#fff"/><rect width="8" height="16" fill="#0055A4"/><rect x="16" width="8" height="16" fill="#EF4135"/></svg>',
+  tr:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#E30A17"/><circle cx="9.5" cy="8" r="3.6" fill="#fff"/><circle cx="10.7" cy="8" r="2.9" fill="#E30A17"/><path d="M14 8l-3.2 1 2-2.7v3.4l-2-2.7z" fill="#fff"/></svg>',
+  it:'<svg viewBox="0 0 24 16"><rect width="24" height="16" fill="#fff"/><rect width="8" height="16" fill="#009246"/><rect x="16" width="8" height="16" fill="#CE2B37"/></svg>',
+  cs:'<svg viewBox="0 0 24 16"><rect width="24" height="8" fill="#fff"/><rect y="8" width="24" height="8" fill="#D7141A"/><path d="M0 0l12 8-12 8z" fill="#11457E"/></svg>'
+};
+const LANGS = [
+  ['ru','Русский'],['en','English'],['de','Deutsch'],
+  ['uk','Українська'],['be','Беларуская'],['pl','Polski'],
+  ['es','Español'],['pt-BR','Português (Brasil)'],['fr','Français'],
+  ['tr','Türkçe'],['it','Italiano'],['cs','Čeština']
+];
+const TAG = {
+  ru:'Таймер старта рейдов в одну секунду, с друзьями, группами и чатом.',
+  en:'Start your raids on the same second, with friends, groups and chat.',
+  de:'Starte Raids auf dieselbe Sekunde, mit Freunden, Gruppen und Chat.',
+  uk:'Старт рейдів в одну секунду, з друзями, групами та чатом.',
+  be:'Старт рэйдаў у адну секунду, з сябрамі, групамі і чатам.',
+  pl:'Startuj rajdy w tej samej sekundzie, ze znajomymi, grupami i czatem.',
+  es:'Inicia tus incursiones en el mismo segundo, con amigos, grupos y chat.',
+  'pt-BR':'Comece as incursões no mesmo segundo, com amigos, grupos e chat.',
+  fr:'Lancez vos raids à la même seconde, avec amis, groupes et chat.',
+  tr:'Baskınları aynı saniyede başlatın; arkadaşlar, gruplar ve sohbet.',
+  it:'Avvia i raid nello stesso secondo, con amici, gruppi e chat.',
+  cs:'Spusťte raidy ve stejnou sekundu, s přáteli, skupinami a chatem.'
+};
+let cur = 'ru';
+const dds = [...document.querySelectorAll('[data-dd]')];
+
+function flag(code){return '<span class="flag">'+F[code]+'</span>';}
+function render(){
+  const [,,] = [];
+  dds.forEach(dd=>{
+    const [c,n] = LANGS.find(l=>l[0]===cur);
+    dd.innerHTML =
+      '<div class="dd-btn">'+flag(c)+'<span class="nm">'+n+'</span>'+
+      '<span class="chev">▾</span></div>'+
+      '<div class="dd-pop">'+LANGS.map(([lc,ln])=>
+        '<div class="opt'+(lc===cur?' sel':'')+'" data-c="'+lc+'">'+flag(lc)+
+        '<span class="nm">'+ln+'</span><span class="ck">✓</span></div>').join('')+'</div>';
+    dd.querySelector('.dd-btn').onclick=e=>{e.stopPropagation();toggle(dd);};
+    dd.querySelectorAll('.opt').forEach(o=>o.onclick=e=>{e.stopPropagation();cur=o.dataset.c;closeAll();render();});
+  });
+  const tag=document.querySelector('[data-tag]'); if(tag) tag.textContent=TAG[cur]||TAG.ru;
+}
+function closeAll(){dds.forEach(d=>d.classList.remove('open','up'));}
+function toggle(dd){
+  const wasOpen=dd.classList.contains('open');
+  closeAll();
+  if(wasOpen) return;
+  dd.classList.add('open');
+  const r=dd.getBoundingClientRect();
+  if(window.innerHeight-r.bottom < 300 && r.top > 300) dd.classList.add('up');
+}
+document.addEventListener('click',closeAll);
+render();
+</script>
+</body>
+</html>
