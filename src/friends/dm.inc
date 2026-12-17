@@ -38,6 +38,26 @@ static void dmSelToggle(long long id) { dmSelSet(id, !dmSelHas(id)); }
 static void dmSelEnd() { g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDragSel = false; if (g_dwEd) ShowWindow(g_dwEd, SW_SHOW); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
 static void dmSelStart(long long id) { g_dmSelMode = true; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmSelModeAt = GetTickCount64(); if (id) { g_dmSel.push_back(id); g_dmSelAnim[id] = g_dmSelModeAt; } g_dmReply = 0; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); ShowWindow(g_dwEd, SW_HIDE); } dmSelAnimKick(); }
 
+static std::map<long long, ULONGLONG> g_dmDelAnim;  // id -> время начала анимации «распыления» при удалении
+static const int DM_DEL_MS = 460;
+// распыление пузыря на частицы: p 0..1 (0 - целый, 1 - исчез)
+static void dmDissolve(Graphics& g, const RectF& b, bool me, REAL p, unsigned seed) {
+    REAL pe = p; if (pe > 1) pe = 1;
+    int cols = max(3, min(14, (int)(b.Width / FS(9)))), rows = max(2, min(10, (int)(b.Height / FS(9))));
+    REAL cw = b.Width / cols, ch = b.Height / rows;
+    for (int ry = 0; ry < rows; ++ry) for (int cx = 0; cx < cols; ++cx) {
+        unsigned h = seed * 2654435761u + (ry * 73u + cx) * 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
+        REAL ang = (h & 1023) / 1023.0f * 6.2832f, spd = 0.4f + ((h >> 10) & 255) / 255.0f;
+        REAL dist = spd * pe * FS(26);
+        REAL px = b.X + (cx + 0.5f) * cw + cosf(ang) * dist;
+        REAL py = b.Y + (ry + 0.5f) * ch + sinf(ang) * dist - pe * FS(12);  // лёгкий подъём вверх
+        REAL s = max(1.0f, (min(cw, ch) * 0.8f) * (1 - pe * 0.7f));
+        BYTE a = (BYTE)(220 * (1 - pe) * (1 - pe));
+        if (a < 4) continue;
+        SolidBrush pb(me ? Color(a, 150, 152, 160) : Color(a, 206, 210, 220));
+        REAL rad = s * 0.35f; GraphicsPath gp; roundPath(gp, px - s / 2, py - s / 2, s, s, rad); g.FillPath(&pb, &gp);
+    }
+}
 static void dToast(const std::wstring& t) { g_dToast = t; g_dToastAt = GetTickCount64(); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
 static bool dmToastIf(const std::wstring& t) { if (!g_dw) return false; dToast(t); return true; }
 static void dmSyncTotals() {  // число на кнопке друзей и метки в списке
@@ -143,10 +163,10 @@ static void dmEditSend(long long mid, const std::wstring& t) {
 }
 static void dmDelMsg(long long mid, bool all) {
     std::wstring peer; accLock(); peer = g_dmPeer;
-    for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == mid) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }
-    if (g_dmPinMsg == mid) g_dmPinMsg = 0;
+    if (g_dmPinMsg == mid) g_dmPinMsg = 0;  // плашку закрепа убираем сразу
     accUnlock();
-    if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
+    g_dmDelAnim[mid] = GetTickCount64();  // запускаем «распыление», само сообщение убираем по концу анимации (таймер 9)
+    if (g_dw) { SetTimer(g_dw, 9, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); }
     dmSimpleCall("{\"a\":\"del\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"v\":" + (all ? "1" : "0") + "}");
 }
 static const wchar_t* ruMsgWord(int n) {  // склонение: 1 сообщение, 2 сообщения, 5 сообщений
@@ -724,6 +744,11 @@ static void dwPaint(HWND w, Graphics& g) {
             REAL replyH = m.rp ? FS(20) : 0, chipH = m.rc.empty() ? 0 : FS(26);
             REAL by = y + (joined ? FS(1) : FS(5)), bh = h - (joined ? FS(3) : FS(8)) - chipH;  // пузырь без зоны чипов
             RectF b(m.me ? view.GetRight() - it.w - FS(2) : view.X + FS(2), by, it.w, bh);
+            if (g_dmDelAnim.count(m.id)) {  // удаляется - распыление на частицы вместо пузыря
+                REAL dp = min(1.0f, (REAL)(GetTickCount64() - g_dmDelAnim[m.id]) / DM_DEL_MS);
+                dmDissolve(g, b, m.me, dp, (unsigned)(m.id & 0x7fffffff));
+                y += h; continue;
+            }
             if (m.me) {  // свои - акцентом, с лёгким градиентом
                 LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), cbOn ? Color(224, 84, 86, 94) : Color(158, 114, 114, 118), cbOn ? Color(219, 70, 72, 80) : Color(115, 114, 114, 118));  // как в макете (13.12)
                 GraphicsPath gp; roundPath(gp, b.X, b.Y, b.Width, b.Height, FS(12));
@@ -1046,6 +1071,19 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (!busy) KillTimer(w, 8);
             return 0;
         }
+        if (wp == 9) {  // анимация удаления: по концу убираем сообщения
+            ULONGLONG now = GetTickCount64(); bool busy = false;
+            std::vector<long long> done;
+            for (auto& kv : g_dmDelAnim) { if (now - kv.second >= (ULONGLONG)DM_DEL_MS) done.push_back(kv.first); else busy = true; }
+            if (!done.empty()) {
+                accLock();
+                for (long long id : done) { for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == id) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; } g_dmDelAnim.erase(id); }
+                accUnlock();
+            }
+            InvalidateRect(w, nullptr, FALSE);
+            if (!busy) KillTimer(w, 9);
+            return 0;
+        }
         if (GetForegroundWindow() == w || (g_gEmo && g_emoOwner == w)) g_dmFastUntil = max((ULONGLONG)g_dmFastUntil, GetTickCount64() + 3000);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -1129,7 +1167,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)
         accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; accUnlock();
         g_dmReply = 0; g_dmEditId = 0;
-        g_dmSelMode = false; g_dmSel.clear();
+        g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear();
         g_dmFastUntil = 0;
         return 0;
     }
@@ -1140,7 +1178,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
