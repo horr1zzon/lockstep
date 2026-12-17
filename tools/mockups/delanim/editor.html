@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: редактор распыления (как в Telegram)</title>
+<style>
+  :root{ --bg:#0f1114; --card:#15181d; --line:#262a31; --text:#e9ebef; --muted:#8b919c; --accent:#3b82f6; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--text); font-family:"Segoe UI",system-ui,Arial,sans-serif; }
+  .wrap{ display:flex; gap:16px; padding:18px; flex-wrap:wrap; align-items:flex-start; }
+  .panel{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; width:330px; flex:0 0 auto; }
+  .stage{ flex:1 1 360px; min-width:320px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  h1{ font-size:17px; margin:2px 0 4px; }
+  .sub{ color:var(--muted); font-size:12.5px; line-height:1.5; margin-bottom:12px; }
+  .row{ margin:11px 0; }
+  .row label{ display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:5px; }
+  .row label b{ color:var(--accent); font-weight:600; font-variant-numeric:tabular-nums; }
+  input[type=range]{ width:100%; accent-color:var(--accent); }
+  canvas{ width:100%; height:220px; display:block; border-radius:10px; cursor:pointer; background:#0c0e11; }
+  .seg{ display:flex; gap:6px; margin-top:5px; }
+  .seg button{ flex:1; background:#1c2027; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 0; font-size:12px; cursor:pointer; }
+  .seg button.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
+  .bar{ display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .bar button{ background:#1c2027; color:var(--text); border:1px solid var(--line); border-radius:9px; padding:8px 13px; font-size:13px; cursor:pointer; }
+  .bar button:hover{ border-color:#3a4150; }
+  .out{ margin-top:12px; background:#0c0e11; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:12px ui-monospace,Consolas,monospace; color:#cfe0ff; white-space:pre-wrap; }
+  .hint{ color:var(--muted); font-size:12px; margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="panel">
+    <h1>Распыление сообщения</h1>
+    <div class="sub">Как в Telegram: сообщение рассыпается на мелкие точки своих же цветов. Крути ползунки, внизу готовые числа, пришли их, перенесу в программу.</div>
+
+    <div class="row"><label>Длительность <b id="vdur">550</b> мс</label><input id="dur" type="range" min="200" max="1200" step="10" value="550"></div>
+    <div class="row"><label>Размер точки <b id="vcell">2</b> px</label><input id="cell" type="range" min="1" max="8" step="1" value="2"></div>
+    <div class="row"><label>Разлёт <b id="vspread">18</b></label><input id="spread" type="range" min="0" max="70" step="1" value="18"></div>
+    <div class="row"><label>Разброс скорости <b id="vrand">120</b> %</label><input id="rand" type="range" min="0" max="200" step="5" value="120"></div>
+    <div class="row"><label>Подъём вверх <b id="vrise">6</b></label><input id="rise" type="range" min="-20" max="60" step="1" value="6"></div>
+    <div class="row"><label>Гравитация <b id="vgrav">14</b></label><input id="grav" type="range" min="0" max="120" step="2" value="14"></div>
+    <div class="row"><label>Волна (задержка слева-направо) <b id="vwave">35</b> %</label><input id="wave" type="range" min="0" max="100" step="5" value="35"></div>
+    <div class="row"><label>Затухание (резкость) <b id="vfade">1.6</b></label><input id="fade" type="range" min="1" max="4" step="0.1" value="1.6"></div>
+    <div class="row"><label>Сжатие точки <b id="vshrink">40</b> %</label><input id="shrink" type="range" min="0" max="100" step="5" value="40"></div>
+    <div class="row"><label>Мерцание <b id="vflick">25</b> %</label><input id="flick" type="range" min="0" max="100" step="5" value="25"></div>
+
+    <div class="row"><label>Направление разлёта</label>
+      <div class="seg" id="dir">
+        <button data-d="0" class="on">По кругу</button>
+        <button data-d="1">Вверх</button>
+        <button data-d="2">В стороны</button>
+      </div>
+    </div>
+
+    <div class="bar">
+      <button id="play">Проиграть</button>
+      <button id="loop">Повтор: вкл</button>
+      <button id="reset">Сброс</button>
+    </div>
+    <div class="out" id="out"></div>
+  </div>
+
+  <div class="stage">
+    <canvas id="cv"></canvas>
+    <div class="hint">Нажми на пузырь, чтобы проиграть ещё раз. Точки берут настоящие цвета сообщения.</div>
+  </div>
+</div>
+
+<script>
+const DPR = Math.max(1, Math.min(2, window.devicePixelRatio||1));
+const P = {};
+let dir = 0;
+const ids=['dur','cell','spread','rand','rise','grav','wave','fade','shrink','flick'];
+function readUI(){
+  P.dur=+dur.value; P.cell=+cell.value; P.spread=+spread.value; P.rand=+rand.value/100;
+  P.rise=+rise.value; P.grav=+grav.value; P.wave=+wave.value/100; P.fade=+fade.value;
+  P.shrink=+shrink.value/100; P.flick=+flick.value/100; P.dir=dir;
+  vdur.textContent=dur.value; vcell.textContent=cell.value; vspread.textContent=spread.value;
+  vrand.textContent=rand.value; vrise.textContent=rise.value; vgrav.textContent=grav.value;
+  vwave.textContent=wave.value; vfade.textContent=(+fade.value).toFixed(1);
+  vshrink.textContent=shrink.value; vflick.textContent=flick.value;
+  out.textContent=
+`DM_DEL_MS      ${P.dur}
+шаг/размер     ${P.cell} px
+разлёт         ${P.spread}
+скорость       ${(0.4).toFixed(2)}..${(0.4+P.rand).toFixed(2)}
+подъём         ${P.rise}
+гравитация     ${P.grav}
+волна          ${(P.wave*100)|0}%
+затухание ^    ${P.fade.toFixed(1)}
+сжатие         ${(P.shrink*100)|0}%
+мерцание       ${(P.flick*100)|0}%
+направление    ${['по кругу','вверх','в стороны'][P.dir]}`;
+}
+
+// --- пузырь в офскрин + его пиксели ---
+const bw=180, bh=52;
+function makeBubble(){
+  const c=document.createElement('canvas'); c.width=bw; c.height=bh;
+  const g=c.getContext('2d');
+  const grad=g.createLinearGradient(0,0,0,bh); grad.addColorStop(0,'#64666c'); grad.addColorStop(1,'#56585e');
+  g.fillStyle=grad; rr(g,0,0,bw,bh,13); g.fill();
+  g.fillStyle='#edeef2'; g.font='600 16px "Segoe UI",system-ui,Arial'; g.textBaseline='middle';
+  g.fillText('312312',13,bh/2);
+  // немного синих «пиксельных» акцентов, как текст в тг
+  g.fillStyle='rgba(237,238,242,.75)'; g.font='12px "Segoe UI",system-ui,Arial';
+  g.fillText('20:52',bw-54,bh/2+1);
+  g.strokeStyle='rgba(120,170,255,.95)'; g.lineWidth=1.5; g.lineCap='round'; g.lineJoin='round';
+  tick(g,bw-22,bh/2+5); tick(g,bw-18,bh/2+5);
+  return c;
+}
+function rr(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+function tick(g,x,y){ g.beginPath(); g.moveTo(x,y); g.lineTo(x+2.6,y+2.6); g.lineTo(x+7,y-3); g.stroke(); }
+const BUB=makeBubble();
+const IMG=BUB.getContext('2d').getImageData(0,0,bw,bh).data;
+
+const cv=document.getElementById('cv'); const ctx=cv.getContext('2d');
+let W=0,H=0,bx=0,by=0;
+function size(){ const w=cv.clientWidth,h=cv.clientHeight; cv.width=w*DPR; cv.height=h*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); W=w; H=h; bx=(w-bw)/2; by=(h-bh)/2; if(!playing) idle(); }
+
+function rndH(i){ let h=(1337*2654435761+i*2246822519)>>>0; h^=h>>>13; h=(h*3266489917)>>>0; h^=h>>>16; return h>>>0; }
+
+function draw(pe){
+  ctx.clearRect(0,0,W,H);
+  const step=P.cell;
+  let i=0;
+  for(let sy=0; sy<bh; sy+=step) for(let sx=0; sx<bw; sx+=step){
+    const px4=((sy|0)*bw+(sx|0))*4;
+    const pa=IMG[px4+3]; if(pa<10){ i++; continue; }
+    const h=rndH(i++);
+    // волна: левые частицы занимаются раньше
+    const lead=(sx/bw)*P.wave;
+    let q=(pe-lead)/(1-P.wave*0.999); if(q<=0) q=0.0001; if(q>1) q=1;
+    let ang;
+    if(P.dir===0) ang=(h&4095)/4095*6.2832;
+    else if(P.dir===1) ang=-Math.PI/2 + (((h>>12)&255)/255-0.5)*1.1;
+    else ang=(sx<bw/2?Math.PI:0) + (((h>>12)&255)/255-0.5)*0.9;
+    const spd=0.4 + ((h>>12&255)/255)*P.rand;
+    const dist=spd*q*P.spread;
+    const dx=bx+sx+Math.cos(ang)*dist;
+    const dy=by+sy+Math.sin(ang)*dist - q*P.rise + q*q*P.grav;
+    let a=Math.pow(1-q,P.fade);
+    if(P.flick) a*= (1 - P.flick*0.5) + P.flick*0.5*(((h>>20&255)/255)); // лёгкое мерцание яркости
+    a*= pa/255;
+    if(a<0.02) continue;
+    const s=Math.max(0.6, step*(1-q*P.shrink));
+    ctx.globalAlpha=Math.min(1,a);
+    ctx.fillStyle=`rgb(${IMG[px4]},${IMG[px4+1]},${IMG[px4+2]})`;
+    ctx.fillRect(dx-s/2, dy-s/2, s, s);
+  }
+  ctx.globalAlpha=1;
+}
+function idle(){ ctx.clearRect(0,0,W,H); ctx.drawImage(BUB,bx,by); }
+
+let playing=false,t0=0,loop=true;
+function play(){ t0=performance.now(); playing=true; requestAnimationFrame(frame); }
+function frame(ts){ if(!playing) return; let p=(ts-t0)/P.dur;
+  if(p>=1){ playing=false; ctx.clearRect(0,0,W,H); setTimeout(()=>{ if(loop) play(); else idle(); }, loop?450:600); return; }
+  draw(p); requestAnimationFrame(frame);
+}
+
+ids.forEach(id=>document.getElementById(id).addEventListener('input',()=>{ readUI(); if(!playing) idle(); }));
+document.querySelectorAll('#dir button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#dir button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); dir=+b.dataset.d; readUI();
+}));
+document.getElementById('play').addEventListener('click',play);
+document.getElementById('loop').addEventListener('click',e=>{ loop=!loop; e.target.textContent='Повтор: '+(loop?'вкл':'выкл'); });
+document.getElementById('reset').addEventListener('click',()=>{
+  dur.value=550; cell.value=2; spread.value=18; rand.value=120; rise.value=6; grav.value=14;
+  wave.value=35; fade.value=1.6; shrink.value=40; flick.value=25;
+  document.querySelectorAll('#dir button').forEach((x,i)=>x.classList.toggle('on',i===0)); dir=0; readUI(); idle();
+});
+cv.addEventListener('click',play);
+window.addEventListener('resize',size);
+readUI(); size(); play();
+</script>
+</body>
+</html>
