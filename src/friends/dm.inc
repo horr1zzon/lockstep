@@ -5,7 +5,7 @@
 
 static const int DW_W = 460, DW_H = 640;
 enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG, DA_BADGE,
-       DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL, DA_SELDEL, DA_SELCANCEL };  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик)
+       DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL, DA_SELDEL, DA_SELCANCEL, DA_GOTO };  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик), DA_GOTO - перейти к сообщению (id)
 static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
 static const BYTE DM_PIN_ALPHA = 217;  // 85%: прозрачнее на 15% (решение 13.12)
 static HWND g_dw, g_dwEd;
@@ -20,6 +20,8 @@ static REAL g_dScrollTo = 0, g_dMaxScroll = 0;  // плавный инерцио
 static REAL g_dViewY = 0;                       // верх области сообщений (для автопрокрутки у краёв)
 static REAL g_dmMouseX = 0, g_dmMouseY = 0;     // последняя позиция мыши - для автопрокрутки при выделении
 static bool g_dmMidPan = false; static REAL g_dmMidY0 = 0;  // средняя кнопка мыши - автопрокрутка перетягиванием
+static std::map<long long, REAL> g_dmMsgOff;  // id сообщения -> смещение сверху контента (пишется при отрисовке, для перехода к сообщению)
+static long long g_dmFlash = 0; static ULONGLONG g_dmFlashAt = 0;  // подсветка сообщения, к которому перешли по цитате
 static std::wstring g_dToast;
 static ULONGLONG g_dToastAt = 0;
 static long long g_dmTmp = 0;  // свои сообщения до ответа сервера: отрицательные номера
@@ -798,6 +800,7 @@ static void dwPaint(HWND w, Graphics& g) {
     g_dTotal = total;
     REAL maxScroll = max(0.0f, total - view.Height);
     g_dMaxScroll = maxScroll;
+    { g_dmMsgOff.clear(); REAL off = 0; for (auto& it : items) { if (it.kind == 3 && it.mi >= 0 && msgs[it.mi].id > 0) g_dmMsgOff[msgs[it.mi].id] = off; off += effH(it); } }  // смещения сообщений сверху контента - для перехода по цитате
     if (g_dScrollTo > maxScroll) g_dScrollTo = maxScroll; if (g_dScrollTo < 0) g_dScrollTo = 0;
     if (g_dScroll > maxScroll) g_dScroll = maxScroll;
     if (more && !g_dmMoreBusy && g_dScroll >= maxScroll - FS(2) && maxScroll > 0) {  // докрутили до верха - подгрузить раньше
@@ -859,9 +862,16 @@ static void dwPaint(HWND w, Graphics& g) {
             REAL selP = 0;  // прогресс анимации выделения этого сообщения 0..1
             if (g_dmSelMode) { ULONGLONG t0 = g_dmSelAnim.count(m.id) ? g_dmSelAnim[m.id] : 0; REAL p = t0 ? min(1.0f, (REAL)(GetTickCount64() - t0) / DM_SEL_MS) : 1.0f; p = p * p * (3 - 2 * p); selP = dmSelHas(m.id) ? p : 0; }
             if (selP > 0) fillRound(g, withA(P.accent, (BYTE)(55 * selP)), b, FS(12));  // выделенное - акцентная подсветка
+            if (g_dmFlash == m.id) {  // перешли к этому сообщению по цитате - мягкая вспышка
+                REAL fp = (REAL)(GetTickCount64() - g_dmFlashAt) / 900.0f;
+                if (fp >= 1) g_dmFlash = 0;
+                else { REAL a = (fp < 0.25f ? fp / 0.25f : 1 - (fp - 0.25f) / 0.75f); fillRound(g, withA(P.accent, (BYTE)(70 * a)), b, FS(12)); }
+            }
             Color tc(255, 236, 238, 242);  // текст сообщений - светлый в обоих пузырях
             REAL ty = b.Y + FS(7);
+            RectF qRect; bool hasQ = false;  // область цитаты ответа - кликабельна (переход к сообщению)
             if (m.rp) {  // цитата ответа над текстом
+                qRect = RectF(b.X + tPad - FS(2), ty - FS(2), b.Width - tPad * 2 + FS(4), FS(20)); hasQ = true;
                 REAL qx = b.X + tPad;
                 Pen ql(Color(170, 236, 238, 242), FS(2)); ql.SetStartCap(LineCapRound); ql.SetEndCap(LineCapRound);
                 g.DrawLine(&ql, qx, ty + FS(1), qx, ty + FS(15));
@@ -899,6 +909,7 @@ static void dwPaint(HWND w, Graphics& g) {
                 }
             }
             if (m.id > 0) gHit(g_dHits, b, DA_MSG, std::to_wstring(m.id));  // зона ПКМ (меню) и двойного клика (ответ)
+            if (hasQ && m.rp && !m.rpd && !g_dmSelMode) gHit(g_dHits, qRect, DA_GOTO, std::to_wstring(m.rp));  // клик по цитате - перейти к тому сообщению (поверх DA_MSG)
             if (g_dmSelMode && m.id > 0) {  // кружок-галочка с внутренней стороны пузыря
                 bool on = dmSelHas(m.id);
                 REAL modeP = min(1.0f, (REAL)(GetTickCount64() - g_dmSelModeAt) / DM_SEL_MS); modeP = modeP * modeP * (3 - 2 * modeP);
@@ -1101,7 +1112,17 @@ static void dAct(const GHit& h) {
         if (p != std::wstring::npos) dmReactById(_wtoi64(h.arg.c_str()), h.arg.substr(p + 1));
         return;
     }
-    case DA_PINBAR: {  // клик по плашке закрепа - промотать к сообщению (простой вариант: наверх истории не делаем, просто сброс прокрутки)
+    case DA_PINBAR: {  // клик по плашке закрепа - промотать к сообщению
+        if (g_dmPinMsg) { GHit gg{RectF(), DA_GOTO, std::to_wstring(g_dmPinMsg)}; dAct(gg); }
+        return;
+    }
+    case DA_GOTO: {  // перейти к цитируемому (или закреплённому) сообщению: плавная прокрутка + мягкая вспышка
+        long long id = _wtoi64(h.arg.c_str());
+        auto f = g_dmMsgOff.find(id);
+        REAL to = g_dMaxScroll;  // не загружено (старше истории) - прокрутить к верху, подгрузится само
+        if (f != g_dmMsgOff.end()) { to = g_dMaxScroll - f->second + g_dViewH * 0.30f; if (to < 0) to = 0; if (to > g_dMaxScroll) to = g_dMaxScroll;
+            g_dmFlash = id; g_dmFlashAt = GetTickCount64(); if (g_dw) SetTimer(g_dw, 15, 16, nullptr); }
+        g_dScrollTo = to; if (g_dw) SetTimer(g_dw, 12, 16, nullptr);
         return;
     }
     case DA_UNPIN: dmPinCall(0, false); return;  // открепить у себя
@@ -1205,6 +1226,11 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             REAL d = g_dScrollTo - g_dScroll;
             if (fabsf(d) < 0.5f) { g_dScroll = g_dScrollTo; KillTimer(w, 12); }
             else g_dScroll += d * 0.28f;
+            InvalidateRect(w, nullptr, FALSE);
+            return 0;
+        }
+        if (wp == 15) {  // вспышка сообщения, к которому перешли по цитате - затухает
+            if (!g_dmFlash || GetTickCount64() - g_dmFlashAt >= 900) { g_dmFlash = 0; KillTimer(w, 15); }
             InvalidateRect(w, nullptr, FALSE);
             return 0;
         }
@@ -1337,7 +1363,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOVE: cbFollow(); break;
     case WM_DESTROY:
-        KillTimer(w, 13); KillTimer(w, 14); g_dmMidPan = false; g_dmDragSel = false;
+        KillTimer(w, 13); KillTimer(w, 14); KillTimer(w, 15); g_dmMidPan = false; g_dmDragSel = false; g_dmFlash = 0; g_dmMsgOff.clear();
         if (g_cbWnd) DestroyWindow(g_cbWnd);
         if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
         g_dw = g_dwEd = nullptr;
@@ -1357,7 +1383,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; g_dmFlash = 0; g_dmMsgOff.clear(); }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
