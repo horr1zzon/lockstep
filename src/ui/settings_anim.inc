@@ -208,6 +208,20 @@ static void uiSegmented(UI& u, int idBase, const RectF& r, const wchar_t* const*
     }
 }
 
+// Поле выбора языка: флаг + название + шеврон; клик открывает выпадающий список (langMenu)
+static void uiLangField(UI& u, int id, const RectF& r, int sel) {
+    const Pal& P = spal();
+    bool hot = uiRegion(u, id, r);
+    if (u.mode != UI_PAINT) return;
+    hoverFill(*u.g, id, pressed(id, r), SF(8), P.hover);
+    strokeRound(*u.g, P.border, 1.0f, r, SF(8));
+    RectF fr(r.X + SF(12), r.Y + (r.Height - SF(16)) / 2, SF(24), SF(16));
+    langFlag(*u.g, sel, fr);
+    const wchar_t* nm = (sel >= 0 && sel < LANG_COUNT) ? LANGS[sel].name : L"";
+    drawTextIn(*u.g, nm, sSemi, P.text, RectF(fr.GetRight() + SF(10), r.Y, r.Width - SF(74), r.Height), 0);
+    drawTextIn(*u.g, L"\u25BE", sBody, hot ? P.text : P.muted, RectF(r.GetRight() - SF(26), r.Y, SF(20), r.Height), 1);
+}
+
 // Кнопка своего цвета (нижняя панель настроек); при наведении чуть светлее
 static void uiColorButton(UI& u, int id, const RectF& r, const wchar_t* label, Color bg, Color fg) {
     bool hot = uiRegion(u, id, r);

@@ -1,0 +1,1300 @@
+Free move/resize
+Hide / show
+Sound countdown
+Sync time
+Size up
+Size down
+Opacity -
+Opacity +
+Program settings
+Quit program
+The second at which you and your friends agreed to press "READY".\nDefault - :00.\n\nIt drives the highlight: 5 seconds before it the counter turns yellow, and on it - green. With the sound countdown on, short beeps play on the last three seconds and a long one on the start second.
+Turns free move/resize of the overlay on and off.\nOn - drag the overlay with the mouse and resize it by its edge or with the mouse wheel.\nOff - the overlay is locked: clicks pass through it into the game and it never takes focus.
+Removes the overlay from the screen completely. Bring it back with the same hotkey or by double-clicking the Lockstep icon in the tray.
+Turns the sound countdown on and off: three short beeps before the start second and a long one on it.
+Re-syncs the time with precise time servers (NTP). Lockstep already does this every 5 minutes - do it manually if the error on the overlay got large.
+Short press - +1%.\nHold longer than 0.3 s - smooth growth with acceleration: slow at first, reaching full speed within 2 s.\nThe size pauses briefly at 100% - an easy way back to the original.
+Short press - -1%.\nHold longer than 0.3 s - smooth shrinking with acceleration: slow at first, reaching full speed within 2 s.\nThe size pauses briefly at 100% - an easy way back to the original.
+Makes the overlay fainter (5% steps) so it covers less of the game.
+Makes the overlay more solid and visible (5% steps).
+Opens the program settings window.
+Closes Lockstep completely, the tray icon disappears too.
+Click a hotkey on the right, then press a new key combination.\nEsc - cancel, Backspace - clear (the action stays without a key).\n\nWithout Ctrl, Alt or Shift only F1-F24 can be assigned: otherwise the key would stop working in the game and other programs. One combination cannot be assigned to two actions.\n\nChanges take effect after "Apply" or "Save".
+Sound countdown to the start second: three short beeps on the last three seconds and a long one on the start second itself. Handy when you are not looking at the overlay.
+Lockstep will start on its own when you sign in to Windows and show the timer right away. The icon appears in the tray.
+Overlay size and visibility. Changes show instantly - easy to tune the look right on top of the game. "Cancel" restores everything.
+Look of the overlay and the settings window: dark or light.
+NTP ±%ld ms
+sync...
+syncing...
+no NTP
+no NTP (PC clock)
+ok
+busy
+Title
+Title in the top-left corner of the overlay.
+Byline
+Byline under the title.
+Hint
+{key} - free move/resize
+Hint under the gear. {key} is replaced with your "Free move/resize" hotkey. If the text does not fit, it shrinks automatically.
+Seconds
+Big timer digits. The "get ready" and "press" colors are set separately.
+Tenths
+Small tenths-of-a-second digit to the right of the seconds.
+Sync status
+The NTP "pill" at the bottom. Without a custom color it changes by state: green - great, yellow - acceptable, red - no connection.
+Start second
+start :{sec}
+Label at the bottom right. {sec} is replaced with the start second.
+Background
+Card background color. Background transparency - the slider to the right of the wheel.
+Border
+Border around the timer overlay. When the overlay is unlocked, it is thicker so you can see the mode.
+Minute bar
+Fill of the minute progress bar.
+Bar track
+Background under the progress bar.
+"Get ready" color
+Color of the digits and bar 5 seconds before the start second.
+"Press" color
+Color of the digits and bar on the start second itself.
+Stripe 1
+Decorative stripe nearest to the corner. 0% opacity - stripe hidden.
+Stripe 2
+Second decorative stripe.
+Stripe 3
+Third decorative stripe.
+Stripe 4
+Decorative stripe farthest from the corner.
+Gear
+Settings icon in the top-right corner.
+tray menu
+%ls busy! tray menu
+Settings: hotkeys, timer, look of every element.
+Current second of the minute by precise time. For everyone running Lockstep it changes at the same moment - regardless of Discord delay. The tenths on the right help you press more precisely.
+Progress of the current minute. 5 seconds before the start second the bar and digits turn yellow, and on it - green.
+Sync accuracy with precise time servers (NTP).\nGreen (up to 50 ms) - great, yellow - acceptable.\n"no NTP" - no internet or UDP port 123 is blocked; the PC clock is used then and sync is not guaranteed.
+%ls\n\nSpeaker icon - sound countdown is on.
+Press a combination...
+not set
+ACTIONS AND HOTKEYS
+Click a hotkey - change | Esc - cancel | Backspace - clear
+TIMER AND SOUND
+Sound countdown 3-2-1
+Sound
+Tone of the countdown beeps. The short beep plays on the last three seconds, the long one on the start second. Click a tile to hear the start sound, or "Test" for the whole 3-2-1 countdown.
+Volume
+Test
+OVERLAY
+Size
+Visibility
+Compact mode
+Small overlay: only seconds, the minute bar and the sync status dot. Covers less of the game. In this mode settings open with Ctrl+Alt+O or from the tray icon menu.
+Dark
+Light
+TEXT
+COLORS
+Reset
+Text
+This element's text is live - only its look can be changed
+Font
+B
+I
+Color
+Wheel - hue and saturation, left slider - brightness, right - opacity.\nThe color code can be copied and pasted into another element.\nEyedropper: hold it and move over any spot on the screen - even the game - release on the color you want.
+Copy
+Paste
+RECENT
+PALETTE
+Apply to all text:
+Applies the selected element's setting to all overlay labels (except title and byline): font, color, or size and style (bold/italic).
+Size and style
+Styles:
+Standard
+Neon
+Minimal
+Retro
+Contrast
+Copy style code
+Paste style code
+A style code is your whole look in one line. Copy it and send it to friends: they press "Paste style code" - and the whole party's overlay looks the same.
+Syncing...
+No connection to time servers - using the PC clock
+just now
+%d min ago
+Accuracy ±%ld ms · %hs · %ls
+accuracy ±%ld ms, %hs
+Lockstep - %ls\nRight-click: menu, double-click: hide/show
+SYSTEM
+Start with Windows
+Language
+Program interface language. Changes instantly, saved with "Save" or "Apply".
+Splash screen on startup
+A short 5-6 second splash when the program starts, while the time is synced and updates are checked.
+Settings and log folder
+Open
+BEHAVIOR
+Visual notification on the start second
+At the "press" moment the whole overlay card briefly lights up green - visible even out of the corner of your eye.
+Show only on top of Arc Raiders
+The overlay hides itself when the game is not in the foreground (switched to Discord, a browser, etc.) and comes back when you return to the game. Lockstep windows do not hide it.
+Quick positions in the tray menu
+Adds a "Position on screen" item to the tray icon menu: one click moves the overlay to a corner or the center of the monitor it is on.
+SYNC AND HELP
+Sync now
+Program tour
+A step-by-step tour of all settings with explanations. Takes about a minute.
+Start
+Welcome to Lockstep
+The overlay on top of the game shows seconds that are in sync for you and your friends. Agree on a start second - and everyone presses the raid start button at the same moment. Let's spend a minute on what is set up where.
+Time sync
+Time is synced with precise time servers. Green - all good, ±ms - the error. Red "no NTP" means the program runs on the PC clock and seconds may differ between users.
+Settings sections
+Hotkeys, timer with sound, overlay look and general options. Let's go through each.
+Hotkeys
+All actions work right from the game. Click a hotkey on the right and press a new one. Esc - cancel, Backspace - clear.
+Free move
+Normally the overlay lets clicks through to the game. Press this hotkey to drag the overlay with the mouse and resize it by the edges, then press it again - it locks back in place.
+The second at which the sound notification plays if the "Sound countdown 3-2-1" switch is on; otherwise the overlay shows the usual visual notification.
+Short beeps on the last three seconds and a long one on the start second. No need to watch the timer.
+Beep sound
+A set of ready-made sounds you can use for sound notifications.
+Volume and test
+Beep volume separate from the system volume. "Test" plays the whole 3-2-1 countdown.
+Overlay
+Size and visibility of the timer card, compact mode - only seconds and the bar.
+Theme
+Dark or light theme for the overlay and this window.
+Overlay elements
+Every label and every color of the overlay can be customized. Pick an element in the list - its editor appears on the right.
+Text and font
+Your own label text, any installed font, bold/italic and size.
+Color wheel, brightness and opacity, HEX code, an eyedropper for any spot on the screen, recent colors and a palette.
+Styles
+Apply a font or color to all text, ready-made styles and a style code you can copy and send to friends.
+System
+Behavior
+Visual notification on the start second, showing only on top of Arc Raiders and quick positions in the tray menu.
+Sync and help
+Saving
+"Apply" - turn changes on without closing the window. "Save" - apply and close. "Cancel" - restore everything. "Defaults" - reset the settings on the open tab.
+All set!
+Settings open with Ctrl+Alt+O or from the Lockstep icon in the tray. Good luck in your raids!
+STEP %d OF %d
+Skip
+Back
+Done
+Next
+Lockstep - a synchronized raid start timer for Arc Raiders. Time is synced with precise time servers (NTP), so the second changes at the same moment for all friends. An unofficial fan-made program, not affiliated with Embark Studios.
+Timer
+Appearance
+General
+Timer and overlay
+Defaults
+Save
+Apply
+Cancel
+Taken by another program: %ls - assign others
+Lockstep - settings
+Style applied for preview - press "Apply"
+Color code copied
+No color code like #ff0000 in the clipboard
+Pick a text element on the left
+Font applied to all text
+Size and style applied to all text
+Color applied to all text
+Style code copied - send it to your friends
+Style pasted - press "Apply"
+No Lockstep style code in the clipboard
+Reset on this tab - press "Apply"
+Applied
+Ctrl, Alt or Shift needed - without them only F1-F24
+This combination is already used by "%ls"
+locked
+unlocked
+free move
+sound on
+sound off
+size %d%%
+visibility %d%%
+Program settings...
+Hide
+Top left
+Top center
+Top right
+Bottom left
+Bottom center
+Bottom right
+Position on screen
+autostart on
+autostart off
+hotkeys work
+These hotkeys are taken by another program and do not work:\n%ls\n\nAssign others in settings (Lockstep tray icon menu).
+Loading settings...
+Preparing the overlay...
+Time synced: NTP ±%ld ms
+Syncing time...
+Lockstep is already running.\nThe icon is in the tray.
+busy: %ls
+Soft
+Bell
+Marimba
+Crystal
+Drop
+Scanner
+Trophy
+Click
+8-bit
+±%ld ms
+Removes the overlay from the screen and brings it back. While hidden, the sound countdown does not play.
+Turns the 3-2-1 beeps on and off right from the game.
+Re-syncs the time with the servers. The program already does this every 5 minutes - do it manually if the error got large.
+Makes the overlay bigger. A short press - by 1%, holding - smoothly, with acceleration.
+Makes the overlay smaller. A short press - by 1%, holding - smoothly, with acceleration.
+Makes the overlay fainter so it covers less of the game.
+Makes the overlay more solid and visible.
+Opens this settings window.
+Closes Lockstep completely, along with the tray icon.
+Checking for updates...
+You have the latest version (%ls)
+New version available: %ls
+Could not check - no connection to GitHub
+Downloading update: %ld%%
+Could not download the update
+Installed version %ls
+Downloading...
+Update
+Lockstep update
+A new version of Lockstep is available: %ls (you have %ls).\n\n%ls%lsUpdate now? Your settings will be kept.
+Could not download or start the update. Try again later on the "General" tab.
+update %ld%%
+Accuracy, server and the time of the last sync, update check. You can also replay this tour here.
+Accuracy - how far the time may differ from the reference: half of the server response delay. Up to 50 ms is great - for friends with similar accuracy the second changes at the same moment. Time is synced every 5 minutes.\n\nUpdates are checked every time the program starts. "Update" downloads the new version, installs it over the current one keeping your settings and restarts Lockstep.
+Done! Good luck in your raids!
+Installing the update...
+Downloading update %ls: %ld%%
+update failed
+What's your name?
+Optional - you can skip this
+Your name and nickname help the author see who uses Lockstep. You can change them later in settings.
+Name
+Nickname
+Lockstep - introduction
+Name and nickname
+Change
+Start with Windows, program language, splash screen, name and nickname and the settings folder.
+Nickname is required, name is optional. They help the author see who uses the program (sent with the usage statistics).
+Nickname is required, name is optional
+Name (optional)
+Nickname *
+Enter a nickname - it is required
+Nickname: at least 3 characters
+Nickname: at most 20 characters
+No spaces in the nickname
+Only letters, digits and _ - .
+Do not start or end with _ - .
+No two symbols in a row
+At least one letter is needed
+Too many identical characters in a row
+Please pick a real nickname
+Name: at least 2 letters
+Name: at most 30 characters
+Name: only letters, space and hyphen
+Check the spaces and hyphens
+Too many identical letters in a row
+Enter a real name or leave the field empty
+Test build - updates are disabled
+Feedback
+Our Telegram
+project news
+Feedback...
+Lockstep - feedback
+Ideas, bugs, questions - the author reads every message. All fields are required.
+Category *
+Subject *
+Message *
+Ban appeal
+Ban reason
+Enter the ban reason
+Banned on: 
+Improvement idea
+Bug in the program
+Question
+Look and interface
+Sounds and notifications
+Other
+Choose a category...
+Choose a category
+Enter a subject
+Subject: at least 5 characters
+Subject: at most 80 characters
+The subject should contain words
+Write a message
+Message: at least 20 characters
+Message: at most 2000 characters
+The message should contain words
+Send
+Sending...
+No connection to the server - try later
+You can send at most once a minute
+Thank you! Your message was sent to the author.
+Too many messages - try tomorrow
+Could not send - check your internet and try again
+Got it
+Message sent
+Thank you! The author will receive your message and will definitely read it.
+Lockstep is already running
+The app is already running - its icon is in the tray, next to the clock. Right-click it to open the settings.
+Hide overlay
+%ls · exact time ±%ld ms
+%ls · no NTP connection
+ (manual)
+ · no connection to server
+%ls linked
+Lockstep - friends
+Auto check not trained yet - enter the code manually
+Enter your friend's nickname
+Sign in to add friends
+Sign in with Discord
+Sign in with Steam
+Sign-in timed out, please try again
+Signed in
+You signed out
+Sign out
+FRIENDS · %d of %d online
+STEAM FRIENDS WITH LOCKSTEP
+Add
+Friends
+Friends...
+Account
+Remove?
+FRIEND REQUESTS
+The game is not running
+Enter the code once per raid. The app learns to read codes on its own from the ones you enter.
+The code looks like this: p5004-abcde-12345
+Code from the game's bottom-right corner
+Code accepted, but the screen corner could not be split into characters - sample saved
+Code accepted, checking with friends
+Code accepted. To train, open the game and enter the code within a minute
+Code accepted. The app learned %d new characters
+Raid code not found
+Raid code: %ls%ls%ls
+NICKNAME
+Could not change the nickname
+No connection to the Lockstep server
+Friend's nickname
+Nickname changed
+WAITING FOR REPLY
+Waiting for the game...
+Unlink
+LINKED ACCOUNTS
+Samples folder
+Confirm in the browser (%ls)...
+Confirm sign-in in the browser (%ls)...
+Nobody yet. Add a friend by nickname - they will see the request in their "Friends" window.
+Show friends under the overlay
+Link
+Accept
+RAID CHECK
+Check
+Raid check is off
+The server did not start sign-in, try later
+Session expired - please sign in again
+Save code samples (for training)
+seen %d d ago
+seen %d min ago
+seen %d h ago
+in game
+in the same raid as you
+in the app
+not signed in
+loading...
+not linked
+online
+linked
+with you
+A Lockstep account is created automatically on first sign-in. No password needed: you confirm the sign-in on the Steam or Discord website, and the app never sees your password.\n\nAfter signing in you can link Twitch and YouTube, and friends will see whether you are in the game and in the same raid.
+playing with you
+IN YOUR RAID · %d
+nobody online
+sign in: Settings - Account
+friends: shown
+Send request
+Sign in with Steam or Discord - your nickname is filled in automatically.
+The app never sees your password: you confirm the sign-in in your browser.
+Settings
+Updates
+Time
+click or press any key to skip
+Sign in with Steam or Discord - your nickname is filled in automatically, you can change it later in the app.\n\nThe app never sees your password: you confirm the sign-in on the Steam or Discord website in your browser.
+Sign in to Lockstep
+Sign in with Steam - your nickname is filled in automatically, you can change it later in the app.\n\nThe app never sees your password: you confirm the sign-in on the Steam website in your browser.
+Confirm the sign-in in your browser...
+Quit the app
+Lockstep - sign in
+signed in
+Your nickname
+Friends and search see it. Name is optional
+If you are signed in, friends will see the new nickname right away. The server checks that it is free.
+When you sign in with Steam the nickname is filled in automatically; you can change it here. Name is optional.
+guest - sign in with Steam
+Attach on top
+Attach below
+Attach left
+Attach right
+friends: attached on top
+friends: attached below
+friends: attached left
+friends: attached right
+friends: detached from the timer
+Hide friends list%ls%ls%ls
+Open friends window
+Detach from the timer
+To attach: drag it to the timer
+Detach
+ABOUT
+Tell about yourself: squad role, when you usually play, your Discord...
+Saved
+Could not save
+Visible to friends only
+ARC RAIDERS · STEAM
+Steam did not respond - we will retry in 5 minutes
+Getting data from Steam...
+Steam lvl %d
+account %d yrs old
+account under a year old
+no bans
+VAC ban: %d · %d days ago
+game ban: %d · %d days ago
+Steam community ban
+avg raid
+last together
+ this week
+on Lockstep since 
+PLAYING NOW
+ min
+ARC RAIDERS
+h
+total in game
+last 2 weeks
+not played
+last played
+today
+yesterday
+%d days ago
+Game details are hidden in Steam
+ARC Raiders is not on this Steam account
+Loading data from Steam
+Make them public in Steam privacy settings so friends can see your hours
+LOCKSTEP STATS
+Lockstep - profile
+Cancel request
+Open profile
+Add a friend
+Find a player by nickname
+Player nickname
+Type a player's nickname
+A couple of letters is enough - we'll show everyone who matches. Friends are not shown here.
+Searching...
+No one found
+Check the nickname. People already in your friends are not shown.
+request sent
+raids: %d
+since 
+Sent
+not a friend
+Linked accounts are visible to friends only
+Add friend
+Accept request
+Request sent
+Lockstep - add a friend
+Search friends
+Friend's nickname, then Enter
+No one yet. Click the person-with-plus button at the top right, type a friend's nickname and press Enter - they will see the request.
+FAVORITES
+Drag favorite friends here
+or right-click a friend - "Add to favorites"
+Add to favorites
+Remove from favorites
+Added to favorites
+Removed from favorites
+friends: size %d%%
+friends: size follows the timer
+friends: hidden
+Account and friends
+ACCOUNT
+Open list
+%d, online: %d
+Sign out on this PC
+FRIENDS OVER THE GAME
+Show the friends window over the game%ls%ls%ls
+Save raid code samples (test)
+Folder
+Friends over the game
+An account is needed for friends: add them by nickname and see who is in the game and who is in the same raid as you. No password needed - you confirm the sign-in on the Steam or Discord website, the app never sees your password. The account is created automatically on first sign-in.
+Shows and hides a separate window over the game with friends who are online: who is in the game and who is in the same raid as you.\nThe window moves separately from the timer: turn on free move and drag it with the mouse.
+no connection to the server
+idle
+away
+Send message (Steam)
+Open Steam profile
+Copy nickname
+Remove friend
+Remove %ls from friends?
+Nickname copied
+ · in menu
+code 
+ · manual
+ · auto
+raid code not found
+offline
+in Speranza
+in a raid
+do not disturb
+in a raid · %d min
+%ls will be removed from your list and you from theirs. You can add them again by nickname.
+Remove
+Find or add by nickname
+wants to add you as a friend
+PLAYING WITH YOU
+IN GAME
+ONLINE
+OFFLINE
+No friends yet. Type a friend's nickname above and press «+» - they will see the request in their Friends window.
+Steam profile
+friends since 
+Change nickname
+Loading profile...
+Could not load the profile
+STATS
+raids
+in raids
+raids together
+together in raids
+raids total
+ACTIVITY, LAST 7 DAYS
+No linked accounts
+%d min
+%d h
+together
+hours together
+Controls
+My account
+You can attach up to 5 files
+This file can't be attached: only images, txt, log, ini, json, csv and zip
+Couldn't open the image
+The file is over 8 MB - shrink it or pack it into a zip
+All attachments together - 20 MB max
+Couldn't open the file
+Couldn't read the file
+Couldn't save the image
+Screenshot
+Attach file
+Attachments
+%.1f MB
+%d KB
+Drop screenshots, logs or a zip here - or paste a screenshot with Ctrl+V
+Uploading attachments...
+Uploading attachment %d of %d...
+Too many attachments this hour - try later or send without them
+Attachments are too big: up to 8 MB each and 20 MB in total
+The server rejected one of the files: this type can't be attached
+Attachments are unavailable right now - send the message without them
+All set
+good raids!
+Nickname (from account)
+Nickname can be changed once every 30 days - next change %ls
+New nickname: %ls\nCurrent: %ls\n\nNickname can be changed once every 30 days: the next change will be available on %ls.
+Change nickname?
+Nickname can be changed once every 30 days
+Update %ls downloaded
+restarting...
+Friends will see the new nickname right away. It can be changed once every 30 days - the server checks that it is free.
+You can change it now, the next change - in 30 days
+click to skip
+No friends with that nickname. To find a new player, click the person-with-plus button.
+Request registered
+Your message has been received.\n\nThank you for helping us improve Lockstep.\nWe will review it and contact you if needed.
+Close
+Contact (optional)
+Telegram, Discord or e-mail
+Contact: at least 3 characters
+Ideas, bugs, questions - the author reads every message. Fields marked with * are required.
+You have the latest version (%ls) · checked at %02d:%02d
+Nicknames
+Statuses
+Header
+Panel background
+Panel border
+"Playing with you"
+Nicknames in the in-game friends panel (and your own nickname in the top row).
+Labels like "in raid", "in Speranza" etc. Without a custom color they follow the status: green - in game, blue - online.
+The "FRIENDS · 3 of 5 online" line.
+Friends panel background. Transparency - the slider right of the wheel.
+Thin border around the friends panel.
+Color of a friend in the same raid as you (gold by default).
+Copy code
+Paste code
+My styles
+A style code is your whole look (timer and friends panel) in one line. Copy it and send it to friends: they press "Paste code" and paste it - and the whole party's overlay looks the same.\n"My styles" - up to 10 named looks of your own, switched in one click.
+Paste the code you were sent (Ctrl+V) and press "Apply". The window stays open - you can try another code.
+Paste the code into the field (Ctrl+V)
+Style applied. To keep it, press "Save" in settings
+This is not a Lockstep style code - make sure you copied all of it
+Enter a name
+10 styles are already saved - delete one you don't need
+My style %d
+Style name
+What should the current look be called? You'll be able to apply it in one click.
+Saved: 
+Style applied: 
+. To keep it, press "Save" in settings
+Could not read this style
+Rename style
+New style name.
+Name changed
+Style deleted: 
+Press again to delete: 
+%d of %d saved
+Save the current look under your own name and switch between styles in one click.
+No styles of your own yet. Set up the look and press "Save current style".
+Save current style
+The friends panel is hidden now - show it to see the changes
+Timer overlay
+Friends overlay
+Friends list
+Group headers
+Window background
+Friends' nicknames in the "Friends" window.
+Status under the nickname in the "Friends" window. Without a custom color it follows the status: green - in game, blue - online, gray - offline.
+Group names in the "Friends" window: "FAVORITES", "IN GAME", "ONLINE" etc.
+Background of the "Friends" window. Without a custom color - same as the rest of the app.
+Highlight of a friend in the same raid as you (gold by default).
+The friends overlay is hidden now - show it to see the changes
+Changes are visible in the "Friends" window
+ACTIVITY
+Playing with you
+In a raid
+In Speranza
+In game
+Playing
+min
+on the Practice Range
+On the Practice Range
+downed!
+Downed!
+Knocked: border
+Knocked: background
+Knocked: heart
+Border of the row of a friend who is downed in the same raid as you.
+Background of a downed friend's row. Transparency - the slider right of the wheel.
+Broken heart icon on the right of a downed friend's row.
+Cut
+Select all
+This code has no changes shared with the open section (text colors, font, background, border)
+Changes applied to the open section. To keep them, press "Save" in settings
+Friends list.
+Friends button
+Icon to the left of the gear - opens the friends list. Visible when the overlay is unlocked.
+Dark or light theme for the program windows. Overlays on top of the game do not change.
+Hide / show all
+Hide / show timer
+Hide / show friends
+Removes both overlays - timer and friends - from the screen. Bring them back with the same shortcut or by double-clicking the Lockstep tray icon.
+Hides and shows only the timer overlay. The friends overlay stays where it is.
+Hides and shows only the friends overlay on top of the game (who is in game and who is in the same raid with you). The timer stays where it is.\nThe window moves separately from the timer: enable free move and drag it with the mouse.
+Hide all overlays
+Hide timer
+Hide friends
+Health
+Armor
+Health bar of a friend in the same raid as you. When health is low (30% or less), it turns red.
+Armor blocks of a friend in the same raid as you: 4, 7 or 9 depending on the shield worn.
+friends detached: timer hidden
+The author has restricted Lockstep on this computer.\nReason: %ls\n\nIf this is a mistake, press "Write to the author".
+Write to the author
+Your access to Lockstep has been restricted.\n\nReason: %ls\nBlocked until: %ls\n\nIf this is a mistake, please contact us.
+permanently
+Contact support
+Friend request
+New friend requests: %d. Latest from %ls.
+%ls wants to add you as a friend.
+Lockstep - group
+Lockstep - group settings
+Lockstep - new group
+Lockstep - group invite
+The group chat is quiet so far
+Only the leader can write in this group
+You are invited to the group "%ls".\nDo you really want to leave the group "%ls"?
+Enter a group name
+All members
+All members will be removed and the chat deleted. Continue?
+Do you really want to leave the group?
+You are the leader: if you leave, the group will be disbanded and the chat deleted.\nDo you really want to leave the group?
+You're marked ready
+Ready
+Ready  ·  %d s
+Readiness
+The leader runs the ready check
+Group
+Yes, leave the group
+Block group invites from this player
+Remove from group
+Remove %ls from the group?
+Group code copied
+Code: 
+Who can invite
+The limit is at least 2 people
+Member limit (empty - no limit)
+Name (up to 16 characters)
+The name must be 16 characters or less
+Group settings
+Settings saved
+Not ready
+No friends to invite
+No connection to the server
+New group
+Reply to 
+Decline
+Open group
+GROUP INVITE
+Transfer
+Make group leader
+Make %ls the group leader?
+Leadership transfer
+Switch group
+Only the leader writes
+Everyone writes
+By timer
+Connecting…
+Leave group
+Invite to group
+Invite a friend
+Invited by %ls · members: %d
+Invite sent
+Ready check
+Allow group invites from this player
+Disband
+Disband group
+Free
+Create
+Create group
+No messages yet
+Leader only
+MEMBERS
+Members: %d
+Members: %d of %d
+Chat
+This player can no longer invite you to groups
+This player can invite you to groups again
+you
+%d s left
+only the leader invites
+create a group first
+message deleted
+already in the group
+Beta tester
+Took part in testing Lockstep
+Awarded 
+BADGES
+Lockstep %ls is available
+Click to update. The app will restart on its own.
+downloading update...
+Block his group invites
+Allow his group invites
+Group 
+Group created, invite sent
+Could not send the invite
+Could not create the group
+By code
+Join
+Join a group by code
+Group members can see the 6-character code in the group window. You can join by code even if you are not friends.
+Timer / countdown
+Start / stop countdown
+SIZE AND OPACITY
+TIMER AND COUNTDOWN
+FRIENDS AND GROUP
+APP
+the group leader starts the countdown
+Starting...
+Group countdown · %ls
+Go!
+You lead · %ls to start
+You lead · start in the group window
+Waiting for the leader · %ls
+Countdown · %d s
+Countdown · %ls to start
+Countdown
+%d s
+Stop
+running
+Switches the overlay between the timer and the countdown.\nIn a group the leader switches it: for the others it changes a second after the leader's transition.
+Starts the countdown, press again to stop.\nIn a group the leader starts it and it runs for everyone at the same time. The leader sets the length in the group window.
+Status line
+Countdown bar
+"Go" color
+Countdown button
+Large countdown digits. Until customized they look like the timer's.
+Tenths of a second on the right. Until customized they look like the timer's.
+Line under the bar: who runs the countdown, "Starting...", "Go!" and the start shortcut.
+Bar fill - time left. Until customized it looks like the timer's minute bar.
+Background under the countdown bar. Until customized it looks like the timer's.
+Digits and bar color in the last 5 seconds. Until customized it is the timer's.
+Color of zero, the bar and "Go!". Until customized it is the timer's "press" color.
+Stopwatch icon on the overlay - switches between timer and countdown. Visible when the overlay is unlocked.
+Changes show on the countdown screen - switch the overlay to the countdown
+You are the leader of «%ls».\nIf you close the app, the group will be disbanded.
+You are in the group «%ls».\nIf you close the app, you will leave the group.
+Close Lockstep?
+You are the leader: another member will become the leader.\nDo you really want to leave the group?
+You are the leader of «%ls».\nIf you close the app, you will leave the group and another member will become the leader.
+Disband and close
+Leave and close
+Your friend is in a raid: the invite will wait in your chat
+Send a message
+Today
+Yesterday
+Could not load the chat
+Not in friends
+Messages are kept for 7 days
+Loading…
+Show earlier
+Group invite
+Arrived during a raid, at %ls
+Group is full
+Invite expired
+Group disbanded
+You invited them to «%ls». They were in a raid, the invite waits for them here. %ls
+No messages yet. Write first.
+Chat is available only with friends
+Joining the group…
+Invite friends
+Search by nickname
+In Speranza and in game
+arrives now
+waits in chat
+Offline
+cancel invite
+waiting in chat
+sent
+No friends yet
+Invite cancelled
+✓ Ready
+Arrived at %ls
+The invite to «%ls» was cancelled
+The invite to «%ls» has expired and is no longer valid
+You invited them to «%ls». They did not answer within 5 minutes. %ls
+You are ready
+Online
+Update %ls available
+Update to %ls
+Lockstep %ls is out
+The update takes less than a minute, the app restarts on its own.
+Later
+Lockstep - version %ls available\nRight-click: menu, "Update"
+Invite arrived while you were in a raid
+Frequent
+Faces
+Gestures
+Game
+Hearts and party
+Symbols
+Developer
+Creator of Lockstep
+Click the brush or a badge next to your name to change it
+Profile banner
+Name badge: granted
+Name badge: achievements
+loading
+no image
+Lockstep developer
+Content creator
+Makes videos and streams about Lockstep
+Apply to overlays
+Apply to the app
+NEW YEAR DECOR
+Label
+COLOR
+APPLY TO ALL TEXT
+PRESET STYLES
+STYLE CODE
+DESCRIPTION
+Reset this element?
+The color, font, size and text of %ls will return to the defaults.
+Yes, reset
+Reset the appearance?
+All colors, fonts and texts of the overlays and the friends list will return to the defaults, the theme will become Main and the New Year decor will turn on. Changes take effect after Apply.
+Lockstep Winged Prism
+Unique badge granted by the Founder of Cadenta Studio
+Bee
+Special Lockstep badge
+Access to Lockstep is blocked
+Feedback is unavailable
+Sending messages from your computer has been restricted by the developer
+Sending messages from your computer has been restricted by the developer.\nReason: %ls
+not specified
+Lockstep %ls crashed.\n\nCode: 0x%08lX\nModule: %ls + 0x%llX\nexe + 0x%llX\nStep: %ls\n\nThe report is saved to %%TEMP%%\Lockstep_crash.txt
+You are not in a group
+Ready can only be marked during a ready check
+No group with this code
+The group has already been disbanded
+Request not found
+Request already sent
+No player with this nickname
+You can only message friends
+You can only invite friends
+Name: 1 to 16 characters, letters, digits and common symbols
+300 characters max
+No more than 5 messages in 10 seconds
+No more than once every 5 seconds
+Unknown action
+You can't unlink your only sign-in method. Link Steam or Discord first.
+Not allowed
+Linking Telegram is no longer supported
+Only the leader can invite
+The invite has expired
+Invite not found
+Empty message
+Too many pending requests
+Too often
+Create a group first
+Message not found
+The link has expired, start linking again in the app
+Member not found
+That's your nickname
+This nickname is taken
+you can only sign in with Steam or Discord
+unknown sign-in method
+you need to sign in
+User not found
+Already in this group
+Blocked
+Doesn't accept invites from you
+Doesn't accept group invites
+Only the leader can change settings
+The leader sets the countdown
+The leader starts the ready check
+Only the leader can disband the group
+The leader switches the screen
+Only the leader can do this
+Enter a nickname
+Only letters, digits and _ - . (not at the start or end, not two in a row)
+Settings changed: 
+invites: leader only
+invites: all members
+chat: leader only
+chat: everyone
+ready: free
+ready: by timer
+limit: none
+Something went wrong
+Couldn't send the message
+FIND PLAYERS
+Back to friends
+Do not disturb
+Turns the Do not disturb status on and off: notifications in the lower right corner don't appear, friends see the status next to your nickname and can't invite you to a group. Messages still arrive and wait in the chat.
+turn on Do not disturb
+turn off Do not disturb
+do not disturb on
+do not disturb off
+%d more
+%ls invites you to the group "%ls".
+Click to answer.
+Sounds
+Notification sounds
+VOLUME
+Group member knocked
+New message
+Update available
+Main
+Graphite night
+Steel
+Cold coal
+Warm coal
+Midnight
+Abyss
+Haze
+Onyx
+Emerald night
+Wine night
+Indigo
+Diagonal
+Light from above
+Fog below
+Center glow
+Look of the program windows: background, glass and accent. In-game overlays do not change.
+New Year
+New award
+Listen
+off
+0% turns the sound off. Above 100% the sound is louder than normal. In Do not disturb mode there are no sounds, the Listen button always works.
+Size and opacity
+Timer and countdown
+Friends and group
+Program
+Find an action
+Nothing found
+Test version available: %ls, build %d
+Test version %ls, build %d
+Edit profile
+Message
+Invite
+PLAYED TOGETHER
+RAIDS
+total with Lockstep
+ in raids
+played on Steam
+last 2 weeks: 
+Steam not linked
+Hidden in Steam
+Game not on Steam
+Loading...
+Nothing here yet
+BADGE SHOWCASE
+No badges yet
+ACCOUNTS
+THIS WEEK
+in game, last 7 days
+ in Speranza total
+Hours are hidden
+No data
+ raids total
+Banner
+No banner
+for beta testers
+for an achievement
+New badge
+Banners unlocked: 
+Banner unlocked: 
+New banners
+New banner
+Click to open your profile.
+Dam
+Radars in the snow
+Fallen giant
+Observatory
+Machine at sunset
+Overpass
+Launch pad
+Workshop
+Speranza
+Flooded city
+This banner is not unlocked yet
+No such banner
+Could not load banners
+About me
+Badge next to nickname
+No badge
+Could not load badges
+You don't have this badge
+New Year decorations
+Theme on overlays too
+New Year decor in windows
+New Year decor on overlays
+Account, look, keys, timer, notification sounds and general options. Let's go through each one.
+Report a bug or suggest an idea. You can attach a screenshot to the message.
+Sign in with Steam or Discord. After that you get friends, groups, direct chat and a profile with badges and a banner.
+16 themes for the program windows. "Apply to overlays" uses the same theme on the in-game overlays.
+Apply a font or color to all text, ready-made styles and a style code you can copy and send to friends. Scroll this tab with the mouse wheel.
+Snow and icicles in the program windows and on the overlays. Turned on separately for the program and for the overlays.
+Search
+Find an action by name without opening the groups.
+Free move: drag the overlay and resize it by the edges, then press again to lock it. Hide or show all overlays, hide only the timer.
+Overlay bigger and smaller: a short press changes it by 1%, holding speeds it up. Opacity lighter and stronger.
+Switch between timer and countdown, start and stop the countdown, 3-2-1 sound countdown and manual time sync.
+Open the friends window and turn "Do not disturb" on or off.
+Open this settings window and fully close Lockstep together with its tray icon.
+The second everyone agrees to press raid start on. On it the overlay gives a signal: a sound if the sound countdown is on, otherwise a flash.
+A set of ready-made sounds for the countdown.
+Volume of each sound separately: friend down, message, invite, update and award. 0% turns the sound off, "Listen" plays it.
+Quick toggles
+Insults or harassment
+Cheating or unfair play
+Spam or advertising
+Scam or fraud
+Inappropriate nickname, avatar or banner
+Report player
+Only the moderators see reports, the player won't know who sent it. You can attach screenshots.
+Player
+Reason *
+Video link (optional)
+Choose a reason
+Choose a reason...
+Link: at least 3 characters
+YouTube, Twitch or cloud
+Report sent
+Thank you. The moderators will review the report.
+You already reported this player recently, or sent too many reports today
+Report
+Block
+Unblock
+Block %ls?
+%ls will be removed from friends and won't be able to add you, message you or invite you to a group. You can unblock them in their profile.
+Player blocked
+Player unblocked
+You blocked this player
+You can't add this player
+Can't invite
+Can't join this group
+Information unavailable
+FREQUENT TEAMMATES
+Hasn't played with other Lockstep players yet
+COMMENTS
+FRIENDS
+Write a comment...
+No comments yet
+seen 
+and %d more
+Everyone
+Nobody
+Privacy settings
+PRIVACY SETTINGS
+Who can see my friends list
+Who can see linked accounts
+Who can see frequent teammates
+Who can see comments
+Changes are saved when you press “Apply”.
+Who can comment
+Who can see this block
+Profile background
+Brush changes the banner, the badge next to the nick changes the badge. Who sees each block is set on the block
+No background
+not unlocked yet
+Couldn't load backgrounds
+Couldn't save privacy settings
+The comment will appear in your profile
+The comment will be visible in the profile of 
+Comment
+Write a comment
+Couldn't send
+Delete comment?
+No one will see it anymore.
+Couldn't delete
+The player has closed comments
+Only friends can comment
+Wait a few seconds
+That's enough comments for today
+You can't comment here
+This background isn't unlocked yet
+No such background
+Lost Depths
+Signal Intercept
+Across the Wasteland
+Last Match
+Solar Eclipse
+Raider's Workshop
+Abandoned Park
+Autumn Find
+The Chase
+Underground Complex
+Chat background
+Only for this chat and only for you
+no background
+Dimming
+Town
+Robot
+Radars
+Bunker
+Desert
+Tower
+Aurora
+Topography
+Flood
+Forward
+Back to top
+My profile
+Restore size
+Maximize
+Frame
+Avatar frame
+No frame
+Could not load frames
+This frame is not unlocked yet
+No such frame
+Crystal Wings
+Honeycomb
+Royal Crown
+Blossom Branch
+Prism
+Amethyst Wings
+Valley
+Coast
+Hill Town
+Before the Storm
+Mountain Pass
+Canyon
+Forest Robot
+Night Harbor
+Northern Lights
+Sunflowers
+Tunnel
+Rain
+Dunes
+Mountain Lake
+Milky Way
+Autumn Hill
+Orbit
+LOCKED
+Pearl Lotus
+Eclipse
+Cryo Capsule
+Amethyst Shard
+Copper Armor
+Turbine
+Black Gold
+Loading profile
+Open friends list
+Opens the friends list window. If it is already open, brings it to the front.
+Reply
+Group chat
+Members: 
+Minimize
+Leave the group or minimize the window? You can open the group again from the friends list or the tray menu.
+You are the leader: another member will become the leader.\nLeave the group or minimize the window? You can open the group again from the friends list or the tray menu.
+My awards
+New awards: %d
+Notifications
+Mark all read
+All awards
+Mark all as seen
+NEW
+RECEIVED EARLIER
+Copied
+%d new
+Received %d · new %d
+Badges
+Banners
+Backgrounds
+Frames
+Badge
+Click to open your awards.
+now
+Version %ls is out
+%ls wants to add you as a friend
+Request already handled
+invited you to a group
+The invite is still active
+Loading
+No notifications yet
+No awards yet
+Lockstep - my awards
+Profile
+frame
+background
+banner
+%ls accepted your friend request
+%ls left a comment on your profile
+%ls replied to your comment
+%d message
+%d messages
+Your report was marked as resolved
+Your report is being worked on
+Your report about %ls has been reviewed
+Your report has been reviewed
+Thanks for helping
+Bees
+Neon bees
+Little bees
+Bee and honeycomb

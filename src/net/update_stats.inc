@@ -853,8 +853,7 @@ static void pageGeneral(UI& u) {
     uiToggle(u, W_AUTO, RectF(c1.GetRight() - SF(20) - SF(44), al.Y + SF(5), SF(44), SF(22)), g_pend.autostart != 0);
     RectF ll(c1.X + SF(20), c1.Y + SF(78), SF(320), SF(32));
     rowLabel(L"Язык", ll, W_HELPLANG, L"Язык интерфейса программы. Меняется сразу, сохраняется кнопкой \"Сохранить\" или \"Применить\".");
-    static const wchar_t* langs[3] = {L"Русский", L"English", L"Deutsch"};
-    uiSegmented(u, W_LANG0, RectF(c1.GetRight() - SF(20) - SF(300), ll.Y, SF(300), SF(32)), langs, 3, g_pend.lang);
+    uiLangField(u, W_LANG0, RectF(c1.GetRight() - SF(20) - SF(230), ll.Y, SF(230), SF(32)), g_pend.lang);
     RectF sl(c1.X + SF(20), c1.Y + SF(114), SF(320), SF(32));
     rowLabel(L"Заставка при запуске", sl, W_HELPSPLASH, L"Короткая заставка на 5-6 секунд при старте программы, пока сверяется время и проверяются обновления.");
     uiToggle(u, W_SPLASH, RectF(c1.GetRight() - SF(20) - SF(44), sl.Y + SF(5), SF(44), SF(22)), g_pend.splash != 0);

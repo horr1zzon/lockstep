@@ -161,9 +161,9 @@ static const int GATE_W = 440, GATE_H = 540;
 
 static RectF gateRect(int a) {
     REAL W0 = FS(GATE_W), pad = FS(32);
-    if (a >= GA_LANG0 && a <= GA_LANG0 + 2) {  // переключатель языка - вверху справа
-        REAL cw = FS(38), x0 = W0 - FS(16) - 3 * cw;
-        return RectF(x0 + (a - GA_LANG0) * cw, FS(16), cw, FS(26));
+    if (a == GA_LANG0) {  // поле выбора языка - вверху справа
+        REAL fw = FS(152);
+        return RectF(W0 - FS(16) - fw, FS(14), fw, FS(28));
     }
     if (a == GA_STEAM) return RectF(pad, FS(276), W0 - 2 * pad, FS(52));
     if (a == GA_DISCORD) return RectF(pad, FS(340), W0 - 2 * pad, FS(52));
@@ -258,21 +258,18 @@ static void gatePaint(Graphics& g) {
     RectF qb = gateRect(GA_QUIT);
     if (g_gateHot == GA_QUIT) fillRound(g, withA(P.text, 16), qb, FS(8));
     drawTextIn(g, T(L"Выйти из программы"), &fs, g_gateHot == GA_QUIT ? P.text : withA(P.muted, 200), qb, 1);
-    // язык: RU / EN / DE - сегменты в общей рамке, выбранный подсвечен акцентом
+    // язык: поле с флагом и названием, клик открывает выпадающий список
     {
-        static const wchar_t* codes[3] = {L"RU", L"EN", L"DE"};
-        RectF all(gateRect(GA_LANG0).X, gateRect(GA_LANG0).Y, gateRect(GA_LANG0).Width * 3, gateRect(GA_LANG0).Height);
-        fillRound(g, withA(P.dark ? Color(255, 0, 0, 0) : Color(255, 255, 255, 255), P.dark ? 70 : 160), all, FS(8));
-        strokeRound(g, P.dark ? Color(36, 255, 255, 255) : Color(30, 0, 0, 0), 1.0f, all, FS(8));
-        Font fl(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel);
-        for (int k = 0; k < 3; ++k) {
-            RectF r = gateRect(GA_LANG0 + k);
-            bool sel = g_lang == k, hot = g_gateHot == GA_LANG0 + k;
-            RectF in(r.X + FS(2), r.Y + FS(2), r.Width - FS(4), r.Height - FS(4));
-            if (sel) fillRound(g, withA(P.accent, P.dark ? 70 : 55), in, FS(6));
-            else if (hot) fillRound(g, P.dark ? Color(20, 255, 255, 255) : Color(16, 0, 0, 0), in, FS(6));
-            drawTextIn(g, codes[k], &fl, sel ? P.text : hot ? P.text : P.muted, r, 1);
-        }
+        RectF r = gateRect(GA_LANG0);
+        bool hot = g_gateHot == GA_LANG0;
+        fillRound(g, withA(P.dark ? Color(255, 0, 0, 0) : Color(255, 255, 255, 255), hot ? (P.dark ? 110 : 200) : (P.dark ? 70 : 160)), r, FS(8));
+        strokeRound(g, P.dark ? Color(36, 255, 255, 255) : Color(30, 0, 0, 0), 1.0f, r, FS(8));
+        RectF fr(r.X + FS(10), r.Y + (r.Height - FS(15)) / 2, FS(23), FS(15));
+        langFlag(g, g_lang, fr);
+        Font fl(g_ffSemi, FS(12), g_semiStyle, UnitPixel);
+        const wchar_t* nm = (g_lang >= 0 && g_lang < LANG_COUNT) ? LANGS[g_lang].name : L"";
+        drawTextIn(g, nm, &fl, hot ? P.text : withA(P.text, 220), RectF(fr.GetRight() + FS(8), r.Y, r.Width - FS(58), r.Height), 0);
+        drawTextIn(g, L"\u25BE", &fl, hot ? P.text : P.muted, RectF(r.GetRight() - FS(22), r.Y, FS(16), r.Height), 1);
     }
     dlgChrome(g, P, GATE_W, GATE_H, false, false);
 }
@@ -282,7 +279,7 @@ static int gateHitAt(REAL x, REAL y) {
     if (!busy && gateRect(GA_DISCORD).Contains(x, y)) return GA_DISCORD;
     if (busy && gateRect(GA_CANCEL).Contains(x, y)) return GA_CANCEL;
     if (gateRect(GA_QUIT).Contains(x, y)) return GA_QUIT;
-    for (int k = 0; k < 3; ++k) if (gateRect(GA_LANG0 + k).Contains(x, y)) return GA_LANG0 + k;
+    if (gateRect(GA_LANG0).Contains(x, y)) return GA_LANG0;
     return 0;
 }
 static LRESULT CALLBACK gateProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -355,13 +352,16 @@ static LRESULT CALLBACK gateProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         else if (pa == GA_DISCORD) accPushLong([]() { accBrowserFlow(L"discord", false); });
         else if (pa == GA_CANCEL) InterlockedExchange(&g_accCancel, 1);
         else if (pa == GA_QUIT) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
-        else if (pa >= GA_LANG0 && pa <= GA_LANG0 + 2 && g_lang != pa - GA_LANG0) {  // язык - сразу и навсегда
-            cfg.lang = g_lang = pa - GA_LANG0;
-            wchar_t v[4];
-            swprintf(v, 4, L"%d", cfg.lang);
-            WritePrivateProfileStringW(L"overlay", L"lang", v, g_cfgPath);
-            SetWindowTextW(w, T(L"Lockstep - вход"));
-            langChanged();
+        else if (pa == GA_LANG0) {  // язык - выпадающий список, выбор сразу и навсегда
+            int r = langMenu(w, g_lang);
+            if (r >= 0 && r != g_lang) {
+                cfg.lang = g_lang = r;
+                wchar_t v[8];
+                swprintf(v, 8, L"%d", cfg.lang);
+                WritePrivateProfileStringW(L"overlay", L"lang", v, g_cfgPath);
+                SetWindowTextW(w, T(L"Lockstep - вход"));
+                langChanged();
+            }
         }
         InvalidateRect(w, nullptr, FALSE);
         return 0;

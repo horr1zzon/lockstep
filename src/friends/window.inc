@@ -1328,7 +1328,7 @@ static void frLayout(Graphics* g) {
 
 
 // ---------- свои всплывающие меню и подтверждения в стиле программы ----------
-struct PopItem { std::wstring text; wchar_t icon = 0; bool danger = false, disabled = false, sep = false; };
+struct PopItem { std::wstring text; wchar_t icon = 0; bool danger = false, disabled = false, sep = false; int flag = -1; };
 static void grpFriendMenuItems(const FrRow& r, std::vector<PopItem>& items, std::vector<int>& codes);
 static void dmOpen(const std::wstring& id, const std::wstring& nick);
 static void grpFriendMenuDo(const FrRow& r, int code);
@@ -1371,8 +1371,14 @@ static void popPaint(HWND w, Graphics& g) {
             bool hot = (int)i == g_pop.hot && !it.disabled;
             if (hot) fillRound(g, it.danger ? withA(P.bad, 40) : P.hover, r, FS(7));
             Color c = it.disabled ? withA(P.muted, 140) : it.danger ? P.bad : P.text;
-            if (it.icon && ico) drawIcon(g, it.icon, L"", ico, &fi, it.disabled ? c : (it.danger ? P.bad : P.muted), RectF(r.X + FS(8), r.Y, FS(20), r.Height));
-            drawTextIn(g, it.text.c_str(), &fi, c, RectF(r.X + FS(36), r.Y, r.Width - FS(44), r.Height));
+            if (it.flag >= 0) {  // пункт языка: флаг слева, галочка выбранного справа
+                langFlag(g, it.flag, RectF(r.X + FS(9), r.Y + (r.Height - FS(15)) / 2, FS(23), FS(15)));
+                drawTextIn(g, it.text.c_str(), &fi, c, RectF(r.X + FS(42), r.Y, r.Width - FS(74), r.Height));
+                if (it.icon && ico) drawIcon(g, it.icon, L"", ico, &fi, P.accent, RectF(r.GetRight() - FS(28), r.Y, FS(20), r.Height));
+            } else {
+                if (it.icon && ico) drawIcon(g, it.icon, L"", ico, &fi, it.disabled ? c : (it.danger ? P.bad : P.muted), RectF(r.X + FS(8), r.Y, FS(20), r.Height));
+                drawTextIn(g, it.text.c_str(), &fi, c, RectF(r.X + FS(36), r.Y, r.Width - FS(44), r.Height));
+            }
             y += popItemH();
         }
     } else {
@@ -1518,6 +1524,11 @@ static int appMenu(HWND owner, const std::vector<PopItem>& items);
 static int themeMenu(HWND owner, int cur) {  // тема окон: список, у текущей - галочка
     std::vector<PopItem> it;
     for (int i = 0; i < THEME_N; ++i) { PopItem p; p.text = T(THEMES[i].name); p.icon = i == cur ? 0xE73E : 0; it.push_back(p); }
+    return appMenu(owner, it);
+}
+static int langMenu(HWND owner, int cur) {  // выбор языка: флаг + название на своём языке, у текущего галочка
+    std::vector<PopItem> it;
+    for (int i = 0; i < LANG_COUNT; ++i) { PopItem p; p.text = LANGS[i].name; p.flag = i; p.icon = i == cur ? 0xE73E : 0; it.push_back(p); }
     return appMenu(owner, it);
 }
 static int appMenu(HWND owner, const std::vector<PopItem>& items) {

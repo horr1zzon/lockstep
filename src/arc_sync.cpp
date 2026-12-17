@@ -53,7 +53,7 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.9.5";
+static const wchar_t* APP_VERSION = L"v2.9.6";
 static const int APP_BUILD = 1;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
@@ -919,6 +919,75 @@ static void strokeRound(Graphics& g, const Color& c, REAL w, const RectF& r, REA
     g.DrawPath(&pen, &p);
 }
 
+// Флаги языков в окне выбора (индекс = g_lang / позиция в LANGS). Рисуются векторно, упрощённо.
+static void langFlag(Graphics& g, int idx, const RectF& r) {
+    REAL x = r.X, y = r.Y, w = r.Width, h = r.Height;
+    auto bar = [&](REAL y0, REAL y1, Color c) { SolidBrush b(c); g.FillRectangle(&b, x, y + y0 * h, w, (y1 - y0) * h); };
+    auto vbar = [&](REAL x0, REAL x1, Color c) { SolidBrush b(c); g.FillRectangle(&b, x + x0 * w, y, (x1 - x0) * w, h); };
+    GraphicsPath clip; roundPath(clip, x, y, w, h, min(w, h) * 0.18f);
+    GraphicsState st = g.Save();
+    g.SetClip(&clip);
+    const Color W(255, 255, 255, 255), K(255, 20, 20, 20);
+    switch (idx) {
+    case 0:  // ru
+        bar(0, 1 / 3.f, W); bar(1 / 3.f, 2 / 3.f, Color(255, 0, 57, 166)); bar(2 / 3.f, 1, Color(255, 213, 43, 30)); break;
+    case 1: {  // en (Union Jack, упрощённо)
+        SolidBrush nb(Color(255, 1, 33, 105)); g.FillRectangle(&nb, x, y, w, h);
+        Pen wx(W, h * 0.26f), rx(Color(255, 200, 16, 46), h * 0.14f);
+        g.DrawLine(&wx, x, y, x + w, y + h); g.DrawLine(&wx, x + w, y, x, y + h);
+        Pen wp(W, h * 0.34f), rp(Color(255, 200, 16, 46), h * 0.2f);
+        g.DrawLine(&wp, x + w / 2, y, x + w / 2, y + h); g.DrawLine(&wp, x, y + h / 2, x + w, y + h / 2);
+        g.DrawLine(&rp, x + w / 2, y, x + w / 2, y + h); g.DrawLine(&rp, x, y + h / 2, x + w, y + h / 2);
+        break;
+    }
+    case 2:  // de
+        bar(0, 1 / 3.f, K); bar(1 / 3.f, 2 / 3.f, Color(255, 221, 0, 0)); bar(2 / 3.f, 1, Color(255, 255, 206, 0)); break;
+    case 3:  // uk
+        bar(0, 0.5f, Color(255, 0, 91, 187)); bar(0.5f, 1, Color(255, 255, 213, 0)); break;
+    case 4: {  // be
+        bar(0, 0.66f, Color(255, 206, 23, 32)); bar(0.66f, 1, Color(255, 0, 124, 48));
+        vbar(0, 0.22f, W);
+        SolidBrush rb(Color(255, 206, 23, 32));
+        for (int i = 0; i < 5; i++) g.FillRectangle(&rb, x + w * 0.05f + (i % 2) * w * 0.07f, y + h * 0.08f + i * h * 0.17f, w * 0.05f, h * 0.08f);
+        break;
+    }
+    case 5:  // pl
+        bar(0, 0.5f, W); bar(0.5f, 1, Color(255, 220, 20, 60)); break;
+    case 6:  // es
+        bar(0, 0.25f, Color(255, 170, 21, 27)); bar(0.25f, 0.75f, Color(255, 241, 191, 0)); bar(0.75f, 1, Color(255, 170, 21, 27)); break;
+    case 7: {  // pt-BR
+        SolidBrush gb(Color(255, 0, 155, 58)); g.FillRectangle(&gb, x, y, w, h);
+        PointF rh[4] = {PointF(x + w / 2, y + h * 0.12f), PointF(x + w * 0.9f, y + h / 2), PointF(x + w / 2, y + h * 0.88f), PointF(x + w * 0.1f, y + h / 2)};
+        SolidBrush yb(Color(255, 254, 223, 0)); g.FillPolygon(&yb, rh, 4);
+        SolidBrush bb(Color(255, 0, 39, 118)); g.FillEllipse(&bb, x + w / 2 - h * 0.22f, y + h / 2 - h * 0.22f, h * 0.44f, h * 0.44f);
+        break;
+    }
+    case 8:  // fr
+        vbar(0, 1 / 3.f, Color(255, 0, 85, 164)); vbar(1 / 3.f, 2 / 3.f, W); vbar(2 / 3.f, 1, Color(255, 239, 65, 53)); break;
+    case 9: {  // tr
+        SolidBrush rb(Color(255, 227, 10, 23)); g.FillRectangle(&rb, x, y, w, h);
+        SolidBrush wb(W); g.FillEllipse(&wb, x + w * 0.26f, y + h / 2 - h * 0.26f, h * 0.52f, h * 0.52f);
+        g.FillEllipse(&rb, x + w * 0.33f, y + h / 2 - h * 0.21f, h * 0.42f, h * 0.42f);
+        PointF star[5]; REAL cx = x + w * 0.56f, cy = y + h / 2, rr = h * 0.17f;
+        for (int i = 0; i < 5; i++) { REAL a = -1.5708f + i * 2.513f; star[i] = PointF(cx + rr * cosf(a), cy + rr * sinf(a)); }
+        PointF s2[5] = {star[0], star[2], star[4], star[1], star[3]};
+        g.FillPolygon(&wb, s2, 5);
+        break;
+    }
+    case 10:  // it
+        vbar(0, 1 / 3.f, Color(255, 0, 146, 70)); vbar(1 / 3.f, 2 / 3.f, W); vbar(2 / 3.f, 1, Color(255, 206, 43, 55)); break;
+    case 11: {  // cs
+        bar(0, 0.5f, W); bar(0.5f, 1, Color(255, 215, 20, 26));
+        PointF tr[3] = {PointF(x, y), PointF(x + w * 0.5f, y + h / 2), PointF(x, y + h)};
+        SolidBrush bb(Color(255, 17, 69, 126)); g.FillPolygon(&bb, tr, 3);
+        break;
+    }
+    default: { SolidBrush gb(Color(255, 60, 64, 72)); g.FillRectangle(&gb, x, y, w, h); break; }
+    }
+    g.Restore(st);
+    strokeRound(g, Color(60, 0, 0, 0), 1.0f, RectF(x + 0.5f, y + 0.5f, w - 1, h - 1), min(w, h) * 0.18f);
+}
+
 static void fillCircle(Graphics& g, const Color& c, REAL cx, REAL cy, REAL r) {
     SolidBrush b(c);
     g.FillEllipse(&b, cx - r, cy - r, r * 2, r * 2);
@@ -1527,7 +1596,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         GetPrivateProfileStringW(L"stats", L"id", L"", g_statsId, 40, g_cfgPath);
         GetPrivateProfileStringW(L"stats", L"url", L"", g_statsUrl, 512, g_cfgPath);
         g_lang = GetPrivateProfileIntW(L"overlay", L"lang", 0, g_cfgPath);
-        if (g_lang < 0 || g_lang > 2) g_lang = 0;
+        if (g_lang < 0 || g_lang >= LANG_COUNT) g_lang = 0;
         cfg.lang = g_lang;
         if (g_statsId[0] && g_statsUrl[0]) statsSend("uninstall");
         return 0;

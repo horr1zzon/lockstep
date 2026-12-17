@@ -2,6 +2,7 @@ static bool appConfirm(HWND owner, const std::wstring& title, const std::wstring
 static void frRepaint();  // окно друзей (window.inc)
 static void panelRedraw();  // оверлей друзей (overlay.inc)
 static int themeMenu(HWND owner, int cur);  // список тем (window.inc)
+static int langMenu(HWND owner, int cur);   // выбор языка с флагами (window.inc)
 // --- пошаговое обучение ---
 // Затемняем окно, оставляя "окно" на объясняемом пункте; карточка с текстом и кнопками Назад/Далее.
 // Координаты - в логических единицах окна настроек (как SF()).
@@ -1136,15 +1137,14 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_TUTBACK: tutGo(g_tut - 1); break;
     case W_TUTSKIP: tutEnd(); break;
     case W_TUTBLOCK: break;
-    case W_LANG0:
-    case W_LANG1:
-    case W_LANG2:
-        g_pend.lang = id - W_LANG0;
-        if (g_lang != g_pend.lang) {
-            g_lang = g_pend.lang;  // предпросмотр; "Отмена" вернет прежний
-            langChanged();
-        }
+    case W_LANG0: {
+        int r = langMenu(w, g_pend.lang);
+        if (r < 0 || r == g_pend.lang) break;
+        g_pend.lang = r;
+        g_lang = r;  // предпросмотр; "Отмена" вернёт прежний
+        langChanged();
         break;
+    }
     case W_SPLASH: g_pend.splash = !g_pend.splash; break;
     case W_RESYNCBTN:
         InterlockedExchange(&g_synced, 0);
