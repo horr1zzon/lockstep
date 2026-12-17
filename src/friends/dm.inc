@@ -24,6 +24,9 @@ static long long g_dmEditId = 0;  // правка: id своего редакт�
 static bool g_dmSelMode = false;              // режим выделения: выбрать несколько сообщений и удалить разом
 static std::vector<long long> g_dmSel;        // выделенные id
 static bool g_dmDragSel = false, g_dmDragAdd = true;  // перетягивание выделения (как в Telegram)
+static long long g_dmPressMid = 0;            // долгое нажатие по сообщению вне режима выделения: id, место
+static int g_dmPressX = 0, g_dmPressY = 0;
+static const int DM_HOLD_MS = 300;            // через сколько зажатие включает выделение
 static ULONGLONG g_dmSelModeAt = 0;           // вход в режим - для плавного появления кружков
 static std::map<long long, ULONGLONG> g_dmSelAnim;  // время последнего переключения (анимация галочки)
 static const int DM_SEL_MS = 170;
@@ -1071,6 +1074,14 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (!busy) KillTimer(w, 8);
             return 0;
         }
+        if (wp == 10) {  // долгое нажатие по сообщению - включаем выделение и тянем
+            KillTimer(w, 10);
+            if (g_dmPressMid && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+                long long mid = g_dmPressMid; g_dmPressMid = 0;
+                dmSelStart(mid); g_dmDragSel = true; g_dmDragAdd = true; SetCapture(w);
+            } else g_dmPressMid = 0;
+            return 0;
+        }
         if (wp == 9) {  // анимация удаления: по концу убираем сообщения
             ULONGLONG now = GetTickCount64(); bool busy = false;
             std::vector<long long> done;
@@ -1106,6 +1117,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (h >= 0 && g_dHits[h].act == DA_MSG) dmSelSet(_wtoi64(g_dHits[h].arg.c_str()), g_dmDragAdd);
             return 0;
         }
+        if (g_dmPressMid && (abs((int)x - g_dmPressX) > (int)FS(6) || abs((int)y - g_dmPressY) > (int)FS(6))) { KillTimer(w, 10); g_dmPressMid = 0; }  // сдвинул - не долгое нажатие
         GHit nh = h >= 0 ? g_dHits[h] : GHit{RectF(), -1, L""};
         if (nh.act != g_dHotH.act || nh.arg != g_dHotH.arg) { g_dHotH = nh; InvalidateRect(w, nullptr, FALSE); }
         SetCursor(LoadCursorW(nullptr, h >= 0 && nh.act != DA_NONE && nh.act != DA_MSG ? IDC_HAND : IDC_ARROW));
@@ -1113,6 +1125,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONUP:
+        if (g_dmPressMid) { KillTimer(w, 10); g_dmPressMid = 0; }  // отпустил до срабатывания - обычный клик
         if (g_dmDragSel) { g_dmDragSel = false; ReleaseCapture(); }
         return 0;
     case WM_SETCURSOR: if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE; break;  // над полем ввода - его курсор
@@ -1125,6 +1138,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONDBLCLK: {  // двойной клик по сообщению - ответить
+        if (g_dmPressMid) { KillTimer(w, 10); g_dmPressMid = 0; }  // двойной клик - не долгое нажатие
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) { long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid); dmSelSet(mid, ns); g_dmDragSel = true; g_dmDragAdd = ns; SetCapture(w); return 0; }
         if (h >= 0 && g_dHits[h].act == DA_MSG) { g_dmReply = _wtoi64(g_dHits[h].arg.c_str()); g_dmEditId = 0; if (g_dwEd) SetFocus(g_dwEd); InvalidateRect(w, nullptr, FALSE); return 0; }
@@ -1136,6 +1150,11 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // выделение: клик отмечает, протягивание выделяет цепочкой
             long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid);
             dmSelSet(mid, ns); g_dmDragSel = true; g_dmDragAdd = ns; SetCapture(w);
+            return 0;
+        }
+        if (!g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // вне режима: зажатие на сообщении включает выделение
+            g_dmPressMid = _wtoi64(g_dHits[h].arg.c_str()); g_dmPressX = (short)LOWORD(lp); g_dmPressY = (short)HIWORD(lp);
+            SetTimer(w, 10, DM_HOLD_MS, nullptr);
             return 0;
         }
         if (h < 0 || g_dHits[h].act == DA_NONE || g_dHits[h].act == DA_MSG) {
@@ -1167,7 +1186,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)
         accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; accUnlock();
         g_dmReply = 0; g_dmEditId = 0;
-        g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear();
+        g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear(); g_dmPressMid = 0; g_dmDragSel = false;
         g_dmFastUntil = 0;
         return 0;
     }
