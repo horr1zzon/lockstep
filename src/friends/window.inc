@@ -1341,6 +1341,9 @@ static struct {
     std::wstring title, text, ok, cancel;  // cancel пустой - "Отмена"
     bool danger = false;
     bool xClose = false;  // крестик справа сверху (закрыть без выбора, -1) и главная кнопка слева, вторая справа (14.12)
+    std::wstring checkLabel;  // kind==2: строка-галочка между текстом и кнопками (напр. «Удалить для всех»)
+    bool checkOn = false;     // состояние галочки
+    int checkIdx = -1;        // индекс чекбокса в hits (клик по нему переключает, не закрывает)
     int hot = -1, result = -1;
     bool done = false;
     std::vector<RectF> hits;
@@ -1431,6 +1434,19 @@ static void popPaint(HWND w, Graphics& g) {
         drawTextIn(g, noT, &fi, CARBON_TEXT, no, 1);
         premiumBtn(g, P, ok, FS(9), 1, g_pop.hot == 1 ? 1.0f : 0.0f, g_pop.danger ? P.bad : Color(0, 0, 0, 0));
         drawTextIn(g, g_pop.ok.c_str(), &fi, CARBON_TEXT, ok, 1);
+        g_pop.checkIdx = -1;
+        if (!g_pop.checkLabel.empty()) {  // галочка между текстом и кнопками
+            REAL bs = FS(20), cy = by - FS(16) - bs;
+            RectF box(pad, cy, bs, bs);
+            g_pop.checkIdx = (int)g_pop.hits.size();
+            g_pop.hits.push_back(RectF(pad, cy - FS(4), all.Width - pad * 2, bs + FS(8)));  // вся строка кликабельна
+            bool chot = g_pop.hot == g_pop.checkIdx;
+            if (g_pop.checkOn) { fillRound(g, P.accent, box, FS(5));
+                Pen ck(Color(255, 255, 255, 255), FS(2)); ck.SetStartCap(LineCapRound); ck.SetEndCap(LineCapRound); ck.SetLineJoin(LineJoinRound);
+                REAL cx = box.X + bs / 2, my = box.Y + bs / 2; PointF p[3] = {PointF(cx - FS(5), my), PointF(cx - FS(1.5f), my + FS(4)), PointF(cx + FS(5), my - FS(4))}; g.DrawLines(&ck, p, 3); }
+            else { fillRound(g, P.chip, box, FS(5)); strokeRound(g, withA(P.text, chot ? 150 : 80), 1.4f, box, FS(5)); }
+            drawTextIn(g, g_pop.checkLabel.c_str(), &fb, P.text, RectF(box.GetRight() + FS(10), cy - FS(1), all.Width - box.GetRight() - FS(10) - pad, bs + FS(2)), 0);
+        }
     }
     delete ico;
 }
@@ -1449,7 +1465,9 @@ static LRESULT CALLBACK popProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Graphics g(mdc);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            g_dwDC = mdc; g_dwRc = rc;  // смайлики реакций в меню - через DirectWrite-буфер
             popPaint(w, g);
+            g_dwDC = nullptr;
         }
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
         SelectObject(mdc, old);
@@ -1475,6 +1493,7 @@ static LRESULT CALLBACK popProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_pop.hot != -1) { g_pop.hot = -1; InvalidateRect(w, nullptr, FALSE); }
         return 0;
     case WM_LBUTTONUP:
+        if (g_pop.kind == 2 && g_pop.hot >= 0 && g_pop.hot == g_pop.checkIdx) { g_pop.checkOn = !g_pop.checkOn; InvalidateRect(w, nullptr, FALSE); return 0; }  // галочка: переключить, не закрывать
         if (g_pop.hot >= 0) {
             g_pop.result = g_pop.kind == 1 ? g_pop.hot : (g_pop.hot == 1 ? 1 : g_pop.hot == 2 ? -1 : 0);
             g_pop.done = true;
@@ -1556,7 +1575,7 @@ static int langMenu(HWND owner, int cur) {  // выбор языка: флаг +
     return appMenu(owner, it);
 }
 static int appMenu(HWND owner, const std::vector<PopItem>& items) {
-    g_pop.kind = 1;
+    g_pop.kind = 1; g_pop.checkLabel.clear();
     g_pop.items = items;
     g_pop.react.clear();
     int h = (int)FS(12);
@@ -1573,7 +1592,7 @@ static int appMenu(HWND owner, const std::vector<PopItem>& items) {
 }
 // меню с полоской быстрых реакций сверху. Возврат: -1 отмена; 0..react.size()-1 - смайлик; react.size() - «ещё» (полная панель); дальше - пункт (вычесть popReactBase через react.size()+1)
 static int appReactMenu(HWND owner, const std::vector<std::wstring>& react, const std::vector<PopItem>& items) {
-    g_pop.kind = 1;
+    g_pop.kind = 1; g_pop.checkLabel.clear();
     g_pop.items = items;
     g_pop.react = react;
     int h = (int)(FS(12) + popReactH());
@@ -1760,6 +1779,7 @@ static bool appConfirm(HWND owner, const std::wstring& title, const std::wstring
     g_pop.ok = ok;
     g_pop.cancel = cancel;
     g_pop.danger = danger;
+    g_pop.checkLabel.clear();
     int w = (int)FS(380), h = (int)FS(170 + hExtra);
     RECT r = {0, 0, 0, 0};
     if (owner) GetWindowRect(owner, &r);
@@ -1770,11 +1790,24 @@ static bool appConfirm(HWND owner, const std::wstring& title, const std::wstring
 // выбор из двух действий с крестиком: 1 - ok (слева), 0 - вторая кнопка (справа), -1 - крестик или Esc
 static int appChoice(HWND owner, const std::wstring& title, const std::wstring& text, const std::wstring& ok, bool danger, const std::wstring& other) {
     g_pop.kind = 2; g_pop.title = title; g_pop.text = text; g_pop.ok = ok; g_pop.cancel = other; g_pop.danger = danger; g_pop.xClose = true;
+    g_pop.checkLabel.clear();
     int w = (int)FS(420), h = (int)FS(text.size() > 110 ? 205 : 185);
     RECT r = {0, 0, 0, 0};
     if (owner) GetWindowRect(owner, &r); else SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0);
     int res = popRun(owner, (r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2, w, h);
     g_pop.xClose = false;
+    return res;
+}
+// подтверждение с галочкой: заголовок + строка-галочка + Отмена/действие. Возврат 1 - подтверждено (*checkOut = галочка), иначе 0/-1
+static int appConfirmCheck(HWND owner, const std::wstring& title, const std::wstring& checkLabel, bool checkInit, const std::wstring& ok, bool danger, bool* checkOut) {
+    g_pop.kind = 2; g_pop.title = title; g_pop.text = L""; g_pop.ok = ok; g_pop.cancel = L""; g_pop.danger = danger; g_pop.xClose = false;
+    g_pop.checkLabel = checkLabel; g_pop.checkOn = checkInit;
+    int w = (int)FS(360), h = (int)FS(176);
+    RECT r = {0, 0, 0, 0};
+    if (owner) GetWindowRect(owner, &r); else SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0);
+    int res = popRun(owner, (r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2, w, h);
+    if (checkOut) *checkOut = g_pop.checkOn;
+    g_pop.checkLabel.clear();
     return res;
 }
 static void frRepaint() {

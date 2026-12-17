@@ -22,6 +22,8 @@
 #include <shlwapi.h>
 
 enum { WM_ACC_UPDATE = WM_APP + 40 };
+static HDC g_dwDC;   // буфер окна, которое сейчас рисуется (текст DirectWrite со смайликами); нужен и в меню окна друзей
+static RECT g_dwRc;
 
 // ---------- мини-JSON (только для ответов нашего сервера) ----------
 struct JV {

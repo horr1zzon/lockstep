@@ -5,7 +5,7 @@
 
 static const int DW_W = 460, DW_H = 640;
 enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG, DA_BADGE,
-       DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL };  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик)
+       DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL, DA_SELDEL, DA_SELCANCEL };  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик)
 static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
 static const BYTE DM_PIN_ALPHA = 217;  // 85%: прозрачнее на 15% (решение 13.12)
 static HWND g_dw, g_dwEd;
@@ -21,6 +21,12 @@ static ULONGLONG g_dToastAt = 0;
 static long long g_dmTmp = 0;  // свои сообщения до ответа сервера: отрицательные номера
 static long long g_dmReply = 0;   // ответ: id цитируемого сообщения при наборе
 static long long g_dmEditId = 0;  // правка: id своего редактируемого сообщения (поле ввода содержит его текст)
+static bool g_dmSelMode = false;              // режим выделения: выбрать несколько сообщений и удалить разом
+static std::vector<long long> g_dmSel;        // выделенные id
+static bool dmSelHas(long long id) { for (long long x : g_dmSel) if (x == id) return true; return false; }
+static void dmSelToggle(long long id) { for (size_t i = 0; i < g_dmSel.size(); ++i) if (g_dmSel[i] == id) { g_dmSel.erase(g_dmSel.begin() + i); return; } g_dmSel.push_back(id); }
+static void dmSelEnd() { g_dmSelMode = false; g_dmSel.clear(); if (g_dwEd) ShowWindow(g_dwEd, SW_SHOW); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
+static void dmSelStart(long long id) { g_dmSelMode = true; g_dmSel.clear(); if (id) g_dmSel.push_back(id); g_dmReply = 0; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); ShowWindow(g_dwEd, SW_HIDE); } if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
 
 static void dToast(const std::wstring& t) { g_dToast = t; g_dToastAt = GetTickCount64(); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
 static bool dmToastIf(const std::wstring& t) { if (!g_dw) return false; dToast(t); return true; }
@@ -125,6 +131,18 @@ static void dmDelMsg(long long mid, bool all) {
     accUnlock();
     if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
     dmSimpleCall("{\"a\":\"del\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"v\":" + (all ? "1" : "0") + "}");
+}
+static const wchar_t* ruMsgWord(int n) {  // склонение: 1 сообщение, 2 сообщения, 5 сообщений
+    int a = n % 100, b = n % 10;
+    if (a >= 11 && a <= 14) return L"сообщений";
+    if (b == 1) return L"сообщение";
+    if (b >= 2 && b <= 4) return L"сообщения";
+    return L"сообщений";
+}
+static void dmDelMany(bool all) {  // удалить все выделенные (у меня / у всех)
+    std::vector<long long> ids = g_dmSel;
+    dmSelEnd();
+    for (long long id : ids) dmDelMsg(id, all);
 }
 static void dmPinCall(long long mid, bool all) {
     std::wstring peer; accLock(); peer = g_dmPeer; g_dmPinMsg = mid; accUnlock();
@@ -599,6 +617,7 @@ static void dwPaint(HWND w, Graphics& g) {
     if (hasPin) {
         RectF pb(chat.X + FS(8), chat.Y + FS(8), chat.Width - FS(16), pinH - FS(6));
         fillRound(g, cbOn ? Color(210, 16, 18, 23) : withA(P.card, 240), pb, FS(9));
+        fillRound(g, withA(P.accent, 28), pb, FS(9));  // лёгкий акцентный оттенок - плашка слегка выделяется
         SolidBrush ac(P.accent); g.FillRectangle(&ac, pb.X + FS(2), pb.Y + FS(6), FS(3), pb.Height - FS(12));
         drawTextIn(g, T(L"Закреплённое сообщение"), &ft, P.accent, RectF(pb.X + FS(12), pb.Y + FS(4), pb.Width - FS(60), FS(14)), 0);
         StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
@@ -684,6 +703,7 @@ static void dwPaint(HWND w, Graphics& g) {
                 fillRound(g, cbOn ? Color(199, 20, 22, 28) : Color(18, 255, 255, 255), b, FS(12));  // как в макете (13.12): на фоне - плотнее
                 strokeRound(g, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, b, FS(12));
             }
+            if (g_dmSelMode && dmSelHas(m.id)) fillRound(g, withA(P.accent, 55), b, FS(12));  // выделенное - акцентная подсветка
             Color tc(255, 236, 238, 242);  // текст сообщений - светлый в обоих пузырях
             REAL ty = b.Y + FS(7);
             if (m.rp) {  // цитата ответа над текстом
@@ -723,6 +743,15 @@ static void dwPaint(HWND w, Graphics& g) {
                 }
             }
             if (m.id > 0) gHit(g_dHits, b, DA_MSG, std::to_wstring(m.id));  // зона ПКМ (меню) и двойного клика (ответ)
+            if (g_dmSelMode && m.id > 0) {  // кружок-галочка с внутренней стороны пузыря
+                bool on = dmSelHas(m.id);
+                REAL cr = FS(9), ccx = m.me ? b.X - FS(13) : b.GetRight() + FS(13), ccy = b.Y + bh / 2;
+                RectF cc(ccx - cr, ccy - cr, cr * 2, cr * 2);
+                if (on) { SolidBrush ab(P.accent); g.FillEllipse(&ab, cc);
+                    Pen ck(Color(255, 255, 255, 255), FS(1.8f)); ck.SetStartCap(LineCapRound); ck.SetEndCap(LineCapRound); ck.SetLineJoin(LineJoinRound);
+                    PointF p[3] = {PointF(ccx - FS(4), ccy), PointF(ccx - FS(1), ccy + FS(3.5f)), PointF(ccx + FS(4.5f), ccy - FS(3))}; g.DrawLines(&ck, p, 3); }
+                else { Pen op(withA(P.text, 120), FS(1.6f)); g.DrawEllipse(&op, cc); }
+            }
         } else if (it.kind == 4) {  // пропущенное приглашение в группу - карточка с золотой кромкой
             auto& m = msgs[it.mi];
             RectF c(view.X + FS(2), y + FS(6), min(view.Width - FS(4), FS(320)), h - FS(12));
@@ -794,8 +823,21 @@ static void dwPaint(HWND w, Graphics& g) {
     // поле ввода: смайлики, отправить, счётчик
     REAL iy = chat.GetBottom() - FS(10) - inH;
     RectF in(chat.X + FS(12), iy, chat.Width - FS(24) - FS(52), inH);
-    fillRound(g, cbOn ? Color(255, P.chip.GetR(), P.chip.GetG(), P.chip.GetB()) : P.chip, in, FS(12));  // на фоне - плотное, как само поле ввода
     bool canWrite = haveRow;
+    if (g_dmSelMode) {  // режим выделения: вместо поля ввода - панель «Удалить (N) / Отмена»
+        if (g_dwEd) ShowWindow(g_dwEd, SW_HIDE);
+        RectF bar(chat.X + FS(12), iy, chat.Width - FS(24), inH);
+        fillRound(g, cbOn ? Color(230, 16, 18, 23) : withA(P.card, 244), bar, FS(12));
+        int n = (int)g_dmSel.size();
+        wchar_t cap[80]; swprintf(cap, 80, L"%ls: %d", T(L"Выделено"), n);
+        drawTextIn(g, cap, &ft, P.text, RectF(bar.X + FS(14), bar.Y, FS(140), bar.Height), 0);
+        RectF cb(bar.GetRight() - FS(102), bar.Y + FS(6), FS(94), bar.Height - FS(12));  // «Отмена»
+        gBtn(g, P, g_dHits, g_dHotH, cb, T(L"Отмена"), DA_SELCANCEL, 0, &fs);
+        wchar_t dl[64]; swprintf(dl, 64, L"%ls (%d)", T(L"Удалить"), n);
+        RectF db(cb.X - FS(138), bar.Y + FS(6), FS(130), bar.Height - FS(12));  // «Удалить (N)» - красная
+        gBtn(g, P, g_dHits, g_dHotH, db, dl, DA_SELDEL, 2, &fs, L"", n == 0);
+    } else {
+    fillRound(g, cbOn ? Color(255, P.chip.GetR(), P.chip.GetG(), P.chip.GetB()) : P.chip, in, FS(12));  // на фоне - плотное, как само поле ввода
     if ((g_dmReply || g_dmEditId) && canWrite) {  // баннер ответа/правки над полем ввода
         RectF rb(in.X, iy - FS(34), in.Width + FS(48), FS(30));
         fillRound(g, cbOn ? Color(214, 16, 18, 23) : withA(P.card, 242), rb, FS(9));
@@ -840,6 +882,7 @@ static void dwPaint(HWND w, Graphics& g) {
     } else {
         drawTextIn(g, T(L"Переписка доступна только с друзьями"), &fs, P.muted, in, 1);
     }
+    }  // конец обычного поля ввода (не в режиме выделения)
     if (g_dHotH.act == DA_BADGE && !g_dHotH.arg.empty()) {  // подсказка у значка: название и описание
         const std::wstring& k = g_dHotH.arg;
         Font ft(g_ffSemi, FS(12), g_semiStyle, UnitPixel), fd(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
@@ -883,7 +926,15 @@ static void dAct(const GHit& h) {
     case DA_JOIN: dmJoinCall("{\"a\":\"join\",\"id\":" + u8(h.arg) + "}"); dToast(T(L"Вступаем в группу…")); break;
     case DA_GROUP: grpShow(); return;
     case DA_PROFILE: if (!g_dmPeer.empty()) frOpenProfile(g_dmPeer); return;
-    case DA_MSG: return;  // зона сообщения: одиночный левый клик ничего не делает (ПКМ - меню, двойной - ответ)
+    case DA_MSG: if (g_dmSelMode) { dmSelToggle(_wtoi64(h.arg.c_str())); InvalidateRect(g_dw, nullptr, FALSE); } return;  // в режиме выделения клик отмечает; иначе ничего (ПКМ - меню, двойной - ответ)
+    case DA_SELCANCEL: dmSelEnd(); return;
+    case DA_SELDEL: {  // удалить все выделенные - окно с галочкой «для всех»
+        if (g_dmSel.empty()) { dmSelEnd(); return; }
+        int n = (int)g_dmSel.size(); bool all = false;
+        wchar_t ttl[96]; swprintf(ttl, 96, L"%ls %d %ls?", T(L"Удалить"), n, ruMsgWord(n));
+        if (appConfirmCheck(g_dw, ttl, T(L"Удалить для всех"), false, T(L"Удалить"), true, &all) == 1) dmDelMany(all);
+        return;
+    }
     case DA_REACT: {  // клик по чипу реакции - снять/поставить
         size_t p = h.arg.find(L'|');
         if (p != std::wstring::npos) dmReactById(_wtoi64(h.arg.c_str()), h.arg.substr(p + 1));
@@ -910,6 +961,7 @@ static void dmMsgMenu(long long mid) {
     if (canEdit) { PopItem ed; ed.text = T(L"Изменить"); ed.icon = 0xE70F; it.push_back(ed); }
     PopItem pin; pin.text = T(L"Закрепить"); pin.icon = 0xE718; it.push_back(pin);
     PopItem cp; cp.text = T(L"Копировать текст"); cp.icon = 0xE8C8; it.push_back(cp);
+    PopItem sel; sel.text = T(L"Выделить"); sel.icon = 0xE762; it.push_back(sel);
     PopItem del; del.text = T(L"Удалить"); del.icon = 0xE74D; del.danger = true; it.push_back(del);
     int r = appReactMenu(g_dw, quick, it);
     if (r < 0) return;
@@ -926,7 +978,8 @@ static void dmMsgMenu(long long mid) {
     else if (canEdit && lab == T(L"Изменить")) { g_dmEditId = mid; g_dmReply = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, msg.txt.c_str()); SendMessageW(g_dwEd, EM_SETSEL, (WPARAM)msg.txt.size(), (LPARAM)msg.txt.size()); SetFocus(g_dwEd); } InvalidateRect(g_dw, nullptr, FALSE); }
     else if (lab == pin.text) { int c = appChoice(g_dw, T(L"Закрепить сообщение"), T(L"Закрепить вверху чата только для себя или для вас обоих?"), T(L"Для всех"), false, T(L"Для меня")); if (c == 1) dmPinCall(mid, true); else if (c == 0) dmPinCall(mid, false); }
     else if (lab == cp.text) frCopyText(msg.txt);
-    else if (lab == del.text) { int c = appChoice(g_dw, T(L"Удалить сообщение"), T(L"Удалить только у себя или у вас обоих?"), T(L"Удалить у всех"), true, T(L"Удалить у меня")); if (c == 1) dmDelMsg(mid, true); else if (c == 0) dmDelMsg(mid, false); }
+    else if (lab == sel.text) dmSelStart(mid);  // режим выделения нескольких сообщений
+    else if (lab == del.text) { bool all = false; if (appConfirmCheck(g_dw, T(L"Удалить сообщение?"), T(L"Удалить для всех"), false, T(L"Удалить"), true, &all) == 1) dmDelMsg(mid, all); }
 }
 static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     const Pal& P = pal();
@@ -990,6 +1043,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONDOWN: {
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
+        if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) { GHit hit = g_dHits[h]; dAct(hit); return 0; }  // выделение: клик отмечает сообщение
         if (h < 0 || g_dHits[h].act == DA_NONE || g_dHits[h].act == DA_MSG) {
             if ((short)HIWORD(lp) < (int)FS(66)) { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }
             return 0;
@@ -1005,6 +1059,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) {
+            if (g_dmSelMode) { dmSelEnd(); return 0; }
             if (g_dmEditId || g_dmReply) { g_dmEditId = 0; g_dmReply = 0; if (g_dwEd) SetWindowTextW(g_dwEd, L""); InvalidateRect(w, nullptr, FALSE); return 0; }
             ShowWindow(w, SW_MINIMIZE);
         }
@@ -1017,6 +1072,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)
         accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; accUnlock();
         g_dmReply = 0; g_dmEditId = 0;
+        g_dmSelMode = false; g_dmSel.clear();
         g_dmFastUntil = 0;
         return 0;
     }
@@ -1027,7 +1083,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;

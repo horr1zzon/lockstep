@@ -1,5 +1,4 @@
-static HDC g_dwDC;  // буфер окна, которое сейчас рисуется (текст DirectWrite)
-static RECT g_dwRc;
+// g_dwDC / g_dwRc объявлены в core.inc (нужны раньше - в меню окна друзей)
 // DirectWrite-текст со смайликами (определены в group.inc)
 static REAL dwHeight(const std::wstring& t, REAL px, REAL w, bool bold);
 static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, const Color& c, bool wrap, int align, bool bold, const RectF* clip, int valign);
