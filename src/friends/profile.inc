@@ -2109,6 +2109,12 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_LEFT && g_pkPage > 0) { g_pkPage--; pkRebuild(); InvalidateRect(w, nullptr, FALSE); return 0; }
         if (wp == VK_RIGHT && g_pkPage < g_pkPages - 1) { g_pkPage++; pkRebuild(); InvalidateRect(w, nullptr, FALSE); return 0; }
         return 0;
+    case WM_MOUSEWHEEL: {
+        int d = GET_WHEEL_DELTA_WPARAM(wp);
+        if (d < 0 && g_pkPage < g_pkPages - 1) { g_pkPage++; pkRebuild(); InvalidateRect(w, nullptr, FALSE); }
+        else if (d > 0 && g_pkPage > 0) { g_pkPage--; pkRebuild(); InvalidateRect(w, nullptr, FALSE); }
+        return 0;
+    }
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) PostMessageW(w, WM_CLOSE, 0, 0); return 0;
     case WM_DESTROY: if (g_pkWnd == w) g_pkWnd = nullptr; return 0;
     }
