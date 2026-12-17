@@ -1118,7 +1118,12 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (h >= 0 && g_dHits[h].act == DA_MSG) dmSelSet(_wtoi64(g_dHits[h].arg.c_str()), g_dmDragAdd);
             return 0;
         }
-        if (g_dmPressMid && (abs((int)x - g_dmPressX) > (int)FS(6) || abs((int)y - g_dmPressY) > (int)FS(6))) { KillTimer(w, 10); g_dmPressMid = 0; }  // сдвинул - не долгое нажатие
+        if (g_dmPressMid && (abs((int)x - g_dmPressX) > (int)FS(6) || abs((int)y - g_dmPressY) > (int)FS(6))) {  // зажал и потянул - включить выделение сразу, не дожидаясь долгого нажатия
+            long long mid = g_dmPressMid; g_dmPressMid = 0; KillTimer(w, 10);
+            dmSelStart(mid); g_dmDragSel = true; g_dmDragAdd = true; SetCapture(w);
+            if (h >= 0 && g_dHits[h].act == DA_MSG) dmSelSet(_wtoi64(g_dHits[h].arg.c_str()), true);  // отметить и то, куда тянем
+            return 0;
+        }
         GHit nh = h >= 0 ? g_dHits[h] : GHit{RectF(), -1, L""};
         if (nh.act != g_dHotH.act || nh.arg != g_dHotH.arg) { g_dHotH = nh; InvalidateRect(w, nullptr, FALSE); }
         SetCursor(LoadCursorW(nullptr, h >= 0 && nh.act != DA_NONE && nh.act != DA_MSG ? IDC_HAND : IDC_ARROW));
