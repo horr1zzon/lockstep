@@ -42,23 +42,37 @@ static void dmSelEnd() { g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear
 static void dmSelStart(long long id) { g_dmSelMode = true; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmSelModeAt = GetTickCount64(); if (id) { g_dmSel.push_back(id); g_dmSelAnim[id] = g_dmSelModeAt; } g_dmReply = 0; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); ShowWindow(g_dwEd, SW_HIDE); } dmSelAnimKick(); }
 
 static std::map<long long, ULONGLONG> g_dmDelAnim;  // id -> время начала анимации «распыления» при удалении
-static const int DM_DEL_MS = 460;
+static const int DM_DEL_MS = 560;
 // распыление пузыря на частицы: p 0..1 (0 - целый, 1 - исчез)
-static void dmDissolve(Graphics& g, const RectF& b, bool me, REAL p, unsigned seed) {
-    REAL pe = p; if (pe > 1) pe = 1;
-    int cols = max(3, min(14, (int)(b.Width / FS(9)))), rows = max(2, min(10, (int)(b.Height / FS(9))));
+static void dmDissolve(Graphics& g, const RectF& b, bool me, REAL p, unsigned seed) {  // «сгорает с края»: фронт горения идёт слева направо
+    REAL pe = p; if (pe < 0) pe = 0; if (pe > 1) pe = 1;
+    int cols = max(6, min(26, (int)(b.Width / FS(7)))), rows = max(3, min(10, (int)(b.Height / FS(7))));
     REAL cw = b.Width / cols, ch = b.Height / rows;
+    const REAL band = 0.17f;  // ширина фронта горения в долях ширины пузыря
+    BYTE br = me ? 150 : 206, bg = me ? 152 : 210, bb = me ? 160 : 220;  // цвет целого пузыря
     for (int ry = 0; ry < rows; ++ry) for (int cx = 0; cx < cols; ++cx) {
-        unsigned h = seed * 2654435761u + (ry * 73u + cx) * 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
-        REAL ang = (h & 1023) / 1023.0f * 6.2832f, spd = 0.4f + ((h >> 10) & 255) / 255.0f;
-        REAL dist = spd * pe * FS(26);
-        REAL px = b.X + (cx + 0.5f) * cw + cosf(ang) * dist;
-        REAL py = b.Y + (ry + 0.5f) * ch + sinf(ang) * dist - pe * FS(12);  // лёгкий подъём вверх
-        REAL s = max(1.0f, (min(cw, ch) * 0.8f) * (1 - pe * 0.7f));
-        BYTE a = (BYTE)(220 * (1 - pe) * (1 - pe));
-        if (a < 4) continue;
-        SolidBrush pb(me ? Color(a, 150, 152, 160) : Color(a, 206, 210, 220));
-        REAL rad = s * 0.35f; GraphicsPath gp; roundPath(gp, px - s / 2, py - s / 2, s, s, rad); g.FillPath(&pb, &gp);
+        unsigned h = seed * 2654435761u + (ry * 131u + cx) * 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
+        REAL jit = ((h & 1023) / 1023.0f - 0.5f) * 0.14f;             // неровный край горения
+        REAL edge = (REAL)cx / cols + jit;
+        REAL q = (pe * (1 + band) - edge) / band;                     // <=0 целое, 0..1 горит, >=1 сгорело
+        REAL ex = b.X + cx * cw, ey = b.Y + ry * ch;
+        if (q <= 0) {                                                 // ещё целое
+            SolidBrush sb(Color(230, br, bg, bb)); g.FillRectangle(&sb, ex - 0.5f, ey - 0.5f, cw + 1, ch + 1);
+        } else if (q < 1) {                                           // горит - уголёк и лёгкий подъём
+            REAL rise = q * q * FS(5);
+            SolidBrush emb(Color((BYTE)(225 * (1 - q)), 255, (BYTE)(110 + 70 * (1 - q)), 40));  // оранжево-красный
+            g.FillRectangle(&emb, ex, ey - rise, cw + 0.7f, ch + 0.7f);
+            if (q < 0.4f) { SolidBrush hot(Color((BYTE)(230 * (1 - q / 0.4f)), 255, 225, 130)); g.FillRectangle(&hot, ex, ey - rise, cw + 0.7f, FS(2.2f)); }  // яркая кромка на самом фронте
+        }
+    }
+    REAL fx = b.X + pe * b.Width;  // редкие искры, летящие вверх от линии горения
+    for (int s = 0; s < 12; ++s) {
+        unsigned h = seed * 40503u + s * 2654435761u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+        REAL life = pe - ((h & 255) / 255.0f) * 0.3f; if (life < 0 || life > 0.5f) continue;
+        REAL sx = fx - FS(7) + ((h >> 8 & 255) / 255.0f) * FS(12);
+        REAL sy = b.Y + ((h >> 16 & 255) / 255.0f) * b.Height - life * FS(32);
+        BYTE a = (BYTE)(200 * (1 - life / 0.5f));
+        SolidBrush sb(Color(a, 255, 185, 75)); g.FillEllipse(&sb, sx, sy, FS(2.4f), FS(2.4f));
     }
 }
 static void dToast(const std::wstring& t) { g_dToast = t; g_dToastAt = GetTickCount64(); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
