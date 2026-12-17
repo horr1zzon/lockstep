@@ -39,8 +39,13 @@ static std::vector<DwLink> dwLinksOf(const std::wstring& t) {
     return v;
 }
 static Color g_dwLinkC(255, 120, 170, 255);
-static IDWriteTextLayout* dwLayout(const std::wstring& t, REAL px, bool bold, REAL w, bool wrap, int align = 0) {
-    if (!dwInit() || t.empty()) return nullptr;
+// кэш форматов текста по параметрам (раньше CreateTextFormat + многоточие создавались на каждый вызов dwDraw)
+struct DwFmtKey { int px10; bool bold, wrap; int align; bool operator<(const DwFmtKey& o) const {
+    if (px10 != o.px10) return px10 < o.px10; if (bold != o.bold) return bold < o.bold; if (wrap != o.wrap) return wrap < o.wrap; return align < o.align; } };
+static std::map<DwFmtKey, IDWriteTextFormat*> g_dwFmt;
+static IDWriteTextFormat* dwFormat(REAL px, bool bold, bool wrap, int align) {
+    DwFmtKey k{ (int)lround(px * 10), bold, wrap, align };
+    auto it = g_dwFmt.find(k); if (it != g_dwFmt.end()) return it->second;
     IDWriteTextFormat* f = nullptr;
     if (FAILED(g_dwf->CreateTextFormat(L"Segoe UI", nullptr, bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                       DWRITE_FONT_STRETCH_NORMAL, px, L"ru-ru", &f))) return nullptr;
@@ -50,11 +55,27 @@ static IDWriteTextLayout* dwLayout(const std::wstring& t, REAL px, bool bold, RE
         IDWriteInlineObject* el = nullptr;
         if (SUCCEEDED(g_dwf->CreateEllipsisTrimmingSign(f, &el))) { DWRITE_TRIMMING tr = {DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0}; f->SetTrimming(&tr, el); el->Release(); }
     }
+    g_dwFmt[k] = f; return f;  // формат живёт в кэше (CreateTextLayout держит свою ссылку)
+}
+// кэш готовых раскладок: раньше CreateTextLayout + emoInlineAll выполнялись для каждого сообщения на каждый кадр - отсюда лаги при прокрутке
+static std::map<std::wstring, IDWriteTextLayout*> g_dwLay;
+static std::deque<std::wstring> g_dwLayQ;
+static IDWriteTextLayout* dwLayout(const std::wstring& t, REAL px, bool bold, REAL w, bool wrap, int align = 0) {
+    if (!dwInit() || t.empty()) return nullptr;
+    wchar_t hk[128];
+    swprintf(hk, 128, L"%d|%d|%d|%d|%d|%d|%d\x01", (int)lround(px * 10), bold ? 1 : 0, wrap ? 1 : 0, align, (int)lround(w), g_dwLinkOn ? 1 : 0, (int)lround(g_emoK * 100));
+    std::wstring key = hk; key += t;
+    auto it = g_dwLay.find(key);
+    if (it != g_dwLay.end()) { it->second->AddRef(); return it->second; }  // вызывающий владеет своей ссылкой (Release как раньше)
+    IDWriteTextFormat* f = dwFormat(px, bold, wrap, align);
+    if (!f) return nullptr;
     IDWriteTextLayout* l = nullptr;
     g_dwf->CreateTextLayout(t.c_str(), (UINT32)t.size(), f, max(1.0f, w), 10000.0f, &l);
-    f->Release();
+    if (!l) return nullptr;
     emoInlineAll(l, t, px);  // наши смайлики - картинками Noto
-    if (l && g_dwLinkOn) for (auto& k : dwLinksOf(t)) l->SetUnderline(TRUE, {k.at, k.len});
+    if (g_dwLinkOn) for (auto& k : dwLinksOf(t)) l->SetUnderline(TRUE, {k.at, k.len});
+    l->AddRef(); g_dwLay[key] = l; g_dwLayQ.push_back(key);  // кэш держит свою ссылку
+    if (g_dwLayQ.size() > 400) { auto ok = g_dwLayQ.front(); g_dwLayQ.pop_front(); auto f2 = g_dwLay.find(ok); if (f2 != g_dwLay.end()) { f2->second->Release(); g_dwLay.erase(f2); } }
     return l;
 }
 static REAL dwHeight(const std::wstring& t, REAL px, REAL w, bool bold = false) {

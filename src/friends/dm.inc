@@ -17,6 +17,9 @@ static std::vector<GHit> g_dHits;
 static GHit g_dHotH{RectF(), -1, L""};
 static REAL g_dScroll = 0, g_dTotal = 0, g_dViewH = 0;
 static REAL g_dScrollTo = 0, g_dMaxScroll = 0;  // плавный инерционный скролл: цель и предел (из последней отрисовки)
+static REAL g_dViewY = 0;                       // верх области сообщений (для автопрокрутки у краёв)
+static REAL g_dmMouseX = 0, g_dmMouseY = 0;     // последняя позиция мыши - для автопрокрутки при выделении
+static bool g_dmMidPan = false; static REAL g_dmMidY0 = 0;  // средняя кнопка мыши - автопрокрутка перетягиванием
 static std::wstring g_dToast;
 static ULONGLONG g_dToastAt = 0;
 static long long g_dmTmp = 0;  // свои сообщения до ответа сервера: отрицательные номера
@@ -743,7 +746,7 @@ static void dwPaint(HWND w, Graphics& g) {
         gHit(g_dHits, RectF(pb.X, pb.Y, pb.Width - FS(34), pb.Height), DA_PINBAR);
     }
     RectF view(chat.X + FS(12), chat.Y + FS(10) + pinH, chat.Width - FS(24), chat.Height - FS(20) - inH - FS(10) - pinH);
-    g_dViewH = view.Height;
+    g_dViewH = view.Height; g_dViewY = view.Y;
     REAL bubMax = view.Width * 0.78f, tPx = FS(13.5f), tPad = FS(11);
     // элементы ленты: заметка о хранении, «показать раньше», даты, сообщения
     struct It { int kind; int mi; std::wstring day; REAL h; REAL w; bool one; REAL metaW; };  // kind: 0 заметка, 1 раньше, 2 дата, 3 сообщение, 4 карточка, 5 моё приглашение; one - время на одной строке с текстом
@@ -1084,9 +1087,9 @@ static void dAct(const GHit& h) {
     case DA_SELCANCEL: dmSelEnd(); return;
     case DA_SELDEL: {  // удалить все выделенные - окно с галочкой «для всех»
         if (g_dmSel.empty()) { dmSelEnd(); return; }
-        int n = (int)g_dmSel.size(); bool all = false;
+        int n = (int)g_dmSel.size(); bool all = true;
         wchar_t ttl[96]; swprintf(ttl, 96, L"%ls %d %ls?", T(L"Удалить"), n, ruMsgWord(n));
-        if (appConfirmCheck(g_dw, ttl, T(L"Удалить для всех"), false, T(L"Удалить"), true, &all) == 1) dmDelMany(all);
+        if (appConfirmCheck(g_dw, ttl, T(L"Удалить для всех"), true, T(L"Удалить"), true, &all) == 1) dmDelMany(all);
         return;
     }
     case DA_REACT: {  // клик по чипу реакции - снять/поставить
@@ -1133,7 +1136,7 @@ static void dmMsgMenu(long long mid) {
     else if (lab == pin.text) { int c = appChoice(g_dw, T(L"Закрепить сообщение"), T(L"Закрепить вверху чата только для себя или для вас обоих?"), T(L"Для всех"), false, T(L"Для меня")); if (c == 1) dmPinCall(mid, true); else if (c == 0) dmPinCall(mid, false); }
     else if (lab == cp.text) frCopyText(msg.txt);
     else if (lab == sel.text) dmSelStart(mid);  // режим выделения нескольких сообщений
-    else if (lab == del.text) { bool all = false; if (appConfirmCheck(g_dw, T(L"Удалить сообщение?"), T(L"Удалить для всех"), false, T(L"Удалить"), true, &all) == 1) dmDelMsg(mid, all); }
+    else if (lab == del.text) { bool all = true; if (appConfirmCheck(g_dw, T(L"Удалить сообщение?"), T(L"Удалить для всех"), true, T(L"Удалить"), true, &all) == 1) dmDelMsg(mid, all); }
 }
 static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     const Pal& P = pal();
@@ -1201,6 +1204,32 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(w, nullptr, FALSE);
             return 0;
         }
+        if (wp == 13) {  // автопрокрутка у краёв во время выделения: тянешь вниз/вверх - список листается и выделяет
+            if (!(g_dmDragSel && (GetAsyncKeyState(VK_LBUTTON) & 0x8000))) { KillTimer(w, 13); return 0; }
+            REAL top = g_dViewY, bot = g_dViewY + g_dViewH, edge = FS(28), dv = 0;
+            if (g_dmMouseY < top + edge) dv = top + edge - g_dmMouseY;          // к верху - показать старые
+            else if (g_dmMouseY > bot - edge) dv = -(g_dmMouseY - (bot - edge));  // к низу - показать новые
+            if (dv != 0) {
+                g_dScroll += max(-FS(26), min(FS(26), dv * 0.5f));
+                if (g_dScroll < 0) g_dScroll = 0; if (g_dScroll > g_dMaxScroll) g_dScroll = g_dMaxScroll;
+                g_dScrollTo = g_dScroll;
+                InvalidateRect(w, nullptr, FALSE); UpdateWindow(w);  // пересобрать g_dHits под новым скроллом
+                int h2 = gHitAt(g_dHits, g_dmMouseX, g_dmMouseY);
+                if (h2 >= 0 && g_dHits[h2].act == DA_MSG) dmSelSet(_wtoi64(g_dHits[h2].arg.c_str()), g_dmDragAdd);
+            }
+            return 0;
+        }
+        if (wp == 14) {  // средняя кнопка мыши: тянешь от точки нажатия - лист листается (как в браузере)
+            if (!g_dmMidPan) { KillTimer(w, 14); return 0; }
+            REAL dy = g_dmMouseY - g_dmMidY0;
+            if (fabsf(dy) > FS(10)) {
+                REAL sp = (dy > 0 ? dy - FS(10) : dy + FS(10)) * 0.12f;  // ниже точки - к новым (меньше scroll)
+                g_dScroll -= sp; if (g_dScroll < 0) g_dScroll = 0; if (g_dScroll > g_dMaxScroll) g_dScroll = g_dMaxScroll;
+                g_dScrollTo = g_dScroll;
+                InvalidateRect(w, nullptr, FALSE);
+            }
+            return 0;
+        }
         if (GetForegroundWindow() == w || (g_gEmo && g_emoOwner == w)) g_dmFastUntil = max((ULONGLONG)g_dmFastUntil, GetTickCount64() + 3000);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -1218,9 +1247,11 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_MOUSEMOVE: {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        g_dmMouseX = x; g_dmMouseY = y;
         int h = gHitAt(g_dHits, x, y);
         if (g_dmDragSel && (wp & MK_LBUTTON)) {  // протягивание выделения по сообщениям
             if (h >= 0 && g_dHits[h].act == DA_MSG) dmSelSet(_wtoi64(g_dHits[h].arg.c_str()), g_dmDragAdd);
+            SetTimer(w, 13, 30, nullptr);  // у краёв - автопрокрутка
             return 0;
         }
         if (g_dmPressMid && (abs((int)x - g_dmPressX) > (int)FS(6) || abs((int)y - g_dmPressY) > (int)FS(6))) {  // зажал и потянул - включить выделение сразу, не дожидаясь долгого нажатия
@@ -1237,7 +1268,14 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONUP:
         if (g_dmPressMid) { KillTimer(w, 10); g_dmPressMid = 0; }  // отпустил до срабатывания - обычный клик
-        if (g_dmDragSel) { g_dmDragSel = false; ReleaseCapture(); }
+        if (g_dmDragSel) { g_dmDragSel = false; ReleaseCapture(); KillTimer(w, 13); }
+        return 0;
+    case WM_MBUTTONDOWN:  // средняя кнопка - автопрокрутка перетягиванием (как в браузере)
+        g_dmMidPan = true; g_dmMidY0 = (short)HIWORD(lp); g_dmMouseY = (short)HIWORD(lp); g_dmMouseX = (short)LOWORD(lp);
+        SetCapture(w); SetTimer(w, 14, 16, nullptr);
+        return 0;
+    case WM_MBUTTONUP:
+        if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); }
         return 0;
     case WM_SETCURSOR: if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE; break;  // над полем ввода - его курсор
     case WM_MOUSELEAVE: g_dHotH.act = -1; InvalidateRect(w, nullptr, FALSE); return 0;
@@ -1291,6 +1329,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOVE: cbFollow(); break;
     case WM_DESTROY:
+        KillTimer(w, 13); KillTimer(w, 14); g_dmMidPan = false; g_dmDragSel = false;
         if (g_cbWnd) DestroyWindow(g_cbWnd);
         if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
         g_dw = g_dwEd = nullptr;
