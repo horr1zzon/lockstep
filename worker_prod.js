@@ -4222,8 +4222,16 @@ async function aDm(req, acc, db) {
       const m = await db.prepare(`SELECT id, react FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(b.id | 0, dmPk(acc.id, peer)).first();
       if (!m || !em) return J({ err: "Сообщение не найдено" }, 404);
       let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}
-      const l = new Set(r[em] || []); l.has(acc.id) ? l.delete(acc.id) : l.add(acc.id);
+      const l = new Set(r[em] || []); const had = l.has(acc.id); had ? l.delete(acc.id) : l.add(acc.id);
       if (l.size) r[em] = [...l]; else delete r[em];
+      if (!had) {  // добавил новую: не больше 3 реакций от одного на сообщение, 4-я вытесняет самую старую (по порядку)
+        let mine = Object.keys(r).filter(k => r[k].includes(acc.id));
+        while (mine.length > 3) {
+          const old = mine[0]; const s = new Set(r[old]); s.delete(acc.id);
+          if (s.size) r[old] = [...s]; else delete r[old];
+          mine = mine.slice(1);
+        }
+      }
       await db.prepare(`UPDATE dm SET react = ?1, rt = ?3 WHERE id = ?2`).bind(JSON.stringify(r), m.id, now).run();
       return J({ ok: 1 });
     }
@@ -4813,7 +4821,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-17 dm-react-edit-del-pin";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-17 dm-react-max3";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

@@ -23,10 +23,20 @@ static long long g_dmReply = 0;   // ответ: id цитируемого со�
 static long long g_dmEditId = 0;  // правка: id своего редактируемого сообщения (поле ввода содержит его текст)
 static bool g_dmSelMode = false;              // режим выделения: выбрать несколько сообщений и удалить разом
 static std::vector<long long> g_dmSel;        // выделенные id
+static bool g_dmDragSel = false, g_dmDragAdd = true;  // перетягивание выделения (как в Telegram)
+static ULONGLONG g_dmSelModeAt = 0;           // вход в режим - для плавного появления кружков
+static std::map<long long, ULONGLONG> g_dmSelAnim;  // время последнего переключения (анимация галочки)
+static const int DM_SEL_MS = 170;
 static bool dmSelHas(long long id) { for (long long x : g_dmSel) if (x == id) return true; return false; }
-static void dmSelToggle(long long id) { for (size_t i = 0; i < g_dmSel.size(); ++i) if (g_dmSel[i] == id) { g_dmSel.erase(g_dmSel.begin() + i); return; } g_dmSel.push_back(id); }
-static void dmSelEnd() { g_dmSelMode = false; g_dmSel.clear(); if (g_dwEd) ShowWindow(g_dwEd, SW_SHOW); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
-static void dmSelStart(long long id) { g_dmSelMode = true; g_dmSel.clear(); if (id) g_dmSel.push_back(id); g_dmReply = 0; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); ShowWindow(g_dwEd, SW_HIDE); } if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
+static void dmSelAnimKick() { if (g_dw) { SetTimer(g_dw, 8, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); } }
+static void dmSelSet(long long id, bool on) {  // явно выставить состояние (перетягивание)
+    bool has = dmSelHas(id); if (has == on) return;
+    if (on) g_dmSel.push_back(id); else for (size_t i = 0; i < g_dmSel.size(); ++i) if (g_dmSel[i] == id) { g_dmSel.erase(g_dmSel.begin() + i); break; }
+    g_dmSelAnim[id] = GetTickCount64(); dmSelAnimKick();
+}
+static void dmSelToggle(long long id) { dmSelSet(id, !dmSelHas(id)); }
+static void dmSelEnd() { g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDragSel = false; if (g_dwEd) ShowWindow(g_dwEd, SW_SHOW); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
+static void dmSelStart(long long id) { g_dmSelMode = true; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmSelModeAt = GetTickCount64(); if (id) { g_dmSel.push_back(id); g_dmSelAnim[id] = g_dmSelModeAt; } g_dmReply = 0; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); ShowWindow(g_dwEd, SW_HIDE); } dmSelAnimKick(); }
 
 static void dToast(const std::wstring& t) { g_dToast = t; g_dToastAt = GetTickCount64(); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
 static bool dmToastIf(const std::wstring& t) { if (!g_dw) return false; dToast(t); return true; }
@@ -103,14 +113,21 @@ static void dmSimpleCall(const std::string& body) {
 static void dmReactById(long long mid, const std::wstring& e) {  // поставить/снять свою реакцию
     std::wstring peer; accLock(); peer = g_dmPeer;
     for (auto& o : g_dmMsgs) if (o.id == mid) {
-        bool found = false;
+        bool found = false, added = false;
         for (size_t i = 0; i < o.rc.size(); ++i) if (o.rc[i].e == e) {
             found = true;
             if (o.rc[i].mine) { o.rc[i].mine = false; if (--o.rc[i].n <= 0) o.rc.erase(o.rc.begin() + i); }
-            else { o.rc[i].mine = true; ++o.rc[i].n; }
+            else { o.rc[i].mine = true; ++o.rc[i].n; added = true; }
             break;
         }
-        if (!found) o.rc.push_back({ e, 1, true });
+        if (!found) { o.rc.push_back({ e, 1, true }); added = true; }
+        if (added) {  // не больше 3 своих реакций: 4-я вытесняет самую старую
+            int mine = 0; for (auto& r : o.rc) if (r.mine) ++mine;
+            while (mine > 3) {
+                for (size_t i = 0; i < o.rc.size(); ++i) if (o.rc[i].mine) { o.rc[i].mine = false; if (--o.rc[i].n <= 0) o.rc.erase(o.rc.begin() + i); break; }
+                --mine;
+            }
+        }
         break;
     }
     accUnlock();
@@ -541,7 +558,8 @@ static void dwPaint(HWND w, Graphics& g) {
     g_profDpi = g_frDpi;
     dlgChrome(g, P, DW_W, DW_H, false, false);
     Font fh(g_ffSemi, FS(17), g_semiStyle, UnitPixel), fs(g_ffUI, FS(12), FontStyleRegular, UnitPixel), fb(g_ffSemi, FS(12.5f), g_semiStyle, UnitPixel),
-        ft(g_ffUI, FS(10.5f), FontStyleRegular, UnitPixel), fd(g_ffSemi, FS(11), g_semiStyle, UnitPixel), fg(g_ffSemi, FS(15), g_semiStyle, UnitPixel);
+        ft(g_ffUI, FS(10.5f), FontStyleRegular, UnitPixel), fd(g_ffSemi, FS(11), g_semiStyle, UnitPixel), fg(g_ffSemi, FS(15), g_semiStyle, UnitPixel),
+        fm(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);  // время у сообщения - почти как текст
     std::vector<DMsg> msgs; std::wstring peer; bool loading, more; long long readId = 0;
     FrRow fr; bool haveRow = false;
     accLock();
@@ -633,28 +651,39 @@ static void dwPaint(HWND w, Graphics& g) {
     g_dViewH = view.Height;
     REAL bubMax = view.Width * 0.78f, tPx = FS(13.5f), tPad = FS(11);
     // элементы ленты: заметка о хранении, «показать раньше», даты, сообщения
-    struct It { int kind; int mi; std::wstring day; REAL h; REAL w; };  // kind: 0 заметка, 1 раньше, 2 дата, 3 сообщение, 4 карточка, 5 моё приглашение
+    struct It { int kind; int mi; std::wstring day; REAL h; REAL w; bool one; REAL metaW; };  // kind: 0 заметка, 1 раньше, 2 дата, 3 сообщение, 4 карточка, 5 моё приглашение; one - время на одной строке с текстом
     std::vector<It> items;
-    items.push_back({0, -1, L"", FS(34), 0});
-    if (more) items.push_back({1, -1, L"", FS(36), 0});
+    items.push_back({0, -1, L"", FS(34), 0, false, 0});
+    if (more) items.push_back({1, -1, L"", FS(36), 0, false, 0});
     int lastKey = 0; int lastMe = -1; double lastAt = 0;
     for (size_t i = 0; i < msgs.size(); ++i) {
         auto& m = msgs[i];
         int key; std::wstring d = dDay(m.at, &key);
-        if (key != lastKey) { items.push_back({2, -1, d, FS(32), 0}); lastKey = key; lastMe = -1; }
-        if (m.k == 9) { items.push_back({6, (int)i, L"", dwHeight(m.txt, FS(12), view.Width - FS(60)) + FS(14), 0}); lastMe = -1; continue; }
-        if (m.k == 1 && !m.me) { items.push_back({4, (int)i, L"", m.txt == L"r" ? FS(142) : FS(132), 0}); lastMe = -1; continue; }
-        if (m.k == 1) { items.push_back({5, (int)i, L"", dwHeight(m.txt.empty() ? L"x" : m.txt, FS(12), view.Width - FS(60)) + FS(18), 0}); lastMe = -1; continue; }
+        if (key != lastKey) { items.push_back({2, -1, d, FS(32), 0, false, 0}); lastKey = key; lastMe = -1; }
+        if (m.k == 9) { items.push_back({6, (int)i, L"", dwHeight(m.txt, FS(12), view.Width - FS(60)) + FS(14), 0, false, 0}); lastMe = -1; continue; }
+        if (m.k == 1 && !m.me) { items.push_back({4, (int)i, L"", m.txt == L"r" ? FS(142) : FS(132), 0, false, 0}); lastMe = -1; continue; }
+        if (m.k == 1) { items.push_back({5, (int)i, L"", dwHeight(m.txt.empty() ? L"x" : m.txt, FS(12), view.Width - FS(60)) + FS(18), 0, false, 0}); lastMe = -1; continue; }
         EmoK ek(emoMsgK(m.txt, tPx));  // смайлики в сообщении 24, одни смайлики 40
         REAL tw = dwWidth(m.txt, tPx);
-        REAL inner = min(bubMax - tPad * 2, max(tw, m.me ? FS(60) : FS(40)));  // у своих справа время и галочки
-        if (m.ed) inner = min(bubMax - tPad * 2, max(inner, tw + FS(44)));     // место под «изм.» у времени
-        if (m.rp) inner = min(bubMax - tPad * 2, max(inner, FS(150)));          // цитата ответа читаемой ширины
+        REAL maxInner = bubMax - tPad * 2;
+        // время у сообщения (как в Telegram): справа, почти как текст; на одной строке с текстом, если помещается
+        std::wstring tmS = (m.id < 0 ? std::wstring(L"…") : gTime(m.at)) + (m.ed ? std::wstring(L"  ") + T(L"изм.") : std::wstring());
+        REAL ckW = m.me ? FS(17) : 0;
+        REAL metaW = textW(g, tmS.c_str(), &fm) + ckW + FS(10);  // время + галочки + зазор слева
+        REAL chipsW = 0;  // ширина ряда реакций (максимум 3) - под неё подгоняем минимум пузыря
+        for (auto& rr : m.rc) { wchar_t c[12]; swprintf(c, 12, L"%d", rr.n); chipsW += dwWidth(rr.e, FS(13)) + textW(g, c, &ft) + FS(16) + FS(6); }
+        if (chipsW > 0) chipsW -= FS(6);
+        bool oneLine = (tw + metaW) <= maxInner;  // текст в одну строку и время рядом помещаются
+        REAL inner;
+        if (oneLine) inner = min(maxInner, max(max(tw + metaW, chipsW), m.rp ? FS(150) : FS(40)));
+        else inner = min(maxInner, max(max(max(tw, metaW), chipsW), m.rp ? FS(150) : (m.me ? FS(60) : FS(40))));
         REAL th = dwHeight(m.txt, tPx, inner);
         REAL replyH = m.rp ? FS(20) : 0;              // цитата ответа над текстом (внутри пузыря)
         REAL chipH = m.rc.empty() ? 0 : FS(26);       // чипы реакций под пузырём
+        REAL metaLine = oneLine ? 0 : FS(17);         // время отдельной строкой снизу, если не поместилось рядом
+        REAL bubH = FS(7) + replyH + th + metaLine + FS(8);
         bool joined = lastMe == (int)m.me && m.at - lastAt < 5 * 60000.0;  // подряд от одного - плотнее
-        items.push_back({3, (int)i, joined ? L"j" : L"", th + replyH + FS(24) + (joined ? FS(3) : FS(8)) + chipH, inner + tPad * 2});
+        items.push_back({3, (int)i, joined ? L"j" : L"", bubH + (joined ? FS(3) : FS(8)) + chipH, inner + tPad * 2, oneLine, metaW});
         lastMe = m.me; lastAt = m.at;
     }
     REAL total = 0;
@@ -703,7 +732,9 @@ static void dwPaint(HWND w, Graphics& g) {
                 fillRound(g, cbOn ? Color(199, 20, 22, 28) : Color(18, 255, 255, 255), b, FS(12));  // как в макете (13.12): на фоне - плотнее
                 strokeRound(g, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, b, FS(12));
             }
-            if (g_dmSelMode && dmSelHas(m.id)) fillRound(g, withA(P.accent, 55), b, FS(12));  // выделенное - акцентная подсветка
+            REAL selP = 0;  // прогресс анимации выделения этого сообщения 0..1
+            if (g_dmSelMode) { ULONGLONG t0 = g_dmSelAnim.count(m.id) ? g_dmSelAnim[m.id] : 0; REAL p = t0 ? min(1.0f, (REAL)(GetTickCount64() - t0) / DM_SEL_MS) : 1.0f; p = p * p * (3 - 2 * p); selP = dmSelHas(m.id) ? p : 0; }
+            if (selP > 0) fillRound(g, withA(P.accent, (BYTE)(55 * selP)), b, FS(12));  // выделенное - акцентная подсветка
             Color tc(255, 236, 238, 242);  // текст сообщений - светлый в обоих пузырях
             REAL ty = b.Y + FS(7);
             if (m.rp) {  // цитата ответа над текстом
@@ -719,13 +750,14 @@ static void dwPaint(HWND w, Graphics& g) {
             { EmoK ek(emoMsgK(m.txt, tPx)); dwDraw(g, m.txt, RectF(b.X + tPad, ty, b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view); }
             std::wstring tm = (m.id < 0 ? std::wstring(L"…") : gTime(m.at)) + (m.ed ? std::wstring(L"  ") + T(L"изм.") : std::wstring());
             REAL ckW = m.me ? FS(17) : 0;
-            drawTextIn(g, tm.c_str(), &ft, Color(178, 236, 238, 242), RectF(b.X + tPad, b.GetBottom() - FS(17), b.Width - tPad * 2 - ckW, FS(14)), 2);
+            REAL metaY = it.one ? ty : b.GetBottom() - FS(18);  // время: на строке текста (коротко) или отдельной строкой снизу
+            drawTextIn(g, tm.c_str(), &fm, Color(185, 236, 238, 242), RectF(b.X + tPad, metaY, b.Width - tPad * 2 - ckW, FS(16)), 2);
             if (m.me && m.id > 0) {  // одна галочка - дошло до сервера, две - друг прочитал
                 bool rd = m.id <= readId;
-                Pen ck(Color(200, 236, 238, 242), FS(1.3f));  // как в макете: прочитано - две галочки того же цвета
+                Pen ck(Color(205, 236, 238, 242), FS(1.4f));  // как в макете: прочитано - две галочки того же цвета
                 ck.SetStartCap(LineCapRound); ck.SetEndCap(LineCapRound); ck.SetLineJoin(LineJoinRound);
-                REAL cx = b.GetRight() - tPad - FS(13), cy = b.GetBottom() - FS(10);
-                auto tick = [&](REAL x) { PointF p[3] = {PointF(x, cy), PointF(x + FS(2.6f), cy + FS(2.6f)), PointF(x + FS(7), cy - FS(3))}; g.DrawLines(&ck, p, 3); };
+                REAL cx = b.GetRight() - tPad - FS(13), cy = metaY + FS(9);
+                auto tick = [&](REAL x) { PointF p[3] = {PointF(x, cy), PointF(x + FS(2.8f), cy + FS(2.8f)), PointF(x + FS(7.5f), cy - FS(3.2f))}; g.DrawLines(&ck, p, 3); };
                 tick(cx);
                 if (rd) tick(cx + FS(4.5f));
             }
@@ -745,12 +777,17 @@ static void dwPaint(HWND w, Graphics& g) {
             if (m.id > 0) gHit(g_dHits, b, DA_MSG, std::to_wstring(m.id));  // зона ПКМ (меню) и двойного клика (ответ)
             if (g_dmSelMode && m.id > 0) {  // кружок-галочка с внутренней стороны пузыря
                 bool on = dmSelHas(m.id);
-                REAL cr = FS(9), ccx = m.me ? b.X - FS(13) : b.GetRight() + FS(13), ccy = b.Y + bh / 2;
+                REAL modeP = min(1.0f, (REAL)(GetTickCount64() - g_dmSelModeAt) / DM_SEL_MS); modeP = modeP * modeP * (3 - 2 * modeP);
+                REAL cr = FS(9), slide = (1 - modeP) * FS(10) * (m.me ? 1 : -1);
+                REAL ccx = (m.me ? b.X - FS(13) : b.GetRight() + FS(13)) + slide, ccy = b.Y + bh / 2;
                 RectF cc(ccx - cr, ccy - cr, cr * 2, cr * 2);
-                if (on) { SolidBrush ab(P.accent); g.FillEllipse(&ab, cc);
-                    Pen ck(Color(255, 255, 255, 255), FS(1.8f)); ck.SetStartCap(LineCapRound); ck.SetEndCap(LineCapRound); ck.SetLineJoin(LineJoinRound);
-                    PointF p[3] = {PointF(ccx - FS(4), ccy), PointF(ccx - FS(1), ccy + FS(3.5f)), PointF(ccx + FS(4.5f), ccy - FS(3))}; g.DrawLines(&ck, p, 3); }
-                else { Pen op(withA(P.text, 120), FS(1.6f)); g.DrawEllipse(&op, cc); }
+                Pen op(withA(P.text, (BYTE)(120 * modeP)), FS(1.6f)); g.DrawEllipse(&op, cc);  // контур всегда
+                if (selP > 0) {  // заливка и галочка растут от selP
+                    REAL fr = cr * selP; RectF fc(ccx - fr, ccy - fr, fr * 2, fr * 2);
+                    SolidBrush ab(withA(P.accent, (BYTE)(255 * modeP))); g.FillEllipse(&ab, fc);
+                    if (selP > 0.35f) { Pen ck(Color((BYTE)(255 * modeP), 255, 255, 255), FS(1.8f)); ck.SetStartCap(LineCapRound); ck.SetEndCap(LineCapRound); ck.SetLineJoin(LineJoinRound);
+                        PointF p[3] = {PointF(ccx - FS(4), ccy), PointF(ccx - FS(1), ccy + FS(3.5f)), PointF(ccx + FS(4.5f), ccy - FS(3))}; g.DrawLines(&ck, p, 3); }
+                }
             }
         } else if (it.kind == 4) {  // пропущенное приглашение в группу - карточка с золотой кромкой
             auto& m = msgs[it.mi];
@@ -1002,6 +1039,13 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_TIMER:
         if (wp == 7) { dmPinTick(); return 0; }
+        if (wp == 8) {  // анимация выделения
+            ULONGLONG now = GetTickCount64(); bool busy = (now - g_dmSelModeAt < (ULONGLONG)DM_SEL_MS);
+            for (auto& kv : g_dmSelAnim) if (now - kv.second < (ULONGLONG)DM_SEL_MS) { busy = true; break; }
+            InvalidateRect(w, nullptr, FALSE);
+            if (!busy) KillTimer(w, 8);
+            return 0;
+        }
         if (GetForegroundWindow() == w || (g_gEmo && g_emoOwner == w)) g_dmFastUntil = max((ULONGLONG)g_dmFastUntil, GetTickCount64() + 3000);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -1020,12 +1064,19 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE: {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
         int h = gHitAt(g_dHits, x, y);
+        if (g_dmDragSel && (wp & MK_LBUTTON)) {  // протягивание выделения по сообщениям
+            if (h >= 0 && g_dHits[h].act == DA_MSG) dmSelSet(_wtoi64(g_dHits[h].arg.c_str()), g_dmDragAdd);
+            return 0;
+        }
         GHit nh = h >= 0 ? g_dHits[h] : GHit{RectF(), -1, L""};
         if (nh.act != g_dHotH.act || nh.arg != g_dHotH.arg) { g_dHotH = nh; InvalidateRect(w, nullptr, FALSE); }
         SetCursor(LoadCursorW(nullptr, h >= 0 && nh.act != DA_NONE && nh.act != DA_MSG ? IDC_HAND : IDC_ARROW));
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
         return 0;
     }
+    case WM_LBUTTONUP:
+        if (g_dmDragSel) { g_dmDragSel = false; ReleaseCapture(); }
+        return 0;
     case WM_SETCURSOR: if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE; break;  // над полем ввода - его курсор
     case WM_MOUSELEAVE: g_dHotH.act = -1; InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_MOUSEWHEEL: {
@@ -1037,13 +1088,18 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONDBLCLK: {  // двойной клик по сообщению - ответить
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
+        if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) { long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid); dmSelSet(mid, ns); g_dmDragSel = true; g_dmDragAdd = ns; SetCapture(w); return 0; }
         if (h >= 0 && g_dHits[h].act == DA_MSG) { g_dmReply = _wtoi64(g_dHits[h].arg.c_str()); g_dmEditId = 0; if (g_dwEd) SetFocus(g_dwEd); InvalidateRect(w, nullptr, FALSE); return 0; }
         if (h >= 0 && g_dHits[h].act != DA_NONE && g_dHits[h].act != DA_MSG) { GHit hit = g_dHits[h]; dAct(hit); }
         return 0;
     }
     case WM_LBUTTONDOWN: {
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
-        if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) { GHit hit = g_dHits[h]; dAct(hit); return 0; }  // выделение: клик отмечает сообщение
+        if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // выделение: клик отмечает, протягивание выделяет цепочкой
+            long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid);
+            dmSelSet(mid, ns); g_dmDragSel = true; g_dmDragAdd = ns; SetCapture(w);
+            return 0;
+        }
         if (h < 0 || g_dHits[h].act == DA_NONE || g_dHits[h].act == DA_MSG) {
             if ((short)HIWORD(lp) < (int)FS(66)) { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }
             return 0;
@@ -1063,6 +1119,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_dmEditId || g_dmReply) { g_dmEditId = 0; g_dmReply = 0; if (g_dwEd) SetWindowTextW(g_dwEd, L""); InvalidateRect(w, nullptr, FALSE); return 0; }
             ShowWindow(w, SW_MINIMIZE);
         }
+        if (wp == VK_DELETE && g_dmSelMode && !g_dmSel.empty()) { GHit h{RectF(), DA_SELDEL, L""}; dAct(h); return 0; }  // Delete - удалить выделенные
         return 0;
     case WM_MOVE: cbFollow(); break;
     case WM_DESTROY:
