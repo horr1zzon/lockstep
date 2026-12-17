@@ -42,38 +42,74 @@ static void dmSelEnd() { g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear
 static void dmSelStart(long long id) { g_dmSelMode = true; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmSelModeAt = GetTickCount64(); if (id) { g_dmSel.push_back(id); g_dmSelAnim[id] = g_dmSelModeAt; } g_dmReply = 0; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); ShowWindow(g_dwEd, SW_HIDE); } dmSelAnimKick(); }
 
 static std::map<long long, ULONGLONG> g_dmDelAnim;  // id -> время начала анимации «распыления» при удалении
-static const int DM_DEL_MS = 560;
-// распыление пузыря на частицы: p 0..1 (0 - целый, 1 - исчез)
-static void dmDissolve(Graphics& g, const RectF& b, bool me, REAL p, unsigned seed) {  // «сгорает с края»: фронт горения идёт слева направо
+static const int DM_DEL_MS = 1200;
+// кэш исходных пикселей удаляемого сообщения (пузырь с текстом рендерим один раз) + рабочий слой частиц
+struct DmDelSrc { int sw, sh, dw, dh, padX, padTop; std::vector<unsigned> s, d; };
+static std::map<long long, DmDelSrc> g_dmDelSrc;
+// распыление пузыря на мелкие частицы его же цветов (как в Telegram): p 0..1 (0 - целый, 1 - исчез)
+static void dmDissolve(Graphics& g, const RectF& b, bool me, REAL p, long long id,
+                       const std::wstring& txt, REAL tPx, REAL tPad, bool cbOn) {
     REAL pe = p; if (pe < 0) pe = 0; if (pe > 1) pe = 1;
-    int cols = max(6, min(26, (int)(b.Width / FS(7)))), rows = max(3, min(10, (int)(b.Height / FS(7))));
-    REAL cw = b.Width / cols, ch = b.Height / rows;
-    const REAL band = 0.17f;  // ширина фронта горения в долях ширины пузыря
-    BYTE br = me ? 150 : 206, bg = me ? 152 : 210, bb = me ? 160 : 220;  // цвет целого пузыря
-    for (int ry = 0; ry < rows; ++ry) for (int cx = 0; cx < cols; ++cx) {
-        unsigned h = seed * 2654435761u + (ry * 131u + cx) * 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
-        REAL jit = ((h & 1023) / 1023.0f - 0.5f) * 0.14f;             // неровный край горения
-        REAL edge = (REAL)cx / cols + jit;
-        REAL q = (pe * (1 + band) - edge) / band;                     // <=0 целое, 0..1 горит, >=1 сгорело
-        REAL ex = b.X + cx * cw, ey = b.Y + ry * ch;
-        if (q <= 0) {                                                 // ещё целое
-            SolidBrush sb(Color(230, br, bg, bb)); g.FillRectangle(&sb, ex - 0.5f, ey - 0.5f, cw + 1, ch + 1);
-        } else if (q < 1) {                                           // горит - уголёк и лёгкий подъём
-            REAL rise = q * q * FS(5);
-            SolidBrush emb(Color((BYTE)(225 * (1 - q)), 255, (BYTE)(110 + 70 * (1 - q)), 40));  // оранжево-красный
-            g.FillRectangle(&emb, ex, ey - rise, cw + 0.7f, ch + 0.7f);
-            if (q < 0.4f) { SolidBrush hot(Color((BYTE)(230 * (1 - q / 0.4f)), 255, 225, 130)); g.FillRectangle(&hot, ex, ey - rise, cw + 0.7f, FS(2.2f)); }  // яркая кромка на самом фронте
+    auto it = g_dmDelSrc.find(id);
+    if (it == g_dmDelSrc.end()) {  // первый кадр - рендерим пузырь в буфер и читаем пиксели
+        int sw = max(1, (int)(b.Width + 0.999f)), sh = max(1, (int)(b.Height + 0.999f));
+        DmDelSrc ds; ds.sw = sw; ds.sh = sh;
+        Bitmap src(sw, sh, PixelFormat32bppARGB);
+        {   Graphics sg(&src); sg.Clear(Color(0, 0, 0, 0));
+            sg.SetSmoothingMode(SmoothingModeAntiAlias); sg.SetTextRenderingHint(TextRenderingHintAntiAlias);
+            RectF rb(0, 0, (REAL)sw, (REAL)sh);
+            if (me) {
+                LinearGradientBrush lg(PointF(0, 0), PointF(0, (REAL)sh), cbOn ? Color(224, 84, 86, 94) : Color(158, 114, 114, 118), cbOn ? Color(219, 70, 72, 80) : Color(115, 114, 114, 118));
+                GraphicsPath gp; roundPath(gp, 0, 0, (REAL)sw, (REAL)sh, FS(12)); sg.FillPath(&lg, &gp);
+            } else {
+                fillRound(sg, cbOn ? Color(199, 20, 22, 28) : Color(18, 255, 255, 255), rb, FS(12));
+                strokeRound(sg, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, rb, FS(12));
+            }
+            Font tf(g_ffSemi, tPx, g_semiStyle, UnitPixel); SolidBrush tb(Color(236, 238, 242));  // текст (без смайликов - для распыления формы хватает)
+            StringFormat sf; sf.SetFormatFlags(StringFormatFlagsNoWrap); sf.SetTrimming(StringTrimmingNone); sf.SetLineAlignment(StringAlignmentCenter);
+            sg.DrawString(txt.c_str(), -1, &tf, RectF(tPad, FS(2), sw - tPad * 2, sh - FS(4)), &sf, &tb);
         }
+        BitmapData bd; Rect lr(0, 0, sw, sh);
+        src.LockBits(&lr, ImageLockModeRead, PixelFormat32bppARGB, &bd);
+        ds.s.resize((size_t)sw * sh);
+        for (int y = 0; y < sh; ++y) { unsigned* row = (unsigned*)((BYTE*)bd.Scan0 + (size_t)y * bd.Stride); for (int x = 0; x < sw; ++x) ds.s[(size_t)y * sw + x] = row[x]; }
+        src.UnlockBits(&bd);
+        int pad = (int)(FS(30) * 1.6f) + 5;  // запас на разлёт/подъём/гравитацию
+        ds.padX = pad; ds.padTop = pad + (int)FS(38);
+        int padBot = pad + (int)FS(120);
+        ds.dw = sw + 2 * ds.padX; ds.dh = sh + ds.padTop + padBot;
+        ds.d.assign((size_t)ds.dw * ds.dh, 0u);
+        it = g_dmDelSrc.emplace(id, std::move(ds)).first;
     }
-    REAL fx = b.X + pe * b.Width;  // редкие искры, летящие вверх от линии горения
-    for (int s = 0; s < 12; ++s) {
-        unsigned h = seed * 40503u + s * 2654435761u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
-        REAL life = pe - ((h & 255) / 255.0f) * 0.3f; if (life < 0 || life > 0.5f) continue;
-        REAL sx = fx - FS(7) + ((h >> 8 & 255) / 255.0f) * FS(12);
-        REAL sy = b.Y + ((h >> 16 & 255) / 255.0f) * b.Height - life * FS(32);
-        BYTE a = (BYTE)(200 * (1 - life / 0.5f));
-        SolidBrush sb(Color(a, 255, 185, 75)); g.FillEllipse(&sb, sx, sy, FS(2.4f), FS(2.4f));
+    DmDelSrc& ds = it->second;
+    std::fill(ds.d.begin(), ds.d.end(), 0u);
+    const REAL SPREAD = FS(30), RISE = FS(38), GRAV = FS(120), WAVE = 0.10f, FADE = 1.6f, FLICK = 0.90f;
+    int step = max(1, (int)(FS(1) + 0.5f));
+    int sw = ds.sw, sh = ds.sh, dw = ds.dw, dh = ds.dh, padX = ds.padX, padTop = ds.padTop;
+    unsigned idx = 0;
+    for (int sy = 0; sy < sh; sy += step) for (int sx = 0; sx < sw; sx += step, ++idx) {
+        unsigned spx = ds.s[(size_t)sy * sw + sx];
+        unsigned sA = spx >> 24; if (sA < 10) continue;
+        unsigned h = (unsigned)id * 2654435761u + idx * 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
+        REAL lead = (REAL)sx / sw * WAVE;
+        REAL q = (pe - lead) / (1 - WAVE * 0.999f); if (q <= 0) continue; if (q > 1) q = 1;
+        REAL ang = (h & 4095) / 4095.0f * 6.2832f;
+        REAL spd = 0.4f + ((h >> 12) & 255) / 255.0f * 1.2f;
+        REAL dist = spd * q * SPREAD;
+        REAL dx = sx + cosf(ang) * dist + padX;
+        REAL dy = sy + sinf(ang) * dist - q * RISE + q * q * GRAV + padTop;
+        REAL a = powf(1 - q, FADE);
+        a *= (1 - FLICK * 0.5f) + FLICK * 0.5f * (((h >> 20) & 255) / 255.0f);  // мерцание яркости
+        a *= sA / 255.0f; if (a < 0.02f) continue; if (a > 1) a = 1;
+        unsigned R = (spx >> 16) & 255, G = (spx >> 8) & 255, B = spx & 255, A2 = (unsigned)(a * 255);
+        unsigned pm = (A2 << 24) | ((R * A2 / 255) << 16) | ((G * A2 / 255) << 8) | (B * A2 / 255);  // премультиплай
+        int ix = (int)(dx + 0.5f), iy = (int)(dy + 0.5f);
+        if (ix < 0 || ix >= dw || iy < 0 || iy >= dh) continue;
+        unsigned& cell = ds.d[(size_t)iy * dw + ix];
+        if ((pm >> 24) >= (cell >> 24)) cell = pm;  // держим самую яркую точку
     }
+    Bitmap dstbm(dw, dh, dw * 4, PixelFormat32bppPARGB, (BYTE*)ds.d.data());
+    g.DrawImage(&dstbm, b.X - padX, b.Y - padTop);
 }
 static void dToast(const std::wstring& t) { g_dToast = t; g_dToastAt = GetTickCount64(); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
 static bool dmToastIf(const std::wstring& t) { if (!g_dw) return false; dToast(t); return true; }
@@ -763,7 +799,7 @@ static void dwPaint(HWND w, Graphics& g) {
             RectF b(m.me ? view.GetRight() - it.w - FS(2) : view.X + FS(2), by, it.w, bh);
             if (g_dmDelAnim.count(m.id)) {  // удаляется - распыление на частицы вместо пузыря
                 REAL dp = min(1.0f, (REAL)(GetTickCount64() - g_dmDelAnim[m.id]) / DM_DEL_MS);
-                dmDissolve(g, b, m.me, dp, (unsigned)(m.id & 0x7fffffff));
+                dmDissolve(g, b, m.me, dp, m.id, m.txt, tPx, tPad, cbOn);
                 y += h; continue;
             }
             if (m.id > 0) gHit(g_dHits, RectF(view.X, by, view.Width, bh), DA_MSG, std::to_wstring(m.id));  // невидимая зона во всю ширину: взять/тянуть выделение можно и мимо пузыря (пузырь и чипы добавляются позже и перекрывают для точных кликов)
@@ -1103,7 +1139,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             for (auto& kv : g_dmDelAnim) { if (now - kv.second >= (ULONGLONG)DM_DEL_MS) done.push_back(kv.first); else busy = true; }
             if (!done.empty()) {
                 accLock();
-                for (long long id : done) { for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == id) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; } g_dmDelAnim.erase(id); }
+                for (long long id : done) { for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == id) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; } g_dmDelAnim.erase(id); g_dmDelSrc.erase(id); }
                 accUnlock();
             }
             InvalidateRect(w, nullptr, FALSE);
@@ -1206,7 +1242,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)
         accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; accUnlock();
         g_dmReply = 0; g_dmEditId = 0;
-        g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear(); g_dmPressMid = 0; g_dmDragSel = false;
+        g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmPressMid = 0; g_dmDragSel = false;
         g_dmFastUntil = 0;
         return 0;
     }
@@ -1217,7 +1253,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
