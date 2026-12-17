@@ -16,6 +16,7 @@ static bool g_dmLoading = false, g_dmMore = false, g_dmMoreBusy = false;
 static std::vector<GHit> g_dHits;
 static GHit g_dHotH{RectF(), -1, L""};
 static REAL g_dScroll = 0, g_dTotal = 0, g_dViewH = 0;
+static REAL g_dScrollTo = 0, g_dMaxScroll = 0;  // плавный инерционный скролл: цель и предел (из последней отрисовки)
 static std::wstring g_dToast;
 static ULONGLONG g_dToastAt = 0;
 static long long g_dmTmp = 0;  // свои сообщения до ответа сервера: отрицательные номера
@@ -267,7 +268,7 @@ static void dmSend() {
     if (reply) for (auto& o : g_dmMsgs) if (o.id == reply) { m.rpm = o.me; m.rpt = o.txt; break; }  // цитата для мгновенного показа
     g_dmMsgs.push_back(m);
     accUnlock();
-    g_dScroll = 0;
+    g_dScroll = 0; g_dScrollTo = 0; if (g_dw) KillTimer(g_dw, 12);
     g_dmFastUntil = GetTickCount64() + 20000;
     InvalidateRect(g_dw, nullptr, FALSE);
     accPush([peer, t, tmp, reply]() {
@@ -792,6 +793,8 @@ static void dwPaint(HWND w, Graphics& g) {
     for (auto& it : items) total += effH(it);
     g_dTotal = total;
     REAL maxScroll = max(0.0f, total - view.Height);
+    g_dMaxScroll = maxScroll;
+    if (g_dScrollTo > maxScroll) g_dScrollTo = maxScroll; if (g_dScrollTo < 0) g_dScrollTo = 0;
     if (g_dScroll > maxScroll) g_dScroll = maxScroll;
     if (more && !g_dmMoreBusy && g_dScroll >= maxScroll - FS(2) && maxScroll > 0) {  // докрутили до верха - подгрузить раньше
         g_dmMoreBusy = true;
@@ -826,10 +829,11 @@ static void dwPaint(HWND w, Graphics& g) {
             REAL replyH = m.rp ? FS(20) : 0, chipH = m.rc.empty() ? 0 : FS(26);
             REAL by = y + (joined ? FS(1) : FS(5)), bh = h - (joined ? FS(3) : FS(8)) - chipH;  // пузырь без зоны чипов
             RectF b(m.me ? view.GetRight() - it.w - FS(2) : view.X + FS(2), by, it.w, bh);
-            if (g_dmAppear.count(m.id)) {  // новое сообщение въезжает со своей стороны с пружинкой («Пружина вбок»)
+            if (g_dmAppear.count(m.id)) {  // новое сообщение мягко въезжает со своей стороны (один лёгкий переезд, без качания)
                 REAL ap = min(1.0f, (REAL)(GetTickCount64() - g_dmAppear[m.id]) / DM_APP_MS);
-                REAL e; if (ap <= 0) e = 0; else if (ap >= 1) e = 1; else { const REAL c4 = 6.2831853f / 3; e = powf(2.0f, -10 * ap) * sinf((ap * 10 - 0.75f) * c4) + 1; }
-                b.X += (m.me ? 1 : -1) * (1 - e) * FS(40);  // текст и всё внутри считаются от b.X - едут вместе с пузырём
+                const REAL c1 = 1.15f, c3 = c1 + 1;  // easeOutBack: мягкий доезд с небольшим переездом
+                REAL e = 1 + c3 * powf(ap - 1, 3) + c1 * powf(ap - 1, 2);
+                b.X += (m.me ? 1 : -1) * (1 - e) * FS(34);  // текст и всё внутри считаются от b.X - едут вместе с пузырём
             }
             if (g_dmDelAnim.count(m.id)) {  // удаляется - распыление на частицы вместо пузыря
                 REAL dp = min(1.0f, (REAL)(GetTickCount64() - g_dmDelAnim[m.id]) / DM_DEL_MS);
@@ -1190,6 +1194,13 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_dmAppear.empty()) KillTimer(w, 11);
             return 0;
         }
+        if (wp == 12) {  // плавный доезд скролла к цели (экспоненциальное сглаживание)
+            REAL d = g_dScrollTo - g_dScroll;
+            if (fabsf(d) < 0.5f) { g_dScroll = g_dScrollTo; KillTimer(w, 12); }
+            else g_dScroll += d * 0.28f;
+            InvalidateRect(w, nullptr, FALSE);
+            return 0;
+        }
         if (GetForegroundWindow() == w || (g_gEmo && g_emoOwner == w)) g_dmFastUntil = max((ULONGLONG)g_dmFastUntil, GetTickCount64() + 3000);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -1230,11 +1241,11 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_SETCURSOR: if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE; break;  // над полем ввода - его курсор
     case WM_MOUSELEAVE: g_dHotH.act = -1; InvalidateRect(w, nullptr, FALSE); return 0;
-    case WM_MOUSEWHEEL: {
-        g_dScroll += (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(60);
-        if (g_dScroll < 0) g_dScroll = 0;
-        if (g_dScroll > max(0.0f, g_dTotal - g_dViewH)) g_dScroll = max(0.0f, g_dTotal - g_dViewH);
-        InvalidateRect(w, nullptr, FALSE);
+    case WM_MOUSEWHEEL: {  // плавный инерционный скролл: двигаем цель, к ней доезжаем по таймеру 12
+        g_dScrollTo += (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(90);
+        if (g_dScrollTo < 0) g_dScrollTo = 0;
+        if (g_dScrollTo > g_dMaxScroll) g_dScrollTo = g_dMaxScroll;
+        SetTimer(w, 12, 16, nullptr);
         return 0;
     }
     case WM_LBUTTONDBLCLK: {  // двойной клик по сообщению - ответить
@@ -1305,7 +1316,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     g_dmNick = nick;
     dmSyncTotals();
     g_dmFastUntil = GetTickCount64() + 20000;
-    if (!same) { g_dmLoading = true; g_dmMoreBusy = false; g_dScroll = 0; g_dToast.clear(); dmLoad(id, 0); if (g_cbWnd) DestroyWindow(g_cbWnd); cbLoad(id); }
+    if (!same) { g_dmLoading = true; g_dmMoreBusy = false; g_dScroll = 0; g_dScrollTo = 0; g_dToast.clear(); dmLoad(id, 0); if (g_cbWnd) DestroyWindow(g_cbWnd); cbLoad(id); }
     if (g_dw) {
         wchar_t t[120]; swprintf(t, 120, L"Lockstep - %ls", nick.c_str());
         SetWindowTextW(g_dw, t);
