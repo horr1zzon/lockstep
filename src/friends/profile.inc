@@ -1905,14 +1905,35 @@ static void pfBadgeSet(const std::wstring& k, int slot) {
 struct PkIt { std::wstring k, title, sub, url; bool own = true, sel = false; };
 static HWND g_pkWnd = nullptr;
 static int g_pkMode = 0, g_pkHot = -1;
-static std::vector<PkIt> g_pkItems;
-static std::vector<RectF> g_pkRects;
-static REAL g_pkSepY = -1;  // где подпись «Недоступны» (-1 - нет)
+static std::vector<PkIt> g_pkAll;              // все элементы (до поиска и страниц)
+static std::vector<PkIt> g_pkItems;            // элементы текущей страницы
+static std::vector<RectF> g_pkRects;           // их места
+static std::wstring g_pkQuery;                 // строка поиска
+static int g_pkPage = 0, g_pkPages = 1;
+static RectF g_pkSearchRc, g_pkClearRc, g_pkPrevRc, g_pkNextRc;
+static const int PK_PER = 12;                  // элементов на странице
 static void pkLayout(int& cols, REAL& cw, REAL& ch, REAL& pad, REAL& top) {
-    pad = FS(18); top = FS(52);
+    pad = FS(18); top = FS(92);
     if (g_pkMode == 0 || g_pkMode == 3) { cols = 3; cw = FS(236); ch = FS(79) + FS(30); }
     else if (g_pkMode == 4) { cols = 3; cw = FS(158); ch = FS(150); }
     else { cols = 4; cw = FS(118); ch = FS(118); }
+}
+static void pkRebuild() {  // фильтр по g_pkQuery + срез текущей страницы в g_pkItems/g_pkRects
+    int cols; REAL cw, ch, pad, top; pkLayout(cols, cw, ch, pad, top);
+    REAL gap = FS(10);
+    auto low = [](std::wstring s) { if (!s.empty()) CharLowerBuffW(&s[0], (DWORD)s.size()); return s; };
+    std::wstring q = low(g_pkQuery);
+    std::vector<const PkIt*> f;
+    for (auto& it : g_pkAll) if (q.empty() || low(it.title).find(q) != std::wstring::npos) f.push_back(&it);
+    g_pkPages = max(1, (int)((f.size() + PK_PER - 1) / PK_PER));
+    if (g_pkPage >= g_pkPages) g_pkPage = g_pkPages - 1;
+    if (g_pkPage < 0) g_pkPage = 0;
+    g_pkItems.clear(); g_pkRects.clear(); g_pkHot = -1;
+    int start = g_pkPage * PK_PER;
+    for (int n = 0; n < PK_PER && start + n < (int)f.size(); ++n) {
+        g_pkItems.push_back(*f[start + n]);
+        g_pkRects.push_back(RectF(pad + (n % cols) * (cw + gap), top + (n / cols) * (ch + gap), cw, ch));
+    }
 }
 static void pkPick(int i) {
     if (i < 0 || i >= (int)g_pkItems.size()) return;
@@ -1951,12 +1972,23 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             int cols; REAL cw, ch, pad, top;
             pkLayout(cols, cw, ch, pad, top);
             drawTextIn(g, g_pkMode == 4 ? T(L"Рамка аватара") : g_pkMode == 3 ? T(L"Фон профиля") : g_pkMode == 0 ? T(L"Баннер профиля") : g_pkMode == 1 ? T(L"Значок у ника: выданные") : T(L"Значок у ника: за достижения"), &ft, P.text, RectF(pad, FS(14), rc.right - pad * 2, FS(24)));
-            if (g_pkSepY >= 0) {  // раздел недоступных: линия и подпись
-                Font fl(g_ffSemi, FS(11), g_semiStyle, UnitPixel);
-                REAL lw = frMeasure(T(L"НЕДОСТУПНЫ"), &fl);
-                drawTextIn(g, T(L"НЕДОСТУПНЫ"), &fl, P.muted, RectF(pad, g_pkSepY, lw + FS(4), FS(18)));
-                Pen ln(withA(P.text, 30), 1.0f);
-                g.DrawLine(&ln, pad + lw + FS(12), g_pkSepY + FS(9), rc.right - pad, g_pkSepY + FS(9));
+            {  // строка поиска
+                g_pkSearchRc = RectF(pad, FS(48), rc.right - pad * 2, FS(32));
+                fillRound(g, withA(P.text, P.dark ? 16 : 24), g_pkSearchRc, FS(9));
+                strokeRound(g, withA(P.text, 45), 1.0f, g_pkSearchRc, FS(9));
+                Font fq(g_ffUI, FS(13), FontStyleRegular, UnitPixel);
+                REAL qx = g_pkSearchRc.X + FS(12);
+                g_pkClearRc = RectF();
+                if (g_pkQuery.empty())
+                    drawTextIn(g, T(L"Поиск"), &fq, P.muted, RectF(qx, g_pkSearchRc.Y, g_pkSearchRc.Width - FS(24), g_pkSearchRc.Height));
+                else {
+                    drawTextIn(g, g_pkQuery.c_str(), &fq, P.text, RectF(qx, g_pkSearchRc.Y, g_pkSearchRc.Width - FS(40), g_pkSearchRc.Height));
+                    g_pkClearRc = RectF(g_pkSearchRc.GetRight() - FS(26), g_pkSearchRc.Y + FS(6), FS(20), FS(20));
+                    Pen xp(P.muted, FS(1.6f));
+                    REAL cxx = g_pkClearRc.X + g_pkClearRc.Width / 2, cyy = g_pkClearRc.Y + g_pkClearRc.Height / 2, rr = FS(5);
+                    g.DrawLine(&xp, cxx - rr, cyy - rr, cxx + rr, cyy + rr);
+                    g.DrawLine(&xp, cxx - rr, cyy + rr, cxx + rr, cyy - rr);
+                }
             }
             for (size_t i = 0; i < g_pkItems.size() && i < g_pkRects.size(); ++i) {
                 const PkIt& it = g_pkItems[i];
@@ -1998,6 +2030,23 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 if (it.sel) strokeRound(g, P.accent, FS(2), RectF(r.X + FS(1), r.Y + FS(1), r.Width - FS(2), r.Height - FS(2)), FS(11));
                 else if (hot) strokeRound(g, withA(P.accent, 160), FS(1.2f), r, FS(12));
             }
+            if (g_pkPages > 1) {  // страницы: ‹ N / M ›
+                Font fp(g_ffSemi, FS(13), g_semiStyle, UnitPixel);
+                wchar_t buf[32]; swprintf(buf, 32, L"%d / %d", g_pkPage + 1, g_pkPages);
+                REAL midw = frMeasure(buf, &fp), cxm = rc.right / 2.0f, py = rc.bottom - FS(32), bs = FS(24);
+                g_pkPrevRc = RectF(cxm - midw / 2 - FS(14) - bs, py, bs, bs);
+                g_pkNextRc = RectF(cxm + midw / 2 + FS(14), py, bs, bs);
+                drawTextIn(g, buf, &fp, P.text, RectF(cxm - midw / 2 - FS(2), py + FS(3), midw + FS(4), FS(18)), 1);
+                for (int s = 0; s < 2; ++s) {
+                    RectF b = s ? g_pkNextRc : g_pkPrevRc;
+                    bool en = s ? (g_pkPage < g_pkPages - 1) : (g_pkPage > 0);
+                    glassCard(g, P, b, FS(8), (BYTE)(P.dark ? 120 : 200));
+                    Pen ar(en ? P.text : withA(P.text, 60), FS(1.8f));
+                    REAL mx = b.X + b.Width / 2, my = b.Y + b.Height / 2, aw = FS(4), ah = FS(6);
+                    if (s) { g.DrawLine(&ar, mx - aw / 2, my - ah, mx + aw / 2, my); g.DrawLine(&ar, mx + aw / 2, my, mx - aw / 2, my + ah); }
+                    else { g.DrawLine(&ar, mx + aw / 2, my - ah, mx - aw / 2, my); g.DrawLine(&ar, mx - aw / 2, my, mx + aw / 2, my + ah); }
+                }
+            } else { g_pkPrevRc = RectF(); g_pkNextRc = RectF(); }
             if ((g_pkMode == 1 || g_pkMode == 2) && g_pkHot >= 0 && g_pkHot < (int)g_pkItems.size() && g_pkHot < (int)g_pkRects.size()) {
                 // подсказка значка: название и описание под ячейкой (у нижнего края - над ней)
                 const PkIt& it = g_pkItems[g_pkHot];
@@ -2032,7 +2081,10 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         int h = -1;
         for (size_t i = 0; i < g_pkRects.size(); ++i) if (g_pkRects[i].Contains((REAL)p.x, (REAL)p.y)) h = (int)i;
         if (h != g_pkHot) { g_pkHot = h; InvalidateRect(w, nullptr, FALSE); }
-        SetCursor(LoadCursorW(nullptr, h >= 0 && g_pkItems[h].own ? IDC_HAND : IDC_ARROW));
+        bool hand = (h >= 0 && g_pkItems[h].own)
+            || (!g_pkQuery.empty() && g_pkClearRc.Contains((REAL)p.x, (REAL)p.y))
+            || (g_pkPages > 1 && ((g_pkPrevRc.Contains((REAL)p.x, (REAL)p.y) && g_pkPage > 0) || (g_pkNextRc.Contains((REAL)p.x, (REAL)p.y) && g_pkPage < g_pkPages - 1)));
+        SetCursor(LoadCursorW(nullptr, hand ? IDC_HAND : IDC_ARROW));
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
         return 0;
     }
@@ -2040,10 +2092,23 @@ static LRESULT CALLBACK pkProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT) return TRUE; break;
     case WM_LBUTTONUP: {
         POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        if (!g_pkQuery.empty() && g_pkClearRc.Contains((REAL)p.x, (REAL)p.y)) { g_pkQuery.clear(); g_pkPage = 0; pkRebuild(); InvalidateRect(w, nullptr, FALSE); return 0; }
+        if (g_pkPages > 1) {
+            if (g_pkPrevRc.Contains((REAL)p.x, (REAL)p.y) && g_pkPage > 0) { g_pkPage--; pkRebuild(); InvalidateRect(w, nullptr, FALSE); return 0; }
+            if (g_pkNextRc.Contains((REAL)p.x, (REAL)p.y) && g_pkPage < g_pkPages - 1) { g_pkPage++; pkRebuild(); InvalidateRect(w, nullptr, FALSE); return 0; }
+        }
         for (size_t i = 0; i < g_pkRects.size(); ++i) if (g_pkRects[i].Contains((REAL)p.x, (REAL)p.y)) { pkPick((int)i); return 0; }
         return 0;
     }
-    case WM_KEYDOWN: if (wp == VK_ESCAPE) waClose(w); return 0;
+    case WM_CHAR:
+        if (wp == 8) { if (!g_pkQuery.empty()) { g_pkQuery.pop_back(); g_pkPage = 0; pkRebuild(); InvalidateRect(w, nullptr, FALSE); } }
+        else if (wp >= 0x20 && wp != 0x7f) { g_pkQuery.push_back((wchar_t)wp); g_pkPage = 0; pkRebuild(); InvalidateRect(w, nullptr, FALSE); }
+        return 0;
+    case WM_KEYDOWN:
+        if (wp == VK_ESCAPE) { if (!g_pkQuery.empty()) { g_pkQuery.clear(); g_pkPage = 0; pkRebuild(); InvalidateRect(w, nullptr, FALSE); } else waClose(w); return 0; }
+        if (wp == VK_LEFT && g_pkPage > 0) { g_pkPage--; pkRebuild(); InvalidateRect(w, nullptr, FALSE); return 0; }
+        if (wp == VK_RIGHT && g_pkPage < g_pkPages - 1) { g_pkPage++; pkRebuild(); InvalidateRect(w, nullptr, FALSE); return 0; }
+        return 0;
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) PostMessageW(w, WM_CLOSE, 0, 0); return 0;
     case WM_DESTROY: if (g_pkWnd == w) g_pkWnd = nullptr; return 0;
     }
@@ -2053,67 +2118,54 @@ static void pkShow(int mode) {
     if (!g_pfWnd) return;
     if (g_pkWnd) DestroyWindow(g_pkWnd);
     g_pkMode = mode; g_pkHot = -1;
-    g_pkItems.clear();
+    g_pkAll.clear(); g_pkQuery.clear(); g_pkPage = 0;
     accLock();
     if (mode == 4) {
         std::wstring fsel = g_pfPFm ? g_pfPFmK : g_fmSel;
         PkIt none; none.k = L""; none.title = T(L"Без рамки"); none.sel = fsel.empty();
-        g_pkItems.push_back(none);
+        g_pkAll.push_back(none);
         for (auto& b : g_fmList) {
             PkIt it; it.k = b.k; it.title = T(b.how.c_str()); it.url = b.url; it.own = b.own; it.sel = b.k == fsel;
-            g_pkItems.push_back(it);
+            g_pkAll.push_back(it);
         }
     } else if (mode == 3) {
         std::wstring bsel = g_pfPBg ? g_pfPBgK : g_pbgSel;
         PkIt none; none.k = L""; none.title = T(L"Без фона"); none.sel = bsel.empty();
-        g_pkItems.push_back(none);
+        g_pkAll.push_back(none);
         for (auto& b : g_pbgList) {
             PkIt it; it.k = b.k; it.title = T(b.how.c_str()); it.url = b.url; it.own = b.own; it.sel = b.k == bsel;
             if (!b.own) it.sub = T(L"пока не открыт");
-            g_pkItems.push_back(it);
+            g_pkAll.push_back(it);
         }
     } else if (mode == 0) {
         std::wstring bsel = g_pfPBn ? g_pfPBnK : g_bnSel;
         PkIt none; none.k = L""; none.title = T(L"Без баннера"); none.sel = bsel.empty(); none.url = L"";
-        g_pkItems.push_back(none);
+        g_pkAll.push_back(none);
         for (auto& b : g_bnList) {
             PkIt it; it.k = b.k; it.title = *bnTitle(b.k) ? bnTitle(b.k) : b.t.c_str(); it.url = b.url; it.own = b.own; it.sel = b.k == bsel;
             if (!b.own) it.sub = b.how == L"beta" ? T(L"для бета-тестеров") : T(L"за достижение");
-            g_pkItems.push_back(it);
+            g_pkAll.push_back(it);
         }
     } else {
         std::wstring dsel = g_pfPBd[mode] ? g_pfPBdK[mode] : g_bdSelS[mode];
         PkIt none; none.k = L"-"; none.title = T(L"Без значка"); none.sel = dsel == L"-";
-        g_pkItems.push_back(none);
-        for (auto& k : g_bdL[mode]) { PkIt it; it.k = k; it.title = bdTitle(k); it.sel = k == dsel; g_pkItems.push_back(it); }
+        g_pkAll.push_back(none);
+        for (auto& k : g_bdL[mode]) { PkIt it; it.k = k; it.title = bdTitle(k); it.sel = k == dsel; g_pkAll.push_back(it); }
     }
     accUnlock();
+    // 14.12 (решение пользователя): недоступные баннеры, рамки и фоны не показываем вовсе
+    g_pkAll.erase(std::remove_if(g_pkAll.begin(), g_pkAll.end(), [](const PkIt& a) { return !a.own; }), g_pkAll.end());
     int cols; REAL cw, ch, pad, top;
     pkLayout(cols, cw, ch, pad, top);
     REAL gap = FS(10);
-    // 13.12: доступные сверху, недоступные снизу отдельным разделом (порядок внутри каждого - как пришёл с сервера)
-    // 14.12 (решение пользователя): недоступные баннеры, рамки и фоны не показываем вовсе (раздел «Недоступны» ниже остаётся пустым)
-    g_pkItems.erase(std::remove_if(g_pkItems.begin(), g_pkItems.end(), [](const PkIt& a) { return !a.own; }), g_pkItems.end());
-    std::stable_partition(g_pkItems.begin(), g_pkItems.end(), [](const PkIt& a) { return a.own; });
-    size_t nOwn = 0;
-    while (nOwn < g_pkItems.size() && g_pkItems[nOwn].own) ++nOwn;
-    g_pkRects.clear();
-    g_pkSepY = -1;
-    REAL y0 = top;
-    for (size_t i = 0; i < nOwn; ++i)
-        g_pkRects.push_back(RectF(pad + (i % cols) * (cw + gap), y0 + (i / cols) * (ch + gap), cw, ch));
-    REAL bottom = nOwn ? y0 + ((nOwn + cols - 1) / cols) * (ch + gap) - gap : y0;
-    if (nOwn < g_pkItems.size()) {
-        g_pkSepY = bottom + FS(14);
-        REAL y1 = g_pkSepY + FS(28);
-        for (size_t i = nOwn; i < g_pkItems.size(); ++i) {
-            size_t j = i - nOwn;
-            g_pkRects.push_back(RectF(pad + (j % cols) * (cw + gap), y1 + (j / cols) * (ch + gap), cw, ch));
-        }
-        bottom = y1 + ((g_pkItems.size() - nOwn + cols - 1) / cols) * (ch + gap) - gap;
-    }
-    int W = (int)(pad * 2 + cols * cw + (cols - 1) * gap), H = (int)(bottom + pad);
-    if ((mode == 1 || mode == 2) && bottom - top < ch * 1.5f) H += (int)FS(70);  // один ряд значков: место под подсказку
+    int shown = min((int)g_pkAll.size(), PK_PER);     // окно по размеру полной страницы (не прыгает при листании)
+    int rows = max(1, (shown + cols - 1) / cols);
+    bool pager = (int)g_pkAll.size() > PK_PER;
+    REAL gridB = top + rows * (ch + gap) - gap;
+    int W = (int)(pad * 2 + cols * cw + (cols - 1) * gap);
+    int H = (int)(gridB + (pager ? FS(44) : FS(16)));
+    if (mode == 1 || mode == 2) H += (int)FS(60);     // место под подсказку значка
+    pkRebuild();
     static bool reg = false;
     if (!reg) {
         WNDCLASSW wc = {}; wc.lpfnWndProc = pkProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.lpszClassName = L"LockstepPicker";
