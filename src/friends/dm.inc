@@ -30,6 +30,10 @@ static const int DM_HOLD_MS = 300;            // через сколько за�
 static ULONGLONG g_dmSelModeAt = 0;           // вход в режим - для плавного появления кружков
 static std::map<long long, ULONGLONG> g_dmSelAnim;  // время последнего переключения (анимация галочки)
 static const int DM_SEL_MS = 170;
+static std::map<long long, char> g_dmSeen;         // id сообщений, уже показанных без анимации (история при открытии)
+static bool g_dmAppInit = false;                   // история открытого чата уже засеяна в g_dmSeen
+static std::map<long long, ULONGLONG> g_dmAppear;  // id -> время начала анимации «въезда» нового сообщения
+static const int DM_APP_MS = 460;
 static bool dmSelHas(long long id) { for (long long x : g_dmSel) if (x == id) return true; return false; }
 static void dmSelAnimKick() { if (g_dw) { SetTimer(g_dw, 8, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); } }
 static void dmSelSet(long long id, bool on) {  // явно выставить состояние (перетягивание)
@@ -639,6 +643,12 @@ static void dwPaint(HWND w, Graphics& g) {
     msgs = g_dmMsgs; peer = g_dmPeer; loading = g_dmLoading; more = g_dmMore; readId = g_dmReadId;
     for (auto& r : g_fr) if (r.id == peer) { fr = r; haveRow = true; }
     accUnlock();
+    {   // новые сообщения (своё отправленное и входящее) въезжают с анимацией; история при открытии - без неё
+        ULONGLONG nowT = GetTickCount64();
+        if (!g_dmAppInit) { for (auto& m : msgs) if (m.id && m.k == 0) g_dmSeen[m.id] = 1; g_dmAppInit = true; }
+        else for (auto& m : msgs) if (m.id && m.k == 0 && !g_dmSeen.count(m.id)) { g_dmSeen[m.id] = 1; g_dmAppear[m.id] = nowT; if (g_dw) SetTimer(g_dw, 11, 16, nullptr); }
+        for (auto it2 = g_dmAppear.begin(); it2 != g_dmAppear.end(); ) { if (nowT - it2->second >= (ULONGLONG)DM_APP_MS) it2 = g_dmAppear.erase(it2); else ++it2; }
+    }
     REAL W0 = FS(DW_W), H0 = FS(DW_H), pad = FS(18);
     // шапка: аватар (профиль), ник, статус друга
     RectF avr(pad, FS(16), FS(40), FS(40));
@@ -797,6 +807,11 @@ static void dwPaint(HWND w, Graphics& g) {
             REAL replyH = m.rp ? FS(20) : 0, chipH = m.rc.empty() ? 0 : FS(26);
             REAL by = y + (joined ? FS(1) : FS(5)), bh = h - (joined ? FS(3) : FS(8)) - chipH;  // пузырь без зоны чипов
             RectF b(m.me ? view.GetRight() - it.w - FS(2) : view.X + FS(2), by, it.w, bh);
+            if (g_dmAppear.count(m.id)) {  // новое сообщение въезжает со своей стороны с пружинкой («Пружина вбок»)
+                REAL ap = min(1.0f, (REAL)(GetTickCount64() - g_dmAppear[m.id]) / DM_APP_MS);
+                REAL e; if (ap <= 0) e = 0; else if (ap >= 1) e = 1; else { const REAL c4 = 6.2831853f / 3; e = powf(2.0f, -10 * ap) * sinf((ap * 10 - 0.75f) * c4) + 1; }
+                b.X += (m.me ? 1 : -1) * (1 - e) * FS(40);  // текст и всё внутри считаются от b.X - едут вместе с пузырём
+            }
             if (g_dmDelAnim.count(m.id)) {  // удаляется - распыление на частицы вместо пузыря
                 REAL dp = min(1.0f, (REAL)(GetTickCount64() - g_dmDelAnim[m.id]) / DM_DEL_MS);
                 dmDissolve(g, b, m.me, dp, m.id, m.txt, tPx, tPad, cbOn);
@@ -1146,6 +1161,11 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (!busy) KillTimer(w, 9);
             return 0;
         }
+        if (wp == 11) {  // анимация въезда новых сообщений
+            InvalidateRect(w, nullptr, FALSE);
+            if (g_dmAppear.empty()) KillTimer(w, 11);
+            return 0;
+        }
         if (GetForegroundWindow() == w || (g_gEmo && g_emoOwner == w)) g_dmFastUntil = max((ULONGLONG)g_dmFastUntil, GetTickCount64() + 3000);
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -1242,7 +1262,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)
         accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; accUnlock();
         g_dmReply = 0; g_dmEditId = 0;
-        g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmPressMid = 0; g_dmDragSel = false;
+        g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmAppInit = false; g_dmPressMid = 0; g_dmDragSel = false;
         g_dmFastUntil = 0;
         return 0;
     }
@@ -1253,7 +1273,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmAppInit = false; }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
