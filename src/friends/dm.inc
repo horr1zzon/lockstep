@@ -752,6 +752,7 @@ static void dwPaint(HWND w, Graphics& g) {
                 dmDissolve(g, b, m.me, dp, (unsigned)(m.id & 0x7fffffff));
                 y += h; continue;
             }
+            if (m.id > 0) gHit(g_dHits, RectF(view.X, by, view.Width, bh), DA_MSG, std::to_wstring(m.id));  // невидимая зона во всю ширину: взять/тянуть выделение можно и мимо пузыря (пузырь и чипы добавляются позже и перекрывают для точных кликов)
             if (m.me) {  // свои - акцентом, с лёгким градиентом
                 LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), cbOn ? Color(224, 84, 86, 94) : Color(158, 114, 114, 118), cbOn ? Color(219, 70, 72, 80) : Color(115, 114, 114, 118));  // как в макете (13.12)
                 GraphicsPath gp; roundPath(gp, b.X, b.Y, b.Width, b.Height, FS(12));
