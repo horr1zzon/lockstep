@@ -1690,7 +1690,7 @@ static void pfAboutSave() {
     });
 }
 // ---- баннер шапки: список с сервера, меню, выбор
-struct BnItem { std::wstring k, how, url; bool own = false; };
+struct BnItem { std::wstring k, how, url, t; bool own = false; };
 static std::vector<BnItem> g_bnList;
 static std::wstring g_bnSel;
 static void pfBannerAsk() {  // сначала свежий список (что открыто - решает сервер)
@@ -1702,8 +1702,8 @@ static void pfBannerAsk() {  // сначала свежий список (что
         accLock();
         g_bnList.clear();
         for (auto& x : j[L"list"].a) {
-            BnItem b; b.k = x[L"k"].str(); b.how = x[L"how"].str(); b.url = x[L"url"].str(); b.own = x[L"own"].num() != 0;
-            if (*bnTitle(b.k)) { g_bnList.push_back(b); if (!b.url.empty()) g_avExtra.push_back(bnThumb(b.url, 2)); }
+            BnItem b; b.k = x[L"k"].str(); b.how = x[L"how"].str(); b.t = x[L"t"].str(); b.url = x[L"url"].str(); b.own = x[L"own"].num() != 0;
+            g_bnList.push_back(b); if (!b.url.empty()) g_avExtra.push_back(bnThumb(b.url, 2));
         }
         g_bnSel = j[L"sel"].str();
         accUnlock();
@@ -2077,7 +2077,7 @@ static void pkShow(int mode) {
         PkIt none; none.k = L""; none.title = T(L"Без баннера"); none.sel = bsel.empty(); none.url = L"";
         g_pkItems.push_back(none);
         for (auto& b : g_bnList) {
-            PkIt it; it.k = b.k; it.title = bnTitle(b.k); it.url = b.url; it.own = b.own; it.sel = b.k == bsel;
+            PkIt it; it.k = b.k; it.title = *bnTitle(b.k) ? bnTitle(b.k) : b.t.c_str(); it.url = b.url; it.own = b.own; it.sel = b.k == bsel;
             if (!b.own) it.sub = b.how == L"beta" ? T(L"для бета-тестеров") : T(L"за достижение");
             g_pkItems.push_back(it);
         }
