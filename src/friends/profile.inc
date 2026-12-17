@@ -495,7 +495,7 @@ static void frShowAdd() {
     if (x + ww > mi.rcWork.right) x = fr.left - gap - ww;
     if (x < mi.rcWork.left) x = max((int)mi.rcWork.left, (int)(fr.left + (fr.right - fr.left - ww) / 2));
     int y = max((int)mi.rcWork.top, min((int)fr.top, (int)mi.rcWork.bottom - wh));
-    g_adWnd = CreateWindowExW(0, L"ArcSyncAddFriend_horr1zzon", T(L"Lockstep - добавить друга"), WS_POPUP, x, y, ww, wh,
+    g_adWnd = CreateWindowExW(0, L"ArcSyncAddFriend_horr1zzon", T(L"Lockstep - добавить друга"), WS_POPUP | WS_CLIPCHILDREN, x, y, ww, wh,
                               g_frWnd, nullptr, g_inst, nullptr);
     if (!g_adWnd) return;
     dlgFrame(g_adWnd, pal());

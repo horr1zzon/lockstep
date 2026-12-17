@@ -1,6 +1,6 @@
 // ---------- анимации окон (12.12): появление, закрытие, сворачивание ----------
-// Появление: прозрачность 0 -> 1 и подъём на 10 px за 200 мс (по таймеру, программа не ждёт).
-// Закрытие и сворачивание: за 140 мс окно гаснет и чуть опускается; всё это время сообщения обрабатываются
+// Появление: прозрачность 0 -> 1 и подъём на 10 px за 150 мс (по таймеру, программа не ждёт).
+// Закрытие и сворачивание: за 110 мс окно гаснет и чуть опускается; всё это время сообщения обрабатываются
 // (снег, оверлеи и таймер идут дальше), потом окно закрывается или сворачивается уже невидимым - без мигания.
 // Окна со своей плавностью (окно сообщения, вход, уведомления, меню) этим не пользуются.
 struct WaIn { ULONGLONG t0; POINT base; bool hadLayered; int dy; };
@@ -28,7 +28,7 @@ static void waEnd(HWND w, bool keepAlpha0 = false) {
 static void CALLBACK waTick(HWND w, UINT, UINT_PTR, DWORD) {
     auto it = g_waIn.find(w);
     if (it == g_waIn.end() || !IsWindow(w)) { KillTimer(w, WA_TIMER); if (it != g_waIn.end()) g_waIn.erase(it); return; }
-    double t = (double)(GetTickCount64() - it->second.t0) / 200.0;
+    double t = (double)(GetTickCount64() - it->second.t0) / 150.0;
     if (t >= 1) { waEnd(w); return; }
     double e = 1 - pow(1 - t, 3);  // easeOutCubic
     SetLayeredWindowAttributes(w, 0, (BYTE)lround(waBase(w) * e), LWA_ALPHA);
@@ -109,7 +109,7 @@ static bool waOut(HWND w) {
     ULONGLONG t0 = GetTickCount64();
     for (;;) {
         if (!IsWindow(w)) break;
-        double t = (double)(GetTickCount64() - t0) / 140.0;
+        double t = (double)(GetTickCount64() - t0) / 110.0;
         if (t > 1) t = 1;
         double e = t * t * (3 - 2 * t);
         SetLayeredWindowAttributes(w, 0, (BYTE)lround(b0 * (1 - e)), LWA_ALPHA);

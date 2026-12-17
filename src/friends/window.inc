@@ -2412,7 +2412,7 @@ static void showFriends() {
     int ww = (int)FS(FR_W), wh = (int)FS(FR_H);
     // обычное окно (не поверх других программ, 11.12)
     g_frPrefetchN = 0;
-    g_frWnd = CreateWindowExW(WS_EX_APPWINDOW, L"ArcSyncFriends_horr1zzon", T(L"Lockstep - друзья"), WS_POPUP | WS_MINIMIZEBOX,
+    g_frWnd = CreateWindowExW(WS_EX_APPWINDOW, L"ArcSyncFriends_horr1zzon", T(L"Lockstep - друзья"), WS_POPUP | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
                               wa.left + (wa.right - wa.left - ww) / 2, wa.top + (wa.bottom - wa.top - wh) / 2, ww, wh, nullptr, nullptr, g_inst,
                               nullptr);
     if (!g_frWnd) return;
