@@ -34,6 +34,9 @@ static std::map<long long, char> g_dmSeen;         // id сообщений, у�
 static bool g_dmAppInit = false;                   // история открытого чата уже засеяна в g_dmSeen
 static std::map<long long, ULONGLONG> g_dmAppear;  // id -> время начала анимации «въезда» нового сообщения
 static const int DM_APP_MS = 460;
+static std::vector<std::pair<long long, long long>> g_dmConfirm;  // {временный id -> настоящий id} - перенести анимацию, не дёргать второй раз (под accLock)
+static HDC g_dwBufDC = nullptr; static HBITMAP g_dwBuf = nullptr; static HGDIOBJ g_dwBufOld = nullptr; static int g_dwBufW = 0, g_dwBufH = 0;  // кэш бэкбуфера окна чата (не аллоцируем битмап на каждый кадр)
+static void dwFreeBuf() { if (g_dwBufDC) { SelectObject(g_dwBufDC, g_dwBufOld); DeleteObject(g_dwBuf); DeleteDC(g_dwBufDC); } g_dwBufDC = nullptr; g_dwBuf = nullptr; g_dwBufW = g_dwBufH = 0; }
 static bool dmSelHas(long long id) { for (long long x : g_dmSel) if (x == id) return true; return false; }
 static void dmSelAnimKick() { if (g_dw) { SetTimer(g_dw, 8, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); } }
 static void dmSelSet(long long id, bool on) {  // явно выставить состояние (перетягивание)
@@ -281,6 +284,7 @@ static void dmSend() {
             for (auto& o : g_dmMsgs) if (o.id == id) have = true;
             if (have) g_dmMsgs.erase(g_dmMsgs.begin() + i);  // сигнал успел принести это сообщение
             else { g_dmMsgs[i].id = id; g_dmMsgs[i].at = j[L"at"].n; }
+            g_dmConfirm.push_back({tmp, id});  // перенести анимацию появления на настоящий id (без второго дёрганья)
             break;
         }
         accUnlock();
@@ -639,12 +643,19 @@ static void dwPaint(HWND w, Graphics& g) {
         fm(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);  // время у сообщения - почти как текст
     std::vector<DMsg> msgs; std::wstring peer; bool loading, more; long long readId = 0;
     FrRow fr; bool haveRow = false;
+    std::vector<std::pair<long long, long long>> conf;
     accLock();
     msgs = g_dmMsgs; peer = g_dmPeer; loading = g_dmLoading; more = g_dmMore; readId = g_dmReadId;
     for (auto& r : g_fr) if (r.id == peer) { fr = r; haveRow = true; }
+    conf.swap(g_dmConfirm);
     accUnlock();
     {   // новые сообщения (своё отправленное и входящее) въезжают с анимацией; история при открытии - без неё
         ULONGLONG nowT = GetTickCount64();
+        for (auto& c : conf) {  // своё сообщение подтвердил сервер: id временного сменился на настоящий - продолжаем ту же анимацию, не запускаем новую
+            if (g_dmSeen.count(c.first)) { g_dmSeen[c.second] = 1; g_dmSeen.erase(c.first); }
+            auto a = g_dmAppear.find(c.first); if (a != g_dmAppear.end()) { g_dmAppear[c.second] = a->second; g_dmAppear.erase(a); }
+            g_dmSeen[c.second] = 1;  // в любом случае настоящий id считаем показанным (без повторного въезда)
+        }
         if (!g_dmAppInit) { for (auto& m : msgs) if (m.id && m.k == 0) g_dmSeen[m.id] = 1; g_dmAppInit = true; }
         else for (auto& m : msgs) if (m.id && m.k == 0 && !g_dmSeen.count(m.id)) { g_dmSeen[m.id] = 1; g_dmAppear[m.id] = nowT; if (g_dw) SetTimer(g_dw, 11, 16, nullptr); }
         for (auto it2 = g_dmAppear.begin(); it2 != g_dmAppear.end(); ) { if (nowT - it2->second >= (ULONGLONG)DM_APP_MS) it2 = g_dmAppear.erase(it2); else ++it2; }
@@ -769,8 +780,16 @@ static void dwPaint(HWND w, Graphics& g) {
         items.push_back({3, (int)i, joined ? L"j" : L"", bubH + (joined ? FS(3) : FS(8)) + chipH, inner + tPad * 2, oneLine, metaW});
         lastMe = m.me; lastAt = m.at;
     }
+    ULONGLONG nowDel = GetTickCount64();
+    auto effH = [&](const It& it) -> REAL {  // во время удаления слот сообщения схлопывается за ~300 мс, остальные сразу занимают место
+        if (it.kind == 3 && it.mi >= 0) {
+            auto f = g_dmDelAnim.find(msgs[it.mi].id);
+            if (f != g_dmDelAnim.end()) { REAL cp = min(1.0f, (REAL)(nowDel - f->second) / 300.0f); cp = cp * cp * (3 - 2 * cp); return it.h * (1 - cp); }
+        }
+        return it.h;
+    };
     REAL total = 0;
-    for (auto& it : items) total += it.h;
+    for (auto& it : items) total += effH(it);
     g_dTotal = total;
     REAL maxScroll = max(0.0f, total - view.Height);
     if (g_dScroll > maxScroll) g_dScroll = maxScroll;
@@ -783,7 +802,7 @@ static void dwPaint(HWND w, Graphics& g) {
     REAL y = total < view.Height ? view.Y : view.GetBottom() - total + g_dScroll;
     double now = gNowMs();
     for (auto& it : items) {
-        REAL h = it.h;
+        REAL h = effH(it);
         if (y + h < view.Y || y > view.GetBottom()) { y += h; continue; }
         if (it.kind == 0) {  // заметка: сколько хранится переписка
             std::wstring t = T(L"Переписка хранится 7 дней");
@@ -1117,11 +1136,16 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps); RECT rc; GetClientRect(w, &rc);
-        HDC mdc = CreateCompatibleDC(hdc); HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom); HGDIOBJ old = SelectObject(mdc, bmp);
+        if (!g_dwBufDC || g_dwBufW != rc.right || g_dwBufH != rc.bottom) {  // битмап создаём один раз и держим, пока не сменится размер
+            dwFreeBuf();
+            g_dwBufDC = CreateCompatibleDC(hdc); g_dwBuf = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            g_dwBufOld = SelectObject(g_dwBufDC, g_dwBuf); g_dwBufW = rc.right; g_dwBufH = rc.bottom;
+        }
+        HDC mdc = g_dwBufDC;
         g_dwDC = mdc; g_dwRc = rc;
         { Graphics g(mdc); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit); dwPaint(w, g); }
         g_dwDC = nullptr;
-        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY); SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc); EndPaint(w, &ps);
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY); EndPaint(w, &ps);
         return 0;
     }
     case WM_ERASEBKGND: return 1;
@@ -1263,6 +1287,8 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; accUnlock();
         g_dmReply = 0; g_dmEditId = 0;
         g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmAppInit = false; g_dmPressMid = 0; g_dmDragSel = false;
+        accLock(); g_dmConfirm.clear(); accUnlock();
+        dwFreeBuf();
         g_dmFastUntil = 0;
         return 0;
     }
@@ -1273,7 +1299,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmAppInit = false; }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
