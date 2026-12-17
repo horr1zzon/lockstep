@@ -1332,9 +1332,12 @@ struct PopItem { std::wstring text; wchar_t icon = 0; bool danger = false, disab
 static void grpFriendMenuItems(const FrRow& r, std::vector<PopItem>& items, std::vector<int>& codes);
 static void dmOpen(const std::wstring& id, const std::wstring& nick);
 static void grpFriendMenuDo(const FrRow& r, int code);
+static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, const Color& c, bool wrap, int align, bool bold, const RectF* clip, int valign);  // определена в group.inc (один TU)
+
 static struct {
     int kind = 0;  // 1 меню, 2 подтверждение
     std::vector<PopItem> items;
+    std::vector<std::wstring> react;  // непустой - сверху меню полоска быстрых реакций + кнопка «ещё»; хиты идут первыми
     std::wstring title, text, ok, cancel;  // cancel пустой - "Отмена"
     bool danger = false;
     bool xClose = false;  // крестик справа сверху (закрыть без выбора, -1) и главная кнопка слева, вторая справа (14.12)
@@ -1344,6 +1347,9 @@ static struct {
 } g_pop;
 
 static REAL popItemH() { return FS(34); }
+static REAL popReactCell() { return FS(40); }
+static REAL popReactH() { return g_pop.react.empty() ? 0 : FS(8) + popReactCell() + FS(4) + FS(8); }  // высота полоски реакций + разделитель
+static int popReactBase() { return g_pop.react.empty() ? 0 : (int)g_pop.react.size() + 1; }  // сколько хитов до пунктов (смайлики + «ещё»)
 
 static void popPaint(HWND w, Graphics& g) {
     const Pal& P = pal();
@@ -1358,6 +1364,24 @@ static void popPaint(HWND w, Graphics& g) {
     g_pop.hits.clear();
     if (g_pop.kind == 1) {
         REAL y = FS(6);
+        if (!g_pop.react.empty()) {  // полоска быстрых реакций сверху + кнопка «ещё» (полная панель)
+            REAL cs = popReactCell(), sx = FS(8), sy = FS(8);
+            int n = (int)g_pop.react.size();
+            for (int i = 0; i < n; ++i) {
+                RectF cell(sx, sy, cs - FS(6), cs - FS(6));
+                g_pop.hits.push_back(cell);
+                if (i == g_pop.hot) fillRound(g, P.hover, cell, FS(9));
+                dwDraw(g, g_pop.react[i], cell, FS(22), P.text, false, 1, false, nullptr, 1);
+                sx += cs;
+            }
+            RectF dd(sx, sy, cs - FS(6), cs - FS(6));  // «ещё» - шеврон вниз, открывает полную панель
+            g_pop.hits.push_back(dd);
+            if (n == g_pop.hot) fillRound(g, P.hover, dd, FS(9));
+            { Pen cp(P.muted, FS(1.6f)); cp.SetStartCap(LineCapRound); cp.SetEndCap(LineCapRound); REAL cx = dd.X + dd.Width / 2, cy = dd.Y + dd.Height / 2; PointF ch[3] = {PointF(cx - FS(5), cy - FS(2)), PointF(cx, cy + FS(3)), PointF(cx + FS(5), cy - FS(2))}; g.DrawLines(&cp, ch, 3); }
+            y = sy + cs + FS(4);
+            fillRound(g, P.border, RectF(FS(12), y, all.Width - FS(24), 1), 0);
+            y += FS(8);
+        }
         for (size_t i = 0; i < g_pop.items.size(); ++i) {
             auto& it = g_pop.items[i];
             if (it.sep) {
@@ -1440,7 +1464,7 @@ static LRESULT CALLBACK popProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         int h = -1;
         for (size_t i = 0; i < g_pop.hits.size(); ++i)
             if (g_pop.hits[i].Contains(x, y)) h = (int)i;
-        if (g_pop.kind == 1 && h >= 0 && (g_pop.items[h].sep || g_pop.items[h].disabled)) h = -1;
+        if (g_pop.kind == 1 && h >= popReactBase()) { int ii = h - popReactBase(); if (ii >= 0 && ii < (int)g_pop.items.size() && (g_pop.items[ii].sep || g_pop.items[ii].disabled)) h = -1; }
         if (h != g_pop.hot) { g_pop.hot = h; InvalidateRect(w, nullptr, FALSE); }
         SetCursor(LoadCursor(nullptr, h >= 0 ? IDC_HAND : IDC_ARROW));
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0};
@@ -1534,6 +1558,7 @@ static int langMenu(HWND owner, int cur) {  // выбор языка: флаг +
 static int appMenu(HWND owner, const std::vector<PopItem>& items) {
     g_pop.kind = 1;
     g_pop.items = items;
+    g_pop.react.clear();
     int h = (int)FS(12);
     for (auto& it : items) h += it.sep ? (int)FS(9) : (int)popItemH();
     int w = (int)FS(240);
@@ -1545,6 +1570,26 @@ static int appMenu(HWND owner, const std::vector<PopItem>& items) {
     POINT pt;
     GetCursorPos(&pt);
     return popRun(owner, pt.x + 2, pt.y + 2, w, h);
+}
+// меню с полоской быстрых реакций сверху. Возврат: -1 отмена; 0..react.size()-1 - смайлик; react.size() - «ещё» (полная панель); дальше - пункт (вычесть popReactBase через react.size()+1)
+static int appReactMenu(HWND owner, const std::vector<std::wstring>& react, const std::vector<PopItem>& items) {
+    g_pop.kind = 1;
+    g_pop.items = items;
+    g_pop.react = react;
+    int h = (int)(FS(12) + popReactH());
+    for (auto& it : items) h += it.sep ? (int)FS(9) : (int)popItemH();
+    int w = (int)FS(240);
+    {
+        Font fi(g_ffSemi, FS(13), g_semiStyle, UnitPixel);
+        for (auto& it : items) if (!it.sep) w = max(w, (int)(frMeasure(it.text, &fi) + FS(60)));
+    }
+    w = max(w, (int)(FS(8) * 2 + popReactCell() * ((int)react.size() + 1)));  // не уже полоски
+    w = min(w, (int)FS(520));
+    POINT pt;
+    GetCursorPos(&pt);
+    int r = popRun(owner, pt.x + 2, pt.y + 2, w, h);
+    g_pop.react.clear();
+    return r;
 }
 
 // Меню правой кнопки у полей ввода - в стиле программы вместо стандартного меню Windows.

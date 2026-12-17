@@ -533,7 +533,7 @@ static HWND g_pfCmEd;     // поле комментария прямо в бл�
 static bool g_pfCmSending = false;
 static long long g_pfCmRe = 0;        // 16.12: ответ на комментарий (id), уходит с текстом, если он начинается с @ника
 static std::wstring g_pfCmReNick;
-static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed);  // group.inc
+static void gEmojiPanel(const RectF& anchor, HWND owner = nullptr, HWND ed = nullptr, long long reactMid = 0);  // group.inc
 static void gSmileIcon(Graphics& g, const RectF& r, bool hot);
 static void emoEditAttach(HWND e);
 static float emoMsgK(const std::wstring& t, float px);  // emoji.inc

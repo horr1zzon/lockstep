@@ -4,7 +4,8 @@
 // Приглашение в группу, пришедшее во время рейда, показывается карточкой с кнопкой «Вступить».
 
 static const int DW_W = 460, DW_H = 640;
-enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG, DA_BADGE };
+enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG, DA_BADGE,
+       DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL };  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик)
 static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
 static const BYTE DM_PIN_ALPHA = 217;  // 85%: прозрачнее на 15% (решение 13.12)
 static HWND g_dw, g_dwEd;
@@ -18,6 +19,8 @@ static REAL g_dScroll = 0, g_dTotal = 0, g_dViewH = 0;
 static std::wstring g_dToast;
 static ULONGLONG g_dToastAt = 0;
 static long long g_dmTmp = 0;  // свои сообщения до ответа сервера: отрицательные номера
+static long long g_dmReply = 0;   // ответ: id цитируемого сообщения при наборе
+static long long g_dmEditId = 0;  // правка: id своего редактируемого сообщения (поле ввода содержит его текст)
 
 static void dToast(const std::wstring& t) { g_dToast = t; g_dToastAt = GetTickCount64(); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }
 static bool dmToastIf(const std::wstring& t) { if (!g_dw) return false; dToast(t); return true; }
@@ -72,6 +75,7 @@ static void dmLoad(const std::wstring& peer, long long before) {
                 for (auto& m : h) if (m.id > g_dmLast) g_dmLast = m.id;
                 g_dmMore = j[L"more"].num() != 0;
                 g_dmReadId = max(g_dmReadId, (long long)j[L"rd"].num());
+                if (!before) g_dmPinMsg = (long long)j[L"pin"].num();  // закреплённое - из первой загрузки (не из подгрузки старых)
             }
             g_dmLoading = false; g_dmMoreBusy = false;
         }
@@ -85,6 +89,49 @@ static void dmRestoreText(const std::wstring& peer, const std::wstring& t) {  //
     SetWindowTextW(g_dwEd, t.c_str());
     SendMessageW(g_dwEd, EM_SETSEL, t.size(), t.size());
 }
+// react/edit/del/pin: подтверждает сигнал (rt), поэтому просто отправляем и будим опрос; показ - оптимистично
+static void dmSimpleCall(const std::string& body) {
+    g_dmFastUntil = GetTickCount64() + 8000;
+    accPush([body]() { std::string r; apiCall(L"POST", L"/a/dm", body, &r); hbKick(); });
+}
+static void dmReactById(long long mid, const std::wstring& e) {  // поставить/снять свою реакцию
+    std::wstring peer; accLock(); peer = g_dmPeer;
+    for (auto& o : g_dmMsgs) if (o.id == mid) {
+        bool found = false;
+        for (size_t i = 0; i < o.rc.size(); ++i) if (o.rc[i].e == e) {
+            found = true;
+            if (o.rc[i].mine) { o.rc[i].mine = false; if (--o.rc[i].n <= 0) o.rc.erase(o.rc.begin() + i); }
+            else { o.rc[i].mine = true; ++o.rc[i].n; }
+            break;
+        }
+        if (!found) o.rc.push_back({ e, 1, true });
+        break;
+    }
+    accUnlock();
+    if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
+    dmSimpleCall("{\"a\":\"react\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"e\":\"" + gJs(e) + "\"}");
+}
+static void dmEditSend(long long mid, const std::wstring& t) {
+    std::wstring peer; accLock(); peer = g_dmPeer;
+    for (auto& o : g_dmMsgs) if (o.id == mid) { o.txt = t; o.ed = true; break; }
+    accUnlock();
+    if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
+    dmSimpleCall("{\"a\":\"edit\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"txt\":\"" + gJs(t) + "\"}");
+}
+static void dmDelMsg(long long mid, bool all) {
+    std::wstring peer; accLock(); peer = g_dmPeer;
+    for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == mid) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }
+    if (g_dmPinMsg == mid) g_dmPinMsg = 0;
+    accUnlock();
+    if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
+    dmSimpleCall("{\"a\":\"del\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"v\":" + (all ? "1" : "0") + "}");
+}
+static void dmPinCall(long long mid, bool all) {
+    std::wstring peer; accLock(); peer = g_dmPeer; g_dmPinMsg = mid; accUnlock();
+    if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
+    dmSimpleCall("{\"a\":\"pin\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"v\":" + (all ? "1" : "0") + "}");
+}
+static bool g_dmReactInit = (g_emoReactFn = dmReactById, true);  // панель смайликов в режиме реакции зовёт эту функцию
 static void dmSend() {
     if (!g_dwEd) return;
     wchar_t buf[700];
@@ -93,21 +140,24 @@ static void dmSend() {
     while (!t.empty() && iswspace(t.back())) t.pop_back();
     size_t p0 = 0; while (p0 < t.size() && iswspace(t[p0])) ++p0;
     t = t.substr(p0);
-    if (t.empty()) return;
+    if (t.empty()) { if (g_dmEditId) { g_dmEditId = 0; InvalidateRect(g_dw, nullptr, FALSE); } return; }
     SetWindowTextW(g_dwEd, L"");
+    if (g_dmEditId) { long long eid = g_dmEditId; g_dmEditId = 0; dmEditSend(eid, t); return; }  // режим правки: меняем своё сообщение
+    long long reply = g_dmReply; g_dmReply = 0;
     std::wstring peer;
     long long tmp;
     accLock();
     peer = g_dmPeer;
-    DMsg m; m.id = tmp = --g_dmTmp; m.at = gNowMs(); m.me = true; m.txt = t;
+    DMsg m; m.id = tmp = --g_dmTmp; m.at = gNowMs(); m.me = true; m.txt = t; m.rp = reply;
+    if (reply) for (auto& o : g_dmMsgs) if (o.id == reply) { m.rpm = o.me; m.rpt = o.txt; break; }  // цитата для мгновенного показа
     g_dmMsgs.push_back(m);
     accUnlock();
     g_dScroll = 0;
     g_dmFastUntil = GetTickCount64() + 20000;
     InvalidateRect(g_dw, nullptr, FALSE);
-    accPush([peer, t, tmp]() {
+    accPush([peer, t, tmp, reply]() {
         std::string r;
-        int code = apiCall(L"POST", L"/a/dm", "{\"a\":\"send\",\"peer\":\"" + u8(peer) + "\",\"txt\":\"" + gJs(t) + "\"}", &r);
+        int code = apiCall(L"POST", L"/a/dm", "{\"a\":\"send\",\"peer\":\"" + u8(peer) + "\",\"txt\":\"" + gJs(t) + "\"" + (reply ? ",\"reply\":" + std::to_string(reply) : std::string()) + "}", &r);
         JV j;
         bool parsed = jParseUtf8(r, j);
         std::wstring err = code == 0 ? T(L"Нет связи с сервером") : parsed && !j[L"err"].str().empty() ? srvT(j[L"err"].str()) : code != 200 ? T(L"Не удалось отправить сообщение") : L"";
@@ -543,7 +593,24 @@ static void dwPaint(HWND w, Graphics& g) {
         g.DrawImage(cbf, RectF(chat.X, chat.Y, (REAL)cbf->GetWidth(), (REAL)cbf->GetHeight()));
         g.ResetClip();
     } else fillRound(g, withA(P.card, 230), chat, FS(12));
-    RectF view(chat.X + FS(12), chat.Y + FS(10), chat.Width - FS(24), chat.Height - FS(20) - inH - FS(10));
+    // закреплённое сообщение - плашка сверху чата (если оно есть среди загруженных)
+    REAL pinH = 0; DMsg pinM; bool hasPin = false;
+    if (g_dmPinMsg) { for (auto& o : msgs) if (o.id == g_dmPinMsg && o.k == 0) { pinM = o; hasPin = true; break; } if (hasPin) pinH = FS(40); }
+    if (hasPin) {
+        RectF pb(chat.X + FS(8), chat.Y + FS(8), chat.Width - FS(16), pinH - FS(6));
+        fillRound(g, cbOn ? Color(210, 16, 18, 23) : withA(P.card, 240), pb, FS(9));
+        SolidBrush ac(P.accent); g.FillRectangle(&ac, pb.X + FS(2), pb.Y + FS(6), FS(3), pb.Height - FS(12));
+        drawTextIn(g, T(L"Закреплённое сообщение"), &ft, P.accent, RectF(pb.X + FS(12), pb.Y + FS(4), pb.Width - FS(60), FS(14)), 0);
+        StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
+        SolidBrush pt(P.text); g.DrawString(pinM.txt.c_str(), -1, &fs, RectF(pb.X + FS(12), pb.Y + FS(18), pb.Width - FS(60), FS(16)), &sf, &pt);
+        RectF ux(pb.GetRight() - FS(30), pb.Y + (pb.Height - FS(26)) / 2, FS(26), FS(26));  // открепить
+        bool hx = g_dHotH.act == DA_UNPIN; if (hx) fillRound(g, P.hover, ux, FS(7));
+        Pen xp(hx ? P.text : P.muted, FS(1.5f)); REAL cx = ux.X + ux.Width / 2, cy = ux.Y + ux.Height / 2, dd = FS(4.5f);
+        g.DrawLine(&xp, cx - dd, cy - dd, cx + dd, cy + dd); g.DrawLine(&xp, cx - dd, cy + dd, cx + dd, cy - dd);
+        gHit(g_dHits, ux, DA_UNPIN);
+        gHit(g_dHits, RectF(pb.X, pb.Y, pb.Width - FS(34), pb.Height), DA_PINBAR);
+    }
+    RectF view(chat.X + FS(12), chat.Y + FS(10) + pinH, chat.Width - FS(24), chat.Height - FS(20) - inH - FS(10) - pinH);
     g_dViewH = view.Height;
     REAL bubMax = view.Width * 0.78f, tPx = FS(13.5f), tPad = FS(11);
     // элементы ленты: заметка о хранении, «показать раньше», даты, сообщения
@@ -562,9 +629,13 @@ static void dwPaint(HWND w, Graphics& g) {
         EmoK ek(emoMsgK(m.txt, tPx));  // смайлики в сообщении 24, одни смайлики 40
         REAL tw = dwWidth(m.txt, tPx);
         REAL inner = min(bubMax - tPad * 2, max(tw, m.me ? FS(60) : FS(40)));  // у своих справа время и галочки
+        if (m.ed) inner = min(bubMax - tPad * 2, max(inner, tw + FS(44)));     // место под «изм.» у времени
+        if (m.rp) inner = min(bubMax - tPad * 2, max(inner, FS(150)));          // цитата ответа читаемой ширины
         REAL th = dwHeight(m.txt, tPx, inner);
+        REAL replyH = m.rp ? FS(20) : 0;              // цитата ответа над текстом (внутри пузыря)
+        REAL chipH = m.rc.empty() ? 0 : FS(26);       // чипы реакций под пузырём
         bool joined = lastMe == (int)m.me && m.at - lastAt < 5 * 60000.0;  // подряд от одного - плотнее
-        items.push_back({3, (int)i, joined ? L"j" : L"", th + FS(24) + (joined ? FS(3) : FS(8)), inner + tPad * 2});
+        items.push_back({3, (int)i, joined ? L"j" : L"", th + replyH + FS(24) + (joined ? FS(3) : FS(8)) + chipH, inner + tPad * 2});
         lastMe = m.me; lastAt = m.at;
     }
     REAL total = 0;
@@ -602,7 +673,8 @@ static void dwPaint(HWND w, Graphics& g) {
         } else if (it.kind == 3) {
             auto& m = msgs[it.mi];
             bool joined = !it.day.empty();
-            REAL by = y + (joined ? FS(1) : FS(5)), bh = h - (joined ? FS(3) : FS(8));
+            REAL replyH = m.rp ? FS(20) : 0, chipH = m.rc.empty() ? 0 : FS(26);
+            REAL by = y + (joined ? FS(1) : FS(5)), bh = h - (joined ? FS(3) : FS(8)) - chipH;  // пузырь без зоны чипов
             RectF b(m.me ? view.GetRight() - it.w - FS(2) : view.X + FS(2), by, it.w, bh);
             if (m.me) {  // свои - акцентом, с лёгким градиентом
                 LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), cbOn ? Color(224, 84, 86, 94) : Color(158, 114, 114, 118), cbOn ? Color(219, 70, 72, 80) : Color(115, 114, 114, 118));  // как в макете (13.12)
@@ -613,8 +685,19 @@ static void dwPaint(HWND w, Graphics& g) {
                 strokeRound(g, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, b, FS(12));
             }
             Color tc(255, 236, 238, 242);  // текст сообщений - светлый в обоих пузырях
-            { EmoK ek(emoMsgK(m.txt, tPx)); dwDraw(g, m.txt, RectF(b.X + tPad, b.Y + FS(7), b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view); }
-            std::wstring tm = m.id < 0 ? std::wstring(L"…") : gTime(m.at);
+            REAL ty = b.Y + FS(7);
+            if (m.rp) {  // цитата ответа над текстом
+                REAL qx = b.X + tPad;
+                Pen ql(Color(170, 236, 238, 242), FS(2)); ql.SetStartCap(LineCapRound); ql.SetEndCap(LineCapRound);
+                g.DrawLine(&ql, qx, ty + FS(1), qx, ty + FS(15));
+                std::wstring who = m.rpd ? std::wstring(T(L"сообщение удалено")) : (m.rpm ? std::wstring(T(L"Вы")) : g_dmNick) + L": " + m.rpt;
+                StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
+                SolidBrush qb(Color(200, 236, 238, 242));
+                g.DrawString(who.c_str(), -1, &ft, RectF(qx + FS(8), ty, b.Width - tPad * 2 - FS(8), FS(16)), &sf, &qb);
+                ty += replyH;
+            }
+            { EmoK ek(emoMsgK(m.txt, tPx)); dwDraw(g, m.txt, RectF(b.X + tPad, ty, b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view); }
+            std::wstring tm = (m.id < 0 ? std::wstring(L"…") : gTime(m.at)) + (m.ed ? std::wstring(L"  ") + T(L"изм.") : std::wstring());
             REAL ckW = m.me ? FS(17) : 0;
             drawTextIn(g, tm.c_str(), &ft, Color(178, 236, 238, 242), RectF(b.X + tPad, b.GetBottom() - FS(17), b.Width - tPad * 2 - ckW, FS(14)), 2);
             if (m.me && m.id > 0) {  // одна галочка - дошло до сервера, две - друг прочитал
@@ -626,6 +709,20 @@ static void dwPaint(HWND w, Graphics& g) {
                 tick(cx);
                 if (rd) tick(cx + FS(4.5f));
             }
+            if (!m.rc.empty()) {  // чипы реакций под пузырём
+                REAL ry = b.GetBottom() + FS(3), rx = b.X;
+                for (auto& rr : m.rc) {
+                    std::wstring cnt = std::to_wstring(rr.n);
+                    REAL ew = dwWidth(rr.e, FS(13)), cw = textW(g, cnt.c_str(), &ft);
+                    RectF chip(rx, ry, ew + cw + FS(16), FS(22));
+                    fillRound(g, rr.mine ? withA(P.accent, 70) : (cbOn ? Color(150, 20, 22, 28) : P.chip), chip, FS(11));
+                    gHit(g_dHits, chip, DA_REACT, std::to_wstring(m.id) + L"|" + rr.e);
+                    dwDraw(g, rr.e, RectF(chip.X + FS(6), chip.Y, ew + FS(2), chip.Height), FS(13), tc, false, 0, false, &view, 1);
+                    drawTextIn(g, cnt.c_str(), &ft, tc, RectF(chip.X + FS(8) + ew, chip.Y, cw + FS(4), chip.Height), 0);
+                    rx += chip.Width + FS(6);
+                }
+            }
+            if (m.id > 0) gHit(g_dHits, b, DA_MSG, std::to_wstring(m.id));  // зона ПКМ (меню) и двойного клика (ответ)
         } else if (it.kind == 4) {  // пропущенное приглашение в группу - карточка с золотой кромкой
             auto& m = msgs[it.mi];
             RectF c(view.X + FS(2), y + FS(6), min(view.Width - FS(4), FS(320)), h - FS(12));
@@ -699,6 +796,22 @@ static void dwPaint(HWND w, Graphics& g) {
     RectF in(chat.X + FS(12), iy, chat.Width - FS(24) - FS(52), inH);
     fillRound(g, cbOn ? Color(255, P.chip.GetR(), P.chip.GetG(), P.chip.GetB()) : P.chip, in, FS(12));  // на фоне - плотное, как само поле ввода
     bool canWrite = haveRow;
+    if ((g_dmReply || g_dmEditId) && canWrite) {  // баннер ответа/правки над полем ввода
+        RectF rb(in.X, iy - FS(34), in.Width + FS(48), FS(30));
+        fillRound(g, cbOn ? Color(214, 16, 18, 23) : withA(P.card, 242), rb, FS(9));
+        SolidBrush ac(P.accent); g.FillRectangle(&ac, rb.X + FS(4), rb.Y + FS(5), FS(3), rb.Height - FS(10));
+        std::wstring head = g_dmEditId ? std::wstring(T(L"Изменение сообщения")) : std::wstring(T(L"Ответ"));
+        std::wstring body; long long tid = g_dmEditId ? g_dmEditId : g_dmReply;
+        accLock(); for (auto& o : g_dmMsgs) if (o.id == tid) { body = o.txt; break; } accUnlock();
+        drawTextIn(g, head.c_str(), &ft, P.accent, RectF(rb.X + FS(12), rb.Y + FS(3), rb.Width - FS(44), FS(13)), 0);
+        StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
+        SolidBrush tb(P.muted); g.DrawString(body.c_str(), -1, &fs, RectF(rb.X + FS(12), rb.Y + FS(15), rb.Width - FS(44), FS(14)), &sf, &tb);
+        RectF cxr(rb.GetRight() - FS(28), rb.Y + (rb.Height - FS(24)) / 2, FS(24), FS(24));
+        bool hx = g_dHotH.act == DA_EDCANCEL; if (hx) fillRound(g, P.hover, cxr, FS(7));
+        Pen xp(hx ? P.text : P.muted, FS(1.5f)); REAL ccx = cxr.X + cxr.Width / 2, ccy = cxr.Y + cxr.Height / 2, dd = FS(4);
+        g.DrawLine(&xp, ccx - dd, ccy - dd, ccx + dd, ccy + dd); g.DrawLine(&xp, ccx - dd, ccy + dd, ccx + dd, ccy - dd);
+        gHit(g_dHits, cxr, DA_EDCANCEL);
+    }
     if (g_dwEd) {
         ShowWindow(g_dwEd, canWrite ? SW_SHOW : SW_HIDE);
         MoveWindow(g_dwEd, (int)(in.X + FS(14)), (int)(in.Y + FS(12)), (int)(in.Width - FS(60)), (int)FS(27), TRUE);
@@ -770,8 +883,50 @@ static void dAct(const GHit& h) {
     case DA_JOIN: dmJoinCall("{\"a\":\"join\",\"id\":" + u8(h.arg) + "}"); dToast(T(L"Вступаем в группу…")); break;
     case DA_GROUP: grpShow(); return;
     case DA_PROFILE: if (!g_dmPeer.empty()) frOpenProfile(g_dmPeer); return;
+    case DA_MSG: return;  // зона сообщения: одиночный левый клик ничего не делает (ПКМ - меню, двойной - ответ)
+    case DA_REACT: {  // клик по чипу реакции - снять/поставить
+        size_t p = h.arg.find(L'|');
+        if (p != std::wstring::npos) dmReactById(_wtoi64(h.arg.c_str()), h.arg.substr(p + 1));
+        return;
+    }
+    case DA_PINBAR: {  // клик по плашке закрепа - промотать к сообщению (простой вариант: наверх истории не делаем, просто сброс прокрутки)
+        return;
+    }
+    case DA_UNPIN: dmPinCall(0, false); return;  // открепить у себя
+    case DA_EDCANCEL: g_dmEditId = 0; g_dmReply = 0; if (g_dwEd) SetWindowTextW(g_dwEd, L""); InvalidateRect(g_dw, nullptr, FALSE); return;
     }
     InvalidateRect(g_dw, nullptr, FALSE);
+}
+// меню по правой кнопке на сообщении: полоска реакций + пункты
+static void dmMsgMenu(long long mid) {
+    DMsg msg; bool found = false;
+    accLock(); for (auto& o : g_dmMsgs) if (o.id == mid) { msg = o; found = true; break; } accUnlock();
+    if (!found || mid <= 0 || msg.k != 0) return;  // приглашения, системные и неотправленные - без меню
+    std::vector<std::wstring> quick;
+    for (int i = 0; i < 8 && i < (int)(sizeof(G_EMOJI) / sizeof(G_EMOJI[0])); ++i) quick.push_back(G_EMOJI[i]);
+    std::vector<PopItem> it;
+    bool canEdit = msg.me && gNowMs() - msg.at <= 600000;  // своё и не позже 10 минут
+    PopItem reply; reply.text = T(L"Ответить"); reply.icon = 0xE8CA; it.push_back(reply);
+    if (canEdit) { PopItem ed; ed.text = T(L"Изменить"); ed.icon = 0xE70F; it.push_back(ed); }
+    PopItem pin; pin.text = T(L"Закрепить"); pin.icon = 0xE718; it.push_back(pin);
+    PopItem cp; cp.text = T(L"Копировать текст"); cp.icon = 0xE8C8; it.push_back(cp);
+    PopItem del; del.text = T(L"Удалить"); del.icon = 0xE74D; del.danger = true; it.push_back(del);
+    int r = appReactMenu(g_dw, quick, it);
+    if (r < 0) return;
+    if (r < (int)quick.size()) { dmReactById(mid, quick[r]); return; }  // быстрый смайлик
+    if (r == (int)quick.size()) {  // «ещё» - полная панель смайликов в режиме реакции
+        POINT pt; GetCursorPos(&pt); ScreenToClient(g_dw, &pt);
+        gEmojiPanel(RectF((REAL)pt.x, (REAL)pt.y, FS(1), FS(1)), g_dw, nullptr, mid);
+        return;
+    }
+    int idx = r - ((int)quick.size() + 1);
+    if (idx < 0 || idx >= (int)it.size()) return;
+    const std::wstring lab = it[idx].text;
+    if (lab == reply.text) { g_dmReply = mid; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); SetFocus(g_dwEd); } InvalidateRect(g_dw, nullptr, FALSE); }
+    else if (canEdit && lab == T(L"Изменить")) { g_dmEditId = mid; g_dmReply = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, msg.txt.c_str()); SendMessageW(g_dwEd, EM_SETSEL, (WPARAM)msg.txt.size(), (LPARAM)msg.txt.size()); SetFocus(g_dwEd); } InvalidateRect(g_dw, nullptr, FALSE); }
+    else if (lab == pin.text) { int c = appChoice(g_dw, T(L"Закрепить сообщение"), T(L"Закрепить вверху чата только для себя или для вас обоих?"), T(L"Для всех"), false, T(L"Для меня")); if (c == 1) dmPinCall(mid, true); else if (c == 0) dmPinCall(mid, false); }
+    else if (lab == cp.text) frCopyText(msg.txt);
+    else if (lab == del.text) { int c = appChoice(g_dw, T(L"Удалить сообщение"), T(L"Удалить только у себя или у вас обоих?"), T(L"Удалить у всех"), true, T(L"Удалить у меня")); if (c == 1) dmDelMsg(mid, true); else if (c == 0) dmDelMsg(mid, false); }
 }
 static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     const Pal& P = pal();
@@ -814,7 +969,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         int h = gHitAt(g_dHits, x, y);
         GHit nh = h >= 0 ? g_dHits[h] : GHit{RectF(), -1, L""};
         if (nh.act != g_dHotH.act || nh.arg != g_dHotH.arg) { g_dHotH = nh; InvalidateRect(w, nullptr, FALSE); }
-        SetCursor(LoadCursorW(nullptr, h >= 0 && nh.act != DA_NONE ? IDC_HAND : IDC_ARROW));
+        SetCursor(LoadCursorW(nullptr, h >= 0 && nh.act != DA_NONE && nh.act != DA_MSG ? IDC_HAND : IDC_ARROW));
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
         return 0;
     }
@@ -827,9 +982,15 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
+    case WM_LBUTTONDBLCLK: {  // двойной клик по сообщению - ответить
+        int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
+        if (h >= 0 && g_dHits[h].act == DA_MSG) { g_dmReply = _wtoi64(g_dHits[h].arg.c_str()); g_dmEditId = 0; if (g_dwEd) SetFocus(g_dwEd); InvalidateRect(w, nullptr, FALSE); return 0; }
+        if (h >= 0 && g_dHits[h].act != DA_NONE && g_dHits[h].act != DA_MSG) { GHit hit = g_dHits[h]; dAct(hit); }
+        return 0;
+    }
     case WM_LBUTTONDOWN: {
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
-        if (h < 0 || g_dHits[h].act == DA_NONE) {
+        if (h < 0 || g_dHits[h].act == DA_NONE || g_dHits[h].act == DA_MSG) {
             if ((short)HIWORD(lp) < (int)FS(66)) { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }
             return 0;
         }
@@ -837,14 +998,25 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         dAct(hit);
         return 0;
     }
-    case WM_KEYDOWN: if (wp == VK_ESCAPE) ShowWindow(w, SW_MINIMIZE); return 0;
+    case WM_RBUTTONDOWN: {  // правый клик по сообщению - меню (реакции, ответ, правка, закреп, копировать, удалить)
+        int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
+        if (h >= 0 && g_dHits[h].act == DA_MSG) dmMsgMenu(_wtoi64(g_dHits[h].arg.c_str()));
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wp == VK_ESCAPE) {
+            if (g_dmEditId || g_dmReply) { g_dmEditId = 0; g_dmReply = 0; if (g_dwEd) SetWindowTextW(g_dwEd, L""); InvalidateRect(w, nullptr, FALSE); return 0; }
+            ShowWindow(w, SW_MINIMIZE);
+        }
+        return 0;
     case WM_MOVE: cbFollow(); break;
     case WM_DESTROY:
         if (g_cbWnd) DestroyWindow(g_cbWnd);
         if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
         g_dw = g_dwEd = nullptr;
         g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)
-        accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmReadId = 0; accUnlock();
+        accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; accUnlock();
+        g_dmReply = 0; g_dmEditId = 0;
         g_dmFastUntil = 0;
         return 0;
     }
@@ -855,7 +1027,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmReadId = 0; g_dmMore = false; }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;

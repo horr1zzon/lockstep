@@ -848,13 +848,24 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
     return true;
 }
 // ---------- чат с друзьями ----------
-struct DMsg { long long id = 0; double at = 0; bool me = false; std::wstring txt; int k = 0; std::wstring gn; int g = 0; };  // k = 1 - приглашение в группу
+struct DReact { std::wstring e; int n = 0; bool mine = false; };  // реакция: смайлик, сколько, моя ли
+struct DMsg { long long id = 0; double at = 0; bool me = false; std::wstring txt; int k = 0; std::wstring gn; int g = 0;  // k = 1 - приглашение в группу
+    std::vector<DReact> rc;        // реакции
+    bool ed = false;               // отредактировано
+    long long rt = 0;              // время последнего изменения (для досыла)
+    long long rp = 0;              // id сообщения, на которое это ответ
+    bool rpm = false;              // цитируемое - моё
+    std::wstring rpt;              // текст цитаты
+    bool rpd = false;              // цитируемое удалено
+    bool del = false; };           // тумбстон удаления (приходит в сигнале, в списке не держится)
 struct DUnread { int n = 0, inv = 0; long long l = 0; std::wstring t; };  // l, t - последнее непрочитанное (для уведомления)
 // g_dnd («Не беспокоить», config.ini [friends] dnd) - в ui/nsound.inc
 static std::map<std::wstring, DUnread> g_dmU;  // непрочитанное по другу (id)
 static std::wstring g_dmPeer;                   // открытый чат
 static std::vector<DMsg> g_dmMsgs;
 static long long g_dmLast = 0;                  // последнее полученное сообщение открытого чата
+static long long g_dmRt = 0;                    // наибольшее rt (реакции/правки/удаления) - шлём как drt, чтобы досылать изменения
+static long long g_dmPinMsg = 0;                // закреплённое сообщение открытого чата (0 - нет)
 static long long g_dmReadId = 0;                // до какого моего сообщения друг прочитал (две галочки)
 static volatile ULONGLONG g_dmFastUntil = 0;     // чат открыт и в фокусе - сигнал раз в секунду
 static void dmParseMsgs(const JV& a, std::vector<DMsg>& out) {
@@ -863,6 +874,10 @@ static void dmParseMsgs(const JV& a, std::vector<DMsg>& out) {
         DMsg m;
         m.id = (long long)v[L"id"].n; m.at = v[L"at"].n; m.me = v[L"me"].num() != 0; m.txt = v[L"txt"].str();
         m.k = (int)v[L"k"].num(); m.gn = v[L"gn"].str(); m.g = (int)v[L"g"].num();
+        m.rt = (long long)v[L"rt"].num(); if (m.rt > g_dmRt) g_dmRt = m.rt;
+        m.ed = v[L"ed"].num() != 0; m.del = v[L"del"].num() != 0;
+        m.rp = (long long)v[L"rp"].num(); m.rpm = v[L"rpm"].num() != 0; m.rpt = v[L"rpt"].str(); m.rpd = v[L"rpd"].num() != 0;
+        if (v[L"rc"].t == 4) for (auto& rv : v[L"rc"].a) m.rc.push_back({ rv[L"e"].str(), (int)rv[L"n"].num(), rv[L"mine"].num() != 0 });
         if (m.id > 0) out.push_back(m);
     }
 }
@@ -890,12 +905,19 @@ static int dmParseHb(const JV& j) {
         std::vector<DMsg> nm;
         dmParseMsgs(j[L"dm"][L"msgs"], nm);
         for (auto& m : nm) {
+            if (m.del) {  // удалено у меня - убрать из списка
+                for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == m.id) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }
+                if (g_dmPinMsg == m.id) g_dmPinMsg = 0;
+                continue;
+            }
             bool have = false;
             for (auto& o : g_dmMsgs) if (o.id == m.id) { o = m; have = true; break; }
             if (!have) { g_dmMsgs.push_back(m); if (!m.me) ++newMsgs; }
             if (m.id > g_dmLast) g_dmLast = m.id;
         }
     }
+    if (j[L"dpin"].t == 5 && j[L"dpin"][L"p"].str() == g_dmPeer && !g_dmPeer.empty())
+        g_dmPinMsg = (long long)j[L"dpin"][L"mid"].num();
     return newMsgs;
 }
 static ULONGLONG g_hbPauseUntil = 0;  // пауза сигнала после ошибок сервера
@@ -945,12 +967,12 @@ static void accHeartbeat0() {
         bool full = g_grpForceFull || t - g_grpFullAt > 30000;
         if (full) { g_grpForceFull = false; g_grpFullAt = t; }
         body += std::string(",\"ig\":") + (g_grpIn ? "1" : "0") + ",\"gf\":" + (full ? "1" : "0") + ",\"gv\":" + std::to_string(g_grpVer);
-        std::wstring dp; long long dl;
-        accLock(); dp = g_dmPeer; dl = g_dmLast; accUnlock();
+        std::wstring dp; long long dl, drt;
+        accLock(); dp = g_dmPeer; dl = g_dmLast; drt = g_dmRt; accUnlock();
         body += ",\"dmv\":1";  // чат с друзьями: непрочитанное и новые сообщения открытого чата
         // dpa: чат перед глазами (на переднем плане или закреплён поверх). Свёрнут или под другим окном - сервер не помечает
-        // прочитанным, приходит уведомление (15.12)
-        if (!dp.empty()) body += ",\"dp\":\"" + u8(dp) + "\",\"dl\":" + std::to_string(dl) + ",\"dpa\":" + (dmChatActive() ? "1" : "0");
+        // прочитанным, приходит уведомление (15.12). drt - досыл изменений (реакции/правки/удаления)
+        if (!dp.empty()) body += ",\"dp\":\"" + u8(dp) + "\",\"dl\":" + std::to_string(dl) + ",\"drt\":" + std::to_string(drt) + ",\"dpa\":" + (dmChatActive() ? "1" : "0");
         body += "}";
     }
     std::string r;

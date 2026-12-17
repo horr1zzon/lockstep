@@ -728,4 +728,4 @@ static bool compassVisible(HWND gw) {
 }
 
 int main(int c, char**v){ FILE*f=fopen(v[1],"rb"); fread(&IW,4,1,f); fread(&IH,4,1,f); IMG.resize((size_t)IW*IH*4); fread(IMG.data(),1,IMG.size(),f); fclose(f);
- glyphsLoad(); std::vector<BYTE> px; int w,h; if(c>2){px=IMG;w=IW;h=IH;} else grabCorner(nullptr,px,w,h); std::wstring s; if(c>3){ float sc=0; s=ocrCodeTpl(px.data(),w,h,&sc); printf("tpl %.3f\n", sc); } else s=ocrCode(px.data(),w,h); printf("code: [%ls] compass %d\n", s.c_str(), compassVisible(nullptr)); return 0; }
+ glyphsLoad(); std::vector<BYTE> px; int w,h; if(c>2){px=IMG;w=IW;h=IH;} else grabCorner(nullptr,px,w,h); std::wstring s=ocrCode(px.data(),w,h); printf("code: [%ls] compass %d\n", s.c_str(), compassVisible(nullptr)); return 0; }

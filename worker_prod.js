@@ -4128,17 +4128,25 @@ async function ensureDm(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS dm_pk ON dm (pk, id)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS dm_at ON dm (at)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS dm_unread (acc TEXT, peer TEXT, n INTEGER DEFAULT 0, inv INTEGER DEFAULT 0, last INTEGER DEFAULT 0, PRIMARY KEY (acc, peer))`),
+    // закреплённое сообщение: одно на (пара, смотрящий); для «закрепить для всех» пишутся две строки
+    db.prepare(`CREATE TABLE IF NOT EXISTS dm_pin (pk TEXT, who TEXT, mid INTEGER, at INTEGER, PRIMARY KEY (pk, who))`),
   ]);
   // rd - до какого сообщения от peer прочитал acc (для двух галочек у отправителя, 11.12)
   try { await db.prepare(`ALTER TABLE dm_unread ADD COLUMN rd INTEGER DEFAULT 0`).run(); } catch (e) {}
+  try { await db.prepare(`ALTER TABLE dm ADD COLUMN react TEXT`).run(); } catch (e) {}          // реакции: JSON {смайлик: [accId]}
+  try { await db.prepare(`ALTER TABLE dm ADD COLUMN rt INTEGER DEFAULT 0`).run(); } catch (e) {} // время последнего изменения (досыл в сигнале)
+  try { await db.prepare(`ALTER TABLE dm ADD COLUMN edat INTEGER DEFAULT 0`).run(); } catch (e) {} // когда отредактировано
+  try { await db.prepare(`ALTER TABLE dm ADD COLUMN reply INTEGER DEFAULT 0`).run(); } catch (e) {} // id сообщения, на которое отвечают
+  try { await db.prepare(`ALTER TABLE dm ADD COLUMN df INTEGER DEFAULT 0`).run(); } catch (e) {}   // удалено у отправителя (frm)
+  try { await db.prepare(`ALTER TABLE dm ADD COLUMN dtt INTEGER DEFAULT 0`).run(); } catch (e) {}  // удалено у получателя (to_acc)
   dmReady = true;
 }
 const dmPk = (x, y) => x < y ? x + ":" + y : y + ":" + x;
 const dmTxt = s => String(s || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").replace(/\n{3,}/g, "\n\n").trim();
 // записать сообщение и отметить непрочитанное у получателя
-async function dmPut(db, from, to, now, txt, kind = 0, gid = null, gname = null) {
-  const r = await db.prepare(`INSERT INTO dm (pk, frm, to_acc, at, txt, kind, gid, gname) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id`)
-    .bind(dmPk(from, to), from, to, now, txt, kind, gid, gname).first();
+async function dmPut(db, from, to, now, txt, kind = 0, gid = null, gname = null, reply = 0) {
+  const r = await db.prepare(`INSERT INTO dm (pk, frm, to_acc, at, txt, kind, gid, gname, reply) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING id`)
+    .bind(dmPk(from, to), from, to, now, txt, kind, gid, gname, reply | 0).first();
   await db.prepare(`INSERT INTO dm_unread (acc, peer, n, inv, last) VALUES (?1, ?2, 1, ?3, ?4)
     ON CONFLICT (acc, peer) DO UPDATE SET n = n + 1, inv = inv + ?3, last = ?4`).bind(to, from, kind === 1 ? 1 : 0, r.id).run();
   if (r.id % 25 === 0)  // изредка подрезать историю пары до 300 сообщений
@@ -4147,9 +4155,11 @@ async function dmPut(db, from, to, now, txt, kind = 0, gid = null, gname = null)
 }
 const accInRaid = (a, now) => !!a && now - (a.seen || 0) < A_ONLINE_MS && !!a.game && (a.loc === 2 || keepRaidHp(a, "", a.loc, now));
 // сообщение для программы: me - моё, k - вид (1 - приглашение в группу), g - можно ли ещё вступить
-async function dmRows(db, rows, me, now) {
+async function dmRows(db, rows, me, now, tomb) {
   const out = [];
   for (const r of rows) {
+    const hidden = (r.frm === me && r.df) || (r.to_acc === me && r.dtt);  // удалено у смотрящего
+    if (hidden) { if (tomb) out.push({ id: r.id, del: 1, rt: r.rt || 0 }); continue; }  // в сигнале - тумбстон, чтобы убрать у смотрящего
     const m = { id: r.id, at: r.at, me: r.frm === me ? 1 : 0, txt: r.txt };
     if (r.kind === 3) { m.k = 1; m.gn = r.gname || ""; m.g = 5; m.ex = r.at + DM_INV_MS; out.push(m); continue; }  // отозвано
     if (r.kind === 1) {
@@ -4160,6 +4170,17 @@ async function dmRows(db, rows, me, now) {
           FROM grp g WHERE g.id = ?1`).bind(r.gid, me).first();
         m.g = !g ? 0 : g.mine === g.id ? 2 : (g.max > 0 && g.n >= g.max) ? 3 : 1;  // 0 - группы нет, 1 - можно вступить, 2 - уже в ней, 3 - заполнена
       } else m.g = 1;
+    } else {  // обычное сообщение: реакции, правка, ответ
+      if (r.rt) m.rt = r.rt;
+      if (r.edat) m.ed = 1;
+      if (r.reply) {
+        m.rp = r.reply;
+        const q = await db.prepare(`SELECT frm, to_acc, txt, kind, df, dtt FROM dm WHERE id = ?1`).bind(r.reply).first();
+        const qgone = !q || q.kind !== 0 || (q.frm === me && q.df) || (q.to_acc === me && q.dtt);
+        if (qgone) m.rpd = 1;  // цитируемое удалено
+        else { m.rpm = q.frm === me ? 1 : 0; m.rpt = String(q.txt || "").slice(0, 120); }
+      }
+      if (r.react) { try { const rr = JSON.parse(r.react); const e = Object.entries(rr).filter(([, u]) => u.length).map(([k, u]) => ({ e: k, n: u.length, mine: u.includes(me) ? 1 : 0 })); if (e.length) m.rc = e; } catch {} }
     }
     out.push(m);
   }
@@ -4179,7 +4200,8 @@ async function aDm(req, acc, db) {
       await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
       if (/^[0-9a-f]{32}$/.test(peer)) await notifDmRead(db, acc.id, peer);
       const rr = await db.prepare(`SELECT rd FROM dm_unread WHERE acc = ?1 AND peer = ?2`).bind(peer, acc.id).first();
-      return J({ ok: 1, msgs: await dmRows(db, rows, acc.id, now), more: rows.length === DM_PAGE ? 1 : 0, now, rd: rr ? rr.rd || 0 : 0 });
+      const pn = await db.prepare(`SELECT mid FROM dm_pin WHERE pk = ?1 AND who = ?2`).bind(dmPk(acc.id, peer), acc.id).first();
+      return J({ ok: 1, msgs: await dmRows(db, rows, acc.id, now), more: rows.length === DM_PAGE ? 1 : 0, now, rd: rr ? rr.rd || 0 : 0, pin: pn ? pn.mid | 0 : 0 });
     }
     case "send": {
       if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
@@ -4188,9 +4210,53 @@ async function aDm(req, acc, db) {
       if ([...txt].length > DM_MAX) return J({ err: "Не больше 300 символов" }, 400);
       const last = await db.prepare(`SELECT at FROM dm WHERE pk = ?1 AND frm = ?2 ORDER BY id DESC LIMIT 1`).bind(dmPk(acc.id, peer), acc.id).first();
       if (last && now - last.at < DM_GAP) return J({ err: "Слишком часто" }, 429);
-      const id = await dmPut(db, acc.id, peer, now, txt);
+      let reply = b.reply | 0;  // ответ: id должен быть обычным сообщением этой пары
+      if (reply) { const q = await db.prepare(`SELECT id FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(reply, dmPk(acc.id, peer)).first(); if (!q) reply = 0; }
+      const id = await dmPut(db, acc.id, peer, now, txt, 0, null, null, reply);
       try { await ensureAcc(db); await notifDm(db, peer, acc.id, acc.nick, txt); } catch {}  // 16.12: друг не в сети - в его колокольчик
       return J({ ok: 1, id, at: now });
+    }
+    case "react": {  // реакция смайликом: повторное нажатие снимает
+      if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
+      const em = String(b.e || "").slice(0, 16);
+      const m = await db.prepare(`SELECT id, react FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(b.id | 0, dmPk(acc.id, peer)).first();
+      if (!m || !em) return J({ err: "Сообщение не найдено" }, 404);
+      let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}
+      const l = new Set(r[em] || []); l.has(acc.id) ? l.delete(acc.id) : l.add(acc.id);
+      if (l.size) r[em] = [...l]; else delete r[em];
+      await db.prepare(`UPDATE dm SET react = ?1, rt = ?3 WHERE id = ?2`).bind(JSON.stringify(r), m.id, now).run();
+      return J({ ok: 1 });
+    }
+    case "edit": {  // правка своего сообщения, не позже 10 минут
+      if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
+      const txt = dmTxt(b.txt);
+      if (!txt) return J({ err: "Пустое сообщение" }, 400);
+      if ([...txt].length > DM_MAX) return J({ err: "Не больше 300 символов" }, 400);
+      const m = await db.prepare(`SELECT id, frm, at FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(b.id | 0, dmPk(acc.id, peer)).first();
+      if (!m) return J({ err: "Сообщение не найдено" }, 404);
+      if (m.frm !== acc.id) return J({ err: "Можно менять только свои сообщения" }, 403);
+      if (now - m.at > 600000) return J({ err: "Прошло больше 10 минут" }, 403);
+      await db.prepare(`UPDATE dm SET txt = ?1, edat = ?3, rt = ?3 WHERE id = ?2`).bind(txt, m.id, now).run();
+      return J({ ok: 1 });
+    }
+    case "del": {  // удалить: v=1 у всех (frm и to_acc), иначе только у себя. Без ограничения по времени
+      if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
+      const m = await db.prepare(`SELECT id, frm, to_acc FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(b.id | 0, dmPk(acc.id, peer)).first();
+      if (!m) return J({ err: "Сообщение не найдено" }, 404);
+      if (b.v) await db.prepare(`UPDATE dm SET df = 1, dtt = 1, rt = ?2 WHERE id = ?1`).bind(m.id, now).run();  // у всех
+      else { const col = m.frm === acc.id ? "df" : "dtt"; await db.prepare(`UPDATE dm SET ${col} = 1, rt = ?2 WHERE id = ?1`).bind(m.id, now).run(); }  // у себя
+      await db.prepare(`DELETE FROM dm_pin WHERE pk = ?1 AND mid = ?2`).bind(dmPk(acc.id, peer), m.id).run();  // удалённое не держим закреплённым
+      return J({ ok: 1 });
+    }
+    case "pin": {  // закрепить: v=1 для всех (обе стороны), иначе только для себя; id=0 - открепить
+      if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
+      const pk = dmPk(acc.id, peer), mid = b.id | 0;
+      const who = b.v ? [acc.id, peer] : [acc.id];
+      if (!mid) { for (const w of who) await db.prepare(`DELETE FROM dm_pin WHERE pk = ?1 AND who = ?2`).bind(pk, w).run(); return J({ ok: 1 }); }
+      const m = await db.prepare(`SELECT id FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(mid, pk).first();
+      if (!m) return J({ err: "Сообщение не найдено" }, 404);
+      for (const w of who) await db.prepare(`INSERT INTO dm_pin (pk, who, mid, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (pk, who) DO UPDATE SET mid = ?3, at = ?4`).bind(pk, w, mid, now).run();
+      return J({ ok: 1 });
     }
     case "read": {
       await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
@@ -4237,9 +4303,18 @@ async function dmHbPart(db, acc, now, b) {
   if (/^[0-9a-f]{32}$/.test(peer)) {
     const rr = await db.prepare(`SELECT rd FROM dm_unread WHERE acc = ?1 AND peer = ?2`).bind(peer, acc.id).first();
     out.drd = { p: peer, rd: rr ? rr.rd || 0 : 0 };  // до какого моего сообщения друг прочитал
-    const rows = (await db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND id > ?2 ORDER BY id LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0).all()).results || [];
+    // новые (id > dl) и изменённые (rt > drt: реакции, правка, удаление) сообщения открытого чата
+    // rt-досыл только для нового клиента (прислал drt): старые клиенты - по-прежнему только id > dl
+    const useRt = b.drt !== undefined;
+    const rows = (await (useRt
+        ? db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND (id > ?2 OR (rt > ?3 AND rt > 0)) ORDER BY id LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0, b.drt | 0)
+        : db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND id > ?2 ORDER BY id LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0)).all()).results || [];
     if (rows.length) {
-      out.dm = { p: peer, msgs: await dmRows(db, rows, acc.id, now) };
+      out.dm = { p: peer, msgs: await dmRows(db, rows, acc.id, now, useRt) };
+    }
+    if (useRt) {  // закреплённое сообщение смотрящего - только новому клиенту
+      const pn = await db.prepare(`SELECT mid, at FROM dm_pin WHERE pk = ?1 AND who = ?2`).bind(dmPk(acc.id, peer), acc.id).first();
+      out.dpin = { p: peer, mid: pn ? pn.mid | 0 : 0, at: pn ? pn.at || 0 : 0 };
     }
     // dpa: 0 - чат открыт, но свёрнут или под другим окном: не прочитано, программа покажет уведомление (15.12).
     // Чат снова перед глазами - прочитано всё непрочитанное от друга, даже если новых сообщений в этом сигнале нет
@@ -4738,7 +4813,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-17 bee-awards";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-17 dm-react-edit-del-pin";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

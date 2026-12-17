@@ -1334,6 +1334,8 @@ static void gCdEdit() {  // ввод секунд отсчёта с клавиа
 }
 static int g_emoHot = -1;
 static HWND g_emoEd = nullptr, g_emoOwner = nullptr;  // куда вставлять смайлик: поле чата группы или чата с другом
+static long long g_emoReactMid = 0;                   // режим реакции: id сообщения, на которое ставим реакцию (0 - обычная вставка в поле)
+static void (*g_emoReactFn)(long long, const std::wstring&) = nullptr;  // назначается из dm.inc
 // панель смайликов: вкладки (контурные значки) - Часто, Лица, Жесты, Игра, Сердца, Символы; сетка 8 в ряд с прокруткой
 static const int EMO_COLS = 8, EMO_ROWS = 6;
 static int g_emoTab = 0, g_emoTabHot = -1;
@@ -1421,27 +1423,33 @@ static LRESULT CALLBACK emoProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_emoTabHot != g_emoTab) { g_emoTab = g_emoTabHot; g_emoScroll = 0; list = emoTabList(g_emoTab); InvalidateRect(w, nullptr, FALSE); }
             return 0;
         }
-        if (g_emoHot >= 0 && g_emoHot < (int)list.size() && g_emoEd && IsWindow(g_emoEd)) {
+        if (g_emoHot >= 0 && g_emoHot < (int)list.size()) {
             int e = list[g_emoHot];
-            SendMessageW(g_emoEd, EM_REPLACESEL, TRUE, (LPARAM)EMO[e].s);
-            emoUsed(e);
-            if (g_emoOwner) InvalidateRect(g_emoOwner, nullptr, FALSE);
+            if (g_emoReactFn && g_emoReactMid) {  // режим реакции: ставим реакцию и закрываем панель
+                auto fn = g_emoReactFn; long long mid = g_emoReactMid; std::wstring s = EMO[e].s;
+                emoUsed(e); DestroyWindow(w); fn(mid, s); return 0;
+            }
+            if (g_emoEd && IsWindow(g_emoEd)) {
+                SendMessageW(g_emoEd, EM_REPLACESEL, TRUE, (LPARAM)EMO[e].s);
+                emoUsed(e);
+                if (g_emoOwner) InvalidateRect(g_emoOwner, nullptr, FALSE);
+            }
         }
         return 0;  // панель остаётся открытой: можно выбрать несколько подряд; закрывается кликом мимо, Esc или кнопкой смайлика
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) DestroyWindow(w); return 0;
     case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
     case WM_DESTROY:
-        g_gEmo = nullptr; g_emoHot = g_emoTabHot = -1; list.clear();
+        g_gEmo = nullptr; g_emoHot = g_emoTabHot = -1; list.clear(); g_emoReactMid = 0;
         if (g_emoEd && IsWindow(g_emoEd)) SetFocus(g_emoEd);
         if (g_emoOwner && IsWindow(g_emoOwner)) InvalidateRect(g_emoOwner, nullptr, FALSE);
         return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
-static void gEmojiPanel(const RectF& anchor, HWND owner = nullptr, HWND ed = nullptr) {
+static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed, long long reactMid) {
     if (g_gEmo) { DestroyWindow(g_gEmo); return; }
     if (!owner) { owner = g_gw; ed = g_gEd; }
-    g_emoOwner = owner; g_emoEd = ed;
+    g_emoOwner = owner; g_emoEd = ed; g_emoReactMid = reactMid;
     static bool reg = false;
     if (!reg) {
         WNDCLASSEXW wc = {}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = emoProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
