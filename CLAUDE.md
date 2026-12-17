@@ -254,6 +254,8 @@ Lockstep (бывший Arc Sync) — оверлей-таймер 0–59 для A
 - `app.manifest`: version
 - `installer.nsi`: VERSION и VIProductVersion
 
+**ВАЖНО про test.json (17.12):** воркер читает тестовую версию по ключу **`v`** (не `version`!) - `testRel` в worker_prod.js (`if (f && f.v && f.url)`). В `latest.json` (прод) ключ `version`, в `test/test.json` - `v`. Поля test.json: `v`, `build`, `url`, `sha256`, `notes`. Если назвать `version` - админка пишет «Тестовой сборки нет: в прод-репо нет test/test.json», хотя файл на месте.
+
 ## Публикация (только после слова пользователя «заливай»)
 1. Скопировать установщик в `lockstep_prod_releases/releases/Lockstep-Setup_vX.exe`, сделать commit и push.
 2. Проверить загрузку: скачать файл (curl с `?t=$RANDOM`) и сверить sha256 с локальным.
