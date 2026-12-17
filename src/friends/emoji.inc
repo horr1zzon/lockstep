@@ -332,6 +332,20 @@ static std::vector<int> emoRecent() {  // часто используемые с
 // после отрисовки кладём картинку из атласа (на фон поля). Выделенные не трогаем (видно выделение).
 // EDIT при наборе рисует себя сам, без WM_PAINT, поэтому после ввода и движения курсора просим перерисовку.
 static LRESULT CALLBACK emoEditSub(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (m == WM_CHAR && wp == 0x7F) {  // Ctrl+Backspace: EDIT вставил бы символ DEL (квадратик) - вместо этого удаляем слово слева, как в Telegram
+        DWORD s = 0, en = 0; SendMessageW(e, EM_GETSEL, (WPARAM)&s, (LPARAM)&en);
+        if (s != en) { SendMessageW(e, EM_REPLACESEL, TRUE, (LPARAM)L""); InvalidateRect(GetParent(e), nullptr, FALSE); return 0; }  // есть выделение - просто удалить его
+        int len = GetWindowTextLengthW(e);
+        std::wstring t(len + 1, L'\0'); GetWindowTextW(e, &t[0], len + 1); t.resize(len);
+        auto sp = [](wchar_t c) { return c == L' ' || c == L'\t' || c == L'\n' || c == L'\r'; };
+        int i = (int)s;
+        while (i > 0 && sp(t[i - 1])) i--;        // пробелы перед курсором
+        while (i > 0 && !sp(t[i - 1])) i--;        // само слово
+        SendMessageW(e, EM_SETSEL, i, s);
+        SendMessageW(e, EM_REPLACESEL, TRUE, (LPARAM)L"");
+        InvalidateRect(GetParent(e), nullptr, FALSE);
+        return 0;
+    }
     if (m == WM_PAINT) {
         int n = GetWindowTextLengthW(e);
         std::wstring t;
