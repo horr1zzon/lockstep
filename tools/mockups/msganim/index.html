@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: анимации появления сообщения</title>
+<style>
+  :root{ --bg:#0f1114; --card:#15181d; --line:#262a31; --text:#e9ebef; --muted:#8b919c; --accent:#3b82f6; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--text); font-family:"Segoe UI",system-ui,Arial,sans-serif; }
+  header{ padding:20px 20px 6px; }
+  h1{ font-size:19px; margin:0 0 6px; }
+  .sub{ color:var(--muted); font-size:13px; line-height:1.5; max-width:780px; }
+  .bar{ display:flex; gap:10px; flex-wrap:wrap; margin:14px 0 2px; align-items:center; }
+  .bar button{ background:#1c2027; color:var(--text); border:1px solid var(--line); border-radius:9px; padding:8px 14px; font-size:13px; cursor:pointer; }
+  .bar button:hover{ border-color:#3a4150; }
+  .bar .seg{ display:flex; gap:6px; }
+  .bar .seg button.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
+  .grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px; padding:14px 20px 44px; }
+  .cell{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; }
+  .cell .top{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:8px; }
+  .cell .num{ font-size:12px; color:var(--muted); }
+  .cell .name{ font-size:13.5px; font-weight:600; }
+  canvas{ width:100%; height:120px; display:block; cursor:pointer; border-radius:10px; background:#0c0e11; }
+  .cell .rep{ width:100%; margin-top:9px; background:#1c2027; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 0; font-size:12.5px; cursor:pointer; }
+  .cell .rep:hover{ border-color:#3a4150; }
+  .hint{ color:var(--muted); font-size:12px; padding:0 20px 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Появление сообщения — 20 вариантов</h1>
+  <div class="sub">Как сообщение приезжает в чат (своё и входящее). Нажми на карточку, чтобы проиграть ещё раз. Скажи номер понравившегося, перенесу в программу. Переключатель ниже меняет сторону: своё (справа) или входящее (слева).</div>
+  <div class="bar">
+    <button id="playAll">Проиграть все</button>
+    <div class="seg" id="side">
+      <button data-s="me" class="on">Своё</button>
+      <button data-s="in">Входящее</button>
+    </div>
+    <button id="slow">Медленнее</button>
+    <button id="fast">Быстрее</button>
+  </div>
+</header>
+<div class="grid" id="grid"></div>
+<div class="hint">Для «своё» сообщение серое справа, для «входящее» тёмное слева.</div>
+
+<script>
+const DPR=Math.max(1,Math.min(2,window.devicePixelRatio||1));
+let SPEED=1, SIDE='me';
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const easeOut=p=>1-Math.pow(1-p,3);
+const easeOutBack=p=>{const c=1.70158,c3=c+1;return 1+c3*Math.pow(p-1,3)+c*Math.pow(p-1,2);};
+const easeOutElastic=p=>{const c4=(2*Math.PI)/3;return p<=0?0:p>=1?1:Math.pow(2,-10*p)*Math.sin((p*10-0.75)*c4)+1;};
+const easeInOut=p=>p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2;
+
+// пузырь
+function rr(g,x,y,w,h,r){ r=Math.min(r,w/2,h/2); g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+function tick(g,x,y){ g.beginPath(); g.moveTo(x,y); g.lineTo(x+2.6,y+2.6); g.lineTo(x+7,y-3); g.stroke(); }
+function bubble(g,me){ // рисует пузырь в своей системе координат, ширина 150 высота 42
+  const bw=150,bh=42;
+  if(me){ const grd=g.createLinearGradient(0,0,0,bh); grd.addColorStop(0,'#64666c'); grd.addColorStop(1,'#56585e'); g.fillStyle=grd; }
+  else g.fillStyle='rgba(255,255,255,.08)';
+  rr(g,0,0,bw,bh,12); g.fill();
+  if(!me){ g.strokeStyle='rgba(255,255,255,.09)'; g.lineWidth=1; g.stroke(); }
+  g.fillStyle='#edeef2'; g.font='600 15px "Segoe UI",system-ui,Arial'; g.textBaseline='middle';
+  g.fillText(me?'312312':'привет',12,bh/2);
+  g.fillStyle='rgba(237,238,242,.72)'; g.font='11px "Segoe UI",system-ui,Arial';
+  g.fillText('21:44',bw-46,bh/2+1);
+  if(me){ g.strokeStyle='rgba(237,238,242,.8)'; g.lineWidth=1.3; g.lineCap='round'; g.lineJoin='round'; tick(g,bw-16,bh/2+4); tick(g,bw-12,bh/2+4); }
+  return {bw,bh};
+}
+const BW=150,BH=42;
+
+// каждая анимация: fn(ctx, W,H, p, me) рисует кадр при прогрессе p (0..1)
+// базовая точка пузыря (левый верх) при финале:
+function home(W,H,me){ return { x: me? W-BW-16 : 16, y:(H-BH)/2 }; }
+function put(ctx,W,H,me,fn){ const {x,y}=home(W,H,me); ctx.save(); fn(x,y); ctx.restore(); }
+function drawAt(ctx,x,y,me,alpha,scale,cx,cy,rot){ ctx.save(); ctx.globalAlpha=alpha==null?1:alpha;
+  const px=x+(cx==null?BW/2:cx), py=y+(cy==null?BH/2:cy);
+  ctx.translate(px,py); if(rot) ctx.rotate(rot); if(scale!=null&&scale!==1) ctx.scale(scale,scale); if(scale&&scale.sx!=null) ctx.scale(scale.sx,scale.sy);
+  ctx.translate(-(cx==null?BW/2:cx),-(cy==null?BH/2:cy)); bubble(ctx,me); ctx.restore(); }
+
+const ANIMS=[
+ {n:'1. Выезд снизу + проявление', dur:300, f:(x,W,H,p,me)=>{const e=easeOut(p); const y=(H-BH)/2+(1-e)*18; drawAtXY(x,W,H,me,{x:home(W,H,me).x,y},e);} },
+ {n:'2. Поп (масштаб 0.7→1)', dur:300, f:(x,W,H,p,me)=>{const e=easeOutBack(p); const h=home(W,H,me); scaleAt(x,h,me,0.7+0.3*clamp(e,0,1.2),easeOut(p));}},
+ {n:'3. Въезд со своей стороны', dur:320, f:(x,W,H,p,me)=>{const e=easeOut(p); const h=home(W,H,me); const off=(me?1:-1)*(1-e)*70; drawAtXY(x,W,H,me,{x:h.x+off,y:h.y},e);}},
+ {n:'4. Проявление', dur:260, f:(x,W,H,p,me)=>{const h=home(W,H,me); drawAtXY(x,W,H,me,h,easeOut(p));}},
+ {n:'5. Раскрытие по высоте', dur:300, f:(x,W,H,p,me)=>{const e=easeOut(p); const h=home(W,H,me); scaleXY(x,h,me,1,0.1+0.9*e,easeOut(p), BW/2, BH);}},
+ {n:'6. Подпрыгивание (overshoot)', dur:420, f:(x,W,H,p,me)=>{const e=easeOutBack(p); const h=home(W,H,me); const y=h.y+(1-e)*22; drawAtXY(x,W,H,me,{x:h.x,y},clamp(p*2,0,1));}},
+ {n:'7. Вырастает из поля ввода', dur:340, f:(x,W,H,p,me)=>{const e=easeOut(p); const h=home(W,H,me); const sx=me?BW:0; scaleXYc(x,h,me,0.2+0.8*e,0.2+0.8*e, e, sx, BH+20);}},
+ {n:'8. Выезд снизу + масштаб', dur:340, f:(x,W,H,p,me)=>{const e=easeOut(p); const h=home(W,H,me); const y=h.y+(1-e)*16; scaleXYat(x,{x:h.x,y},me,0.85+0.15*e,0.85+0.15*e,e,BW/2,BH);}},
+ {n:'9. Падение сверху', dur:380, f:(x,W,H,p,me)=>{const e=easeOutBack(p); const h=home(W,H,me); const y=h.y-(1-e)*20; drawAtXY(x,W,H,me,{x:h.x,y},clamp(p*2,0,1));}},
+ {n:'10. Разворот (scaleY пружина)', dur:420, f:(x,W,H,p,me)=>{const e=easeOutElastic(clamp(p,0,1)); const h=home(W,H,me); scaleXY(x,h,me,1,clamp(e,0.05,1.1),clamp(p*3,0,1),BW/2,BH/2);}},
+ {n:'11. Размытие (масштаб+проявл.)', dur:320, f:(x,W,H,p,me)=>{const e=easeOut(p); const h=home(W,H,me); scaleAt(x,h,me,1.12-0.12*e,e);}},
+ {n:'12. Пружина вбок', dur:460, f:(x,W,H,p,me)=>{const e=easeOutElastic(clamp(p,0,1)); const h=home(W,H,me); const off=(me?1:-1)*(1-e)*40; drawAtXY(x,W,H,me,{x:h.x+off,y:h.y},clamp(p*3,0,1));}},
+ {n:'13. Рост от своего края', dur:340, f:(x,W,H,p,me)=>{const e=easeOut(p); const h=home(W,H,me); const px=me?BW:0; scaleXYc(x,h,me,0.05+0.95*e,1,e,px,BH/2);}},
+ {n:'14. Поп + лёгкий наклон', dur:380, f:(x,W,H,p,me)=>{const e=easeOutBack(p); const h=home(W,H,me); const rot=(1-clamp(p,0,1))*(me?-0.12:0.12); rotScale(x,h,me,0.7+0.3*clamp(e,0,1.2),rot,easeOut(p));}},
+ {n:'15. Вжух снизу (длинный след)', dur:300, f:(x,W,H,p,me)=>{const e=easeOut(p); const h=home(W,H,me); const y=h.y+(1-e)*40; drawAtXY(x,W,H,me,{x:h.x,y},clamp(p*1.6,0,1));}},
+ {n:'16. Эластичный', dur:520, f:(x,W,H,p,me)=>{const e=easeOutElastic(clamp(p,0,1)); const h=home(W,H,me); scaleAt(x,h,me,clamp(e,0.05,1.1),clamp(p*3,0,1));}},
+ {n:'17. Разворачивается по ширине', dur:340, f:(x,W,H,p,me)=>{const e=easeOut(p); const h=home(W,H,me); const px=me?BW:0; scaleXYc(x,h,me,0.1+0.9*e,1,1,px,BH/2);}},
+ {n:'18. Собирается из частиц', dur:460, f:(x,W,H,p,me)=>{assemble(x,W,H,me,easeOut(p));}},
+ {n:'19. Переворот (scaleX)', dur:380, f:(x,W,H,p,me)=>{const e=easeOutBack(p); const h=home(W,H,me); scaleXY(x,h,me,clamp(0.1+0.9*e,0.05,1.1),1,clamp(p*2,0,1),BW/2,BH/2);}},
+ {n:'20. Выезд снизу + пружина', dur:480, f:(x,W,H,p,me)=>{const e=easeOutElastic(clamp(p,0,1)); const h=home(W,H,me); const y=h.y+(1-clamp(e,0,1))*18; drawAtXY(x,W,H,me,{x:h.x,y},clamp(p*3,0,1));}},
+];
+
+// помощники отрисовки (ctx берётся из замыкания текущей ячейки)
+let CTX=null;
+function drawAtXY(x,W,H,me,pos,alpha){ CTX.save(); CTX.globalAlpha=clamp(alpha==null?1:alpha,0,1); CTX.translate(pos.x,pos.y); bubble(CTX,me); CTX.restore(); }
+function scaleAt(x,h,me,s,alpha){ CTX.save(); CTX.globalAlpha=clamp(alpha,0,1); CTX.translate(h.x+BW/2,h.y+BH/2); CTX.scale(s,s); CTX.translate(-BW/2,-BH/2); bubble(CTX,me); CTX.restore(); }
+function rotScale(x,h,me,s,rot,alpha){ CTX.save(); CTX.globalAlpha=clamp(alpha,0,1); CTX.translate(h.x+BW/2,h.y+BH/2); CTX.rotate(rot); CTX.scale(s,s); CTX.translate(-BW/2,-BH/2); bubble(CTX,me); CTX.restore(); }
+function scaleXY(x,h,me,sx,sy,alpha,px,py){ CTX.save(); CTX.globalAlpha=clamp(alpha,0,1); CTX.translate(h.x+px,h.y+py); CTX.scale(sx,sy); CTX.translate(-px,-py); bubble(CTX,me); CTX.restore(); }
+function scaleXYat(x,pos,me,sx,sy,alpha,px,py){ CTX.save(); CTX.globalAlpha=clamp(alpha,0,1); CTX.translate(pos.x+px,pos.y+py); CTX.scale(sx,sy); CTX.translate(-px,-py); bubble(CTX,me); CTX.restore(); }
+function scaleXYc(x,h,me,sx,sy,alpha,px,py){ CTX.save(); CTX.globalAlpha=clamp(alpha,0,1); CTX.translate(h.x+px,h.y+py); CTX.scale(sx,sy); CTX.translate(-px,-py); bubble(CTX,me); CTX.restore(); }
+// собирается из частиц: рисуем пузырь в офскрин и стягиваем точки к местам
+let OFF=null, OFFI=null;
+function ensureOff(me){ const c=document.createElement('canvas'); c.width=BW; c.height=BH; const g=c.getContext('2d'); bubble(g,me); OFF=c; OFFI=g.getImageData(0,0,BW,BH).data; }
+function assemble(x,W,H,me,p){ const h=home(W,H,me); const step=2; let i=0;
+  for(let sy=0;sy<BH;sy+=step) for(let sx=0;sx<BW;sx+=step,i++){ const a=OFFI[((sy*BW+sx)*4)+3]; if(a<10) continue;
+    let hh=(1337*2654435761+i*2246822519)>>>0; hh^=hh>>>13; const ang=(hh&4095)/4095*6.283, sp=0.4+((hh>>12&255)/255)*1.2;
+    const d=(1-p)*18*sp; const dx=h.x+sx+Math.cos(ang)*d, dy=h.y+sy+Math.sin(ang)*d;
+    CTX.globalAlpha=clamp(p*(a/255),0,1); CTX.fillStyle=`rgba(${OFFI[(sy*BW+sx)*4]},${OFFI[(sy*BW+sx)*4+1]},${OFFI[(sy*BW+sx)*4+2]},1)`; CTX.fillRect(dx,dy,step,step); }
+  CTX.globalAlpha=1;
+}
+
+const grid=document.getElementById('grid');
+const cards=ANIMS.map((a,idx)=>{
+  const el=document.createElement('div'); el.className='cell';
+  el.innerHTML=`<div class="top"><div class="name">${a.n.replace(/^\d+\.\s/,'')}</div><div class="num">#${idx+1}</div></div>`;
+  const cv=document.createElement('canvas'); el.appendChild(cv);
+  const b=document.createElement('button'); b.className='rep'; b.textContent='Повтор'; el.appendChild(b);
+  grid.appendChild(el);
+  const ctx=cv.getContext('2d');
+  const card={cv,ctx,a,W:0,H:0,t0:0,playing:false};
+  function size(){ const w=cv.clientWidth,h=cv.clientHeight; cv.width=w*DPR; cv.height=h*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); card.W=w; card.H=h; if(!card.playing) frameStatic(card,1);}
+  card.size=size; size();
+  cv.addEventListener('click',()=>play(card));
+  b.addEventListener('click',()=>play(card));
+  return card;
+});
+function frameStatic(c,p){ c.ctx.clearRect(0,0,c.W,c.H); CTX=c.ctx; if(c.a.n.includes('частиц')) ensureOff(SIDE==='me'); c.a.f(0,c.W,c.H,p,SIDE==='me'); }
+function play(c){ if(c.a.n.includes('частиц')) ensureOff(SIDE==='me'); c.t0=performance.now(); c.playing=true; requestAnimationFrame(ts=>frame(c,ts)); }
+function frame(c,ts){ if(!c.playing) return; let p=(ts-c.t0)/(c.a.dur*SPEED);
+  if(p>=1){ c.playing=false; frameStatic(c,1); return; }
+  c.ctx.clearRect(0,0,c.W,c.H); CTX=c.ctx; c.a.f(0,c.W,c.H,p,SIDE==='me'); requestAnimationFrame(t=>frame(c,t));
+}
+document.getElementById('playAll').addEventListener('click',()=>cards.forEach((c,i)=>setTimeout(()=>play(c),i*70)));
+document.getElementById('slow').addEventListener('click',()=>SPEED=Math.min(3,SPEED*1.3));
+document.getElementById('fast').addEventListener('click',()=>SPEED=Math.max(0.3,SPEED/1.3));
+document.querySelectorAll('#side button').forEach(btn=>btn.addEventListener('click',()=>{
+  document.querySelectorAll('#side button').forEach(x=>x.classList.remove('on')); btn.classList.add('on'); SIDE=btn.dataset.s;
+  cards.forEach(c=>frameStatic(c,1));
+}));
+window.addEventListener('resize',()=>cards.forEach(c=>c.size()));
+cards.forEach((c,i)=>setTimeout(()=>play(c),i*70));
+</script>
+</body>
+</html>
