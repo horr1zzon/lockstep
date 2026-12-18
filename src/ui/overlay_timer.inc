@@ -857,6 +857,7 @@ enum {
     W_OPENDIR = 360,
     W_SNDSTYLE0 = 370,
     W_VOLUME = 380, W_TESTSND, W_FLASH, W_GAMEONLY, W_COMPACT, W_QUICKPOS, W_RSMOVE, W_FROVL, W_RSRESET, W_OVLPICK,
+    W_OVLMAX_DN = 710, W_OVLMAX_UP, W_OVLONLINE, W_OVLAWAY,  // число друзей в оверлее (стрелки) и фильтры
     W_NVOL0 = 390, W_NPLAY0 = 395,
     W_KGRP0 = 680,
     W_NUM0 = 600,  // число у ползунка: нажатие - ввести своё (8 штук)  // группы на вкладке «Управление» (5)  // звуки уведомлений: 4 ползунка и 4 кнопки «Послушать»

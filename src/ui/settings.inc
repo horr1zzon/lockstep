@@ -997,6 +997,10 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_FROVL: friendsOverlaySet(!friendsOverlayOn()); break;  // живой тумблер: оверлей списка друзей
     case W_RSRESET: resetOverlaysLayout(); break;                 // по центру экрана столбиком
     case W_OVLPICK: ovlPickerShow(); break;                       // окно «Настроить список» оверлея друзей
+    case W_OVLMAX_UP: cfg.ovlMax = min(30, cfg.ovlMax + 1); writeInt(L"ovlmax", cfg.ovlMax); ovlFilterChanged(); break;  // число друзей в списке
+    case W_OVLMAX_DN: cfg.ovlMax = max(1, cfg.ovlMax - 1); writeInt(L"ovlmax", cfg.ovlMax); ovlFilterChanged(); break;
+    case W_OVLONLINE: cfg.ovlOnline = !cfg.ovlOnline; writeInt(L"ovlonline", cfg.ovlOnline); ovlFilterChanged(); break;  // только онлайн
+    case W_OVLAWAY: cfg.ovlAway = !cfg.ovlAway; writeInt(L"ovlaway", cfg.ovlAway); ovlFilterChanged(); break;           // показывать «нет на месте»
     case W_COMPACT:
         g_pend.compact = !g_pend.compact;
         previewVisual();

@@ -1259,6 +1259,10 @@ static void friendsOverlaySet(bool on) {  // живой тумблер из на
     g_stSig.clear();
     if (g_set) InvalidateRect(g_set, nullptr, FALSE);
 }
+static void ovlFilterChanged() {  // число/фильтры списка в оверлее изменились - пересобрать оверлей и перерисовать настройки
+    g_stSig.clear();
+    if (g_set) InvalidateRect(g_set, nullptr, FALSE);
+}
 
 // вызывается из таймера кадра оверлея: показать/спрятать/перерисовать
 static void stripTick(ULONGLONG now) {
@@ -1294,7 +1298,12 @@ static void stripTick(ULONGLONG now) {
         total = (int)g_fr.size();
         // в одном рейде со мной - ушли в отдельный оверлей "в рейде" (raidTick); здесь только остальные друзья
         for (auto& r : g_fr)
-            if (r.st > 0 && !r.same && ovlShown(r.id) && rows.size() < 8) rows.push_back(r);  // только выбранные в «Настроить список»
+            {   // только выбранные в «Настроить список», с учётом фильтров и лимита числа
+                bool away = r.idle || r.ss == 3 || r.ss == 4;  // нет на месте
+                if (!r.same && ovlShown(r.id) && (int)rows.size() < cfg.ovlMax &&
+                    (!cfg.ovlOnline || r.st > 0) && (cfg.ovlAway || !away))
+                    rows.push_back(r);
+            }
         accUnlock();
     }
     // видно, когда включено, вошли в аккаунт и оверлей сейчас может показываться (игра на переднем плане и т.д.)
@@ -1949,7 +1958,7 @@ static void raidTick(ULONGLONG now) {
         accUnlock();
     }
     // показываем, когда есть кто-то в рейде; плюс пустым - в режиме перемещения (!cfg.locked), если включено в настройках
-    bool want = g_frCfgStrip && logged && !g_gameHidden && !g_hidden && !g_rsHidden && (!rows.empty() || (!cfg.locked && cfg.rsMoveShow));
+    bool want = logged && !g_gameHidden && !g_hidden && !g_rsHidden && (!rows.empty() || (!cfg.locked && cfg.rsMoveShow));  // не зависит от тумблера списка друзей - у рейд-оверлея свой показ/бинд
     if (!g_rsStrip) {
         if (!want) return;
         static bool reg = false;
