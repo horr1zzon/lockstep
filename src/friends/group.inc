@@ -1407,6 +1407,10 @@ static void gCdEdit() {  // ввод секунд отсчёта с клавиа
 static int g_emoHot = -1;
 static HWND g_emoEd = nullptr, g_emoOwner = nullptr;  // куда вставлять смайлик: поле чата группы или чата с другом
 static long long g_emoReactMid = 0;                   // режим реакции: id сообщения, на которое ставим реакцию (0 - обычная вставка в поле)
+static bool g_emoHover = false;                       // панель открыта по наведению (без кражи фокуса, закрывается по уходу мыши)
+static RECT g_emoAnchorScr = {};                      // экранный прямоугольник кнопки смайликов (зона удержания панели)
+static ULONGLONG g_emoClosedAt = 0;                   // когда панель закрылась (чтобы наведение сразу не открыло её снова)
+static int g_emoMiss = 0;                             // сколько тиков подряд курсор вне кнопки и панели
 static void (*g_emoReactFn)(long long, const std::wstring&) = nullptr;  // назначается из dm.inc
 // панель смайликов: вкладки (контурные значки) - Часто, Лица, Жесты, Игра, Сердца, Символы; сетка 8 в ряд с прокруткой
 static const int EMO_COLS = 8, EMO_ROWS = 6;
@@ -1508,20 +1512,31 @@ static LRESULT CALLBACK emoProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
         }
         return 0;  // панель остаётся открытой: можно выбрать несколько подряд; закрывается кликом мимо, Esc или кнопкой смайлика
-    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) DestroyWindow(w); return 0;
+    case WM_TIMER:
+        if (wp == 7 && g_emoHover) {  // режим наведения: закрыть, когда курсор ушёл с кнопки и с панели (с запасом на зазор между ними)
+            POINT c; GetCursorPos(&c); RECT wr; GetWindowRect(w, &wr); RECT a = g_emoAnchorScr;
+            int pad = (int)FS(8), m = (int)FS(16);
+            bool in = (c.x >= wr.left - pad && c.x <= wr.right + pad && c.y >= wr.top - pad && c.y <= wr.bottom + pad) ||
+                      (c.x >= a.left - m && c.x <= a.right + m && c.y >= a.top - m && c.y <= a.bottom + m);
+            if (in) g_emoMiss = 0; else if (++g_emoMiss >= 3) DestroyWindow(w);
+        }
+        return 0;
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && !g_emoHover) DestroyWindow(w); return 0;  // в режиме наведения активацией не управляем - закрывает таймер
     case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
     case WM_DESTROY:
         g_gEmo = nullptr; g_emoHot = g_emoTabHot = -1; list.clear(); g_emoReactMid = 0;
-        if (g_emoEd && IsWindow(g_emoEd)) SetFocus(g_emoEd);
+        g_emoHover = false; g_emoMiss = 0; g_emoClosedAt = GetTickCount64();
+        if (g_emoEd && IsWindow(g_emoEd)) SetFocus(g_emoEd);  // вернуть фокус полю (если выбирали смайлик кликом)
         if (g_emoOwner && IsWindow(g_emoOwner)) InvalidateRect(g_emoOwner, nullptr, FALSE);
         return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
-static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed, long long reactMid) {
+static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed, long long reactMid, bool hover) {
     if (g_gEmo) { DestroyWindow(g_gEmo); return; }
     if (!owner) { owner = g_gw; ed = g_gEd; }
-    g_emoOwner = owner; g_emoEd = ed; g_emoReactMid = reactMid;
+    g_emoOwner = owner; g_emoEd = ed; g_emoReactMid = reactMid; g_emoHover = hover; g_emoMiss = 0;
+    { POINT a0 = {(LONG)anchor.X, (LONG)anchor.Y}, a1 = {(LONG)anchor.GetRight(), (LONG)anchor.GetBottom()}; ClientToScreen(owner, &a0); ClientToScreen(owner, &a1); g_emoAnchorScr = {a0.x, a0.y, a1.x, a1.y}; }
     static bool reg = false;
     if (!reg) {
         WNDCLASSEXW wc = {}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = emoProc; wc.hInstance = g_inst; wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
@@ -1551,8 +1566,14 @@ static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed, long long reac
     g_gEmo = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"LockstepEmoji_horr1zzon", L"", WS_POPUP, px, py, cw, ch, owner, nullptr, g_inst, nullptr);
     if (!g_gEmo) return;
     int corner = 2; DwmSetWindowAttribute(g_gEmo, 33, &corner, sizeof(corner));
-    ShowWindow(g_gEmo, SW_SHOW);
-    SetForegroundWindow(g_gEmo);
+    if (hover) { ShowWindow(g_gEmo, SW_SHOWNA); SetTimer(g_gEmo, 7, 100, nullptr); }  // по наведению: не красть фокус, закрывать по уходу мыши (таймер)
+    else { ShowWindow(g_gEmo, SW_SHOW); SetForegroundWindow(g_gEmo); }
+}
+// открыть панель по наведению на кнопку смайликов (anchor - в клиентских координатах owner)
+static void emoHoverEnter(HWND owner, HWND ed, const RectF& anchor) {
+    if (g_gEmo) return;                                      // уже открыта
+    if (GetTickCount64() - g_emoClosedAt < 140) return;      // только что закрылась - не дёргаем сразу
+    gEmojiPanel(anchor, owner, ed, 0, true);
 }
 static bool g_tdEmoInit = (g_tdEmoPanel = [](const RectF& r, HWND o, HWND e) { gEmojiPanel(r, o, e); }, g_tdEmoIcon = gSmileIcon,
                            g_tdEmoAttach = emoEditAttach, true);  // смайлики в окне комментария
@@ -1617,7 +1638,7 @@ static void gAct(const GHit& h) {
     }
     case GA_RCHECK: grpCall("{\"a\":\"rcheck\"}"); break;
     case GA_MEMBER: break;
-    case GA_EMOJI: gEmojiPanel(h.r); return;
+    case GA_EMOJI: emoHoverEnter(g_gw, g_gEd, h.r); return;  // клик тоже открывает (панель и так открыта по наведению)
     case GA_CDM: case GA_CDP: {  // шаг: до 10 с - по 1, до 60 - по 5, дальше по 15
         int v; accLock(); v = g_grp.cd ? g_grp.cd : 10; accUnlock();
         int st = h.act == GA_CDP ? (v < 10 ? 1 : v < 60 ? 5 : 15) : (v <= 10 ? 1 : v <= 60 ? 5 : 15);
@@ -1679,6 +1700,7 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         for (auto& t : g_gHits) if (t.act == GA_NONE && !t.arg.empty() && t.r.Contains(x, y)) hm = _wtoi64(t.arg.c_str());
         GHit nh = h >= 0 ? g_gHits[h] : GHit{RectF(), -1, L""};
         if (nh.act != g_gHotH.act || nh.arg != g_gHotH.arg || hm != g_gHoverMsg) { g_gHot = h; g_gHotH = nh; g_gHoverMsg = hm; InvalidateRect(w, nullptr, FALSE); }
+        if (nh.act == GA_EMOJI) emoHoverEnter(g_gw, g_gEd, nh.r);  // панель смайликов по наведению
         SetCursor(LoadCursorW(nullptr, h >= 0 && nh.act > GA_NONE ? IDC_HAND : IDC_ARROW));  // 14.12: над кнопками (смайлики и др.) - рука
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
         return 0;

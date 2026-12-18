@@ -1144,7 +1144,7 @@ static void dAct(const GHit& h) {
     case DA_PIN: dmPinSet(!g_dmPin); return;
     case DA_BG: cbShow(h.r); InvalidateRect(g_dw, nullptr, FALSE); return;
     case DA_SEND: dmSend(); return;
-    case DA_EMOJI: gEmojiPanel(h.r, g_dw, g_dwEd); return;
+    case DA_EMOJI: emoHoverEnter(g_dw, g_dwEd, h.r); return;  // клик по кнопке тоже открывает (панель и так открыта по наведению)
     case DA_MORE: {
         if (g_dmMoreBusy) return;
         long long first = 0;
@@ -1356,6 +1356,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         GHit nh = h >= 0 ? g_dHits[h] : GHit{RectF(), -1, L""};
         if (nh.act != g_dHotH.act || nh.arg != g_dHotH.arg) { g_dHotH = nh; InvalidateRect(w, nullptr, FALSE); }
+        if (nh.act == DA_EMOJI) emoHoverEnter(g_dw, g_dwEd, nh.r);  // панель смайликов открывается по наведению
         SetCursor(LoadCursorW(nullptr, h >= 0 && nh.act != DA_NONE && nh.act != DA_MSG ? IDC_HAND : IDC_ARROW));
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0}; TrackMouseEvent(&t);
         return 0;

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep — кнопка «вниз»</title>
+<style>
+  :root{ --bg:#0d1016; --panel:#151a23; --card:#1b212c; --line:#2a313d; --text:#e9edf4; --muted:#8c93a1; --accent:#68a2ff; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--text); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
+  .wrap{ display:flex; gap:22px; padding:22px; flex-wrap:wrap; align-items:flex-start; }
+  .stage{ background:#0a0d13; border:1px solid var(--line); border-radius:16px; padding:18px; }
+  canvas{ display:block; border-radius:12px; }
+  .panel{ flex:1; min-width:320px; max-width:460px; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px; }
+  h1{ font-size:17px; margin:0 0 4px; }
+  .sub{ color:var(--muted); font-size:12.5px; margin:0 0 16px; }
+  .grp{ border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:12px; }
+  .grp h2{ font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin:0 0 10px; }
+  .row{ display:flex; align-items:center; gap:10px; margin:9px 0; }
+  .row label{ width:118px; color:var(--muted); font-size:12.5px; flex:none; }
+  .row input[type=range]{ flex:1; accent-color:var(--accent); }
+  .row .val{ width:54px; text-align:right; font-variant-numeric:tabular-nums; color:var(--text); font-size:12.5px; }
+  .row input[type=color]{ width:40px; height:26px; border:none; background:none; padding:0; }
+  .seg{ display:flex; gap:6px; }
+  .seg button{ flex:1; background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:8px; padding:6px 0; cursor:pointer; font-size:12.5px; }
+  .seg button.on{ background:var(--accent); border-color:var(--accent); color:#0a0d13; font-weight:600; }
+  .chk{ display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none; }
+  textarea{ width:100%; height:200px; background:#0a0d13; color:#cdd4df; border:1px solid var(--line); border-radius:10px; padding:10px; font:12px/1.5 ui-monospace,Consolas,monospace; resize:vertical; }
+  .btns{ display:flex; gap:8px; margin-top:8px; }
+  .btns button{ background:var(--card); border:1px solid var(--line); color:var(--text); border-radius:8px; padding:8px 12px; cursor:pointer; }
+  .btns button.pri{ background:var(--accent); border-color:var(--accent); color:#0a0d13; font-weight:600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stage">
+    <canvas id="cv" width="380" height="560"></canvas>
+    <div style="color:var(--muted);font-size:12px;margin-top:10px;max-width:380px">
+      Кнопка показана как при полном появлении. «Проиграть появление» — посмотреть анимацию. Порог — на сколько пикселей надо пролистать вверх, чтобы она возникла.
+    </div>
+  </div>
+
+  <div class="panel">
+    <h1>Кнопка «вниз» (к концу переписки)</h1>
+    <p class="sub">Покрути под себя и пришли мне блок значений снизу — перенесу в программу.</p>
+
+    <div class="grp">
+      <h2>Положение</h2>
+      <div class="row"><label>Сторона</label>
+        <div class="seg" style="flex:1">
+          <button data-pos="0" class="on">Слева</button>
+          <button data-pos="1">По центру</button>
+          <button data-pos="2">Справа</button>
+        </div>
+      </div>
+      <div class="row"><label>Отступ от края X</label><input type="range" id="dx" min="8" max="120" step="1" value="24"><span class="val" id="dxv"></span></div>
+      <div class="row"><label>Отступ снизу Y</label><input type="range" id="dy" min="-10" max="80" step="1" value="6"><span class="val" id="dyv"></span></div>
+      <div class="row"><label>Радиус</label><input type="range" id="rad" min="12" max="34" step="0.5" value="20"><span class="val" id="radv"></span></div>
+    </div>
+
+    <div class="grp">
+      <h2>Фон</h2>
+      <div class="row"><label>Цвет</label><input type="color" id="bg" value="#181b22"><span class="val" id="bghex"></span></div>
+      <div class="row"><label>Прозрачность</label><input type="range" id="bga" min="0" max="255" step="1" value="240"><span class="val" id="bgav"></span></div>
+    </div>
+
+    <div class="grp">
+      <h2>Обводка</h2>
+      <div class="row"><label class="chk"><input type="checkbox" id="bden" checked> Включить</label></div>
+      <div class="row"><label>Цвет</label><input type="color" id="bd" value="#e9edf4"><span class="val" id="bdhex"></span></div>
+      <div class="row"><label>Прозрачность</label><input type="range" id="bda" min="0" max="255" step="1" value="90"><span class="val" id="bdav"></span></div>
+      <div class="row"><label>Толщина</label><input type="range" id="bdw" min="0.5" max="4" step="0.1" value="1.2"><span class="val" id="bdwv"></span></div>
+    </div>
+
+    <div class="grp">
+      <h2>Стрелка</h2>
+      <div class="row"><label>Цвет</label><input type="color" id="arr" value="#e9edf4"><span class="val" id="arrhex"></span></div>
+      <div class="row"><label>Прозрачность</label><input type="range" id="arra" min="0" max="255" step="1" value="235"><span class="val" id="arrav"></span></div>
+      <div class="row"><label>Толщина</label><input type="range" id="arrw" min="1" max="4" step="0.1" value="2.2"><span class="val" id="arrwv"></span></div>
+      <div class="row"><label>Размер</label><input type="range" id="arrs" min="3" max="9" step="0.5" value="5"><span class="val" id="arrsv"></span></div>
+    </div>
+
+    <div class="grp">
+      <h2>Тень</h2>
+      <div class="row"><label class="chk"><input type="checkbox" id="shen" checked> Включить</label></div>
+      <div class="row"><label>Прозрачность</label><input type="range" id="sha" min="0" max="200" step="1" value="90"><span class="val" id="shav"></span></div>
+      <div class="row"><label>Смещение вниз</label><input type="range" id="shdy" min="0" max="8" step="0.5" value="2"><span class="val" id="shdyv"></span></div>
+    </div>
+
+    <div class="grp">
+      <h2>Появление</h2>
+      <div class="row"><label>Порог, px</label><input type="range" id="thr" min="40" max="500" step="10" value="210"><span class="val" id="thrv"></span></div>
+    </div>
+
+    <div class="btns">
+      <button class="pri" id="play">Проиграть появление</button>
+      <button id="copy">Скопировать значения</button>
+    </div>
+    <textarea id="out" readonly></textarea>
+  </div>
+</div>
+
+<script>
+const cv = document.getElementById('cv'), x = cv.getContext('2d');
+let pos = 0, appearAt = 0;
+
+const el = id => document.getElementById(id);
+const ids = ['dx','dy','rad','bg','bga','bden','bd','bda','bdw','arr','arra','arrw','arrs','shen','sha','shdy','thr'];
+ids.forEach(id => el(id).addEventListener('input', sync));
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.seg button').forEach(z=>z.classList.remove('on'));
+  b.classList.add('on'); pos = +b.dataset.pos; sync();
+}));
+el('play').addEventListener('click', ()=> appearAt = performance.now());
+el('copy').addEventListener('click', ()=>{ navigator.clipboard && navigator.clipboard.writeText(el('out').value); el('copy').textContent='Скопировано'; setTimeout(()=>el('copy').textContent='Скопировать значения',900); });
+
+function hex2rgb(h){ h=h.replace('#',''); return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]; }
+
+// геометрия макета: область сообщений (view) и поле ввода внизу
+const VIEW = { x:14, y:14, w:cv.width-28, h:cv.height-14-70 };
+
+function params(){
+  return {
+    pos,
+    dx:+el('dx').value, dy:+el('dy').value, rad:+el('rad').value,
+    bg:el('bg').value, bga:+el('bga').value,
+    bden:el('bden').checked, bd:el('bd').value, bda:+el('bda').value, bdw:+el('bdw').value,
+    arr:el('arr').value, arra:+el('arra').value, arrw:+el('arrw').value, arrs:+el('arrs').value,
+    shen:el('shen').checked, sha:+el('sha').value, shdy:+el('shdy').value,
+    thr:+el('thr').value
+  };
+}
+
+function drawBtn(p, e){
+  const sc = 0.5 + 0.5*e;
+  const rad = p.rad*sc;
+  let cx;
+  if (p.pos===0) cx = VIEW.x + p.dx;
+  else if (p.pos===1) cx = VIEW.x + VIEW.w/2;
+  else cx = VIEW.x + VIEW.w - p.dx;
+  const cy = VIEW.y + VIEW.h - p.dy;
+  // тень
+  if (p.shen){ x.beginPath(); x.fillStyle=`rgba(0,0,0,${(p.sha/255)*e})`; x.arc(cx, cy+p.shdy, rad, 0, 7); x.fill(); }
+  // фон
+  const [br,bgc,bb]=hex2rgb(p.bg); x.beginPath(); x.fillStyle=`rgba(${br},${bgc},${bb},${(p.bga/255)*e})`; x.arc(cx,cy,rad,0,7); x.fill();
+  // обводка
+  if (p.bden){ const [dr,dg,db]=hex2rgb(p.bd); x.beginPath(); x.strokeStyle=`rgba(${dr},${dg},${db},${(p.bda/255)*e})`; x.lineWidth=p.bdw; x.arc(cx,cy,rad,0,7); x.stroke(); }
+  // стрелка-шеврон вниз
+  const [ar,ag,ab]=hex2rgb(p.arr); const d = p.arrs*sc;
+  x.beginPath(); x.strokeStyle=`rgba(${ar},${ag},${ab},${(p.arra/255)*e})`; x.lineWidth=p.arrw; x.lineCap='round'; x.lineJoin='round';
+  x.moveTo(cx-d, cy-d*0.5); x.lineTo(cx, cy+d*0.7); x.lineTo(cx+d, cy-d*0.5); x.stroke();
+}
+
+function frame(now){
+  const p = params();
+  // фон макета
+  x.clearRect(0,0,cv.width,cv.height);
+  x.fillStyle='#0d1016'; x.fillRect(0,0,cv.width,cv.height);
+  // шапка
+  x.fillStyle='#141922'; x.fillRect(0,0,cv.width,40);
+  x.fillStyle='#e9edf4'; x.font='600 14px Segoe UI'; x.fillText('user_1', 48, 24);
+  x.fillStyle='#2a313d'; x.beginPath(); x.roundRect(12,8,26,26,8); x.fill();
+  // область сообщений - пузыри справа
+  x.save(); x.beginPath(); x.roundRect(VIEW.x,VIEW.y,VIEW.w,VIEW.h,12); x.clip();
+  x.fillStyle='#10141c'; x.fillRect(VIEW.x,VIEW.y,VIEW.w,VIEW.h);
+  const msgs=['312','123','1','2','3','4','113123','312','13','777','42'];
+  let yy = VIEW.y+VIEW.h-28;
+  for(let i=0;i<msgs.length;i++){
+    const w=40+msgs[i].length*9; const bx=VIEW.x+VIEW.w-w-12;
+    x.fillStyle = i%3===0?'#3a4150':'#262c38'; x.beginPath(); x.roundRect(bx,yy-26,w,30,12); x.fill();
+    x.fillStyle='#e9edf4'; x.font='13px Segoe UI'; x.fillText(msgs[i], bx+12, yy-6);
+    yy-=40; if(yy<VIEW.y) break;
+  }
+  x.restore();
+  // поле ввода
+  x.fillStyle='#1b212c'; x.beginPath(); x.roundRect(VIEW.x, cv.height-58, VIEW.w-52, 44, 12); x.fill();
+  x.fillStyle='#6e6a6e'; x.beginPath(); x.arc(cv.width-30, cv.height-36, 20, 0,7); x.fill();
+  // кнопка
+  let e=1; if(appearAt){ const t=(now-appearAt)/460; e = t>=1 ? (appearAt=0,1) : (1-Math.pow(1-t,3)); }
+  drawBtn(p, e);
+  updateOut(p);
+  requestAnimationFrame(frame);
+}
+
+function updateOut(p){
+  const [br,bg,bb]=hex2rgb(p.bg),[dr,dg,db]=hex2rgb(p.bd),[ar,ag,ab]=hex2rgb(p.arr);
+  const sideName=['Слева (view.X + отступ)','По центру','Справа (view.GetRight() - отступ)'][p.pos];
+  el('out').value =
+`// Кнопка «вниз» к концу переписки — выбор пользователя
+DM_DN_POS    = ${p.pos}        // 0 слева, 1 центр, 2 справа  (${sideName})
+DM_DN_DX     = ${p.dx}         // отступ от края, DIP
+DM_DN_DY     = ${p.dy}         // отступ снизу (от низа ленты), DIP
+DM_DN_RAD    = ${p.rad}        // радиус, DIP
+DM_DN_BG     = ${br}, ${bg}, ${bb}    // фон RGB
+DM_DN_BG_A   = ${p.bga}        // прозрачность фона 0-255
+DM_DN_BORDER = ${p.bden?1:0}         // обводка вкл/выкл
+DM_DN_BD     = ${dr}, ${dg}, ${db}    // обводка RGB
+DM_DN_BD_A   = ${p.bda}        // прозрачность обводки 0-255
+DM_DN_BD_W   = ${p.bdw}        // толщина обводки, DIP
+DM_DN_ARR    = ${ar}, ${ag}, ${ab}    // стрелка RGB
+DM_DN_ARR_A  = ${p.arra}       // прозрачность стрелки 0-255
+DM_DN_ARR_W  = ${p.arrw}       // толщина стрелки, DIP
+DM_DN_ARR_S  = ${p.arrs}       // размер стрелки, DIP
+DM_DN_SHADOW = ${p.shen?1:0}         // тень вкл/выкл
+DM_DN_SH_A   = ${p.sha}        // прозрачность тени 0-255
+DM_DN_SH_DY  = ${p.shdy}       // смещение тени вниз, DIP
+DM_DN_SHOW   = ${p.thr}        // порог появления: пролистано вверх, px`;
+}
+
+function sync(){
+  el('dxv').textContent=el('dx').value; el('dyv').textContent=el('dy').value; el('radv').textContent=el('rad').value;
+  el('bghex').textContent=el('bg').value; el('bgav').textContent=el('bga').value;
+  el('bdhex').textContent=el('bd').value; el('bdav').textContent=el('bda').value; el('bdwv').textContent=el('bdw').value;
+  el('arrhex').textContent=el('arr').value; el('arrav').textContent=el('arra').value; el('arrwv').textContent=el('arrw').value; el('arrsv').textContent=el('arrs').value;
+  el('shav').textContent=el('sha').value; el('shdyv').textContent=el('shdy').value;
+  el('thrv').textContent=el('thr').value;
+}
+sync();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

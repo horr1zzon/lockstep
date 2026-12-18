@@ -532,7 +532,8 @@ static HWND g_pfCmEd;     // поле комментария прямо в бл�
 static bool g_pfCmSending = false;
 static long long g_pfCmRe = 0;        // 16.12: ответ на комментарий (id), уходит с текстом, если он начинается с @ника
 static std::wstring g_pfCmReNick;
-static void gEmojiPanel(const RectF& anchor, HWND owner = nullptr, HWND ed = nullptr, long long reactMid = 0);  // group.inc
+static void gEmojiPanel(const RectF& anchor, HWND owner = nullptr, HWND ed = nullptr, long long reactMid = 0, bool hover = false);  // group.inc
+static void emoHoverEnter(HWND owner, HWND ed, const RectF& anchor);  // group.inc: открыть панель смайликов по наведению
 static void gSmileIcon(Graphics& g, const RectF& r, bool hot);
 static void emoEditAttach(HWND e);
 static float emoMsgK(const std::wstring& t, float px);  // emoji.inc
@@ -2387,10 +2388,10 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_BDMORE: pfPanPtFrom(1, PFA_BDMORE); pfbShow(); return;
     case PFA_PVOPEN: pfPanPtSet(2, g_pfPvBtn); pfvShow(); return;
     case PFA_ABOUT_EMOJI:
-        for (auto& h : g_pfHits) if (h.act == PFA_ABOUT_EMOJI) { gEmojiPanel(h.r, g_pfWnd, g_pfAboutEd); break; }  // панель смайликов для «О себе»
+        for (auto& h : g_pfHits) if (h.act == PFA_ABOUT_EMOJI) { emoHoverEnter(g_pfWnd, g_pfAboutEd, h.r); break; }  // клик тоже открывает (панель и так по наведению)
         return;
     case PFA_CMEMO:
-        for (auto& h : g_pfHits) if (h.act == PFA_CMEMO) { gEmojiPanel(h.r, g_pfWnd, g_pfCmEd); break; }  // 14.12: искали в g_frHits (окно друзей) - панель не открывалась
+        for (auto& h : g_pfHits) if (h.act == PFA_CMEMO) { emoHoverEnter(g_pfWnd, g_pfCmEd, h.r); break; }
         return;
     case PFA_CMDEL: pfCommentDel(arg); return;
     case PFA_LINK: linkOpen(arg); return;
@@ -3280,6 +3281,8 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         int ha = h >= 0 ? g_pfHits[h].act : 0;
         std::wstring hs = h >= 0 ? g_pfHits[h].arg : L"";
         if (ha != g_pfHotAct || hs != g_pfHotArg) { g_pfHotAct = ha; g_pfHotArg = hs; InvalidateRect(w, nullptr, FALSE); }
+        if (h >= 0 && ha == PFA_CMEMO) emoHoverEnter(g_pfWnd, g_pfCmEd, g_pfHits[h].r);              // панель смайликов по наведению (комментарии)
+        else if (h >= 0 && ha == PFA_ABOUT_EMOJI) emoHoverEnter(g_pfWnd, g_pfAboutEd, g_pfHits[h].r);  // и «О себе»
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0};
         TrackMouseEvent(&t);
         SetCursor(LoadCursorW(nullptr, h >= 0 ? IDC_HAND : IDC_ARROW));
