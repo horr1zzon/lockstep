@@ -2641,7 +2641,8 @@ const PG_VER = 2;
 const pbgUrl = k => k && PBGS[k] ? `https://api.cadentastudio.com/lockstep/bn/${k}.jpg?v=${PG_VER}` : "";
 // рамки аватара (13.12): выдаёт только админ (acc_frames), выбранная - acc.frame. Картинки - worker_frames.js, /lockstep/fr/<код>.png
 const FRAMES = { orbit: { t: "Орбита" }, crown: { t: "Королевская корона" }, bloom: { t: "Цветущая ветвь" }, prism: { t: "Призма" }, amethyst: { t: "Аметистовые крылья" }, wings: { t: "Хрустальные крылья" }, honey: { t: "Медовые соты" },
-  pearl: { t: "Жемчужный лотос" }, solar: { t: "Затмение" }, cryo: { t: "Криокапсула" }, shard: { t: "Аметистовый осколок" }, copper: { t: "Медная броня" }, turbine: { t: "Турбина" }, blackgold: { t: "Чёрное золото" } };
+  pearl: { t: "Жемчужный лотос" }, solar: { t: "Затмение" }, cryo: { t: "Криокапсула" }, shard: { t: "Аметистовый осколок" }, copper: { t: "Медная броня" }, turbine: { t: "Турбина" }, blackgold: { t: "Чёрное золото" },
+  neonbee: { t: "Неоновые пчёлы" } };
 const FR_VER = 2;  // 13.12: квадратные рамки под квадратные аватарки
 const fmUrl = k => k && FRAMES[k] ? `https://api.cadentastudio.com/lockstep/fr/${k}.png?v=${FR_VER}` : "";
 async function fmOwned(db, id) { return new Set((((await db.prepare(`SELECT k FROM acc_frames WHERE acc = ?1`).bind(id).all()).results) || []).map(x => x.k).filter(k => FRAMES[k])); }
@@ -4821,7 +4822,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-17 dm-react-max3";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-18 frame-neonbee";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
