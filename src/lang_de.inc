@@ -1265,6 +1265,8 @@
 {L"Чёрное золото", L"Schwarzgold"},
 {L"Загрузка профиля", L"Profil wird geladen"},
 {L"Открыть список друзей", L"Freundesliste öffnen"},
+{L"Сбросить расположение оверлеев", L"Overlay-Positionen zurücksetzen"},
+{L"расположение оверлеев сброшено", L"Overlay-Positionen zurückgesetzt"},
 {L"Отображать список друзей", L"Freundesliste anzeigen"},
 {L"оверлей рейда: откреплён", L"Raid-Overlay: gelöst"},
 {L"оверлей рейда: прикреплён сверху", L"Raid-Overlay: oben angedockt"},

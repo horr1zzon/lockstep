@@ -1265,6 +1265,8 @@
 {L"Чёрное золото", L"Black Gold"},
 {L"Загрузка профиля", L"Loading profile"},
 {L"Открыть список друзей", L"Open friends list"},
+{L"Сбросить расположение оверлеев", L"Reset overlay positions"},
+{L"расположение оверлеев сброшено", L"overlay positions reset"},
 {L"Отображать список друзей", L"Show the friends list"},
 {L"оверлей рейда: откреплён", L"raid overlay: detached"},
 {L"оверлей рейда: прикреплён сверху", L"raid overlay: attached on top"},

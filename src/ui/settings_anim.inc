@@ -627,6 +627,7 @@ static void pageTimer(UI& u) {
 
     RectF mc(SF(CX), SF(574), SF(CWID), SF(90));
     uiCard(u, mc, L"УПРАВЛЕНИЕ ОВЕРЛЕЯМИ", 0, nullptr);
+    uiButton(u, W_RSRESET, RectF(mc.GetRight() - SF(20) - SF(264), mc.Y + SF(8), SF(264), SF(26)), L"Сбросить расположение оверлеев", 0);
     RectF r1(mc.X + SF(20), mc.Y + SF(34), SF(500), SF(28));
     uiLabel(u, L"Отображать список друзей", r1);
     uiToggle(u, W_FROVL, RectF(mc.GetRight() - SF(20) - SF(44), r1.Y + SF(3), SF(44), SF(22)), friendsOverlayOn());

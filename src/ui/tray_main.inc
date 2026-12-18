@@ -20,6 +20,43 @@ static void quitApp() {
     DestroyWindow(g_hwnd);
 }
 
+// «Сбросить расположение оверлеев»: показать таймер, друзей и рейд и поставить их столбиком по центру экрана
+static void resetOverlaysLayout() {
+    g_hidden = false;
+    if (g_timerHidden) {
+        g_timerHidden = false;
+        WritePrivateProfileStringW(L"overlay", L"timerhidden", L"0", g_cfgPath);
+        panelTimerHidden(false);
+    }
+    friendsOverlaySet(true);  // оверлей друзей показан
+    g_rsHidden = false;        // оверлей рейда показан
+    g_pnDock = 0; panelCfgSaveDock();          // друзья - откреплены
+    g_rsDock = 0; g_rsDockTo = 0; g_rsDockOff = 0;  // рейд - откреплён
+
+    RECT tr; GetWindowRect(g_hwnd, &tr);
+    int tw = tr.right - tr.left, th = tr.bottom - tr.top;
+    REAL fk = panelFreeK();
+    int fw = (int)(280 * fk), fh = panelH();
+    int rw = (int)(280 * fk), rh = (int)((RS_TOP + g_rsRowsU * 22 + 6) * fk);
+    int gap = (int)(10 * fk);
+    MONITORINFO mi = {sizeof(mi)};
+    GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY), &mi);
+    RECT wa = mi.rcWork;
+    int cx = (wa.left + wa.right) / 2;
+    int totalH = th + gap + fh + gap + rh;
+    int top = (wa.top + wa.bottom) / 2 - totalH / 2;
+    if (top < wa.top + 8) top = wa.top + 8;
+
+    cfg.x = cx - tw / 2; cfg.y = top;
+    SetWindowPos(g_hwnd, nullptr, cfg.x, cfg.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    cfgSave();
+    g_pnX = cx - fw / 2; g_pnY = top + th + gap; panelCfgSave();
+    g_rsX = cx - rw / 2; g_rsY = top + th + gap + fh + gap; raidCfgSave();
+    g_stSig.clear(); g_rsSig.clear();
+    updateVisibility(GetTickCount64());
+    flash(T(L"расположение оверлеев сброшено"), 1500);
+}
+
 static void doAction(int a) {
     wchar_t buf[64];
     switch (a) {

@@ -1515,6 +1515,15 @@ static float g_rsGuideA = 0;
 static bool g_rsGuideWant = false;
 static bool g_rsDragFromDock = false;
 static float g_rsBetween = 0;          // 0..1 - сглаженная вставка рейда между таймером и друзьями (панель друзей отъезжает вниз)
+static float g_rsDockOff = 0;          // слева/справа - сдвиг верха рейд-окна от верха якоря (в единицах масштаба якоря)
+// допустимый вертикальный сдвиг при прикреплении слева/справа (рейд не уходит от якоря)
+static float raidSideOff(const RECT& a, int topY) {
+    REAL kd = max(0.3f, (a.right - a.left) / 280.0f);
+    float rowsH = RS_TOP + g_rsRowsU * 22 + 6;
+    float off = (topY - a.top) / kd;
+    float lo = -(rowsH - 16), hi = (a.bottom - a.top) / kd - 16;
+    return max(lo, min(hi, off));
+}
 
 // рейд вставлен снизу таймера, а панель друзей тоже прикреплена снизу - друзья уступают место (плавно, g_rsBetween)
 static REAL raidPushPx(const RECT& t) {
@@ -1541,6 +1550,8 @@ static void raidCfgSave() {
     WritePrivateProfileStringW(L"friends", L"rsdock", d, g_cfgPath);
     swprintf(d, 16, L"%d", g_rsDockTo);
     WritePrivateProfileStringW(L"friends", L"rsdockto", d, g_cfgPath);
+    swprintf(d, 16, L"%d", (int)lround(g_rsDockOff * 10));
+    WritePrivateProfileStringW(L"friends", L"rsdockoff", d, g_cfgPath);
 }
 static void raidPosLoad() {  // место может быть отрицательным (несколько мониторов) - читаем строкой
     wchar_t b[32] = L"";
@@ -1554,6 +1565,8 @@ static void raidPosLoad() {  // место может быть отрицате�
     g_rsDock = GetPrivateProfileIntW(L"friends", L"rsdock", 0, g_cfgPath);
     if (g_rsDock < 0 || g_rsDock > 4) g_rsDock = 0;
     g_rsDockTo = GetPrivateProfileIntW(L"friends", L"rsdockto", 0, g_cfgPath) ? 1 : 0;
+    GetPrivateProfileStringW(L"friends", L"rsdockoff", L"0", b, 32, g_cfgPath);
+    g_rsDockOff = _wtoi(b) / 10.0f;
 }
 static void raidOverlayToggle() {
     if (!accLoggedIn()) { flash(T(L"войдите в аккаунт: Настройки - Аккаунт")); return; }
@@ -1566,18 +1579,19 @@ static HWND raidAnchorWnd() { return g_rsDockTo == 1 ? g_frStrip : g_hwnd; }
 static bool raidAnchorOk(int to) { return to == 1 ? (g_frStrip && IsWindowVisible(g_frStrip)) : (g_hwnd && IsWindowVisible(g_hwnd)); }
 
 // место прикрепления: ширина и масштаб как у якоря (таймер или панель друзей)
-static RECT raidDockRectOf(HWND anchor, int side) {
+static RECT raidDockRectOf(HWND anchor, int side, float off) {
     RECT t; GetWindowRect(anchor, &t);
     int aw = t.right - t.left;
     REAL kd = max(0.3f, aw / 280.0f);
     int w = aw, h = (int)((RS_TOP + g_rsRowsU * 22 + 6) * kd), gap = (int)(8 * kd);
     RECT r = {t.left, t.bottom + gap, t.left + w, t.bottom + gap + h};
+    int sy = t.top + (int)lround(off * kd);  // слева/справа - на выбранной высоте
     if (side == 1) { r.top = t.top - gap - h; r.bottom = t.top - gap; }
-    else if (side == 3) { r.left = t.left - gap - w; r.right = t.left - gap; r.top = t.top; r.bottom = t.top + h; }
-    else if (side == 4) { r.left = t.right + gap; r.right = t.right + gap + w; r.top = t.top; r.bottom = t.top + h; }
+    else if (side == 3) { r.left = t.left - gap - w; r.right = t.left - gap; r.top = sy; r.bottom = sy + h; }
+    else if (side == 4) { r.left = t.right + gap; r.right = t.right + gap + w; r.top = sy; r.bottom = sy + h; }
     return r;
 }
-static RECT raidDockRect() { return raidDockRectOf(raidAnchorWnd(), g_rsDock); }
+static RECT raidDockRect() { return raidDockRectOf(raidAnchorWnd(), g_rsDock, g_rsDockOff); }
 
 static RECT raidUnpinRect() {  // значок цепочки справа вверху рейд-окна (экранные координаты)
     RECT wr; GetWindowRect(g_rsStrip, &wr);
@@ -1601,15 +1615,17 @@ static void raidGuidesHitTest() {
     g_rsHovTo = 0; g_rsHovSide = 0;
     g_rsGuideWant = false;
     int best = INT_MAX;
+    RECT rr; int rtop = (g_rsStrip && GetWindowRect(g_rsStrip, &rr)) ? rr.top : c.y;  // куда перетаскивают (для слева/справа)
     for (int to = 0; to <= 1; ++to) {
         if (!raidAnchorOk(to)) continue;
         HWND a = to == 1 ? g_frStrip : g_hwnd;
         RECT ar; GetWindowRect(a, &ar);
+        float off = raidSideOff(ar, rtop);
         RECT near_ = ar; InflateRect(&near_, (ar.right - ar.left) + 150, (ar.bottom - ar.top) + 150);
         if (PtInRect(&near_, c)) g_rsGuideWant = true;
         for (int i = 1; i <= 4; ++i) {
             if (raidGuideSkip(to, i)) continue;  // дубль «снизу таймера» - не показываем у друзей сверху
-            RECT s = raidDockRectOf(a, i);
+            RECT s = raidDockRectOf(a, i, off);
             RECT hit = s; InflateRect(&hit, 26, 26);
             if (!PtInRect(&hit, c)) continue;
             int cx = (s.left + s.right) / 2 - c.x, cy = (s.top + s.bottom) / 2 - c.y, d = cx * cx + cy * cy;
@@ -1625,13 +1641,15 @@ static void raidGuidesRender() {
     if (!okTo[0] && !okTo[1]) return;
     RECT pts[2][5]; RECT anchorRc[2]; RECT all = {}; bool have = false;
     REAL k = 1.0f;
+    RECT rr; int rtop = (g_rsStrip && GetWindowRect(g_rsStrip, &rr)) ? rr.top : 0;
     for (int to = 0; to <= 1; ++to) {
         if (!okTo[to]) continue;
         HWND a = to == 1 ? g_frStrip : g_hwnd;
         GetWindowRect(a, &anchorRc[to]);
         k = max(0.6f, (anchorRc[to].right - anchorRc[to].left) / 280.0f);
+        float off = raidSideOff(anchorRc[to], rtop);
         if (!have) { all = anchorRc[to]; have = true; } else UnionRect(&all, &all, &anchorRc[to]);
-        for (int i = 1; i <= 4; ++i) { pts[to][i] = raidDockRectOf(a, i); UnionRect(&all, &all, &pts[to][i]); }
+        for (int i = 1; i <= 4; ++i) { pts[to][i] = raidDockRectOf(a, i, off); UnionRect(&all, &all, &pts[to][i]); }
     }
     int m = (int)(26 * k); InflateRect(&all, m, m);
     int W = all.right - all.left, H = all.bottom - all.top;
@@ -1796,6 +1814,10 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         int side = g_rsHovSide, to = g_rsHovTo;
         g_rsHovSide = 0; g_rsGuideWant = false;
         if (side) {  // прикрепить к выбранному якорю и стороне
+            if (side >= 3) {  // слева/справа - на той высоте, где отпустили
+                RECT a; GetWindowRect(to == 1 ? g_frStrip : g_hwnd, &a);
+                g_rsDockOff = raidSideOff(a, g_rsY);
+            }
             g_rsDock = side; g_rsDockTo = to;
             static const wchar_t* nm[5] = {L"", L"оверлей рейда: прикреплён сверху", L"оверлей рейда: прикреплён снизу", L"оверлей рейда: прикреплён слева", L"оверлей рейда: прикреплён справа"};
             flash(T(nm[side]), 1500);
