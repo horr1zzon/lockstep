@@ -216,7 +216,7 @@ static void ovlPickerShow() {
     int x = (mi.rcWork.left + mi.rcWork.right - W) / 2, y = (mi.rcWork.top + mi.rcWork.bottom - H) / 2;
     g_ovlWnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"LockstepOvlPick_horr1zzon", L"", WS_POPUP, x, y, W, H, g_set ? g_set : nullptr, nullptr, g_inst, nullptr);
     if (!g_ovlWnd) return;
-    waSetAlpha(g_ovlWnd, 242);  // непрозрачность ~95% (стекло на сиянии)
+    waSetAlpha(g_ovlWnd, 250);  // непрозрачность ~98% (стекло на сиянии)
     waIn(g_ovlWnd);
     bringFront(g_ovlWnd);
 }
