@@ -137,7 +137,11 @@ static LRESULT CALLBACK ovlProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSELEAVE: if (g_ovlHotAct) { g_ovlHotAct = 0; g_ovlHotArg.clear(); InvalidateRect(w, nullptr, FALSE); } return 0;
     case WM_LBUTTONDOWN: {
         int x = (short)LOWORD(lp), y = (short)HIWORD(lp); g_ovlDownPt = {x, y}; g_ovlMX = x; g_ovlMY = y;
-        int h = ovlHitAt(x, y); if (h < 0) return 0;
+        int h = ovlHitAt(x, y);
+        if (h < 0) {  // клик по шапке (не по кнопке/списку) - перетаскивание окна
+            if (y < (int)FS(52)) { POINT sp; GetCursorPos(&sp); ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(sp.x, sp.y)); }
+            return 0;
+        }
         int a = g_ovlHits[h].act;
         if (a == OA_ROWL || a == OA_ROWR) {
             bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;

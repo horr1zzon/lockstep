@@ -408,7 +408,7 @@ static RectF rcHexBox() { return RectF(edX0() + SF(56), SF(284), SF(194), SF(30)
 // вкладки
 
 // число у ползунка: нажатие открывает поле ввода (settings.inc: numStart); подчёркнуто при наведении
-static RectF g_numRect[9];  // 0 звук таймера, 1 размер, 2 видимость, 3 размер элемента, 4-8 звуки уведомлений
+static RectF g_numRect[11];  // 0 звук таймера, 1 размер, 2 видимость, 3 размер элемента, 4-8 звуки уведомлений, 9 число друзей, 10 секунды отсчёта
 static void uiNumBox(UI& u, int slot, const RectF& r, const wchar_t* text, const Color& c) {
     const Pal& P = spal();
     g_numRect[slot] = RectF(r.X, r.Y + g_uiDy, r.Width, r.Height);  // поле ввода - в координатах окна
@@ -551,17 +551,21 @@ static void pageKeys(UI& u) {
     }
 }
 
-// поле с числом и стрелками вверх/вниз (+1/-1)
-static void uiStepper(UI& u, int idDn, int idUp, const RectF& nb, int val) {
+// поле с числом (клик по числу - ввод с клавиатуры, slot - ячейка numRange) и стрелками вверх/вниз (+1/-1)
+static void uiStepper(UI& u, int slot, int idDn, int idUp, const RectF& nb, int val) {
     const Pal& P = spal(); Graphics& g = *u.g;
     RectF up(nb.GetRight() - SF(22), nb.Y, SF(22), nb.Height / 2), dn(nb.GetRight() - SF(22), nb.Y + nb.Height / 2, SF(22), nb.Height / 2);
-    bool hUp = uiRegion(u, idUp, up), hDn = uiRegion(u, idDn, dn);
+    RectF numArea(nb.X, nb.Y, nb.Width - SF(22), nb.Height);  // левая часть - число, клик по ней = ввод
+    g_numRect[slot] = RectF(numArea.X, numArea.Y + g_uiDy, numArea.Width, numArea.Height);  // поле ввода - в координатах окна
+    bool hUp = uiRegion(u, idUp, up), hDn = uiRegion(u, idDn, dn), hNum = uiRegion(u, W_NUM0 + slot, numArea);
     if (u.mode != UI_PAINT) return;
     fillRound(g, P.bg, nb, SF(8)); strokeRound(g, P.border, 1.0f, nb, SF(8));
     Pen div(P.border, 1.0f);
     g.DrawLine(&div, nb.GetRight() - SF(22), nb.Y + SF(3), nb.GetRight() - SF(22), nb.GetBottom() - SF(3));
-    wchar_t v[8]; swprintf(v, 8, L"%d", val);
-    drawTextIn(g, v, sBody, P.text, RectF(nb.X + SF(2), nb.Y, nb.Width - SF(24), nb.Height), 1);
+    if (g_numSlot != slot) {  // правится - поверх лежит поле ввода
+        wchar_t v[8]; swprintf(v, 8, L"%d", val);
+        drawTextIn(g, v, sBody, hNum ? P.accent : P.text, RectF(nb.X + SF(2), nb.Y, nb.Width - SF(24), nb.Height), 1);
+    }
     for (int d = 0; d < 2; ++d) {
         const RectF& ar = d == 0 ? up : dn; bool hot = d == 0 ? hUp : hDn;
         if (hot) fillRound(g, withA(P.text, 24), RectF(ar.X + SF(1), ar.Y + SF(1), ar.Width - SF(2), ar.Height - SF(1)), SF(4));
@@ -662,7 +666,7 @@ static void pageTimer(UI& u) {
         uiLabel(u, L"Секунды обратного отсчёта", RectF(oc.X + SF(20), y, SF(320), SF(28)));
         uiHelp(u, W_HELPCDSEC, oc.X + SF(20) + textW(g, L"Секунды обратного отсчёта", sBody) + SF(8), y + SF(14),
                L"С какой секунды идёт обратный отсчёт. Если вы лидер группы, это же значение подставляется всем участникам.");
-        uiStepper(u, W_CDSEC_DN, W_CDSEC_UP, RectF(oc.GetRight() - SF(20) - SF(74), y, SF(74), SF(28)), cfg.cdSec);
+        uiStepper(u, 10, W_CDSEC_DN, W_CDSEC_UP, RectF(oc.GetRight() - SF(20) - SF(74), y, SF(74), SF(28)), cfg.cdSec);
     }
 
     RectF mc(SF(CX), SF(620), SF(CWID), SF(288));
@@ -676,7 +680,7 @@ static void pageTimer(UI& u) {
     // число друзей в списке - поле с числом и стрелками вверх/вниз (1..30)
     rowY += rowH;
     uiLabel(u, L"Отображать кол-во друзей в списке", RectF(mc.X + SF(20), rowY, SF(320), SF(28)));
-    uiStepper(u, W_OVLMAX_DN, W_OVLMAX_UP, RectF(mc.GetRight() - SF(20) - SF(74), rowY, SF(74), SF(28)), cfg.ovlMax);
+    uiStepper(u, 9, W_OVLMAX_DN, W_OVLMAX_UP, RectF(mc.GetRight() - SF(20) - SF(74), rowY, SF(74), SF(28)), cfg.ovlMax);
     // фильтры
     rowY += rowH;
     uiLabel(u, L"Отображать только друзей онлайн", RectF(mc.X + SF(20), rowY, SF(320), SF(28)));

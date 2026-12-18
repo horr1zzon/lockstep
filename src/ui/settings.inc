@@ -797,6 +797,8 @@ static void numRange(int slot, int* lo, int* hi, int** val) {
     case 1: *val = &g_pend.scale; *lo = 60; *hi = 400; break;
     case 2: *val = &g_pend.opacity; *lo = 30; *hi = 100; break;
     case 3: *val = &g_look[g_selEl].size; *lo = 40; *hi = 250; break;
+    case 9: *val = &cfg.ovlMax; *lo = 1; *hi = 30; break;    // число друзей в оверлее
+    case 10: *val = &cfg.cdSec; *lo = 1; *hi = 600; break;   // секунды обратного отсчёта
     default: if (slot >= 4 && slot < 9) { *val = &g_pend.nvol[slot - 4]; *lo = 0; *hi = 200; } break;
     }
 }
@@ -812,6 +814,8 @@ static void numEnd(bool apply) {
             *val = v;
             if (slot == 1 || slot == 2) previewVisual();
             else if (slot == 3) lookChanged(true);
+            else if (slot == 9) { writeInt(L"ovlmax", cfg.ovlMax); ovlFilterChanged(); }
+            else if (slot == 10) { writeInt(L"cd", cfg.cdSec); cdApplySec(); }
             else if (slot >= 4) snPreviewVol(slot - 4, v);
         }
     }
@@ -834,7 +838,7 @@ static int sliderSlot(int id) {
     if (id == W_OPAC) return 2;
     if (id == W_ELSIZE) return 3;
     if (id >= W_NVOL0 && id < W_NVOL0 + 5) return 4 + (id - W_NVOL0);
-    if (id >= W_NUM0 && id < W_NUM0 + 9) return id - W_NUM0;  // число у ползунка - тот же ползунок
+    if (id >= W_NUM0 && id < W_NUM0 + 11) return id - W_NUM0;  // число у ползунка - тот же ползунок
     return -1;
 }
 static bool sliderNudge(int slot, int delta) {
@@ -857,7 +861,7 @@ static int sliderUnderMouse(HWND w) {
     return sliderSlot(settingsHit(w, pt));
 }
 static void numStart(int slot) {
-    if (!g_edNum || slot < 0 || slot >= 9) return;
+    if (!g_edNum || slot < 0 || slot >= 11) return;
     if (g_numSlot >= 0) numEnd(true);
     int lo, hi, *val; numRange(slot, &lo, &hi, &val);
     g_numSlot = slot;
@@ -954,7 +958,7 @@ static void langChanged() {
 static void settingsClick(HWND w, int id, POINT pt) {
     if (g_cap >= 0 && id != W_CHIP0 + g_cap) endCapture();
     if (id >= W_TAB0 && id < W_TAB0 + PG_COUNT) { setPage(id - W_TAB0); return; }
-    if (id >= W_NUM0 && id < W_NUM0 + 9) { numStart(id - W_NUM0); return; }  // своё число у ползунка
+    if (id >= W_NUM0 && id < W_NUM0 + 11) { numStart(id - W_NUM0); return; }  // своё число у ползунка или степпера
     if (g_numSlot >= 0) numEnd(true);
     if (id >= W_KGRP0 && id < W_KGRP0 + 5) { kToggle(id - W_KGRP0); InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
     if (sliderSlot(id) >= 0) g_slKey = sliderSlot(id);  // стрелки дальше двигают этот ползунок
