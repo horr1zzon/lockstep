@@ -605,16 +605,23 @@ static void drawGoFlash(Graphics& g, GraphicsPath& card, ULONGLONG now) {
     float k = sinf(t * 3.14159265f);  // плавно 0 -> 1 -> 0
     Color go = lookColor(E_GO);
     Region old; g.GetClip(&old); g.SetClip(&card);
-    // сияние снизу: градиент от нижнего края вверх, тает к середине
-    REAL top = (REAL)H * 0.40f;
-    LinearGradientBrush lg(PointF(0, (REAL)H + 1), PointF(0, top), withA(go, (BYTE)lround(k * 95)), withA(go, 0));
+    // сияние снизу: яркий градиент от нижнего края вверх почти на три четверти карточки
+    REAL top = (REAL)H * 0.26f;
+    LinearGradientBrush lg(PointF(0, (REAL)H + 1), PointF(0, top), withA(go, (BYTE)lround(k * 160)), withA(go, 0));
     lg.SetWrapMode(WrapModeClamp);
     g.FillRectangle(&lg, 0.0f, top, (REAL)W, (REAL)H - top);
-    // лёгкое общее свечение по центру (мягкий блум под цифрами)
+    // яркая мягкая полоса у самого низа
+    for (int q = 3; q >= 1; --q) {
+        REAL hh = X(9) * q;
+        LinearGradientBrush eg(PointF(0, (REAL)H), PointF(0, (REAL)H - hh), withA(go, (BYTE)lround(k * 70)), withA(go, 0));
+        eg.SetWrapMode(WrapModeClamp);
+        g.FillRectangle(&eg, 0.0f, (REAL)H - hh, (REAL)W, hh);
+    }
+    // блум под цифрами (хорошо заметный)
     GraphicsPath gp;
-    gp.AddEllipse((REAL)W * 0.14f, (REAL)H * 0.18f, (REAL)W * 0.72f, (REAL)H * 0.9f);
+    gp.AddEllipse((REAL)W * 0.10f, (REAL)H * 0.08f, (REAL)W * 0.80f, (REAL)H * 1.0f);
     PathGradientBrush pg(&gp);
-    pg.SetCenterColor(withA(go, (BYTE)lround(k * 26)));
+    pg.SetCenterColor(withA(go, (BYTE)lround(k * 60)));
     Color e2 = withA(go, 0); INT nn = 1; pg.SetSurroundColors(&e2, &nn);
     g.FillPath(&pg, &gp);
     g.SetClip(&old);
