@@ -1656,6 +1656,19 @@ static void pfAboutEnd() {
     g_pfAboutEd = nullptr;
     if (g_pfWnd) { SetFocus(g_pfWnd); InvalidateRect(g_pfWnd, nullptr, FALSE); }
 }
+static bool pfAboutDirty() {  // «О себе» открыто на правке и текст отличается от сохранённого
+    if (!g_pfAboutEd) return false;
+    int n = GetWindowTextLengthW(g_pfAboutEd);
+    std::wstring t(n + 1, L'\0'); GetWindowTextW(g_pfAboutEd, &t[0], n + 1); t.resize(n);
+    accLock(); std::wstring cur = g_pf.about; accUnlock();
+    return t != cur;
+}
+static void pfAboutNagShake() {  // тряска блока «О себе» с красной рамкой + звук ошибки (как при «Применить» с несохранённым)
+    g_pfAboutNag = GetTickCount64();
+    snPlay(SN_ERROR, 100);
+    if (g_pfAboutEd) SetFocus(g_pfAboutEd);
+    if (g_pfWnd) { InvalidateRect(g_pfWnd, nullptr, FALSE); SetTimer(g_pfWnd, 3, 16, nullptr); }
+}
 static void pfAboutSave() {
     if (!g_pfAboutEd) return;
     int n = GetWindowTextLengthW(g_pfAboutEd);
@@ -2194,7 +2207,7 @@ static void pkShow(int mode) {
     SetForegroundWindow(g_pkWnd);
 }
 static LRESULT CALLBACK pfAboutProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
-    if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { pfAboutEnd(); return 0; }
+    if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { if (pfAboutDirty()) pfAboutNagShake(); else pfAboutEnd(); return 0; }  // изменено - тряска, иначе закрыть редактор
     if (msg == WM_KEYDOWN && wp == VK_RETURN && (GetKeyState(VK_CONTROL) & 0x8000)) { pfAboutSave(); return 0; }
     if (msg == WM_CHAR && (wp == 27 || ((GetKeyState(VK_CONTROL) & 0x8000) && wp == 10))) return 0;
     if (msg == WM_CHAR && wp == L'\r') {  // не больше 4 строк
@@ -2304,6 +2317,12 @@ static void pfSwapGo();
 static void pfPanPtSet(int kind, const RectF& r);
 static bool pfPanPtFrom(int kind, int act);
 static std::wstring g_pflId;
+static bool pfTryCancelEdit() {  // отмена правки: несохранённое «О себе» - тряска (return false, не выходим), иначе закрыть редактор и выйти из правки
+    if (pfAboutDirty()) { pfAboutNagShake(); return false; }
+    if (g_pfAboutEd) pfAboutEnd();
+    pfPendReset(); g_pfEdit = false; pfvHide();
+    return true;
+}
 static void pfClick(int act, const std::wstring& arg) {
     switch (act) {
     case PFA_CLOSE: g_pfEdit = false; pfPendReset(); waClose(g_pfWnd); return;
@@ -2392,17 +2411,7 @@ static void pfClick(int act, const std::wstring& arg) {
             break;
         }
         if (g_pfAboutEd) {  // «О себе» открыто: изменено - не применяем, пока не сохранят или не отменят; не изменено - просто закрыть
-            int n = GetWindowTextLengthW(g_pfAboutEd);
-            std::wstring t(n + 1, L'\0'); GetWindowTextW(g_pfAboutEd, &t[0], n + 1); t.resize(n);
-            accLock(); std::wstring cur = g_pf.about; accUnlock();
-            if (t != cur) {
-                g_pfAboutNag = GetTickCount64();
-                snPlay(SN_ERROR, 100);  // свой звук ошибки: тройной тик
-                SetFocus(g_pfAboutEd);
-                InvalidateRect(g_pfWnd, nullptr, FALSE);
-                SetTimer(g_pfWnd, 3, 16, nullptr);
-                return;
-            }
+            if (pfAboutDirty()) { pfAboutNagShake(); return; }
             pfAboutEnd();
         }
         if (g_pfPBn && g_pfPBnK != g_bnSel) pfBannerSet(g_pfPBnK);
@@ -2420,10 +2429,8 @@ static void pfClick(int act, const std::wstring& arg) {
         g_pfEdit = false;
         pfvHide();
         break;
-    case PFA_EDCANCEL:  // выйти без изменений
-        pfPendReset();
-        g_pfEdit = false;
-        pfvHide();
+    case PFA_EDCANCEL:  // выйти без изменений; несохранённое «О себе» - тряска (как при «Применить»), редактор не остаётся открытым
+        pfTryCancelEdit();
         break;
     case PFA_BDPICK: {
         int slot = arg == L"2" ? 2 : 1;
@@ -3351,7 +3358,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) { if (pfPanelOpen()) pfPanelsClose(); else waClose(w); }
+        if (wp == VK_ESCAPE) { if (pfPanelOpen()) pfPanelsClose(); else if (g_pfEdit) { pfTryCancelEdit(); InvalidateRect(w, nullptr, FALSE); } else waClose(w); }  // в правке ESC отменяет правку (несохранённое «О себе» - тряска), а не закрывает окно
         else if (wp == VK_BACK || wp == VK_BROWSER_BACK) pfNav(-1);
         else if (wp == VK_BROWSER_FORWARD) pfNav(1);
         else if (wp == VK_F5 || wp == VK_BROWSER_REFRESH || (wp == 'R' && GetKeyState(VK_CONTROL) < 0)) pfRefresh();
