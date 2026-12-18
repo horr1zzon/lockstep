@@ -589,7 +589,8 @@ static void gsSubmit() {
     if (name.size() > 16) { g_gsErr = T(L"Название - не больше 16 символов"); InvalidateRect(g_gsw, nullptr, FALSE); return; }
     if (max == 1) { g_gsErr = T(L"Лимит - минимум 2 человека"); InvalidateRect(g_gsw, nullptr, FALSE); return; }
     std::string body = std::string("{\"a\":\"") + (g_gsCreate ? "create" : "set") + "\",\"name\":\"" + gJs(name) + "\",\"inv\":" + std::to_string(g_gsInv) +
-                       ",\"chat\":" + std::to_string(g_gsChat) + ",\"ready\":" + std::to_string(g_gsRd) + ",\"max\":" + std::to_string(max < 0 ? 0 : max) + "}";
+                       ",\"chat\":" + std::to_string(g_gsChat) + ",\"ready\":" + std::to_string(g_gsRd) + ",\"max\":" + std::to_string(max < 0 ? 0 : max) +
+                       (g_gsCreate ? ",\"cd\":" + std::to_string(cfg.cdSec < 1 ? 1 : cfg.cdSec > 600 ? 600 : cfg.cdSec) : "") + "}";
     bool create = g_gsCreate;
     if (create) g_gOpenOnJoin = true;
     grpCall(body, create ? L"" : T(L"Настройки сохранены"));

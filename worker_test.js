@@ -3934,8 +3934,9 @@ async function aGroup(req, acc, db) {
       let code = gCode();
       for (let i = 0; i < 5 && await db.prepare(`SELECT 1 FROM grp WHERE code = ?1`).bind(code).first(); i++) code = gCode();
       const id = randHex(12), max = Math.max(0, b.max | 0);
-      await db.batch([db.prepare(`INSERT INTO grp (id, name, leader, inv, chat, ready, max, code, created, cd) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 10)`)
-        .bind(id, name, acc.id, b.inv ? 1 : 0, b.chat === 0 ? 0 : 1, b.ready ? 1 : 0, max === 1 ? 2 : max, code, now),
+      const cd0 = b.cd ? Math.max(1, Math.min(600, b.cd | 0)) : 10;  // число отсчёта от лидера (настройки), иначе 10
+      await db.batch([db.prepare(`INSERT INTO grp (id, name, leader, inv, chat, ready, max, code, created, cd) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
+        .bind(id, name, acc.id, b.inv ? 1 : 0, b.chat === 0 ? 0 : 1, b.ready ? 1 : 0, max === 1 ? 2 : max, code, now, cd0),
         db.prepare(`INSERT INTO grp_mem (acc, gid, joined) VALUES (?1, ?2, ?3)`).bind(acc.id, id, now), gSys(db, id, `${acc.nick} создал(а) группу «${name}»`)]);
       return J({ ok: 1, id });
     }
