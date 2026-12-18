@@ -810,7 +810,7 @@ static void dwPaint(HWND w, Graphics& g) {
         fillRound(g, withA(P.accent, 28), pb, FS(9));  // лёгкий акцентный оттенок - плашка слегка выделяется
         SolidBrush ac(P.accent); g.FillRectangle(&ac, pb.X + FS(2), pb.Y + FS(6), FS(3), pb.Height - FS(12));
         drawTextIn(g, T(L"Закреплённое сообщение"), &ft, P.accent, RectF(pb.X + FS(12), pb.Y + FS(4), pb.Width - FS(60), FS(14)), 0);
-        { EmoK ek(emoMsgK(pinM.txt, FS(12))); dwDraw(g, pinM.txt, RectF(pb.X + FS(12), pb.Y + FS(17), pb.Width - FS(60), FS(18)), FS(12), P.text, false, 0, false, &pb, 1); }  // цветные смайлики в превью закрепа
+        { EmoK ek(1.25f); dwDraw(g, pinM.txt, RectF(pb.X + FS(12), pb.Y + FS(17), pb.Width - FS(60), FS(18)), FS(12), P.text, false, 0, false, &pb, 1); }  // цветные смайлики в превью закрепа - маленькие под размер строки (не FS(24), иначе вылезают)
         RectF ux(pb.GetRight() - FS(36), pb.Y + (pb.Height - FS(30)) / 2, FS(32), FS(30));  // открепить - шире и поверх DA_PINBAR
         bool hx = g_dHotH.act == DA_UNPIN; if (hx) fillRound(g, P.hover, ux, FS(7));
         Pen xp(hx ? P.text : P.muted, FS(1.5f)); REAL cx = ux.X + ux.Width / 2, cy = ux.Y + ux.Height / 2, dd = FS(4.5f);
