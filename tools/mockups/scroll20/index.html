@@ -96,9 +96,9 @@ function build(card,cfg){
     }
   }
   function kick(delta){
-    if(cfg.t==="mom"){ vel-=delta*cfg.imp*0.6; }
-    else if(cfg.t==="tween"){ target=Math.max(0,Math.min(maxS,target - delta)); tw={from:pos,to:target,t0:performance.now()}; }
-    else { target=Math.max(0,Math.min(maxS,target - delta)); }
+    if(cfg.t==="mom"){ vel+=delta*cfg.imp*0.6; }
+    else if(cfg.t==="tween"){ target=Math.max(0,Math.min(maxS,target + delta)); tw={from:pos,to:target,t0:performance.now()}; }
+    else { target=Math.max(0,Math.min(maxS,target + delta)); }
     last=0; if(!raf) raf=requestAnimationFrame(frame);
   }
   view.addEventListener("wheel",e=>{ e.preventDefault(); kick(e.deltaY); },{passive:false});
