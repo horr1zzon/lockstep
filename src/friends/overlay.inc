@@ -18,7 +18,6 @@ static RECT g_pnStartRc;
 static int g_pnStartScale = 0;
 static float g_pnWideF = 1.0f;      // независимая растяжка ширины списка друзей (левый/правый край)
 static float g_pnStartWide = 1.0f;
-static int g_pnStartMax = 8;         // cfg.ovlMax на момент начала вертикальной растяжки
 static int panelScale() { return g_pnScale ? g_pnScale : cfg.scale; }
 static int panelDpi() {
     HDC d = GetDC(nullptr);
@@ -34,8 +33,8 @@ static int panelHitEdges(HWND w, POINT sp) {  // sp - экранные коор�
     int e = 0;
     if (sp.x < r.left + z) e |= EDGE_L;
     if (sp.x >= r.right - z) e |= EDGE_R;
-    if (sp.y < r.top + z) e |= EDGE_T;
-    if (sp.y >= r.bottom - z) e |= EDGE_B;
+    // высота растёт сама по числу друзей - верх/низ не тянем
+    (void)0;
     return e;
 }
 static void panelSetScale(int s) {
@@ -1118,7 +1117,6 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         GetWindowRect(w, &g_pnStartRc);
         g_pnStartScale = panelScale();
         g_pnStartWide = g_pnWideF;
-        g_pnStartMax = cfg.ovlMax;
         g_pnDragging = true;
         SetCapture(w);
         return 0;
@@ -1143,14 +1141,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             double fH = (g_pnEdges & EDGE_R) ? (double)(sw + dx) / sw : (double)(sw - dx) / sw;
             if (fH > 0.1) g_pnWideF = max(0.5f, min(3.5f, (float)(g_pnStartWide * fH)));
         }
-        if (g_pnEdges & (EDGE_T | EDGE_B)) {
-            // верх/низ - число показываемых друзей (растянул - видно больше), шрифт не меняется
-            REAL rk = panelFreeK();
-            int rowPx = max(1, (int)(22 * rk));
-            int drows = (g_pnEdges & EDGE_B) ? dy / rowPx : -dy / rowPx;
-            int nm = max(1, min(30, g_pnStartMax + drows));
-            if (nm != cfg.ovlMax) { cfg.ovlMax = nm; writeInt(L"ovlmax", nm); ovlFilterChanged(); }
-        }
+        // верх/низ не тянем: высота списка растёт сама по числу друзей в списке (до 30)
         g_pnForce = true;
         REAL k = panelFreeK();  // противоположный край держим на месте
         int nW = (int)(280 * k * g_pnWideF), nH = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
@@ -1311,7 +1302,7 @@ static void stripTick(ULONGLONG now) {
         for (auto& r : g_fr)
             {   // только выбранные в «Настроить список», с учётом фильтров и лимита числа
                 bool away = r.idle || r.ss == 3 || r.ss == 4;  // нет на месте
-                if (!r.same && ovlShown(r.id) && (int)rows.size() < cfg.ovlMax &&
+                if (!r.same && ovlShown(r.id) && (int)rows.size() < 30 &&
                     (!cfg.ovlOnline || r.st > 0) && (cfg.ovlAway || !away))
                     rows.push_back(r);
             }

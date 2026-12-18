@@ -81,7 +81,7 @@ static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) - SF(SET_H - 62))
 static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
 // вкладка «Таймер и оверлей» тоже листается колесом, если содержимое не влезает
 static REAL g_timerScroll = 0;
-static const int TIMER_TOP = 58, TIMER_BOTTOM = 700 + 288 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
+static const int TIMER_TOP = 58, TIMER_BOTTOM = 700 + 248 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
 static REAL timerMaxScroll() { return max(0.0f, SF(TIMER_BOTTOM) - SF(SET_H - 62)); }
 // полоса прокрутки «Внешнего вида»: место запоминается при рисовании, тянется левой кнопкой (13.12)
 static REAL g_lsbX = 0, g_lsbTop = 0, g_lsbH = 0, g_lsbVis = 0, g_lsbGrab = -1;  // g_lsbGrab - где схватили бегунок (-1 - не тянем)
@@ -685,18 +685,14 @@ static void pageTimer(UI& u) {
         }
     }
 
-    RectF mc(SF(CX), SF(700), SF(CWID), SF(288));
+    RectF mc(SF(CX), SF(700), SF(CWID), SF(248));
     uiCard(u, mc, L"УПРАВЛЕНИЕ ОВЕРЛЕЯМИ", 0, nullptr);
     REAL togX = mc.GetRight() - SF(20) - SF(44);  // тумблеры по правому краю, одинаково
     REAL rowY = mc.Y + SF(46), rowH = SF(40);
-    // список друзей + «Настроить список»
+    // список друзей + «Настроить список» (высота оверлея растёт сама по числу друзей, до 30)
     uiLabel(u, L"Отображать список друзей", RectF(mc.X + SF(20), rowY, SF(220), SF(28)));
     uiButton(u, W_OVLPICK, RectF(togX - SF(14) - SF(150), rowY, SF(150), SF(28)), L"Настроить список", 0);
     uiToggle(u, W_FROVL, RectF(togX, rowY + SF(3), SF(44), SF(22)), friendsOverlayOn());
-    // число друзей в списке - поле с числом и стрелками вверх/вниз (1..30)
-    rowY += rowH;
-    uiLabel(u, L"Отображать кол-во друзей в списке", RectF(mc.X + SF(20), rowY, SF(320), SF(28)));
-    uiStepper(u, 9, W_OVLMAX_DN, W_OVLMAX_UP, RectF(mc.GetRight() - SF(20) - SF(74), rowY, SF(74), SF(28)), cfg.ovlMax);
     // фильтры
     rowY += rowH;
     uiLabel(u, L"Отображать только друзей онлайн", RectF(mc.X + SF(20), rowY, SF(320), SF(28)));
