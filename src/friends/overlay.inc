@@ -986,7 +986,13 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         return;
     }
     }  // !raidOnly
-    else if (rows.empty()) return;
+    else if (rows.empty()) {  // рейд-окно пустое: в режиме перемещения показываем заглушку, чтобы заранее выбрать место
+        if (unlocked) {
+            drawTextIn(g, L"Оверлей рейда", &fn, nickC, RectF(12 * k, oy * k, w - 24 * k, 20 * k), 1);
+            drawTextIn(g, L"здесь появятся те, кто с тобой в рейде", &fs, P.muted, RectF(12 * k, (oy + 18) * k, w - 24 * k, 18 * k), 1);
+        }
+        return;
+    }
     REAL y = 0;
     grpFrameDraw(g, w, k, fh, fxNow, G, oy);
     // летящие в рамку - поверх остальных
@@ -1581,7 +1587,8 @@ static void raidTick(ULONGLONG now) {
             }
         accUnlock();
     }
-    bool want = g_frCfgStrip && logged && !g_gameHidden && !g_hidden && !g_rsHidden && !rows.empty();
+    // показываем, когда есть кто-то в рейде; плюс пустым - в режиме перемещения (!cfg.locked), чтобы заранее поставить место
+    bool want = g_frCfgStrip && logged && !g_gameHidden && !g_hidden && !g_rsHidden && (!rows.empty() || !cfg.locked);
     if (!g_rsStrip) {
         if (!want) return;
         static bool reg = false;
@@ -1620,6 +1627,7 @@ static void raidTick(ULONGLONG now) {
     }
     for (auto& r : rows) fxBusy |= vitUpdate(r, now);
     fxBusy |= grpLayoutUpdate(rows, now, g_rsGrp, RS_TOP, g_rsRowsU);
+    if (rows.empty()) g_rsRowsU = 1.8f;  // пустая заглушка - выше, под две строки подсказки
 
     int w = (int)(280 * k);
     int h = (int)((RS_TOP + g_rsRowsU * 22 + 6) * k);

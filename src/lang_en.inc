@@ -1265,6 +1265,8 @@
 {L"Чёрное золото", L"Black Gold"},
 {L"Загрузка профиля", L"Loading profile"},
 {L"Открыть список друзей", L"Open friends list"},
+{L"Оверлей рейда", L"Raid overlay"},
+{L"здесь появятся те, кто с тобой в рейде", L"people in your raid will appear here"},
 {L"Скрыть / показать оверлей рейда", L"Hide / show raid overlay"},
 {L"оверлей рейда: скрыт", L"raid overlay: hidden"},
 {L"оверлей рейда: показан", L"raid overlay: shown"},
