@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep — 20 вариантов плавного скролла</title>
+<style>
+  :root{--bg:#0b0c10;--panel:#15171c;--line:#23262e;--text:#e8eaf0;--muted:#8b909c;--accent:#3b82f6}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  header{padding:16px 20px 4px}
+  header h1{font-size:17px;margin:0 0 4px}
+  header p{color:var(--muted);font-size:12.5px;margin:0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;padding:14px 20px 40px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+  .hd{padding:8px 11px;border-bottom:1px solid var(--line)}
+  .hd .n{font-size:12.5px;font-weight:600}
+  .hd .d{font-size:11px;color:var(--muted);margin-top:1px;height:26px;overflow:hidden}
+  .num{font-size:10.5px;color:#565b66;float:right}
+  .view{position:relative;height:200px;overflow:hidden;cursor:ns-resize}
+  .inner{position:absolute;left:0;right:0;top:0;will-change:transform}
+  .row{height:30px;line-height:30px;padding:0 12px;font-size:12.5px;color:#c7ccd6;border-bottom:1px solid rgba(255,255,255,.04)}
+  .row:nth-child(odd){background:rgba(255,255,255,.015)}
+  .sb{position:absolute;right:2px;width:3px;border-radius:2px;background:rgba(255,255,255,.18)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Плавный скролл — 20 вариантов</h1>
+  <p>Наведи на любой список и покрути колесом. Выбери, какой «плывёт» как надо, и скажи мне номер.</p>
+</header>
+<div class="grid" id="grid"></div>
+
+<script>
+// движки: lerp (доезд к цели по времени), momentum (инерция: скорость + трение), tween (кривая за время), spring (пружина)
+const VAR=[
+ ["Лёгкий доезд","Доезжает к цели, мягко",      {t:"lerp",tau:120}],
+ ["Средний доезд","Как сейчас в программе",      {t:"lerp",tau:70}],
+ ["Быстрый доезд","Короткий доезд, собраннее",   {t:"lerp",tau:45}],
+ ["Очень плавный","Долго плывёт к цели",         {t:"lerp",tau:200}],
+ ["Ультра-плавный","Невесомо доплывает",         {t:"lerp",tau:320}],
+ ["Инерция короткая","Чуть проскальзывает",      {t:"mom",fric:0.86,imp:0.9}],
+ ["Инерция средняя","Катится и тормозит",        {t:"mom",fric:0.92,imp:1.0}],
+ ["Инерция длинная","Долго катится по инерции",  {t:"mom",fric:0.955,imp:1.1}],
+ ["Трекпад","Как тачпад: бросил и плывёт",       {t:"mom",fric:0.94,imp:1.6}],
+ ["Тяжёлый глайд","Плотно, с длинным хвостом",   {t:"mom",fric:0.975,imp:0.9}],
+ ["Лёгкий глайд","Быстро стартует, быстро гаснет",{t:"mom",fric:0.88,imp:1.3}],
+ ["Длинный хвост","Очень долго дотягивает",      {t:"mom",fric:0.985,imp:0.8}],
+ ["Короткий хвост","Резкий старт, короткий путь",{t:"mom",fric:0.83,imp:1.1}],
+ ["Невесомый","Почти без трения, долго плывёт",  {t:"mom",fric:0.991,imp:0.6}],
+ ["Пружина мягкая","С лёгким перелётом",         {t:"spring",k:0.07,d:0.78}],
+ ["Пружина упругая","Заметный перелёт и возврат",{t:"spring",k:0.12,d:0.7}],
+ ["Пружина без перелёта","Плавно без отскока",   {t:"spring",k:0.1,d:1.0}],
+ ["easeOutCubic","Ровная кривая за 0,45 с",      {t:"tween",dur:450,ease:"cubic"}],
+ ["easeOutQuint","Длинная мягкая кривая 0,65 с", {t:"tween",dur:650,ease:"quint"}],
+ ["Две фазы","Быстро подхватывает, мягко оседает",{t:"two"}],
+];
+function build(card,cfg){
+  const view=card.querySelector(".view"), inner=card.querySelector(".inner"), sb=card.querySelector(".sb");
+  const ROWS=40; let html=""; for(let i=1;i<=ROWS;i++) html+=`<div class="row">Строка ${i}</div>`; inner.innerHTML=html;
+  const contentH=ROWS*30, viewH=200, maxS=Math.max(0,contentH-viewH);
+  let pos=0, target=0, vel=0, raf=0;
+  let tw=null; // для tween
+  const sbH=Math.max(24,viewH*viewH/contentH);
+  function draw(){
+    if(pos<0)pos=0; if(pos>maxS)pos=maxS;
+    inner.style.transform=`translateY(${-pos}px)`;
+    const ty=maxS>0?(viewH-sbH)*pos/maxS:0; sb.style.top=ty+"px"; sb.style.height=sbH+"px";
+  }
+  function stop(){ if(raf){cancelAnimationFrame(raf);raf=0;} }
+  let last=0;
+  function frame(ts){
+    const dt=last?Math.min(64,ts-last):16; last=ts;
+    if(cfg.t==="lerp"){
+      const d=target-pos; if(Math.abs(d)<0.3){pos=target; draw(); raf=0; return;}
+      pos+=d*(1-Math.exp(-dt/cfg.tau)); draw(); raf=requestAnimationFrame(frame);
+    } else if(cfg.t==="mom"){
+      pos+=vel*(dt/16); vel*=Math.pow(cfg.fric,dt/16);
+      if(pos<=0){pos=0;vel=0;} if(pos>=maxS){pos=maxS;vel=0;}
+      draw();
+      if(Math.abs(vel)<0.06){vel=0;raf=0;return;} raf=requestAnimationFrame(frame);
+    } else if(cfg.t==="spring"){
+      const a=(target-pos)*cfg.k - vel*(1-cfg.d); vel+=a*(dt/16); pos+=vel*(dt/16);
+      if(pos<0){pos=0;if(vel<0)vel=0;} if(pos>maxS){pos=maxS;if(vel>0)vel=0;}
+      draw();
+      if(Math.abs(target-pos)<0.3 && Math.abs(vel)<0.3){pos=target;draw();raf=0;return;} raf=requestAnimationFrame(frame);
+    } else if(cfg.t==="tween"){
+      if(!tw){raf=0;return;} const p=Math.min(1,(ts-tw.t0)/cfg.dur);
+      const e=cfg.ease==="quint"?1-Math.pow(1-p,5):1-Math.pow(1-p,3);
+      pos=tw.from+(tw.to-tw.from)*e; draw();
+      if(p>=1){tw=null;raf=0;return;} raf=requestAnimationFrame(frame);
+    } else if(cfg.t==="two"){
+      const d=target-pos; const k=Math.abs(d)>40?0.26:0.10; // далеко - быстро подхватывает, близко - мягко оседает
+      if(Math.abs(d)<0.3){pos=target;draw();raf=0;return;}
+      pos+=d*(1-Math.exp(-dt/(k<0.2?140:60))); draw(); raf=requestAnimationFrame(frame);
+    }
+  }
+  function kick(delta){
+    if(cfg.t==="mom"){ vel-=delta*cfg.imp*0.6; }
+    else if(cfg.t==="tween"){ target=Math.max(0,Math.min(maxS,target - delta)); tw={from:pos,to:target,t0:performance.now()}; }
+    else { target=Math.max(0,Math.min(maxS,target - delta)); }
+    last=0; if(!raf) raf=requestAnimationFrame(frame);
+  }
+  view.addEventListener("wheel",e=>{ e.preventDefault(); kick(e.deltaY); },{passive:false});
+  draw();
+}
+const grid=document.getElementById("grid");
+VAR.forEach((v,i)=>{
+  const [name,desc,cfg]=v;
+  const card=document.createElement("div");card.className="card";
+  card.innerHTML=`<div class="hd"><span class="num">#${i+1}</span><div class="n">${name}</div><div class="d">${desc}</div></div><div class="view"><div class="inner"></div><div class="sb"></div></div>`;
+  grid.appendChild(card); build(card,cfg);
+});
+</script>
+</body>
+</html>
