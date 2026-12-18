@@ -1534,10 +1534,16 @@ static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed, long long reac
     ClientToScreen(owner, &p);
     int px = p.x - cw, py = p.y - ch - (int)FS(6);
     RECT er;
-    if (ed && GetWindowRect(ed, &er)) {  // не перекрывать поле ввода: панель над полем (а не над кнопкой), иначе под ним; с клампом по экрану
-        py = er.top - ch - (int)FS(6);
+    if (ed && GetWindowRect(ed, &er)) {  // не перекрывать поле ввода; с клампом по экрану
         MONITORINFO mi = {sizeof(mi)}; GetMonitorInfo(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mi);
-        if (py < mi.rcWork.top) py = er.bottom + (int)FS(6);              // сверху не влезло - под полем
+        if (p.y >= er.bottom) {  // кнопка ниже поля (как в «О себе») - панель открывается вниз, под кнопкой
+            py = p.y + (int)anchor.Height + (int)FS(6);
+            if (py + ch > mi.rcWork.bottom) py = er.top - ch - (int)FS(6);  // снизу не влезло - над полем
+        } else {  // кнопка у поля (чат, комментарии) - панель над полем, чтобы его не перекрыть
+            py = er.top - ch - (int)FS(6);
+            if (py < mi.rcWork.top) py = er.bottom + (int)FS(6);
+        }
+        if (py < mi.rcWork.top) py = mi.rcWork.top;
         if (py + ch > mi.rcWork.bottom) py = mi.rcWork.bottom - ch;
         if (px < mi.rcWork.left) px = mi.rcWork.left;
         if (px + cw > mi.rcWork.right) px = mi.rcWork.right - cw;
