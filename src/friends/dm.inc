@@ -695,7 +695,8 @@ static void dwPaint(HWND w, Graphics& g) {
     dlgChrome(g, P, DW_W, DW_H, false, false);
     Font fh(g_ffSemi, FS(17), g_semiStyle, UnitPixel), fs(g_ffUI, FS(12), FontStyleRegular, UnitPixel), fb(g_ffSemi, FS(12.5f), g_semiStyle, UnitPixel),
         ft(g_ffUI, FS(10.5f), FontStyleRegular, UnitPixel), fd(g_ffSemi, FS(11), g_semiStyle, UnitPixel), fg(g_ffSemi, FS(15), g_semiStyle, UnitPixel),
-        fm(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);  // время у сообщения - почти как текст
+        fm(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel),  // время у сообщения - почти как текст
+        ftab(g_ffSemi, FS(13.5f), g_semiStyle, UnitPixel);   // ник во вкладке - читаемый, не ужимается
     std::vector<DMsg> msgs; std::wstring peer; bool loading, more; long long readId = 0;
     FrRow fr; bool haveRow = false;
     std::vector<std::pair<long long, long long>> conf;
@@ -728,23 +729,32 @@ static void dwPaint(HWND w, Graphics& g) {
         int activeIdx = -1; for (int i = 0; i < (int)g_dmTabs.size(); ++i) if (g_dmTabs[i].id == peer) activeIdx = i;
         std::vector<int> shown; for (int i = 0; i < nShown; ++i) shown.push_back(i);
         if (activeIdx >= nShown && nShown > 0) shown[nShown - 1] = activeIdx;  // активная всегда видна
-        REAL tabW = nShown > 0 ? min(FS(180), (tabsR - tabsL - FS(6) * (nShown - 1)) / nShown) : 0;
+        // активная вкладка шире (под полное имя), неактивные - уже; у неактивных крестик появляется при наведении, освобождая место под имя
+        REAL totalW = tabsR - tabsL - FS(6) * (nShown - 1);
+        REAL wsum = 0; for (int si : shown) wsum += (g_dmTabs[si].id == peer ? 1.8f : 1.0f);
         REAL tx = tabsL;
         for (int si : shown) {
             auto& tb = g_dmTabs[si]; bool act = tb.id == peer;
+            REAL tabW = nShown > 0 ? min(FS(200), totalW * (act ? 1.8f : 1.0f) / max(1.0f, wsum)) : 0;
             RectF tr(tx, FS(14), tabW, FS(36));
             bool hot = g_dHotH.act == DA_TAB && g_dHotH.arg == tb.id;
+            bool hx = g_dHotH.act == DA_TABX && g_dHotH.arg == tb.id;
             fillRound(g, act ? withA(P.accent, 40) : hot ? withA(P.text, 18) : withA(P.text, 8), tr, FS(9));
             if (act) strokeRound(g, withA(P.accent, 150), FS(1.2f), tr, FS(9));
             RectF av(tr.X + FS(7), tr.Y + FS(8), FS(20), FS(20)); frAvatar(g, P, tabAv[si], tb.nick, av, nullptr, false);
-            RectF xr(tr.GetRight() - FS(23), tr.Y + (tr.Height - FS(18)) / 2, FS(18), FS(18));
-            bool hx = g_dHotH.act == DA_TABX && g_dHotH.arg == tb.id;
-            if (hx) fillRound(g, withA(P.text, 30), xr, FS(5));
-            { Pen xp(hx ? P.text : P.muted, FS(1.3f)); REAL cx = xr.X + xr.Width / 2, cy = xr.Y + xr.Height / 2, d = FS(3.5f); g.DrawLine(&xp, cx - d, cy - d, cx + d, cy + d); g.DrawLine(&xp, cx - d, cy + d, cx + d, cy - d); }
-            REAL nxL = av.GetRight() + FS(7), nxR = xr.X - FS(5);
-            drawTextFit(g, tb.nick.c_str(), &fb, act ? P.text : withA(P.text, 210), RectF(nxL, tr.Y + FS(9), max(FS(10), nxR - nxL), FS(18)), 0);
+            bool showX = act || hot || hx;  // крестик: на активной всегда, на неактивной - при наведении
+            REAL nxR = tr.GetRight() - FS(10);
+            if (showX) {
+                RectF xr(tr.GetRight() - FS(23), tr.Y + (tr.Height - FS(18)) / 2, FS(18), FS(18));
+                if (hx) fillRound(g, withA(P.text, 30), xr, FS(5));
+                Pen xp(hx ? P.text : P.muted, FS(1.3f)); REAL cx = xr.X + xr.Width / 2, cy = xr.Y + xr.Height / 2, d = FS(3.5f);
+                g.DrawLine(&xp, cx - d, cy - d, cx + d, cy + d); g.DrawLine(&xp, cx - d, cy + d, cx + d, cy - d);
+                gHit(g_dHits, xr, DA_TABX, tb.id);
+                nxR = xr.X - FS(5);
+            }
+            REAL nxL = av.GetRight() + FS(7);
+            drawTextIn(g, tb.nick.c_str(), &ftab, act ? P.text : withA(P.text, 235), RectF(nxL, tr.Y + FS(8), max(FS(10), nxR - nxL), FS(19)), 0);  // фиксированный шрифт, длинное - многоточием
             gHit(g_dHits, tr, DA_TAB, tb.id);
-            gHit(g_dHits, xr, DA_TABX, tb.id);
             tx += tabW + FS(6);
         }
         if (overflow) {

@@ -878,7 +878,7 @@ static void pageGeneral(UI& u) {
     struct Row { const wchar_t* label; int id, help; const wchar_t* text; int val; };
     Row rows[3] = {
         {L"Визуальное уведомление на секунде старта", W_FLASH, W_HELPFLASH,
-         L"В момент \"жми\" вся карточка оверлея коротко загорается зеленым - это видно даже боковым зрением.", g_pend.flashGo},
+         L"В момент \"жми\" по нижнему краю оверлея мягко поднимается зелёное сияние - это видно даже боковым зрением.", g_pend.flashGo},
         {L"Показывать только поверх Arc Raiders", W_GAMEONLY, W_HELPGAME,
          L"Оверлей сам прячется, когда игра не на переднем плане (свернули в Discord, браузер и т.п.), и появляется, "
          L"когда вы вернулись в игру. Окна Lockstep оверлей не прячут.", g_pend.gameOnly},

@@ -594,19 +594,30 @@ static Color animColor(ColorAnim& a, const Color& target, ULONGLONG now, int ms 
                  (BYTE)lround(f.GetG() + (to.GetG() - f.GetG()) * k), (BYTE)lround(f.GetB() + (to.GetB() - f.GetB()) * k));
 }
 
-// вспышка карточки на секунде старта
+// анимация секунды старта / нуля отсчёта: «Сияние снизу» - мягкий зелёный свет поднимается от нижнего края
 static ULONGLONG g_goFlashStart = 0;
-static const int GO_FLASH_MS = 700;
+static const int GO_FLASH_MS = 1300;
 
 static void drawGoFlash(Graphics& g, GraphicsPath& card, ULONGLONG now) {
     if (!g_goFlashStart || now - g_goFlashStart >= (ULONGLONG)GO_FLASH_MS) return;
-    double t = (double)(now - g_goFlashStart) / GO_FLASH_MS;
-    double a = (1 - t) * (1 - t);
+    float t = (float)(now - g_goFlashStart) / GO_FLASH_MS;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    float k = sinf(t * 3.14159265f);  // плавно 0 -> 1 -> 0
     Color go = lookColor(E_GO);
-    SolidBrush b(withA(go, (BYTE)lround(a * 70)));
-    g.FillPath(&b, &card);
-    Pen pen(withA(go, (BYTE)lround(a * 255)), max(2.0f, X(2.5f)));
-    g.DrawPath(&pen, &card);
+    Region old; g.GetClip(&old); g.SetClip(&card);
+    // сияние снизу: градиент от нижнего края вверх, тает к середине
+    REAL top = (REAL)H * 0.40f;
+    LinearGradientBrush lg(PointF(0, (REAL)H + 1), PointF(0, top), withA(go, (BYTE)lround(k * 95)), withA(go, 0));
+    lg.SetWrapMode(WrapModeClamp);
+    g.FillRectangle(&lg, 0.0f, top, (REAL)W, (REAL)H - top);
+    // лёгкое общее свечение по центру (мягкий блум под цифрами)
+    GraphicsPath gp;
+    gp.AddEllipse((REAL)W * 0.14f, (REAL)H * 0.18f, (REAL)W * 0.72f, (REAL)H * 0.9f);
+    PathGradientBrush pg(&gp);
+    pg.SetCenterColor(withA(go, (BYTE)lround(k * 26)));
+    Color e2 = withA(go, 0); INT nn = 1; pg.SetSurroundColors(&e2, &nn);
+    g.FillPath(&pg, &gp);
+    g.SetClip(&old);
     g_animActive = true;
 }
 
