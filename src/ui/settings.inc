@@ -1007,6 +1007,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_OVLAWAY: cfg.ovlAway = !cfg.ovlAway; writeInt(L"ovlaway", cfg.ovlAway); ovlFilterChanged(); break;           // показывать «нет на месте»
     case W_CDSEC_UP: cfg.cdSec = min(600, cfg.cdSec + 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // секунды отсчёта
     case W_CDSEC_DN: cfg.cdSec = max(1, cfg.cdSec - 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;
+    case W_OVBTNS: cfg.ovBtns = !cfg.ovBtns; writeInt(L"ovbtns", cfg.ovBtns); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // значки на оверлее
     case W_COMPACT:
         g_pend.compact = !g_pend.compact;
         previewVisual();

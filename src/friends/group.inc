@@ -2073,20 +2073,22 @@ static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT, bool compact) {
         if (fr > 0.003f) g.DrawArc(&fp, cx - rr, cy - rr, rr * 2, rr * 2, -90.0f, (REAL)(360.0 * fr));
         Font df(g_ffSemi, X(10), g_semiStyle, UnitPixel);
         const wchar_t* mid = waiting ? L"..." : done ? L"GO" : L"";
-        if (mid[0]) drawTextIn(g, mid, &df, done ? cGo : lookColor(E_CD_TENTHS), RectF(cx - rr, cy - rr, rr * 2, rr * 2), 1);
+        if (mid[0] && !goFlashActive(nowT)) drawTextIn(g, mid, &df, done ? cGo : lookColor(E_CD_TENTHS), RectF(cx - rr, cy - rr, rr * 2, rr * 2), 1);
         if (waiting || running || done || g_cdFadeT0) g_animActive = true;
         return;
     }
     REAL x0 = (W - (dw + gap + tenW)) / 2, baseline = X(80) + hy, x = x0;
-    for (wchar_t* p = ds; *p; ++p) {
-        wchar_t ch[2] = {*p, 0};
-        REAL cl2 = *p == L':' ? textW(g, L":", fDig) : cell;
-        REAL cw = textW(g, ch, fDig);
-        drawTextBaseline(g, ch, fDig, dc, x + (cl2 - cw) / 2, baseline);
-        x += cl2;
+    if (!goFlashActive(nowT)) {  // во время вспышки «GO» число отсчёта прячем - показывается только «GO» по центру
+        for (wchar_t* p = ds; *p; ++p) {
+            wchar_t ch[2] = {*p, 0};
+            REAL cl2 = *p == L':' ? textW(g, L":", fDig) : cell;
+            REAL cw = textW(g, ch, fDig);
+            drawTextBaseline(g, ch, fDig, dc, x + (cl2 - cw) / 2, baseline);
+            x += cl2;
+        }
+        Color cTen = lookColor(E_CD_TENTHS);
+        drawTextBaseline(g, ts, fTen, withA(cTen, (BYTE)(cTen.GetA() * (running ? 1.0f : 0.47f))), x + gap, baseline);
     }
-    Color cTen = lookColor(E_CD_TENTHS);
-    drawTextBaseline(g, ts, fTen, withA(cTen, (BYTE)(cTen.GetA() * (running ? 1.0f : 0.47f))), x + gap, baseline);
     // полоса: сколько осталось
     RectF track(X(20), X(88) + hy, W - X(40), X(4));
     fillRound(g, lookColor(E_CD_TRACK), track, track.Height / 2);

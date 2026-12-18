@@ -230,8 +230,8 @@ static void paintOverlay(Graphics& g) {
         ovBadgeIcon(g, fcx, gcy, gr * 0.8f, 1, X(1));
     }
     if (cfg.locked && g_updOverlay) ovBadgeIcon(g, W - X(19), X(18), X(10) * 0.8f, 0, X(1));  // 13.12: новая версия - значок загрузки на месте шестерёнки (в рейде не виден)
-    // шестеренка - только в режиме перемещения (закрепленный оверлей ее все равно не нажмет)
-    if (!cfg.locked) {
+    // шестеренка - только в режиме перемещения (закрепленный оверлей ее все равно не нажмет) и если включён показ значков
+    if (!cfg.locked && cfg.ovBtns) {
         REAL gcx = W - X(19), gcy = X(18), gr = X(10);
         g_gearRect = {(LONG)(gcx - gr - X(2)), (LONG)(gcy - gr - X(2)), (LONG)(gcx + gr + X(2)), (LONG)(gcy + gr + X(2))};
         fillCircle(g, P.card, gcx, gcy, gr);
@@ -290,6 +290,7 @@ static void paintOverlay(Graphics& g) {
 
     if (g_cdShow) {  // экран обратного отсчёта (группа или свой)
         cdPaintBody(g, hy, nowT);
+        drawGoFlash(g, card, nowT);  // вспышка «GO» и в отсчёте (раньше тут не вызывалась)
         return;
     }
     // секунды
@@ -312,12 +313,14 @@ static void paintOverlay(Graphics& g) {
 #ifdef SITE_SHOTS
     if (!g_shotBase) {
 #endif
-    for (int i = 0; i < 2; ++i) {
-        wchar_t ch[2] = {(wchar_t)(L'0' + (i == 0 ? sec / 10 : sec % 10)), 0};
-        REAL cw = textW(g, ch, oFont[E_DIGITS]);
-        drawTextBaseline(g, ch, oFont[E_DIGITS], secColor, x0 + i * g_digCell + (g_digCell - cw) / 2, baseline);
+    if (!goFlashActive(nowT)) {  // во время вспышки «GO» обычные цифры прячем - показывается только «GO» по центру
+        for (int i = 0; i < 2; ++i) {
+            wchar_t ch[2] = {(wchar_t)(L'0' + (i == 0 ? sec / 10 : sec % 10)), 0};
+            REAL cw = textW(g, ch, oFont[E_DIGITS]);
+            drawTextBaseline(g, ch, oFont[E_DIGITS], secColor, x0 + i * g_digCell + (g_digCell - cw) / 2, baseline);
+        }
+        drawTextBaseline(g, sTen, oFont[E_TENTHS], lookColor(E_TENTHS), x0 + g_digCell * 2 + gap, baseline);
     }
-    drawTextBaseline(g, sTen, oFont[E_TENTHS], lookColor(E_TENTHS), x0 + g_digCell * 2 + gap, baseline);
 #ifdef SITE_SHOTS
     }
 #endif
@@ -860,6 +863,7 @@ enum {
     W_OVLONLINE = 770, W_OVLAWAY,  // фильтры списка друзей (вне диапазона вкладки «Аккаунт» 700..759)
     W_OVLMAX_DN = 772, W_OVLMAX_UP,  // число друзей в оверлее (стрелки)
     W_CDSEC_DN = 774, W_CDSEC_UP,  // секунды обратного отсчёта (стрелки)
+    W_OVBTNS = 776,  // показывать значки на оверлее
     W_NVOL0 = 390, W_NPLAY0 = 395,
     W_KGRP0 = 680,
     W_NUM0 = 600,  // число у ползунка: нажатие - ввести своё (8 штук)  // группы на вкладке «Управление» (5)  // звуки уведомлений: 4 ползунка и 4 кнопки «Послушать»

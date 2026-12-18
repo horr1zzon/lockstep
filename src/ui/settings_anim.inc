@@ -81,7 +81,7 @@ static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) - SF(SET_H - 62))
 static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
 // вкладка «Таймер и оверлей» тоже листается колесом, если содержимое не влезает
 static REAL g_timerScroll = 0;
-static const int TIMER_TOP = 58, TIMER_BOTTOM = 620 + 288 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
+static const int TIMER_TOP = 58, TIMER_BOTTOM = 660 + 288 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
 static REAL timerMaxScroll() { return max(0.0f, SF(TIMER_BOTTOM) - SF(SET_H - 62)); }
 // полоса прокрутки «Внешнего вида»: место запоминается при рисовании, тянется левой кнопкой (13.12)
 static REAL g_lsbX = 0, g_lsbTop = 0, g_lsbH = 0, g_lsbVis = 0, g_lsbGrab = -1;  // g_lsbGrab - где схватили бегунок (-1 - не тянем)
@@ -639,7 +639,7 @@ static void pageTimer(UI& u) {
         uiButton(u, W_TESTSND, RectF(tc.GetRight() - SF(20) - SF(110), lv.Y, SF(110), SF(34)), L"Проверить", 0);
     }
 
-    RectF oc(SF(CX), SF(404), SF(CWID), SF(206));
+    RectF oc(SF(CX), SF(404), SF(CWID), SF(246));
     uiCard(u, oc, L"ОВЕРЛЕЙ", W_HELPOVERLAY, HELP_OVERLAY);
     const wchar_t* names[2] = {L"Размер", L"Видимость"};
     for (int k = 0; k < 2; ++k) {
@@ -668,8 +668,13 @@ static void pageTimer(UI& u) {
                L"С какой секунды идёт обратный отсчёт. Если вы лидер группы, это же значение подставляется всем участникам.");
         uiStepper(u, 10, W_CDSEC_DN, W_CDSEC_UP, RectF(oc.GetRight() - SF(20) - SF(74), y, SF(74), SF(28)), cfg.cdSec);
     }
+    {   // показывать значки (таймер/отсчёт, друзья, шестерёнка) на активном оверлее
+        REAL y = oc.Y + SF(204);
+        uiLabel(u, L"Отображать значки в активном оверлее", RectF(oc.X + SF(20), y, SF(360), SF(28)));
+        uiToggle(u, W_OVBTNS, RectF(oc.GetRight() - SF(20) - SF(44), y + SF(3), SF(44), SF(22)), cfg.ovBtns != 0);
+    }
 
-    RectF mc(SF(CX), SF(620), SF(CWID), SF(288));
+    RectF mc(SF(CX), SF(660), SF(CWID), SF(288));
     uiCard(u, mc, L"УПРАВЛЕНИЕ ОВЕРЛЕЯМИ", 0, nullptr);
     REAL togX = mc.GetRight() - SF(20) - SF(44);  // тумблеры по правому краю, одинаково
     REAL rowY = mc.Y + SF(46), rowH = SF(40);

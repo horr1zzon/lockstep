@@ -597,6 +597,7 @@ static Color animColor(ColorAnim& a, const Color& target, ULONGLONG now, int ms 
 // анимация секунды старта / нуля отсчёта: «Сияние снизу» - мягкий зелёный свет поднимается от нижнего края
 static ULONGLONG g_goFlashStart = 0;
 static const int GO_FLASH_MS = 1300;
+static bool goFlashActive(ULONGLONG now) { return g_goFlashStart && now - g_goFlashStart < (ULONGLONG)GO_FLASH_MS; }  // идёт вспышка - обычные цифры прячем
 
 static void drawGoFlash(Graphics& g, GraphicsPath& card, ULONGLONG now) {
     if (!g_goFlashStart || now - g_goFlashStart >= (ULONGLONG)GO_FLASH_MS) return;
@@ -606,7 +607,7 @@ static void drawGoFlash(Graphics& g, GraphicsPath& card, ULONGLONG now) {
     Color go = lookColor(E_GO);
     Region old; g.GetClip(&old); g.SetClip(&card);
     // 1) затемнение оверлея: тёмная вуаль поверх обычного содержимого (цифры/текст тускнеют, как в редакторе - чистая карточка)
-    { SolidBrush veil(Color((BYTE)lround(k * 150), 6, 8, 12)); g.FillRectangle(&veil, 0.0f, 0.0f, (REAL)W, (REAL)H); }
+    { SolidBrush veil(Color((BYTE)lround(k * 120), 6, 8, 12)); g.FillRectangle(&veil, 0.0f, 0.0f, (REAL)W, (REAL)H); }
     // 2) сияние снизу (вариант 18): зелёный градиент от нижнего края вверх на ~0.6 высоты
     REAL gh = (REAL)H * 0.62f;
     LinearGradientBrush lg(PointF(0, (REAL)H), PointF(0, (REAL)H - gh), withA(go, (BYTE)lround(k * 115)), withA(go, 0));
