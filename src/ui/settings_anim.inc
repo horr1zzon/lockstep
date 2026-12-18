@@ -81,7 +81,7 @@ static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) - SF(SET_H - 62))
 static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
 // вкладка «Таймер и оверлей» тоже листается колесом, если содержимое не влезает
 static REAL g_timerScroll = 0;
-static const int TIMER_TOP = 58, TIMER_BOTTOM = 574 + 288 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
+static const int TIMER_TOP = 58, TIMER_BOTTOM = 620 + 288 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
 static REAL timerMaxScroll() { return max(0.0f, SF(TIMER_BOTTOM) - SF(SET_H - 62)); }
 // полоса прокрутки «Внешнего вида»: место запоминается при рисовании, тянется левой кнопкой (13.12)
 static REAL g_lsbX = 0, g_lsbTop = 0, g_lsbH = 0, g_lsbVis = 0, g_lsbGrab = -1;  // g_lsbGrab - где схватили бегунок (-1 - не тянем)
@@ -551,6 +551,27 @@ static void pageKeys(UI& u) {
     }
 }
 
+// поле с числом и стрелками вверх/вниз (+1/-1)
+static void uiStepper(UI& u, int idDn, int idUp, const RectF& nb, int val) {
+    const Pal& P = spal(); Graphics& g = *u.g;
+    RectF up(nb.GetRight() - SF(22), nb.Y, SF(22), nb.Height / 2), dn(nb.GetRight() - SF(22), nb.Y + nb.Height / 2, SF(22), nb.Height / 2);
+    bool hUp = uiRegion(u, idUp, up), hDn = uiRegion(u, idDn, dn);
+    if (u.mode != UI_PAINT) return;
+    fillRound(g, P.bg, nb, SF(8)); strokeRound(g, P.border, 1.0f, nb, SF(8));
+    Pen div(P.border, 1.0f);
+    g.DrawLine(&div, nb.GetRight() - SF(22), nb.Y + SF(3), nb.GetRight() - SF(22), nb.GetBottom() - SF(3));
+    wchar_t v[8]; swprintf(v, 8, L"%d", val);
+    drawTextIn(g, v, sBody, P.text, RectF(nb.X + SF(2), nb.Y, nb.Width - SF(24), nb.Height), 1);
+    for (int d = 0; d < 2; ++d) {
+        const RectF& ar = d == 0 ? up : dn; bool hot = d == 0 ? hUp : hDn;
+        if (hot) fillRound(g, withA(P.text, 24), RectF(ar.X + SF(1), ar.Y + SF(1), ar.Width - SF(2), ar.Height - SF(1)), SF(4));
+        Pen ap(hot ? P.text : P.muted, SF(1.3f)); ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound); ap.SetLineJoin(LineJoinRound);
+        REAL cx = ar.X + ar.Width / 2, cy = ar.Y + ar.Height / 2, a = SF(3.2f), dy = d == 0 ? SF(1.6f) : -SF(1.6f);
+        g.DrawLine(&ap, cx - a, cy + dy, cx, cy - dy);
+        g.DrawLine(&ap, cx, cy - dy, cx + a, cy + dy);
+    }
+}
+
 static void pageTimer(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
@@ -614,7 +635,7 @@ static void pageTimer(UI& u) {
         uiButton(u, W_TESTSND, RectF(tc.GetRight() - SF(20) - SF(110), lv.Y, SF(110), SF(34)), L"Проверить", 0);
     }
 
-    RectF oc(SF(CX), SF(404), SF(CWID), SF(166));
+    RectF oc(SF(CX), SF(404), SF(CWID), SF(206));
     uiCard(u, oc, L"ОВЕРЛЕЙ", W_HELPOVERLAY, HELP_OVERLAY);
     const wchar_t* names[2] = {L"Размер", L"Видимость"};
     for (int k = 0; k < 2; ++k) {
@@ -636,8 +657,15 @@ static void pageTimer(UI& u) {
            L"Маленький оверлей: только секунды, полоса минуты и точка статуса синхронизации. Меньше закрывает игру. "
            L"Настройки в этом режиме открываются через Ctrl+Alt+O или меню значка в трее.");
     uiToggle(u, W_COMPACT, RectF(oc.GetRight() - SF(20) - SF(44), cl.Y + SF(4), SF(44), SF(22)), g_pend.compact != 0);
+    {   // секунды обратного отсчёта (у лидера подставляются и в группу)
+        REAL y = oc.Y + SF(164);
+        uiLabel(u, L"Секунды обратного отсчёта", RectF(oc.X + SF(20), y, SF(320), SF(28)));
+        uiHelp(u, W_HELPCDSEC, oc.X + SF(20) + textW(g, L"Секунды обратного отсчёта", sBody) + SF(8), y + SF(14),
+               L"С какой секунды идёт обратный отсчёт. Если вы лидер группы, это же значение подставляется всем участникам.");
+        uiStepper(u, W_CDSEC_DN, W_CDSEC_UP, RectF(oc.GetRight() - SF(20) - SF(74), y, SF(74), SF(28)), cfg.cdSec);
+    }
 
-    RectF mc(SF(CX), SF(574), SF(CWID), SF(288));
+    RectF mc(SF(CX), SF(620), SF(CWID), SF(288));
     uiCard(u, mc, L"УПРАВЛЕНИЕ ОВЕРЛЕЯМИ", 0, nullptr);
     REAL togX = mc.GetRight() - SF(20) - SF(44);  // тумблеры по правому краю, одинаково
     REAL rowY = mc.Y + SF(46), rowH = SF(40);
@@ -648,26 +676,7 @@ static void pageTimer(UI& u) {
     // число друзей в списке - поле с числом и стрелками вверх/вниз (1..30)
     rowY += rowH;
     uiLabel(u, L"Отображать кол-во друзей в списке", RectF(mc.X + SF(20), rowY, SF(320), SF(28)));
-    {
-        RectF nb(mc.GetRight() - SF(20) - SF(74), rowY, SF(74), SF(28));
-        RectF up(nb.GetRight() - SF(22), nb.Y, SF(22), nb.Height / 2), dn(nb.GetRight() - SF(22), nb.Y + nb.Height / 2, SF(22), nb.Height / 2);
-        bool hUp = uiRegion(u, W_OVLMAX_UP, up), hDn = uiRegion(u, W_OVLMAX_DN, dn);
-        if (u.mode == UI_PAINT) {
-            fillRound(g, P.bg, nb, SF(8)); strokeRound(g, P.border, 1.0f, nb, SF(8));
-            Pen div(P.border, 1.0f);
-            g.DrawLine(&div, nb.GetRight() - SF(22), nb.Y + SF(3), nb.GetRight() - SF(22), nb.GetBottom() - SF(3));
-            wchar_t v[8]; swprintf(v, 8, L"%d", cfg.ovlMax);
-            drawTextIn(g, v, sBody, P.text, RectF(nb.X + SF(2), nb.Y, nb.Width - SF(24), nb.Height), 1);
-            for (int d = 0; d < 2; ++d) {  // стрелки: вверх (+1), вниз (-1)
-                const RectF& ar = d == 0 ? up : dn; bool hot = d == 0 ? hUp : hDn;
-                if (hot) fillRound(g, withA(P.text, 24), RectF(ar.X + SF(1), ar.Y + SF(1), ar.Width - SF(2), ar.Height - SF(1)), SF(4));
-                Pen ap(hot ? P.text : P.muted, SF(1.3f)); ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound); ap.SetLineJoin(LineJoinRound);
-                REAL cx = ar.X + ar.Width / 2, cy = ar.Y + ar.Height / 2, a = SF(3.2f), dy = d == 0 ? SF(1.6f) : -SF(1.6f);
-                g.DrawLine(&ap, cx - a, cy + dy, cx, cy - dy);
-                g.DrawLine(&ap, cx, cy - dy, cx + a, cy + dy);
-            }
-        }
-    }
+    uiStepper(u, W_OVLMAX_DN, W_OVLMAX_UP, RectF(mc.GetRight() - SF(20) - SF(74), rowY, SF(74), SF(28)), cfg.ovlMax);
     // фильтры
     rowY += rowH;
     uiLabel(u, L"Отображать только друзей онлайн", RectF(mc.X + SF(20), rowY, SF(320), SF(28)));

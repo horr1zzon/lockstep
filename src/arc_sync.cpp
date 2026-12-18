@@ -55,7 +55,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.10";
-static const int APP_BUILD = 55;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 56;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -123,6 +123,7 @@ static bool friendsOverlayOn();
 static void friendsOverlaySet(bool on);
 static void resetOverlaysLayout();
 static void ovlFilterChanged();  // число/фильтры списка друзей в оверлее изменились - обновить
+static void cdApplySec();         // число секунд обратного отсчёта изменили в настройках
 static void ovlPickerShow();
 static void friendsPanelToggle();
 struct UI;
@@ -302,6 +303,7 @@ struct Config {
     int gameOnly = 0;   // показывать только поверх Arc Raiders
     int compact = 0;    // компактный режим
     int rsMoveShow = 1; // показывать пустой оверлей "в рейде" в режиме перемещения (чтобы заранее поставить место)
+    int cdSec = 10;     // секунды обратного отсчёта (соло; у лидера подставляется и в группу)
     int ovlMax = 8;     // сколько друзей показывать в оверлее списка (1-30)
     int ovlOnline = 1;  // показывать только друзей онлайн
     int ovlAway = 1;    // показывать тех, кого нет на месте (бездействие / отошёл)
@@ -354,6 +356,7 @@ static bool g_cdShow = false;           // на оверлее обратный 
 static bool g_cdInFrame = false;        // рисуется кадр для перехода (не трогать состояние)
 static ULONGLONG g_cdFadeT0 = 0;        // переход таймер <-> отсчёт: начало
 static bool g_cdFadeTo = false;
+static int g_cdLeadSync = -2;           // лидер: какой экран (0/1) уже синхронизировали на сервер (чтобы не слать каждый кадр)
 static REAL g_cdFadeK = 1;              // множитель прозрачности оверлея во время перехода
 static void cdPaintBody(Graphics& g, REAL hy, ULONGLONG nowT, bool compact = false);
 static void cdToggleView();
@@ -645,6 +648,8 @@ static void cfgLoad() {
     cfg.gameOnly = readInt(L"overlay", L"gameOnly", 0) ? 1 : 0;
     cfg.compact = readInt(L"overlay", L"compact", 0) ? 1 : 0;
     cfg.rsMoveShow = readInt(L"overlay", L"rsmoveshow", 1) ? 1 : 0;
+    cfg.cdSec = readInt(L"overlay", L"cd", 10);
+    if (cfg.cdSec < 1 || cfg.cdSec > 600) cfg.cdSec = 10;
     cfg.ovlMax = readInt(L"overlay", L"ovlmax", 8);
     if (cfg.ovlMax < 1 || cfg.ovlMax > 30) cfg.ovlMax = 8;
     cfg.ovlOnline = readInt(L"overlay", L"ovlonline", 1) ? 1 : 0;
@@ -693,6 +698,7 @@ static void cfgSave() {
     writeInt(L"locked", cfg.locked);
     writeInt(L"sound", cfg.sound);
     writeInt(L"target", cfg.target);
+    writeInt(L"cd", cfg.cdSec);
     writeInt(L"ovlmax", cfg.ovlMax);
     writeInt(L"ovlonline", cfg.ovlOnline);
     writeInt(L"ovlaway", cfg.ovlAway);

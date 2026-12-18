@@ -1890,6 +1890,21 @@ static void grpOnUpdate(int newMsgs) {
         for (auto& id : downNow) if (std::find(downWas.begin(), downWas.end(), id) == downWas.end()) { nSound(SN_KNOCK); break; }
         downWas.swap(downNow);
     }
+    {   // лидер: держим серверный экран в соответствии со своим; при входе нового участника пересылаем, чтобы новичок сразу получил мой экран
+        static size_t memWas = 0;
+        bool lead; int srvView; size_t memN;
+        accLock(); lead = g_grp.in && g_grp.lead == g_grp.me; srvView = g_grp.view; memN = g_grp.mem.size(); accUnlock();
+        if (lead) {
+            int myView = (g_cdFadeT0 ? g_cdFadeTo : g_cdShow) ? 1 : 0;
+            bool grew = memN > memWas;  // кто-то вступил
+            if (grew || (srvView != myView && g_cdLeadSync != myView)) {
+                grpCall(std::string("{\"a\":\"view\",\"v\":") + (myView ? "1" : "0") + "}");
+                g_cdLeadSync = myView;
+                logLine(L"группа: лидер синхронизирует экран (%ls)%ls", myView ? L"отсчёт" : L"таймер", grew ? L" - новый участник" : L"");
+            }
+        } else g_cdLeadSync = -2;
+        memWas = memN;
+    }
     if (in && g_gOpenOnJoin) { g_gOpenOnJoin = false; grpShow(); }
     if (in && !g_grpAutoShown) { g_grpAutoShown = true; if (!g_gw) grpShow(); }  // перезапуск программы в группе - открыть окно группы один раз
     if (!in) g_grpAutoShown = false;                                             // вышел из группы - сбросить, чтобы при новом входе снова сработало
@@ -1916,7 +1931,12 @@ static void grpOnUpdate(int newMsgs) {
 static double g_cdSoloAt = 0;      // свой старт (мс), 0 - не запущен
 static int g_cdLastSec = -1;       // для сигналов на последних секундах
 static double g_cdViewSeen = 0;    // уже примененное переключение экрана от лидера (viewAt)
-static int cdSoloSec() { int v = GetPrivateProfileIntW(L"overlay", L"cd", 10, g_cfgPath); return v < 1 ? 1 : v > 600 ? 600 : v; }
+static int cdSoloSec() { int v = cfg.cdSec; return v < 1 ? 1 : v > 600 ? 600 : v; }
+static void cdApplySec() {  // настройки изменили число отсчёта: если лидер группы - подставить и синхронизировать всем
+    bool in, lead; accLock(); in = g_grp.in; lead = in && g_grp.lead == g_grp.me; accUnlock();
+    if (in && lead) { cdSetLocal(cfg.cdSec); cdFlush(); }
+    renderOverlay();
+}
 // render = false: только запустить переход, отрисует вызывающий (нельзя рисовать изнутри отрисовки оверлея)
 static bool cdSetView(bool v, bool render = true) {
     bool cur = g_cdFadeT0 ? g_cdFadeTo : g_cdShow;
@@ -1932,7 +1952,7 @@ static void cdToggleView() {
     accLock(); in = g_grp.in; lead = in && g_grp.lead == g_grp.me; accUnlock();
     cdSetView(target);
     logLine(L"группа: экран у себя - %ls (%ls)", target ? L"отсчёт" : L"таймер", !in ? L"без группы" : lead ? L"лидер, отправляю всем" : L"не лидер, только у себя");
-    if (in && lead) grpCall(std::string("{\"a\":\"view\",\"v\":") + (target ? "1" : "0") + "}");  // у участников - через 1 с после анимации
+    if (in && lead) { grpCall(std::string("{\"a\":\"view\",\"v\":") + (target ? "1" : "0") + "}"); g_cdLeadSync = target ? 1 : 0; }  // у участников - через 1 с после анимации
 }
 static void cdStartStop() {
     bool in, lead; double at, sec;
@@ -1980,9 +2000,11 @@ static bool cdFollowLeader() {
     bool in, lead; double va; int v;
     accLock(); in = g_grp.in; lead = in && g_grp.lead == g_grp.me; va = g_grp.viewAt; v = g_grp.view; accUnlock();
     if (in) grpViewKeep(true);  // сначала запомнить свой экран до группы, потом уже следовать за лидером
-    if (!in || va <= 0 || va == g_cdViewSeen) return false;
+    if (!in) { g_cdViewSeen = 0; return false; }  // вне группы - сброс, чтобы следующий вход применил экран лидера сразу
+    if (va <= 0 || va == g_cdViewSeen) return false;
     if (lead) { g_cdViewSeen = va; return false; }
-    if (clockNow() * 1000.0 < va) return false;
+    bool firstTime = g_cdViewSeen == 0;  // только что вступил - применяем экран лидера сразу (ожидание момента нужно лишь для синхронной анимации у остальных)
+    if (!firstTime && clockNow() * 1000.0 < va) return false;
     g_cdViewSeen = va;
     bool ch = cdSetView(v != 0, false);
     logLine(L"группа: лидер переключил экран - %ls (%ls, опоздание %.0f мс)", v ? L"отсчёт" : L"таймер", ch ? L"меняю" : L"уже так", clockNow() * 1000.0 - va);
