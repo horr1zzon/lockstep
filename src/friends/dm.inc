@@ -6,7 +6,7 @@
 static const int DW_W = 460, DW_H = 640;
 enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG, DA_BADGE,
        DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL, DA_SELDEL, DA_SELCANCEL, DA_GOTO, DA_DOWN,
-       DA_TAB, DA_TABX, DA_TABMORE };  // вкладки: переключить (arg=id), закрыть (arg=id), выпадающий список  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик), DA_GOTO - перейти к сообщению (id)
+       DA_TAB, DA_TABX, DA_TABMORE, DA_TABAV };  // вкладки: переключить (arg=id), закрыть (arg=id), выпадающий список, аватарка вкладки (наведение - мини-профиль)  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик), DA_GOTO - перейти к сообщению (id)
 static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
 static const BYTE DM_PIN_ALPHA = 217;  // 85%: прозрачнее на 15% (решение 13.12)
 static HWND g_dw, g_dwEd;
@@ -740,13 +740,15 @@ static void dwPaint(HWND w, Graphics& g) {
             auto& tb = g_dmTabs[si]; bool act = tb.id == peer;
             REAL tabW = nShown > 0 ? min(FS(200), totalW * (act ? 1.8f : 1.0f) / max(1.0f, wsum)) : 0;
             RectF tr(tx, FS(14), tabW, FS(36));
-            bool hot = g_dHotH.act == DA_TAB && g_dHotH.arg == tb.id;
+            bool hot = (g_dHotH.act == DA_TAB || g_dHotH.act == DA_TABAV) && g_dHotH.arg == tb.id;
             bool hx = g_dHotH.act == DA_TABX && g_dHotH.arg == tb.id;
             fillRound(g, act ? withA(P.accent, 40) : hot ? withA(P.text, 18) : withA(P.text, 8), tr, FS(9));
             if (act) strokeRound(g, withA(P.accent, 150), FS(1.2f), tr, FS(9));
-            gHit(g_dHits, tr, DA_TAB, tb.id);  // зона вкладки - первой, крестик ниже её перекрывает
+            gHit(g_dHits, tr, DA_TAB, tb.id);  // зона вкладки - первой, крестик и аватарка ниже её перекрывают
             RectF av(tr.X + FS(7), tr.Y + FS(8), FS(20), FS(20)); frAvatar(g, P, tabAv[si], tb.nick, av, nullptr, false);
-            if (hot) { hovTabId = tb.id; hovTabAv = av; frMiniFetch(tb.id); }  // наведение на вкладку - мини-профиль друга
+            gHit(g_dHits, av, DA_TABAV, tb.id);  // аватарка поверх зоны вкладки
+            bool hotAv = g_dHotH.act == DA_TABAV && g_dHotH.arg == tb.id;
+            if (hotAv) { hovTabId = tb.id; hovTabAv = av; frMiniFetch(tb.id); }  // мини-профиль только при наведении на аватарку
             bool showX = act || hot || hx;  // крестик: на активной всегда, на неактивной - при наведении
             REAL nxR = tr.GetRight() - FS(10);
             if (showX) {
@@ -1277,6 +1279,7 @@ static void dAct(const GHit& h) {
         return;
     }
     case DA_DOWN: g_dScrollTo = 0; g_dScrollT0 = 0; if (g_dw) SetTimer(g_dw, 12, 16, nullptr); return;  // к концу переписки - плавно вниз
+    case DA_TABAV:
     case DA_TAB: { std::wstring nk; for (auto& t : g_dmTabs) if (t.id == h.arg) { nk = t.nick; break; } g_dmTabDrop = false; dmOpen(h.arg, nk); return; }  // переключить вкладку
     case DA_TABX: dmTabClose(h.arg); return;  // закрыть вкладку
     case DA_TABMORE: g_dmTabDrop = !g_dmTabDrop; if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); return;
@@ -1492,7 +1495,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (g_dmTabDrop) {  // открыт список вкладок: клик мимо вкладок/списка - закрыть его
             int a = h >= 0 ? g_dHits[h].act : -1;
-            if (a != DA_TAB && a != DA_TABX && a != DA_TABMORE) { g_dmTabDrop = false; InvalidateRect(w, nullptr, FALSE); return 0; }
+            if (a != DA_TAB && a != DA_TABAV && a != DA_TABX && a != DA_TABMORE) { g_dmTabDrop = false; InvalidateRect(w, nullptr, FALSE); return 0; }
         }
         if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // выделение: клик отмечает, протягивание выделяет цепочкой
             long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid);
@@ -1516,7 +1519,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); return 0; }  // клик гасит автопрокрутку
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (h >= 0 && g_dHits[h].act == DA_MSG) dmMsgMenu(_wtoi64(g_dHits[h].arg.c_str()));
-        else if (h >= 0 && g_dHits[h].act == DA_TAB) frFriendMenu(g_dHits[h].arg, g_dw);  // ПКМ по вкладке - меню друга, как в списке
+        else if (h >= 0 && (g_dHits[h].act == DA_TAB || g_dHits[h].act == DA_TABAV)) frFriendMenu(g_dHits[h].arg, g_dw);  // ПКМ по вкладке - меню друга, как в списке
         return 0;
     }
     case WM_KEYDOWN:

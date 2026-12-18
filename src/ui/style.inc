@@ -403,6 +403,18 @@ static void drawTextIn(Graphics& g, const wchar_t* s, Font* f, const Color& c, c
     g.DrawString(s, -1, f, r, &sf, &b);
 }
 
+// Текст с переносом по словам (для подсказок-заглушек): перенос разрешён, по центру
+static void drawWrap(Graphics& g, const wchar_t* s, Font* f, const Color& c, const RectF& r, int h = 1) {
+    s = T(s);
+    StringFormat sf(StringFormat::GenericTypographic());
+    sf.SetFormatFlags(StringFormatFlagsMeasureTrailingSpaces);  // без NoWrap - перенос по словам
+    sf.SetAlignment(h == 0 ? StringAlignmentNear : (h == 1 ? StringAlignmentCenter : StringAlignmentFar));
+    sf.SetLineAlignment(StringAlignmentCenter);
+    sf.SetTrimming(StringTrimmingEllipsisCharacter);
+    SolidBrush b(c);
+    g.DrawString(s, -1, f, r, &sf, &b);
+}
+
 // Текст по базовой линии (для цифр таймера)
 static void drawTextBaseline(Graphics& g, const wchar_t* s, Font* f, const Color& c, REAL x, REAL baseline) {
     FontFamily& fam = *famOf(f);

@@ -999,18 +999,17 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
     swprintf(hd, 64, T(L"ДРУЗЬЯ · %d из %d в сети"), online, total);
     drawTextIn(g, hd, &fh, headC, RectF(12 * k, 32 * k, w - 24 * k, 18 * k));
     if (rows.empty()) {
-        if (g_ovlList.empty()) {  // список не настроен - подсказка
-            Font fhint(ffs, fsz(E_FR_STAT) * 0.86f, FontStyleRegular, UnitPixel);
-            drawTextIn(g, T(L"Тут пока никого нет"), &fs, P.text, RectF(10 * k, (PN_TOP - 4) * k, w - 20 * k, rh), 1);
-            drawTextIn(g, T(L"Настройки → Оверлей → Настроить список"), &fhint, P.muted, RectF(6 * k, (PN_TOP + 15) * k, w - 12 * k, rh), 1);
+        if (g_ovlList.empty()) {  // список не настроен - подсказка (крупнее, с переносом на две строки)
+            drawTextIn(g, T(L"Тут пока никого нет"), &fn, P.text, RectF(10 * k, (PN_TOP + 2) * k, w - 20 * k, 22 * k), 1);
+            drawWrap(g, T(L"Настройки → Оверлей → Настроить список"), &fs, P.muted, RectF(10 * k, (PN_TOP + 24) * k, w - 20 * k, 40 * k), 1);
         } else drawTextIn(g, T(L"никого нет в сети"), &fs, P.muted, RectF(12 * k, (PN_TOP - 2) * k, w - 24 * k, rh), 1);
         return;
     }
     }  // !raidOnly
     else if (rows.empty()) {  // рейд-окно пустое: в режиме перемещения показываем заглушку, чтобы заранее выбрать место
         if (unlocked) {
-            drawTextIn(g, L"Оверлей рейда", &fn, nickC, RectF(12 * k, oy * k, w - 24 * k, 20 * k), 1);
-            drawTextIn(g, L"здесь появятся те, кто с тобой в рейде", &fs, P.muted, RectF(12 * k, (oy + 18) * k, w - 24 * k, 18 * k), 1);
+            drawTextIn(g, L"Оверлей рейда", &fn, nickC, RectF(12 * k, (oy + 2) * k, w - 24 * k, 22 * k), 1);
+            drawWrap(g, L"здесь появятся те, кто с тобой в рейде", &fs, P.muted, RectF(10 * k, (oy + 26) * k, w - 20 * k, 40 * k), 1);
         }
         return;
     }
@@ -1341,7 +1340,7 @@ static void stripTick(ULONGLONG now) {
     }
     for (auto& r : rows) fxBusy |= vitUpdate(r, now);  // анимации здоровья и брони
     fxBusy |= grpLayoutUpdate(rows, now, g_fpGrp, GRP_Y0, g_pnRowsU);  // раскладка строк (рейдовых тут нет)
-    if (rows.empty() && g_ovlList.empty()) g_pnRowsU = 2.0f;  // место под подсказку «Настроить список»
+    if (rows.empty() && g_ovlList.empty()) g_pnRowsU = 2.7f;  // место под подсказку «Настроить список» (две строки)
     g_rowFxBusy = fxBusy;
     int w = (int)(280 * k);  // статус вида "в сети (играет с тобой)" - шире
     int h = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
@@ -1908,7 +1907,7 @@ static void raidTick(ULONGLONG now) {
     }
     for (auto& r : rows) fxBusy |= vitUpdate(r, now);
     fxBusy |= grpLayoutUpdate(rows, now, g_rsGrp, RS_TOP, g_rsRowsU);
-    if (rows.empty()) g_rsRowsU = 1.8f;  // пустая заглушка - выше, под две строки подсказки
+    if (rows.empty()) g_rsRowsU = 2.7f;  // пустая заглушка - две строки подсказки
 
     bool docked = g_rsDock && raidAnchorOk(g_rsDockTo) && !g_rsDragging;  // прикреплён и якорь на экране
     int w, h, x, y;
