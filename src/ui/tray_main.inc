@@ -569,7 +569,7 @@ static void showMenu() {
     add(MK_ITEM, ID_MYPROFILE, -1, L"Мой профиль", 0xE77B);
     add(MK_ITEM, ID_AWARDS, -1, L"Мои награды", 0xE734);
     add(MK_ITEM, ID_FRIENDS, A_FRWIN, L"Друзья", 0xE716);
-    { bool gin; accLock(); gin = g_grp.in; accUnlock(); if (gin) add(MK_ITEM, ID_OPENGRP, -1, L"Открыть группу", 0xE902); }
+    { bool gin; accLock(); gin = g_grp.in; accUnlock(); add(MK_ITEM, ID_OPENGRP, -1, gin ? L"Открыть группу" : L"Создать группу", 0xE902); }
     add(MK_SEP, 0, -1, nullptr, 0);
     add(MK_ITEM, ID_SETTINGS, A_SETTINGS, L"Настройки", 0xE713);
     add(MK_ITEM, ID_FEEDBACK, -1, L"Обратная связь", 0xE8BD);
@@ -649,7 +649,7 @@ static void showMenu() {
     case ID_SETTINGS: doAction(A_SETTINGS); break;
     case ID_FEEDBACK: showFeedbackDialog(nullptr); break;
     case ID_FRIENDS: showFriends(); break;
-    case ID_OPENGRP: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else showFriends(); break; }
+    case ID_OPENGRP: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else if (accLoggedIn()) grpShowSettings(true); else showFriends(); break; }  // в группе - открыть, иначе - создать (без входа - окно друзей)
     case ID_MYPROFILE: if (accLoggedIn()) frOpenProfile(L"me"); else showFriends(); break;  // без входа - окно друзей (там вход)
     case ID_AWARDS: if (accLoggedIn()) awwShow(); else showFriends(); break;
     case ID_RESYNC: doAction(A_RESYNC); break;
