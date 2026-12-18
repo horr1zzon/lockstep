@@ -17,19 +17,23 @@ static std::vector<GHit> g_dHits;
 static GHit g_dHotH{RectF(), -1, L""};
 static REAL g_dScroll = 0, g_dTotal = 0, g_dViewH = 0;
 static REAL g_dScrollTo = 0, g_dMaxScroll = 0;  // плавный инерционный скролл: цель и предел (из последней отрисовки)
+static ULONGLONG g_dScrollT0 = 0;               // время прошлого кадра доводки - доводка привязана ко времени, а не к числу кадров (ровно при любом fps)
 static REAL g_dViewY = 0;                       // верх области сообщений (для автопрокрутки у краёв)
 static REAL g_dmMouseX = 0, g_dmMouseY = 0;     // последняя позиция мыши - для автопрокрутки при выделении
 static bool g_dmMidPan = false; static REAL g_dmMidY0 = 0;  // средняя кнопка мыши - автопрокрутка перетягиванием
 static std::map<long long, REAL> g_dmMsgOff;  // id сообщения -> смещение сверху контента (пишется при отрисовке, для перехода к сообщению)
 static long long g_dmFlash = 0; static ULONGLONG g_dmFlashAt = 0;  // подсветка сообщения (переход по цитате/закрепу, ответ)
+// раскладка списка сообщений (высоты) не зависит от скролла - кэшируем и пересобираем только при изменении сообщений/ширины/масштаба (иначе дорогие замеры текста на каждом кадре прокрутки)
+struct DmIt { int kind; int mi; std::wstring day; REAL h; REAL w; bool one; REAL metaW; };  // kind: 0 заметка, 1 раньше, 2 дата, 3 сообщение, 4 карточка, 5 моё приглашение; one - время на одной строке с текстом
+static std::vector<DmIt> g_dmLayItems; static unsigned long long g_dmLaySig = 0;
 // --- подсветка сообщения, значения можно подобрать в редакторе tools/mockups/dmhl/editor.html ---
-static const REAL DM_HL_MS     = 3000;   // длительность, мс
-static const int  DM_HL_PULSES = 3;      // число вспышек-волн за время
-static const BYTE DM_HL_FILL   = 70;     // пик заливки пузыря (0-255)
-static const BYTE DM_HL_EDGE   = 160;    // пик обводки пузыря (0-255)
-static const REAL DM_HL_EDGEW  = 2.5f;   // толщина обводки, DIP
-static const bool DM_HL_CUSTOM = false;  // true - свой цвет ниже, false - акцент темы
-static const BYTE DM_HL_R = 104, DM_HL_G = 162, DM_HL_B = 255;  // свой цвет подсветки (если DM_HL_CUSTOM)
+static const REAL DM_HL_MS     = 1400;   // длительность, мс
+static const int  DM_HL_PULSES = 2;      // число вспышек-волн за время
+static const BYTE DM_HL_FILL   = 90;     // пик заливки пузыря (0-255)
+static const BYTE DM_HL_EDGE   = 150;    // пик обводки пузыря (0-255)
+static const REAL DM_HL_EDGEW  = 2.0f;   // толщина обводки, DIP
+static const bool DM_HL_CUSTOM = true;   // true - свой цвет ниже, false - акцент темы (в основной палитре он серый - подсветка была тусклой)
+static const BYTE DM_HL_R = 104, DM_HL_G = 162, DM_HL_B = 255;  // свой цвет подсветки (если DM_HL_CUSTOM) - синий, как в редакторе
 static void dmFlashSet(long long id) {  // подсветить сообщение id (ответ/переход)
     g_dmFlash = id; g_dmFlashAt = GetTickCount64();
     if (g_dw) { SetTimer(g_dw, 15, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); }
@@ -286,7 +290,7 @@ static void dmSend() {
     if (reply) for (auto& o : g_dmMsgs) if (o.id == reply) { m.rpm = o.me; m.rpt = o.txt; break; }  // цитата для мгновенного показа
     g_dmMsgs.push_back(m);
     accUnlock();
-    g_dScroll = 0; g_dScrollTo = 0; if (g_dw) KillTimer(g_dw, 12);
+    g_dScroll = 0; g_dScrollTo = 0; g_dScrollT0 = 0; if (g_dw) KillTimer(g_dw, 12);
     g_dmFastUntil = GetTickCount64() + 20000;
     InvalidateRect(g_dw, nullptr, FALSE);
     accPush([peer, t, tmp, reply]() {
@@ -744,6 +748,7 @@ static void dwPaint(HWND w, Graphics& g) {
     } else fillRound(g, withA(P.card, 230), chat, FS(12));
     // закреплённое сообщение - плашка сверху чата (если оно есть среди загруженных)
     REAL pinH = 0; DMsg pinM; bool hasPin = false;
+    RectF pinBar, pinX;  // зоны плашки закрепа - навешиваются после цикла сообщений, чтобы их не перекрыли зоны сообщений при прокрутке
     if (g_dmPinMsg) { for (auto& o : msgs) if (o.id == g_dmPinMsg && o.k == 0) { pinM = o; hasPin = true; break; } if (hasPin) pinH = FS(40); }
     if (hasPin) {
         RectF pb(chat.X + FS(8), chat.Y + FS(8), chat.Width - FS(16), pinH - FS(6));
@@ -753,19 +758,30 @@ static void dwPaint(HWND w, Graphics& g) {
         drawTextIn(g, T(L"Закреплённое сообщение"), &ft, P.accent, RectF(pb.X + FS(12), pb.Y + FS(4), pb.Width - FS(60), FS(14)), 0);
         StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
         SolidBrush pt(P.text); g.DrawString(pinM.txt.c_str(), -1, &fs, RectF(pb.X + FS(12), pb.Y + FS(18), pb.Width - FS(60), FS(16)), &sf, &pt);
-        gHit(g_dHits, pb, DA_PINBAR);  // вся плашка - переход к закреплённому сообщению (крестик добавляется поверх)
         RectF ux(pb.GetRight() - FS(36), pb.Y + (pb.Height - FS(30)) / 2, FS(32), FS(30));  // открепить - шире и поверх DA_PINBAR
         bool hx = g_dHotH.act == DA_UNPIN; if (hx) fillRound(g, P.hover, ux, FS(7));
         Pen xp(hx ? P.text : P.muted, FS(1.5f)); REAL cx = ux.X + ux.Width / 2, cy = ux.Y + ux.Height / 2, dd = FS(4.5f);
         g.DrawLine(&xp, cx - dd, cy - dd, cx + dd, cy + dd); g.DrawLine(&xp, cx - dd, cy + dd, cx + dd, cy - dd);
-        gHit(g_dHits, ux, DA_UNPIN);  // последним - перекрывает DA_PINBAR справа
+        pinBar = pb; pinX = ux;
     }
     RectF view(chat.X + FS(12), chat.Y + FS(10) + pinH, chat.Width - FS(24), chat.Height - FS(20) - inH - FS(10) - pinH);
     g_dViewH = view.Height; g_dViewY = view.Y;
     REAL bubMax = view.Width * 0.78f, tPx = FS(13.5f), tPad = FS(11);
     // элементы ленты: заметка о хранении, «показать раньше», даты, сообщения
-    struct It { int kind; int mi; std::wstring day; REAL h; REAL w; bool one; REAL metaW; };  // kind: 0 заметка, 1 раньше, 2 дата, 3 сообщение, 4 карточка, 5 моё приглашение; one - время на одной строке с текстом
-    std::vector<It> items;
+    using It = DmIt;
+    // сигнатура входов раскладки (всё, что влияет на высоты): пересобираем только при изменении, на прокрутке - из кэша
+    unsigned long long sig = 1469598103934665603ULL;
+    auto mixv = [&](unsigned long long v) { sig ^= v; sig *= 1099511628211ULL; };
+    mixv((unsigned long long)(long long)(view.Width * 4)); mixv((unsigned long long)FS(1000)); mixv(more ? 1 : 2); mixv((unsigned long long)msgs.size());
+    for (auto& m : msgs) {
+        mixv((unsigned long long)m.id); mixv((unsigned long long)m.at); mixv(m.me ? 3 : 4); mixv((unsigned long long)m.k); mixv(m.ed ? 5 : 6); mixv((unsigned long long)m.rp); mixv(m.rpd ? 7 : 8);
+        for (wchar_t c : m.txt) mixv((unsigned long long)(unsigned short)c);
+        for (auto& rr : m.rc) { mixv((unsigned long long)rr.n); for (wchar_t c : rr.e) mixv((unsigned long long)(unsigned short)c); }
+    }
+    std::vector<It>& items = g_dmLayItems;
+    if (sig != g_dmLaySig || items.empty()) {
+    g_dmLaySig = sig;
+    items.clear();
     items.push_back({0, -1, L"", FS(34), 0, false, 0});
     if (more) items.push_back({1, -1, L"", FS(36), 0, false, 0});
     int lastKey = 0; int lastMe = -1; double lastAt = 0;
@@ -799,6 +815,7 @@ static void dwPaint(HWND w, Graphics& g) {
         items.push_back({3, (int)i, joined ? L"j" : L"", bubH + (joined ? FS(3) : FS(8)) + chipH, inner + tPad * 2, oneLine, metaW});
         lastMe = m.me; lastAt = m.at;
     }
+    }  // конец пересборки раскладки (иначе items взят из кэша)
     ULONGLONG nowDel = GetTickCount64();
     auto effH = [&](const It& it) -> REAL {  // во время удаления слот сообщения схлопывается за ~300 мс, остальные сразу занимают место
         if (it.kind == 3 && it.mi >= 0) {
@@ -823,6 +840,7 @@ static void dwPaint(HWND w, Graphics& g) {
     g.SetClip(view);
     REAL y = total < view.Height ? view.Y : view.GetBottom() - total + g_dScroll;
     double now = gNowMs();
+    dwBatchBegin();  // весь текст ленты - одним BeginDraw/EndDraw (а не десятками за кадр): снимает главный тормоз прокрутки
     for (auto& it : items) {
         REAL h = effH(it);
         if (y + h < view.Y || y > view.GetBottom()) { y += h; continue; }
@@ -999,7 +1017,9 @@ static void dwPaint(HWND w, Graphics& g) {
         }
         y += h;
     }
+    dwBatchEnd(g);  // отрисовать весь собранный текст ленты одним заходом
     g.ResetClip();
+    if (hasPin) { gHit(g_dHits, pinBar, DA_PINBAR); gHit(g_dHits, pinX, DA_UNPIN); }  // зоны плашки закрепа - последними, поверх зон сообщений (клик по всей плашке переходит к закреплённому, крестик открепляет)
     if (cbOn && msgs.empty() && !loading) fillRound(g, Color(185, 12, 13, 17), RectF(view.X + FS(30), view.Y + view.Height / 2 - FS(2), view.Width - FS(60), FS(36)), FS(12));
     if (loading && msgs.empty()) drawTextIn(g, T(L"Загрузка…"), &fs, P.muted, view, 1);
     else if (msgs.empty()) drawTextIn(g, T(L"Сообщений пока нет. Напишите первым."), &fs, P.muted, RectF(view.X, view.Y + FS(30), view.Width, view.Height - FS(30)), 1);
@@ -1239,10 +1259,15 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_dmAppear.empty()) KillTimer(w, 11);
             return 0;
         }
-        if (wp == 12) {  // плавный доезд скролла к цели (экспоненциальное сглаживание)
+        if (wp == 12) {  // плавный доезд скролла к цели: экспоненциальное сглаживание, привязанное ко времени (а не к числу кадров - ровно при любом fps)
             REAL d = g_dScrollTo - g_dScroll;
-            if (fabsf(d) < 0.5f) { g_dScroll = g_dScrollTo; KillTimer(w, 12); }
-            else g_dScroll += d * 0.28f;
+            if (fabsf(d) < 0.5f) { g_dScroll = g_dScrollTo; KillTimer(w, 12); g_dScrollT0 = 0; }
+            else {
+                ULONGLONG now2 = GetTickCount64();
+                REAL dt = g_dScrollT0 ? (REAL)(now2 - g_dScrollT0) : 16.0f; g_dScrollT0 = now2;
+                if (dt > 80) dt = 80;  // был долгий провал кадра - не прыгать разом
+                g_dScroll += d * (1 - expf(-dt / 49.0f));  // при 16 мс даёт прежние ~0.28 за кадр, при просадке fps доезжает на столько же по времени
+            }
             InvalidateRect(w, nullptr, FALSE);
             return 0;
         }
@@ -1380,7 +1405,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOVE: cbFollow(); break;
     case WM_DESTROY:
-        KillTimer(w, 13); KillTimer(w, 14); KillTimer(w, 15); g_dmMidPan = false; g_dmDragSel = false; g_dmFlash = 0; g_dmMsgOff.clear();
+        KillTimer(w, 13); KillTimer(w, 14); KillTimer(w, 15); g_dmMidPan = false; g_dmDragSel = false; g_dmFlash = 0; g_dmMsgOff.clear(); g_dmLayItems.clear(); g_dmLaySig = 0;
         if (g_cbWnd) DestroyWindow(g_cbWnd);
         if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
         g_dw = g_dwEd = nullptr;
@@ -1400,13 +1425,13 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; g_dmFlash = 0; g_dmMsgOff.clear(); }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; g_dmFlash = 0; g_dmMsgOff.clear(); g_dmLayItems.clear(); g_dmLaySig = 0; }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
     dmSyncTotals();
     g_dmFastUntil = GetTickCount64() + 20000;
-    if (!same) { g_dmLoading = true; g_dmMoreBusy = false; g_dScroll = 0; g_dScrollTo = 0; g_dToast.clear(); dmLoad(id, 0); if (g_cbWnd) DestroyWindow(g_cbWnd); cbLoad(id); }
+    if (!same) { g_dmLoading = true; g_dmMoreBusy = false; g_dScroll = 0; g_dScrollTo = 0; g_dScrollT0 = 0; g_dToast.clear(); dmLoad(id, 0); if (g_cbWnd) DestroyWindow(g_cbWnd); cbLoad(id); }
     if (g_dw) {
         wchar_t t[120]; swprintf(t, 120, L"Lockstep - %ls", nick.c_str());
         SetWindowTextW(g_dw, t);

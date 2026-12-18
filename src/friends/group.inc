@@ -1,6 +1,8 @@
 // Группы (docs/GROUPS.md): окно группы (чат слева, участники справа), создание/настройки, приглашение.
 // Данные - g_grp/g_grpMsgs/g_grpInv (core.inc, под accLock). Запросы - POST /a/grp через accPush.
 struct GHit { RectF r; int act; std::wstring arg; };
+// высоты сообщений чата группы не зависят от скролла - кэшируем и пересобираем только при изменении сообщений/ширины/масштаба (иначе замеры текста на каждом кадре прокрутки)
+static std::vector<REAL> g_grpLayHs; static unsigned long long g_grpLaySig = 0; static REAL g_grpLayTotal = 0;
 static void ntNote(const std::wstring& text);  // уведомления справа снизу (notify.inc)
 static void ntInvite(const GInv& v);
 static void ntGroupMsg(int cnt);
@@ -90,6 +92,34 @@ static REAL dwWidth(const std::wstring& t, REAL px, bool bold = false) {
     DWRITE_TEXT_METRICS m; l->GetMetrics(&m); l->Release();
     return m.widthIncludingTrailingWhitespace;
 }
+// --- батч текста: вместо BindDC/BeginDraw/EndDraw на КАЖДЫЙ кусок текста (десятки за кадр - главный тормоз прокрутки) собираем все тексты кадра и рисуем одним BeginDraw/EndDraw ---
+struct DwJob { IDWriteTextLayout* l; REAL x, y; Color c; bool hasClip; RectF clip; };
+static bool g_dwBatch = false;
+static std::vector<DwJob> g_dwJobs;
+static void dwBatchBegin() { g_dwBatch = true; }
+static void dwBatchEnd(Graphics& g) {
+    g_dwBatch = false;
+    if (g_dwJobs.empty()) return;
+    if (!g_dwDC || !g_dcrt) { for (auto& j : g_dwJobs) if (j.l) j.l->Release(); g_dwJobs.clear(); return; }
+    g.Flush(FlushIntentionSync);  // один раз за кадр, а не перед каждым текстом
+    if (SUCCEEDED(g_dcrt->BindDC(g_dwDC, &g_dwRc))) {
+        g_dcrt->BeginDraw();
+        ID2D1SolidColorBrush* br = nullptr;
+        g_dcrt->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1), &br);
+        for (auto& j : g_dwJobs) {
+            if (!j.l) continue;
+            if (j.hasClip) g_dcrt->PushAxisAlignedClip(D2D1::RectF(j.clip.X, j.clip.Y, j.clip.GetRight(), j.clip.GetBottom()), D2D1_ANTIALIAS_MODE_ALIASED);
+            if (br) { br->SetColor(D2D1::ColorF(j.c.GetR() / 255.0f, j.c.GetG() / 255.0f, j.c.GetB() / 255.0f, j.c.GetA() / 255.0f)); g_dcrt->DrawTextLayout(D2D1::Point2F(j.x, j.y), j.l, br, (D2D1_DRAW_TEXT_OPTIONS)4 /* ENABLE_COLOR_FONT */); }
+            if (j.hasClip) g_dcrt->PopAxisAlignedClip();
+            j.l->Release();
+        }
+        if (br) br->Release();
+        if (g_dcrt->EndDraw() == D2DERR_RECREATE_TARGET) { emoD2Reset(); g_dcrt->Release(); g_dcrt = nullptr; }
+    } else {
+        for (auto& j : g_dwJobs) if (j.l) j.l->Release();
+    }
+    g_dwJobs.clear();
+}
 // y - верх текста; valign: 0 сверху, 1 по центру r
 static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, const Color& c, bool wrap, int align = 0, bool bold = false,
                    const RectF* clip = nullptr, int valign = 0) {
@@ -127,6 +157,14 @@ static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, 
 #endif
     IDWriteTextLayout* l = dwLayout(t, px, bold, r.Width, wrap, align);
     if (!l) return;
+#ifndef SITE_SHOTS
+    if (g_dwBatch && !g_dwLinkOn) {  // в режиме батча - отложить, отрисуется пачкой в dwBatchEnd (layout освободится там)
+        REAL y = r.Y;
+        if (valign == 1) { DWRITE_TEXT_METRICS m; l->GetMetrics(&m); y = r.Y + (r.Height - m.height) / 2; }
+        g_dwJobs.push_back({l, r.X, y, c, clip != nullptr, clip ? *clip : RectF()});
+        return;
+    }
+#endif
     g.Flush(FlushIntentionSync);
 #ifdef SITE_SHOTS
     // Wine: DC-цель не берет то, что уже нарисовано в буфере, - рисуем в маленький прямоугольник текста и подкладываем его копию
@@ -1084,19 +1122,30 @@ static void gwPaint(HWND w, Graphics& g) {
     REAL inH = FS(42), replyH = g_gReply ? FS(28) : 0;
     RectF view(chat.X + FS(12), chat.Y + FS(10), chat.Width - FS(24), chat.Height - FS(20) - inH - FS(10) - replyH);
     g_gViewH = view.Height;
-    // высоты сообщений
-    struct L { REAL h; };
-    std::vector<REAL> hs(msgs.size());
-    REAL total = 0;
-    StringFormat wrap;
-    for (size_t i = 0; i < msgs.size(); ++i) {
-        auto& m = msgs[i];
-        RectF bb;
-        (void)bb;
-        if (m.sys) hs[i] = dwHeight(m.txt, FS(12), view.Width - FS(40)) + FS(12);
-        else hs[i] = FS(22) + [&] { EmoK ek(emoMsgK(m.txt, FS(14))); return dwHeight(m.txt, FS(14), view.Width - FS(8)); }() + FS(10) + (m.reply ? FS(18) : 0) + (m.react.empty() ? 0 : FS(26));
-        total += hs[i];
+    // высоты сообщений (кэш: от скролла не зависят, пересобираем только при изменении)
+    unsigned long long sig = 1469598103934665603ULL;
+    auto mixv = [&](unsigned long long v) { sig ^= v; sig *= 1099511628211ULL; };
+    mixv((unsigned long long)(long long)(view.Width * 4)); mixv((unsigned long long)FS(1000)); mixv((unsigned long long)msgs.size());
+    for (auto& m : msgs) {
+        mixv((unsigned long long)m.id); mixv(m.sys ? 3 : 4); mixv((unsigned long long)m.reply);
+        for (wchar_t c : m.txt) mixv((unsigned long long)(unsigned short)c);
+        mixv((unsigned long long)m.react.size());
+        for (auto& rr : m.react) for (wchar_t c : rr.first) mixv((unsigned long long)(unsigned short)c);
     }
+    std::vector<REAL>& hs = g_grpLayHs;
+    if (sig != g_grpLaySig || hs.size() != msgs.size()) {
+        g_grpLaySig = sig;
+        hs.assign(msgs.size(), 0);
+        REAL tot = 0;
+        for (size_t i = 0; i < msgs.size(); ++i) {
+            auto& m = msgs[i];
+            if (m.sys) hs[i] = dwHeight(m.txt, FS(12), view.Width - FS(40)) + FS(12);
+            else hs[i] = FS(22) + [&] { EmoK ek(emoMsgK(m.txt, FS(14))); return dwHeight(m.txt, FS(14), view.Width - FS(8)); }() + FS(10) + (m.reply ? FS(18) : 0) + (m.react.empty() ? 0 : FS(26));
+            tot += hs[i];
+        }
+        g_grpLayTotal = tot;
+    }
+    REAL total = g_grpLayTotal;
     g_gTotal = total;
     REAL maxScroll = max(0.0f, total - view.Height);
     if (g_gScroll > maxScroll) g_gScroll = maxScroll;
@@ -1653,7 +1702,7 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN: if (wp == VK_ESCAPE) { if (g_gInvOpen) gInvToggle(false); else ShowWindow(w, SW_MINIMIZE); } return 0;
-    case WM_DESTROY: g_gPin = false; g_gPinT0 = 0; g_gw = g_gEd = g_gInvEd = nullptr; g_gReply = 0; g_gWasIn = false; g_gInvOpen = false; g_gInvT = 0; return 0;
+    case WM_DESTROY: g_gPin = false; g_gPinT0 = 0; g_gw = g_gEd = g_gInvEd = nullptr; g_gReply = 0; g_gWasIn = false; g_gInvOpen = false; g_gInvT = 0; g_grpLayHs.clear(); g_grpLaySig = 0; return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }

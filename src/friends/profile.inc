@@ -555,7 +555,7 @@ static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 // g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
-       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU, PFA_CMREPLY, PFA_LINK, PFA_MATEPF, PFA_CMAUTHOR };
+       PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU, PFA_CMREPLY, PFA_LINK, PFA_MATEPF, PFA_CMAUTHOR, PFA_ABOUT_EMOJI };
 // верхняя панель профиля (16.12, по доске «Профиль» на макете): высота, плотность (0,55 x 0,95)
 static const int PF_BAR_H = 44, PF_BAR_A = 133;
 static RectF g_pfBellRc, g_pfChipRc;
@@ -1127,7 +1127,7 @@ static void pfLayout(Graphics* g) {
             } else {
                 clipOn(ac);
                 if (empty) drawTextWrap(*g, me ? ph : T(L"Пока ничего не написал"), &fs, frIsHot(PFA_ABOUT) ? P.text : withA(P.muted, 200), at);
-                else drawTextWrap(*g, d.about.c_str(), &fb, P.text, at);
+                else { float ekOld = emoSwapK(emoMsgK(d.about, FS(13.5f))); dwDraw(*g, d.about, at, FS(13.5f), P.text, true, 0, false, &ac, 0); emoSwapK(ekOld); }  // цветные смайлики, как в комментариях
                 clipOff();
             }
         }
@@ -1135,6 +1135,9 @@ static void pfLayout(Graphics* g) {
             bool vis = at.Y > 0 && at.GetBottom() < H0;
             SetWindowPos(g_pfAboutEd, nullptr, (int)at.X, (int)at.Y, (int)at.Width, (int)at.Height, SWP_NOZORDER | SWP_NOACTIVATE | (vis ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
             REAL bw = FS(120), by = ac.GetBottom() - FS(14) - FS(32);
+            RectF emb(ac.GetRight() - FS(20) - bw * 2 - FS(8) - FS(8) - FS(32), by, FS(32), FS(32));  // кнопка панели смайликов
+            frHit(emb, PFA_ABOUT_EMOJI);
+            if (g) { bool he = frIsHot(PFA_ABOUT_EMOJI); if (he) fillRound(*g, Color(255, 37, 45, 59), emb, FS(8)); gSmileIcon(*g, emb, he); }
             frBtn(g, P, RectF(ac.GetRight() - FS(20) - bw * 2 - FS(8), by, bw, FS(32)), L"Отмена", PFA_ABOUT_CANCEL, L"", 2, &fbtn);
             RectF sb(ac.GetRight() - FS(20) - bw, by, bw, FS(32));
             if (g && g_pfNagAnim) {  // пульс «Сохранить»: два расходящихся контура
@@ -2207,6 +2210,7 @@ static void pfAboutStart() {
     SendMessageW(g_pfAboutEd, WM_SETFONT, (WPARAM)g_frFont, TRUE);
     SendMessageW(g_pfAboutEd, EM_LIMITTEXT, 200, 0);
     SetWindowSubclass(g_pfAboutEd, pfAboutProc, 1, 0);
+    emoEditAttach(g_pfAboutEd);  // цветные смайлики в поле «О себе»
     accLock();
     std::wstring a = g_pf.about;
     accUnlock();
@@ -2359,6 +2363,9 @@ static void pfClick(int act, const std::wstring& arg) {
     case PFA_FRMORE: pfPanPtFrom(0, PFA_FRMORE); pflShow(); return;
     case PFA_BDMORE: pfPanPtFrom(1, PFA_BDMORE); pfbShow(); return;
     case PFA_PVOPEN: pfPanPtSet(2, g_pfPvBtn); pfvShow(); return;
+    case PFA_ABOUT_EMOJI:
+        for (auto& h : g_pfHits) if (h.act == PFA_ABOUT_EMOJI) { gEmojiPanel(h.r, g_pfWnd, g_pfAboutEd); break; }  // панель смайликов для «О себе»
+        return;
     case PFA_CMEMO:
         for (auto& h : g_pfHits) if (h.act == PFA_CMEMO) { gEmojiPanel(h.r, g_pfWnd, g_pfCmEd); break; }  // 14.12: искали в g_frHits (окно друзей) - панель не открывалась
         return;

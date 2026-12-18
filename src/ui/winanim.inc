@@ -109,7 +109,7 @@ static bool waOut(HWND w) {
     ULONGLONG t0 = GetTickCount64();
     for (;;) {
         if (!IsWindow(w)) break;
-        double t = (double)(GetTickCount64() - t0) / 140.0;
+        double t = (double)(GetTickCount64() - t0) / 80.0;  // закрытие/сворачивание быстрее - окно закрывается почти сразу
         if (t > 1) t = 1;
         double e = t * t * (3 - 2 * t);
         SetLayeredWindowAttributes(w, 0, (BYTE)lround(b0 * (1 - e)), LWA_ALPHA);
