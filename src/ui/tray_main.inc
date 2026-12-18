@@ -31,7 +31,7 @@ static void resetOverlaysLayout() {
     friendsOverlaySet(true);  // оверлей друзей показан
     g_rsHidden = false;        // оверлей рейда показан
     g_pnDock = 0; panelCfgSaveDock();          // друзья - откреплены
-    g_rsDock = 0; g_rsDockTo = 0; g_rsDockOff = 0;  // рейд - откреплён
+    g_rsDock = 0; g_rsDockTo = 0; g_rsDockOff = 0; g_rsScale = 0;  // рейд - откреплён, размер по умолчанию
 
     RECT tr; GetWindowRect(g_hwnd, &tr);
     int tw = tr.right - tr.left, th = tr.bottom - tr.top;

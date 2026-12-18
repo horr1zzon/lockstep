@@ -1547,6 +1547,7 @@ static int popRun(HWND owner, int x, int y, int w, int h) {
     g_pop.hot = -1;
     g_pop.result = -1;
     g_pop.done = false;
+    g_popMenuOpen = true;
     HWND pw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"ArcSyncPopup_horr1zzon", L"Lockstep", WS_POPUP,
                               x, y, w, h, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     DWORD corner = 2;  // скругленные углы Windows 11
@@ -1567,6 +1568,7 @@ static int popRun(HWND owner, int x, int y, int w, int h) {
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
+    g_popMenuOpen = false;
     if (g_pop.kind == 2 && owner) EnableWindow(owner, TRUE);
     DestroyWindow(pw);
     if (owner) SetForegroundWindow(owner);

@@ -654,6 +654,7 @@ static void updateVisibility(ULONGLONG now) {
 
 static HWND friendsPanelWnd();
 static void raiseTopmost(UINT extra = 0) {
+    if (g_popMenuOpen) return;  // открыто меню ПКМ - не лезть поверх него
     // таймер встает сразу ПОД список друзей поверх игры - иначе раз в секунду таймер мелькал поверх него
     HWND p = friendsPanelWnd();
     if (p) {

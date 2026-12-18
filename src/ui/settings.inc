@@ -877,6 +877,7 @@ static void setPage(int p) {
     if (p != g_page) g_pageT = GetTickCount64();
     g_page = p;
     g_lookScroll = 0;
+    g_timerScroll = 0;
     animKick();
     layoutControls();
     settingsTips(g_set);
@@ -1283,6 +1284,14 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             int sl = g_tut < 0 && g_numSlot < 0 ? sliderUnderMouse(w) : -1;  // над ползунком - двигаем его, а не листаем
             if (sl >= 0) { g_slKey = sl; sliderNudge(sl, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1); return 0; }
             if (g_lookScroll != was) { layoutControls(); InvalidateRect(w, nullptr, FALSE); }
+            return 0;
+        }
+        if (g_page == PG_TIMER && g_tut < 0 && timerMaxScroll() > 0) {  // «Таймер и оверлей» листается
+            int sl = g_numSlot < 0 ? sliderUnderMouse(w) : -1;  // над ползунком - двигаем его, а не листаем
+            if (sl >= 0) { g_slKey = sl; sliderNudge(sl, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1); return 0; }
+            REAL was = g_timerScroll;
+            g_timerScroll = max(0.0f, min(timerMaxScroll(), g_timerScroll - (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * SF(64)));
+            if (g_timerScroll != was) InvalidateRect(w, nullptr, FALSE);
             return 0;
         }
         if (g_tut < 0 && g_numSlot < 0) {

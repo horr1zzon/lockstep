@@ -1442,7 +1442,7 @@ static void stripTick(ULONGLONG now) {
     }
     {   // поверх всех - раз в секунду (а не на каждом кадре снега/анимации: лишняя работа Windows и мигание чужих окон «поверх всех»)
         static ULONGLONG topAt = 0;
-        if (now - topAt >= 1000 || !IsWindowVisible(g_frStrip)) { topAt = now; SetWindowPos(g_frStrip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        if (!g_popMenuOpen && (now - topAt >= 1000 || !IsWindowVisible(g_frStrip))) { topAt = now; SetWindowPos(g_frStrip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
     }
     if (!IsWindowVisible(g_frStrip)) ShowWindow(g_frStrip, SW_SHOWNOACTIVATE);
 }
@@ -1462,10 +1462,27 @@ static bool g_rsHidden = false;        // скрыт отдельным бинд
 static bool g_rsDragging = false, g_rsPress = false;
 static POINT g_rsPressPt;
 static bool g_rsPosLoaded = false;
+// собственный размер рейд-оверлея (как у панели друзей - масштаб, тянется за края и колесом)
+static int g_rsScale = 0;              // 0 - брать масштаб панели друзей, иначе собственный
+static int g_rsEdges = 0; static POINT g_rsStartPt; static RECT g_rsStartRc; static int g_rsStartScale = 100;
+static int raidScale() { return g_rsScale ? g_rsScale : panelScale(); }
+static REAL raidFreeK() { return raidScale() / 100.0f * panelDpi() / 96.0f; }
+static void raidSetScale(int s) { g_rsScale = max(60, min(400, s)); g_rsSig.clear(); }
 static const float RS_TOP = 6;         // верхний отступ рейд-окна (шапки "ДРУЗЬЯ" нет)
 // прикрепление рейд-оверлея: к таймеру или к оверлею друзей, 4 стороны (как панель друзей к таймеру)
 static int g_rsDock = 0;               // 0 нет, 1 сверху, 2 снизу, 3 слева, 4 справа
 static int g_rsDockTo = 0;             // к чему прикреплён: 0 таймер (g_hwnd), 1 друзья (g_frStrip)
+static int raidHitEdges(HWND w, POINT sp) {  // края свободного окна рейда (прикреплённое не тянем)
+    if (g_rsDock) return 0;
+    RECT r; GetWindowRect(w, &r);
+    int z = max(6, (int)(8 * raidScale() / 100.0 * panelDpi() / 96.0));
+    int e = 0;
+    if (sp.x < r.left + z) e |= EDGE_L;
+    if (sp.x >= r.right - z) e |= EDGE_R;
+    if (sp.y < r.top + z) e |= EDGE_T;
+    if (sp.y >= r.bottom - z) e |= EDGE_B;
+    return e;
+}
 static int g_rsHovTo = 0, g_rsHovSide = 0;  // под курсором во время перетаскивания (куда/сторона)
 static bool g_rsIconHot = false;       // наведение на значок открепления
 static HWND g_rsGuide;                 // окно с местами прикрепления
@@ -1539,6 +1556,8 @@ static void raidCfgSave() {
     WritePrivateProfileStringW(L"friends", L"rsdockto", d, g_cfgPath);
     swprintf(d, 16, L"%d", (int)lround(g_rsDockOff * 10));
     WritePrivateProfileStringW(L"friends", L"rsdockoff", d, g_cfgPath);
+    swprintf(d, 16, L"%d", g_rsScale);
+    WritePrivateProfileStringW(L"friends", L"rsscale", d, g_cfgPath);
 }
 static void raidPosLoad() {  // место может быть отрицательным (несколько мониторов) - читаем строкой
     wchar_t b[32] = L"";
@@ -1554,6 +1573,8 @@ static void raidPosLoad() {  // место может быть отрицате�
     g_rsDockTo = GetPrivateProfileIntW(L"friends", L"rsdockto", 0, g_cfgPath) ? 1 : 0;
     GetPrivateProfileStringW(L"friends", L"rsdockoff", L"0", b, 32, g_cfgPath);
     g_rsDockOff = _wtoi(b) / 10.0f;
+    g_rsScale = GetPrivateProfileIntW(L"friends", L"rsscale", 0, g_cfgPath);
+    if (g_rsScale && (g_rsScale < 60 || g_rsScale > 400)) g_rsScale = 0;
 }
 static void raidOverlayToggle() {
     if (!accLoggedIn()) { flash(T(L"войдите в аккаунт: Настройки - Аккаунт")); return; }
@@ -1764,12 +1785,27 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_NCHITTEST:
         return cfg.locked ? HTTRANSPARENT : HTCLIENT;
-    case WM_SETCURSOR:
-        if (LOWORD(lp) == HTCLIENT && !cfg.locked) { SetCursor(LoadCursorW(nullptr, IDC_SIZEALL)); return TRUE; }
-        break;
+    case WM_SETCURSOR: {
+        if (LOWORD(lp) != HTCLIENT || cfg.locked) break;
+        POINT sp; GetCursorPos(&sp);
+        int e = g_rsEdges ? g_rsEdges : raidHitEdges(w, sp);
+        LPCWSTR c = IDC_SIZEALL;
+        if (e == (EDGE_L | EDGE_T) || e == (EDGE_R | EDGE_B)) c = IDC_SIZENWSE;
+        else if (e == (EDGE_R | EDGE_T) || e == (EDGE_L | EDGE_B)) c = IDC_SIZENESW;
+        else if (e & (EDGE_L | EDGE_R)) c = IDC_SIZEWE;
+        else if (e) c = IDC_SIZENS;
+        SetCursor(LoadCursorW(nullptr, c));
+        return TRUE;
+    }
     case WM_LBUTTONDOWN: {
         if (cfg.locked) return 0;
         POINT c; GetCursorPos(&c);
+        g_rsEdges = raidHitEdges(w, c);
+        if (g_rsEdges) {  // потянули за край - меняем размер (масштаб)
+            g_rsStartPt = c; GetWindowRect(w, &g_rsStartRc); g_rsStartScale = raidScale();
+            SetCapture(w);
+            return 0;
+        }
         g_rsPressPt = c;
         g_rsPress = true;
         SetCapture(w);
@@ -1777,6 +1813,26 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEMOVE: {
         POINT c; GetCursorPos(&c);
+        if (g_rsEdges) {  // ресайз за край, пропорции сохраняются (как у панели друзей)
+            int sw = g_rsStartRc.right - g_rsStartRc.left, sh = g_rsStartRc.bottom - g_rsStartRc.top;
+            int dx = c.x - g_rsStartPt.x, dy = c.y - g_rsStartPt.y;
+            double fH = -1, fV = -1;
+            if (g_rsEdges & EDGE_R) fH = (double)(sw + dx) / sw;
+            if (g_rsEdges & EDGE_L) fH = (double)(sw - dx) / sw;
+            if (g_rsEdges & EDGE_B) fV = (double)(sh + dy) / sh;
+            if (g_rsEdges & EDGE_T) fV = (double)(sh - dy) / sh;
+            double f = fH > fV ? fH : fV;
+            if (f <= 0) return 0;
+            int s = max(60, min(400, (int)lround(g_rsStartScale * f)));
+            if (s != raidScale()) {
+                raidSetScale(s);
+                REAL k = raidFreeK();
+                int nW = (int)(280 * k), nH = (int)lround(sh * (double)s / g_rsStartScale);
+                g_rsX = (g_rsEdges & EDGE_L) ? g_rsStartRc.right - nW : g_rsStartRc.left;
+                g_rsY = (g_rsEdges & EDGE_T) ? g_rsStartRc.bottom - nH : g_rsStartRc.top;
+            }
+            return 0;
+        }
         if (g_rsPress) {  // нажатие без движения поток не держит; сдвинули - перемещение системой (при сдвиге отцепится)
             if (abs(c.x - g_rsPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_rsPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
                 g_rsPress = false;
@@ -1788,8 +1844,20 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     }
     case WM_LBUTTONUP:
+        if (g_rsEdges) { g_rsEdges = 0; ReleaseCapture(); raidCfgSave(); g_rsSig.clear(); return 0; }
         if (g_rsPress) { g_rsPress = false; ReleaseCapture(); }
         break;
+    case WM_CAPTURECHANGED:
+        if (g_rsEdges) { g_rsEdges = 0; raidCfgSave(); g_rsSig.clear(); }
+        g_rsPress = false;
+        break;
+    case WM_MOUSEWHEEL: {  // колесо - размер, как у таймера и панели друзей
+        if (cfg.locked || g_rsDock) return 0;  // прикреплён - размер от якоря
+        double steps = (double)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA;
+        raidSetScale((int)lround(raidScale() + steps * 5));
+        raidCfgSave();
+        return 0;
+    }
     case WM_ENTERSIZEMOVE:  // началось системное перемещение - показываем места прикрепления
         g_rsDragging = true;
         g_rsDragFromDock = g_rsDock != 0;
@@ -1918,7 +1986,7 @@ static void raidTick(ULONGLONG now) {
         h = max(20, (int)(dr.bottom - dr.top));
         k = w / 280.0f;
     } else {
-        k = panelFreeK();
+        k = raidFreeK();
         w = (int)(280 * k);
         h = (int)((RS_TOP + g_rsRowsU * 22 + 6) * k);
         if (g_rsX == INT_MIN) {  // место по умолчанию - под панелью друзей (или под таймером)
@@ -1977,7 +2045,7 @@ static void raidTick(ULONGLONG now) {
     }
     {
         static ULONGLONG topAt = 0;
-        if (now - topAt >= 1000 || !IsWindowVisible(g_rsStrip)) { topAt = now; SetWindowPos(g_rsStrip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        if (!g_popMenuOpen && (now - topAt >= 1000 || !IsWindowVisible(g_rsStrip))) { topAt = now; SetWindowPos(g_rsStrip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
     }
     if (!IsWindowVisible(g_rsStrip)) ShowWindow(g_rsStrip, SW_SHOWNOACTIVATE);
 }

@@ -79,6 +79,10 @@ static REAL g_lookScroll = 0;  // насколько пролистана вкл
 static const int LOOK_TOP = 94, LOOK_SHIFT = 34, LOOK_CARD_H = 676, LOOK_NY_Y = 64 + 676 + 12, LOOK_BOTTOM = 64 + 676 + 12 + 80 + 34 + 14;  // карточки ниже переключателя темы; низ содержимого (DIP)
 static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) - SF(SET_H - 62)); }
 static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
+// вкладка «Таймер и оверлей» тоже листается колесом, если содержимое не влезает
+static REAL g_timerScroll = 0;
+static const int TIMER_TOP = 58, TIMER_BOTTOM = 574 + 90 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
+static REAL timerMaxScroll() { return max(0.0f, SF(TIMER_BOTTOM) - SF(SET_H - 62)); }
 // полоса прокрутки «Внешнего вида»: место запоминается при рисовании, тянется левой кнопкой (13.12)
 static REAL g_lsbX = 0, g_lsbTop = 0, g_lsbH = 0, g_lsbVis = 0, g_lsbGrab = -1;  // g_lsbGrab - где схватили бегунок (-1 - не тянем)
 static bool g_lsbHot = false;
@@ -550,6 +554,14 @@ static void pageKeys(UI& u) {
 static void pageTimer(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
+    REAL clipB = SF(SET_H - 62), clipT = SF(TIMER_TOP);  // листается: содержимое сдвигается, ниже футера не нажимается
+    g_timerScroll = max(0.0f, min(g_timerScroll, timerMaxScroll()));
+    GraphicsState gs0 = g.Save();
+    if (u.mode == UI_PAINT) {
+        g.SetClip(RectF(SF(CX - 20), clipT, SF(SET_W), clipB - clipT), CombineModeIntersect);
+        g.TranslateTransform(0, -g_timerScroll);
+    }
+    g_uiClipB = clipB; g_uiClipT = clipT; g_uiDy = -g_timerScroll;
     RectF tc(SF(CX), SF(64), SF(CWID), SF(326));
     uiCard(u, tc, L"ТАЙМЕР И ЗВУК", 0, nullptr);
     RectF lab(tc.X + SF(20), tc.Y + SF(42), SF(260), SF(24));
@@ -638,6 +650,15 @@ static void pageTimer(UI& u) {
            L"Пустой оверлей с теми, кто с тобой в рейде, будет виден при включённом свободном перемещении (Ctrl+Alt+L), "
            L"чтобы заранее поставить ему место. В обычном режиме он появляется, только когда в рейде есть хотя бы один человек.");
     uiToggle(u, W_RSMOVE, RectF(mc.GetRight() - SF(20) - SF(44), r2.Y + SF(3), SF(44), SF(22)), g_pend.rsMoveShow != 0);
+
+    g_rcScale.Y += g_uiDy; g_rcOpac.Y += g_uiDy; g_rcVolume.Y += g_uiDy;  // прямоугольники ползунков - в координаты окна (для перетаскивания)
+    g.Restore(gs0);
+    g_uiDy = 0; g_uiClipB = 0; g_uiClipT = 0;
+    if (u.mode == UI_PAINT && timerMaxScroll() > 0) {  // тонкий индикатор прокрутки справа
+        REAL top = clipT, vis = clipB - clipT, full = SF(TIMER_BOTTOM) - SF(TIMER_TOP);
+        REAL h = max(SF(28), vis * vis / full), y = top + (vis - h) * g_timerScroll / timerMaxScroll();
+        fillRound(g, withA(P.text, 40), RectF(SF(CX + CWID + 6), y, SF(4), h), SF(2));
+    }
 }
 
 // звуки уведомлений: громкость каждого типа 0-200% и «Послушать»
