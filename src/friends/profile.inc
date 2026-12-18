@@ -538,6 +538,8 @@ static void emoEditAttach(HWND e);
 static float emoMsgK(const std::wstring& t, float px);  // emoji.inc
 static float emoSwapK(float k);
 static float emoCmK(const std::wstring& t, float px);
+static void dwBatchBegin();          // group.inc: батч текста (один BeginDraw/EndDraw на кадр)
+static void dwBatchEnd(Graphics& g);
 static void pfCommentSend();
 static LRESULT CALLBACK pfCmEdProc(HWND e, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (msg == WM_KEYDOWN && wp == VK_RETURN) { pfCommentSend(); return 0; }
@@ -1397,6 +1399,7 @@ static void pfLayout(Graphics* g) {
             if (d.cm.empty()) { if (g) drawTextIn(*g, d.loaded ? T(L"Комментариев пока нет") : T(L"Загружаем..."), &fs, P.muted, RectF(cc.X + FS(20), ly, cc.Width - FS(40), FS(20))); }
             clipOn(cc);
             REAL tw = cc.Width - FS(32) - FS(44) - FS(30);
+            if (g) dwBatchBegin();  // текст комментариев - одним BeginDraw/EndDraw (кроме строк со ссылками)
             for (auto& c : d.cm) {
                 if (ly > cc.GetBottom() - FS(30)) break;
                 float ekOld = emoSwapK(emoCmK(c.t, FS(12.5f)));  // смайлики: 20 в тексте, одни смайлики 24 (14.12)
@@ -1459,6 +1462,7 @@ static void pfLayout(Graphics* g) {
                 ly += max(FS(34), FS(21) + th) + FS(16);
                 if (g) { Pen sp(Color(bgOn ? 26 : 18, 255, 255, 255), 1.0f); g->DrawLine(&sp, cc.X + FS(18), ly - FS(8), cc.GetRight() - FS(18), ly - FS(8)); }
             }
+            if (g) dwBatchEnd(*g);  // отрисовать собранный текст комментариев
             clipOff();
         }
         if (g && !cmEdShown && g_pfCmEd) ShowWindow(g_pfCmEd, SW_HIDE);

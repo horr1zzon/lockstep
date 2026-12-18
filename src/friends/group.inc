@@ -158,7 +158,7 @@ static void dwDraw(Graphics& g, const std::wstring& t, const RectF& r, REAL px, 
     IDWriteTextLayout* l = dwLayout(t, px, bold, r.Width, wrap, align);
     if (!l) return;
 #ifndef SITE_SHOTS
-    if (g_dwBatch && !g_dwLinkOn) {  // в режиме батча - отложить, отрисуется пачкой в dwBatchEnd (layout освободится там)
+    if (g_dwBatch && (!g_dwLinkOn || dwLinksOf(t).empty())) {  // в режиме батча - отложить (кроме текста со ссылками - он рисуется сразу); отрисуется пачкой в dwBatchEnd
         REAL y = r.Y;
         if (valign == 1) { DWRITE_TEXT_METRICS m; l->GetMetrics(&m); y = r.Y + (r.Height - m.height) / 2; }
         g_dwJobs.push_back({l, r.X, y, c, clip != nullptr, clip ? *clip : RectF()});
@@ -1153,6 +1153,7 @@ static void gwPaint(HWND w, Graphics& g) {
     REAL y = view.GetBottom() - total + g_gScroll;
     if (total < view.Height) y = view.Y;
     std::wstring myNick = g_accNick;
+    dwBatchBegin();  // весь текст сообщений - одним BeginDraw/EndDraw (как в личном чате): плавная прокрутка
     for (size_t i = 0; i < msgs.size(); ++i) {
         auto& m = msgs[i];
         REAL h = hs[i];
@@ -1234,6 +1235,7 @@ static void gwPaint(HWND w, Graphics& g) {
         }
         y += h;
     }
+    dwBatchEnd(g);  // отрисовать весь собранный текст сообщений одним заходом
     g.ResetClip();
     if (msgs.empty()) drawTextIn(g, T(L"Сообщений пока нет"), &fs, P.muted, view, 1);
     // ответ и поле ввода
