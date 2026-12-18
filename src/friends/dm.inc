@@ -23,11 +23,11 @@ static bool g_dmMidPan = false; static REAL g_dmMidY0 = 0;  // средняя к
 static std::map<long long, REAL> g_dmMsgOff;  // id сообщения -> смещение сверху контента (пишется при отрисовке, для перехода к сообщению)
 static long long g_dmFlash = 0; static ULONGLONG g_dmFlashAt = 0;  // подсветка сообщения (переход по цитате/закрепу, ответ)
 // --- подсветка сообщения, значения можно подобрать в редакторе tools/mockups/dmhl/editor.html ---
-static const REAL DM_HL_MS     = 1400;   // длительность, мс
-static const int  DM_HL_PULSES = 2;      // число вспышек-волн за время
-static const BYTE DM_HL_FILL   = 90;     // пик заливки пузыря (0-255)
-static const BYTE DM_HL_EDGE   = 150;    // пик обводки пузыря (0-255)
-static const REAL DM_HL_EDGEW  = 2.0f;   // толщина обводки, DIP
+static const REAL DM_HL_MS     = 3000;   // длительность, мс
+static const int  DM_HL_PULSES = 3;      // число вспышек-волн за время
+static const BYTE DM_HL_FILL   = 70;     // пик заливки пузыря (0-255)
+static const BYTE DM_HL_EDGE   = 160;    // пик обводки пузыря (0-255)
+static const REAL DM_HL_EDGEW  = 2.5f;   // толщина обводки, DIP
 static const bool DM_HL_CUSTOM = false;  // true - свой цвет ниже, false - акцент темы
 static const BYTE DM_HL_R = 104, DM_HL_G = 162, DM_HL_B = 255;  // свой цвет подсветки (если DM_HL_CUSTOM)
 static void dmFlashSet(long long id) {  // подсветить сообщение id (ответ/переход)
