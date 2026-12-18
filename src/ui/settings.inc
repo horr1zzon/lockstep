@@ -675,6 +675,7 @@ static void pendFromCurrent(Pending& p) {
     p.volume = cfg.volume;
     for (int k = 0; k < 5; ++k) p.nvol[k] = g_nvol[k];
     p.flashGo = cfg.flashGo;
+    p.timerStart = cfg.timerStart;
     p.gameOnly = cfg.gameOnly;
     p.compact = cfg.compact;
     p.rsMoveShow = cfg.rsMoveShow;
@@ -765,6 +766,7 @@ static void commitSettings() {
     for (int k = 0; k < 5; ++k) g_nvol[k] = g_pend.nvol[k];
     nvolSave();
     cfg.flashGo = g_pend.flashGo;
+    cfg.timerStart = g_pend.timerStart;
     cfg.gameOnly = g_pend.gameOnly;
     cfg.quickPos = g_pend.quickPos;
     cfg.lang = g_pend.lang;
@@ -995,6 +997,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_STEPP: g_pend.target = (g_pend.target + 1) % 60; break;
     case W_SOUND: g_pend.sound = !g_pend.sound; break;
     case W_FLASH: g_pend.flashGo = !g_pend.flashGo; break;
+    case W_TIMERSTART: g_pend.timerStart = !g_pend.timerStart; break;
     case W_GAMEONLY: g_pend.gameOnly = !g_pend.gameOnly; break;
     case W_QUICKPOS: g_pend.quickPos = !g_pend.quickPos; break;
     case W_RSMOVE: g_pend.rsMoveShow = !g_pend.rsMoveShow; break;
@@ -1243,6 +1246,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
         } else {
             g_pend.autostart = 0;
             g_pend.flashGo = 1;
+            g_pend.timerStart = 1;
             g_pend.gameOnly = 0;
             g_pend.quickPos = 0;
         }

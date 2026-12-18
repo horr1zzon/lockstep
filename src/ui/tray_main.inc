@@ -1006,7 +1006,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (d >= 1 && d <= 3) playTick(false);
                 else if (d == 0) playTick(true);
             }
-            if (d == 0 && cfg.flashGo && g_lastSec >= 0 && !g_cdShow) g_goFlashStart = nowF;  // на экране отсчёта - свой триггер
+            if (d == 0 && cfg.flashGo && cfg.timerStart && g_lastSec >= 0 && !g_cdShow) g_goFlashStart = nowF;  // вспышка на таймере (выключается тумблером секунды старта); на экране отсчёта - свой триггер
             g_lastSec = sec;
             raiseTopmost();
         }

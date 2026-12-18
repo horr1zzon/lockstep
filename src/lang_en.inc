@@ -91,6 +91,8 @@
 {L"Размер", L"Size"},
 {L"Видимость", L"Visibility"},
 {L"Компактный режим", L"Compact mode"},
+{L"Старт на таймере", L"Start on timer"},
+{L"Метка секунды старта, предстартовая подсветка цифр и вспышка «GO» на оверлее таймера. Выключи, если не играешь и оверлей просто висит в фоне, чтобы анимация не отвлекала. На обратный отсчёт не влияет.", L"Start-second mark, pre-start digit highlight and the GO flash on the timer overlay. Turn it off when you're not playing and the overlay just sits in the background, so the animation doesn't distract. Does not affect the countdown."},
 {L"Отображать значки вне режима перемещения", L"Show icons when not repositioning"},
 {L"Маленький оверлей: только секунды, полоса минуты и точка статуса синхронизации. Меньше закрывает игру. Настройки в этом режиме открываются через Ctrl+Alt+O или меню значка в трее.", L"Small overlay: only seconds, the minute bar and the sync status dot. Covers less of the game. In this mode settings open with Ctrl+Alt+O or from the tray icon menu."},
 {L"Темная", L"Dark"},

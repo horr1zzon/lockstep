@@ -611,6 +611,17 @@ static void pageTimer(UI& u) {
         swprintf(v, 8, L":%02d", g_pend.target);
         drawTextIn(g, v, sSemi, sel < 0 ? P.accent : P.text, sv, 1);
     }
+    {   // тумблер «секунда старта на таймере»: метка, предстартовая подсветка и вспышка GO только на оверлее ТАЙМЕРА (не отсчёта)
+        REAL ty = tc.Y + SF(72), cy = ty + SF(17);
+        REAL tgX = tc.GetRight() - SF(20) - SF(44);
+        const wchar_t* tsLab = L"Старт на таймере";
+        REAL lx = sp.GetRight() + SF(16);
+        uiLabel(u, tsLab, RectF(lx, cy - SF(13), tgX - SF(24) - lx, SF(26)));
+        uiHelp(u, W_HELPTIMERSTART, lx + textW(g, tsLab, sBody) + SF(8), cy - SF(1),
+               L"Метка секунды старта, предстартовая подсветка цифр и вспышка «GO» на оверлее таймера. "
+               L"Выключи, если не играешь и оверлей просто висит в фоне, чтобы анимация не отвлекала. На обратный отсчёт не влияет.");
+        uiToggle(u, W_TIMERSTART, RectF(tgX, cy - SF(11), SF(44), SF(22)), g_pend.timerStart != 0);
+    }
     RectF sl(tc.X + SF(20), tc.Y + SF(122), SF(300), SF(30));
     uiLabel(u, L"Звуковой отсчет 3-2-1", sl);
     uiHelp(u, W_HELPSOUND, sl.X + textW(g, L"Звуковой отсчет 3-2-1", sBody) + SF(8), sl.Y + SF(15), HELP_SOUND);

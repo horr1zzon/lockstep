@@ -301,7 +301,9 @@ static void paintOverlay(Graphics& g) {
     int tenth = (int)((m - sec) * 10.0);
     if (tenth > 9) tenth = 9;
     int d = ((cfg.target - sec) % 60 + 60) % 60;
-    Color secColor = animColor(g_animDig, d == 0 ? lookColor(E_GO) : (d <= 5 ? lookColor(E_WARN) : lookColor(E_DIGITS)), nowT);
+    // секунда старта на таймере выключена - цифры обычным цветом, без предстартовой подсветки
+    Color secColor = cfg.timerStart ? animColor(g_animDig, d == 0 ? lookColor(E_GO) : (d <= 5 ? lookColor(E_WARN) : lookColor(E_DIGITS)), nowT)
+                                    : lookColor(E_DIGITS);
 
     wchar_t sTen[4];
     swprintf(sTen, 4, L".%d", tenth);
@@ -334,7 +336,7 @@ static void paintOverlay(Graphics& g) {
 #endif
     if (fw > 0.5f) {
         RectF fill(track.X, track.Y, max(fw, track.Height), track.Height);
-        Color fc = animColor(g_animBar, d <= 5 ? secColor : lookColor(E_BAR), nowT);
+        Color fc = animColor(g_animBar, (cfg.timerStart && d <= 5) ? secColor : lookColor(E_BAR), nowT);
         for (int k = 3; k >= 1; --k)  // мягкое свечение под заполнением
             fillRound(g, withA(fc, (BYTE)(14 * (4 - k))), RectF(fill.X - X(k), fill.Y - X(k), fill.Width + X(2 * k), fill.Height + X(2 * k)), fill.Height / 2 + X(k));
         LinearGradientBrush fb(PointF(fill.X - 1, 0), PointF(fill.GetRight() + 1, 0), withA(fc, 150), fc);
@@ -342,7 +344,7 @@ static void paintOverlay(Graphics& g) {
         roundPath(fpth, fill.X, fill.Y, fill.Width, fill.Height, fill.Height / 2);
         g.FillPath(&fb, &fpth);
     }
-    {
+    if (cfg.timerStart) {  // метка секунды старта на полосе (выключается тумблером)
         REAL mx = track.X + track.Width * (cfg.target / 60.0f);
         Color mc = lookColor(E_GO);
         RectF mk(mx - X(1.5f), track.Y - X(4), X(3), track.Height + X(8));
@@ -386,7 +388,7 @@ static void paintOverlay(Graphics& g) {
         drawTextIn(g, st, sf, sc, RectF(pill.X + X(19), pill.Y, pill.Width - X(19) - X(6), pillH));
     }
 
-    {
+    if (cfg.timerStart) {  // подпись «старт» с зелёной чёрточкой - выключается тумблером
         wchar_t rs[96];
         expandText(lookText(E_START), rs, 96);
         Font* rf = oFont[E_START];
@@ -850,7 +852,7 @@ enum {
     W_HELPKEYS = 200, W_HELP0 = 201,
     W_HELPTARGET = 230, W_HELPSOUND, W_HELPAUTO, W_HELPOVERLAY, W_HELPTHEME, W_HELPELEM, W_HELPALL, W_HELPSHARE,
     W_HELPCOLOR, W_HELPTEXT, W_HELPFLASH, W_HELPGAME, W_HELPCOMPACT, W_HELPQUICK, W_HELPSNDSTYLE, W_HELPRSMOVE, W_HELPCDSEC,
-    W_HELPABOUT, W_HELPLANG, W_HELPSPLASH, W_HELPSYNC, W_HELPTUT, W_HELPUPD, W_HELPPROF,
+    W_HELPABOUT, W_HELPLANG, W_HELPSPLASH, W_HELPSYNC, W_HELPTUT, W_HELPUPD, W_HELPPROF, W_HELPTIMERSTART,
     W_SEG0 = 300,
     W_STEPM = 310, W_STEPP,
     W_SOUND = 320, W_AUTO,
@@ -864,6 +866,7 @@ enum {
     W_OVLMAX_DN = 772, W_OVLMAX_UP,  // число друзей в оверлее (стрелки)
     W_CDSEC_DN = 774, W_CDSEC_UP,  // секунды обратного отсчёта (стрелки)
     W_OVBTNS = 776, W_GOCOLOR = 777,  // показывать значки на оверлее; цвет анимации GO
+    W_TIMERSTART = 778,  // показывать секунду старта на оверлее таймера (метка + вспышка GO)
     W_NVOL0 = 390, W_NPLAY0 = 395,
     W_KGRP0 = 680,
     W_NUM0 = 600,  // число у ползунка: нажатие - ввести своё (8 штук)  // группы на вкладке «Управление» (5)  // звуки уведомлений: 4 ползунка и 4 кнопки «Послушать»
@@ -880,7 +883,7 @@ enum { IDC_EDTEXT = 2001, IDC_EDHEX, IDC_CBFONT, IDC_EDKEYS, IDC_EDNUM };
 struct Pending {
     UINT mods[A_COUNT], vk[A_COUNT];
     int target, sound, autostart, theme, scale, opacity;
-    int soundStyle, volume, flashGo, gameOnly, compact, quickPos, rsMoveShow;
+    int soundStyle, volume, flashGo, gameOnly, compact, quickPos, rsMoveShow, timerStart;
     int lang, splash, winter, winterOv, themeOv;
     int nvol[5];  // громкость звуков уведомлений, %
 };
