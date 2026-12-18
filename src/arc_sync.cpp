@@ -55,7 +55,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.10";
-static const int APP_BUILD = 72;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 73;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -941,6 +941,19 @@ static void roundPath(GraphicsPath& p, REAL x, REAL y, REAL w, REAL h, REAL r) {
     p.AddArc(x + w - d, y, d, d, 270, 90);
     p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
     p.AddArc(x, y + h - d, d, d, 90, 90);
+    p.CloseFigure();
+}
+// скругление только верхних и/или только нижних углов (для блоков название/описание в подсказке значка)
+static void roundPathTB(GraphicsPath& p, REAL x, REAL y, REAL w, REAL h, REAL r, bool top, bool bot) {
+    p.Reset();
+    if (r * 2 > w) r = w / 2;
+    if (r * 2 > h) r = h / 2;
+    if (r <= 0.5f) { p.AddRectangle(RectF(x, y, w, h)); return; }
+    REAL d = r * 2;
+    if (top) { p.AddArc(x, y, d, d, 180, 90); p.AddArc(x + w - d, y, d, d, 270, 90); }
+    else { p.AddLine(x, y, x + w, y); }
+    if (bot) { p.AddArc(x + w - d, y + h - d, d, d, 0, 90); p.AddArc(x, y + h - d, d, d, 90, 90); }
+    else { p.AddLine(x + w, y + h, x, y + h); }
     p.CloseFigure();
 }
 

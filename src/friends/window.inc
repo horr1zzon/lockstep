@@ -178,28 +178,40 @@ static REAL frBadges(Graphics* g, const std::wstring& bd, REAL x, REAL cy, REAL 
     }
     return w ? w + FS(2) : 0;
 }
+// подсказка значка: название одним фоном, описание - другим (двухтоновая); anchor - прямоугольник значка, W0 - ширина окна
+static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring& desc, const RectF& anchor, REAL W0) {
+    Font ft(g_ffSemi, FS(14), g_semiStyle, UnitPixel);      // название
+    Font fdd(g_ffUI, FS(12), FontStyleRegular, UnitPixel);  // описание
+    const REAL padX = FS(20), padY = FS(4), rad = FS(7), split = FS(2), tLine = FS(20), dLine = FS(26);
+    bool hasD = !desc.empty();
+    REAL tw = max(frMeasure(title, &ft), hasD ? frMeasure(desc, &fdd) : 0.0f) + padX * 2;
+    tw = min(tw, max(FS(160), W0 - FS(12)));
+    REAL tBlock = padY + tLine, dBlock = dLine + padY;
+    REAL th = hasD ? (tBlock + split + dBlock) : (padY * 2 + tLine);
+    REAL x = max(FS(6), min(W0 - tw - FS(6), anchor.X + anchor.Width / 2 - tw / 2)), y = anchor.Y - th - FS(6);
+    if (y < FS(4)) y = anchor.GetBottom() + FS(6);
+    Color titleBg(255, 0x23, 0x28, 0x34), descBg(255, 0x16, 0x1a, 0x22), descTx(255, 0x9a, 0xa0, 0xac), titleTx(255, 0xe8, 0xea, 0xf0);
+    Color border = withA(Color(255, 0xff, 0xc4, 0x2e), 150);
+    { GraphicsPath sp; roundPath(sp, x, y + FS(2), tw, th, rad); SolidBrush sb(Color(110, 0, 0, 0)); g.FillPath(&sb, &sp); }  // тень
+    if (!hasD) {
+        GraphicsPath bp; roundPath(bp, x, y, tw, th, rad); SolidBrush bb(titleBg); g.FillPath(&bb, &bp);
+        drawTextFit(g, title.c_str(), &ft, titleTx, RectF(x + padX, y, tw - padX * 2, th), 0);
+    } else {
+        GraphicsPath tp; roundPathTB(tp, x, y, tw, tBlock, rad, true, false); SolidBrush tb(titleBg); g.FillPath(&tb, &tp);  // название (верх скруглён)
+        REAL dY = y + tBlock + split;
+        GraphicsPath dp; roundPathTB(dp, x, dY, tw, dBlock, rad, false, true); SolidBrush db(descBg); g.FillPath(&db, &dp);  // описание (низ скруглён)
+        drawTextFit(g, title.c_str(), &ft, titleTx, RectF(x + padX, y + padY, tw - padX * 2, tLine), 0);
+        drawTextFit(g, desc.c_str(), &fdd, descTx, RectF(x + padX, dY, tw - padX * 2, dLine), 0);
+    }
+    GraphicsPath bo; roundPath(bo, x + 0.5f, y + 0.5f, tw - 1, th - 1, rad); Pen pen(border, FS(1)); g.DrawPath(&pen, &bo);  // рамка вокруг всего
+}
 static void frBadgeTip(Graphics& g, const Pal& P, REAL W0) {  // подсказка над значком под курсором
     if (g_frHotAct != FA_BADGE) return;
     const RectF* rp = nullptr;
     for (auto& h : g_frHits) if (h.act == FA_BADGE && h.arg == g_frHotArg) rp = &h.r;
     if (!rp) return;
-    const RectF& r = *rp;
     std::wstring k = g_frHotArg.substr(0, g_frHotArg.find(L'|'));
-    Font f(g_ffSemi, FS(12), g_semiStyle, UnitPixel), fd(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
-    std::wstring ds = bdDesc(k);  // 13.12: название и описание
-    REAL tw = max(frMeasure(bdTitle(k), &f), ds.empty() ? 0.0f : frMeasure(ds.c_str(), &fd)) + FS(24), th = ds.empty() ? FS(26) : FS(44);
-    tw = min(tw, max(FS(160), W0 - FS(12)));
-    REAL x = max(FS(6), min(W0 - tw - FS(6), r.X + r.Width / 2 - tw / 2)), y = r.Y - th - FS(6);
-    if (y < FS(4)) y = r.GetBottom() + FS(6);
-    RectF b(x, y, tw, th);
-    fillRound(g, Color(110, 0, 0, 0), RectF(b.X, b.Y + FS(2), b.Width, b.Height), FS(8));
-    fillRound(g, P.card, b, FS(8));
-    strokeRound(g, withA(Color(255, 255, 196, 46), 150), 1.0f, b, FS(8));
-    if (ds.empty()) drawTextIn(g, bdTitle(k), &f, P.text, b, 1);
-    else {
-        drawTextFit(g, bdTitle(k), &f, P.text, RectF(b.X + FS(12), b.Y + FS(5), b.Width - FS(24), FS(18)), 1);
-        drawTextFit(g, ds.c_str(), &fd, P.muted, RectF(b.X + FS(12), b.Y + FS(22), b.Width - FS(24), FS(17)), 1);
-    }
+    bdTipDraw(g, bdTitle(k), bdDesc(k), *rp, W0);
 }
 static bool frIsHot(int act, const std::wstring& arg = L"") {
     return g_frHotAct != 0 && g_frHotAct == act && g_frHotArg == arg;

@@ -1185,21 +1185,9 @@ static void dwPaint(HWND w, Graphics& g) {
             if (e > 0.5f) gHit(g_dHits, cbx, DA_DOWN);
         }
     }
-    if (g_dHotH.act == DA_BADGE && !g_dHotH.arg.empty()) {  // подсказка у значка: название и описание
+    if (g_dHotH.act == DA_BADGE && !g_dHotH.arg.empty()) {  // подсказка у значка: название одним фоном, описание - другим
         const std::wstring& k = g_dHotH.arg;
-        Font ft(g_ffSemi, FS(12), g_semiStyle, UnitPixel), fd(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
-        std::wstring ds = bdDesc(k);
-        REAL tw = max(frMeasure(bdTitle(k), &ft), ds.empty() ? 0.0f : frMeasure(ds.c_str(), &fd)) + FS(24), th = ds.empty() ? FS(26) : FS(44);
-        RectF r = g_dHotH.r;
-        RectF b(max(FS(6), min(W0 - tw - FS(6), r.X + r.Width / 2 - tw / 2)), r.GetBottom() + FS(6), tw, th);
-        fillRound(g, Color(110, 0, 0, 0), RectF(b.X, b.Y + FS(2), b.Width, b.Height), FS(8));
-        fillRound(g, P.card, b, FS(8));
-        strokeRound(g, withA(Color(255, 255, 196, 46), 150), 1.0f, b, FS(8));
-        if (ds.empty()) drawTextIn(g, bdTitle(k), &ft, P.text, b, 1);
-        else {
-            drawTextFit(g, bdTitle(k), &ft, P.text, RectF(b.X + FS(12), b.Y + FS(5), b.Width - FS(24), FS(18)), 1);
-            drawTextFit(g, ds.c_str(), &fd, P.muted, RectF(b.X + FS(12), b.Y + FS(22), b.Width - FS(24), FS(17)), 1);
-        }
+        bdTipDraw(g, bdTitle(k), bdDesc(k), g_dHotH.r, W0);
     }
     if (g_dmTabDrop && !g_dmTabs.empty() && moreRc.Width > 0) {  // выпадающий список всех открытых диалогов
         REAL dw = FS(252), rowH = FS(40);
