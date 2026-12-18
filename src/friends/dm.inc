@@ -19,6 +19,20 @@ static REAL g_dScroll = 0, g_dTotal = 0, g_dViewH = 0;
 static REAL g_dScrollTo = 0, g_dMaxScroll = 0;  // плавный инерционный скролл: цель и предел (из последней отрисовки)
 static ULONGLONG g_dScrollT0 = 0;               // время прошлого кадра доводки - доводка привязана ко времени, а не к числу кадров (ровно при любом fps)
 static REAL g_dDownK = 0;                        // кнопка «вниз» (к концу переписки): прогресс появления 0..1
+// --- кнопка «вниз», значения из редактора tools/mockups/dmdown/editor.html ---
+static const int  DM_DN_POS   = 1;               // 0 слева, 1 центр, 2 справа
+static const REAL DM_DN_DX    = 120;             // отступ от края, DIP (для слева/справа)
+static const REAL DM_DN_DY    = 35;              // отступ снизу (от низа ленты), DIP
+static const REAL DM_DN_RAD   = 25;              // радиус, DIP
+static const BYTE DM_DN_BG_R  = 58, DM_DN_BG_G = 65, DM_DN_BG_B = 80, DM_DN_BG_A = 102;   // фон
+static const bool DM_DN_BORDER= true;
+static const BYTE DM_DN_BD_R  = 120, DM_DN_BD_G = 120, DM_DN_BD_B = 120, DM_DN_BD_A = 90; // обводка
+static const REAL DM_DN_BD_W  = 1.2f;
+static const BYTE DM_DN_ARR_R = 120, DM_DN_ARR_G = 120, DM_DN_ARR_B = 120, DM_DN_ARR_A = 235;  // стрелка
+static const REAL DM_DN_ARR_W = 2.2f, DM_DN_ARR_S = 5;
+static const bool DM_DN_SHADOW= true;
+static const BYTE DM_DN_SH_A  = 0; static const REAL DM_DN_SH_DY = 0;                      // тень
+static const REAL DM_DN_SHOW  = 500;             // порог появления: пролистано вверх, px
 static REAL g_dViewY = 0;                       // верх области сообщений (для автопрокрутки у краёв)
 static REAL g_dmMouseX = 0, g_dmMouseY = 0;     // последняя позиция мыши - для автопрокрутки при выделении
 static bool g_dmMidPan = false; static REAL g_dmMidY0 = 0;  // средняя кнопка мыши - автопрокрутка перетягиванием
@@ -1093,20 +1107,22 @@ static void dwPaint(HWND w, Graphics& g) {
         drawTextIn(g, T(L"Переписка доступна только с друзьями"), &fs, P.muted, in, 1);
     }
     }  // конец обычного поля ввода (не в режиме выделения)
-    if (!g_dmSelMode) {  // кнопка «вниз»: к концу переписки, если пролистано вверх (~5+ сообщений); появляется и исчезает с анимацией
-        bool want = g_dScrollTo > FS(210) && g_dMaxScroll > FS(8);
+    if (!g_dmSelMode) {  // кнопка «вниз»: к концу переписки, если пролистано вверх; появляется и исчезает с анимацией
+        bool want = g_dScrollTo > FS(DM_DN_SHOW) && g_dMaxScroll > FS(8);
         REAL tg = want ? 1.0f : 0.0f;
         if (fabsf(g_dDownK - tg) > 0.001f) { g_dDownK += (tg - g_dDownK) * 0.22f; if (fabsf(g_dDownK - tg) < 0.01f) g_dDownK = tg; SetTimer(w, 16, 16, nullptr); }
         if (g_dDownK > 0.01f) {
             REAL e = g_dDownK, sc = 0.5f + 0.5f * e;  // проявление + лёгкий рост
-            REAL rad = FS(20) * sc, cx = view.X + FS(24), cy = view.GetBottom() - FS(6);
+            REAL rad = FS(DM_DN_RAD) * sc;
+            REAL cx = DM_DN_POS == 0 ? view.X + FS(DM_DN_DX) : DM_DN_POS == 2 ? view.GetRight() - FS(DM_DN_DX) : view.X + view.Width / 2;
+            REAL cy = view.GetBottom() - FS(DM_DN_DY);
             RectF cbx(cx - rad, cy - rad, rad * 2, rad * 2);
             bool hot = g_dHotH.act == DA_DOWN;
-            fillCircle(g, Color((BYTE)(90 * e), 0, 0, 0), cx, cy + FS(2), rad);  // мягкая тень
-            fillCircle(g, withA(cbOn ? Color(255, 24, 27, 34) : P.card, (BYTE)(240 * e)), cx, cy, rad);
-            Pen rp(withA(hot ? P.accent : withA(P.text, 90), (BYTE)(255 * e)), FS(1.2f)); g.DrawEllipse(&rp, cx - rad, cy - rad, rad * 2, rad * 2);
-            Pen ap(withA(hot ? P.accent : P.text, (BYTE)(235 * e)), FS(2.2f)); ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound); ap.SetLineJoin(LineJoinRound);
-            REAL d = FS(5) * sc;
+            if (DM_DN_SHADOW && DM_DN_SH_A) fillCircle(g, Color((BYTE)(DM_DN_SH_A * e), 0, 0, 0), cx, cy + FS(DM_DN_SH_DY), rad);
+            fillCircle(g, withA(Color(255, DM_DN_BG_R, DM_DN_BG_G, DM_DN_BG_B), (BYTE)(DM_DN_BG_A * e)), cx, cy, rad);
+            if (DM_DN_BORDER) { Pen rp(withA(hot ? P.accent : Color(255, DM_DN_BD_R, DM_DN_BD_G, DM_DN_BD_B), (BYTE)(DM_DN_BD_A * e)), FS(DM_DN_BD_W)); g.DrawEllipse(&rp, cx - rad, cy - rad, rad * 2, rad * 2); }
+            Pen ap(withA(hot ? P.accent : Color(255, DM_DN_ARR_R, DM_DN_ARR_G, DM_DN_ARR_B), (BYTE)(DM_DN_ARR_A * e)), FS(DM_DN_ARR_W)); ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound); ap.SetLineJoin(LineJoinRound);
+            REAL d = FS(DM_DN_ARR_S) * sc;
             PointF arr[3] = {PointF(cx - d, cy - d * 0.5f), PointF(cx, cy + d * 0.7f), PointF(cx + d, cy - d * 0.5f)};  // шеврон вниз
             g.DrawLines(&ap, arr, 3);
             if (e > 0.5f) gHit(g_dHits, cbx, DA_DOWN);
