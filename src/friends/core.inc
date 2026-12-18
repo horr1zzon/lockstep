@@ -188,6 +188,13 @@ static HINTERNET httpCon(const wchar_t* host, INTERNET_PORT port) {
     LeaveCriticalSection(&g_httpCs);
     return c;
 }
+// после обрыва связи соединения протухают - сбросить, чтобы следующий запрос поднял свежее (иначе «работает только после перезапуска»)
+static void httpDropCons() {
+    EnterCriticalSection(&g_httpCs);
+    for (auto& kv : g_httpCon) if (kv.second) WinHttpCloseHandle(kv.second);
+    g_httpCon.clear();
+    LeaveCriticalSection(&g_httpCs);
+}
 static void httpNoteProto(HINTERNET req) {
     DWORD p = 0, l = sizeof(p);
     if (!WinHttpQueryOption(req, WINHTTP_OPTION_HTTP_PROTOCOL_USED, &p, &l)) return;
@@ -985,6 +992,7 @@ static void accHeartbeat0() {
         static int fails = 0;
         if (code == 0 || code == 429 || code >= 500) {
             ++fails;
+            if (code == 0) httpDropCons();  // нет ответа (обрыв связи) - сбросить протухшие соединения, следующий сигнал поднимет свежее
             g_hbPauseUntil = GetTickCount64() + (fails <= 1 ? 2000 : fails == 2 ? 5000 : 10000);  // 14.12: было 5, 15, 60 с - выход участника видели через минуту
             if (fails == 3) logLine(L"сервер: ошибка %d (Windows %ld), сигнал раз в 10 с, пока не ответит", code, code ? 0L : (long)g_apiErr);
             else if (code == 0) logLine(L"сервер: нет ответа, ошибка Windows %ld", (long)g_apiErr);

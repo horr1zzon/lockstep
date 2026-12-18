@@ -493,6 +493,7 @@ static bool dmToastIf(const std::wstring& t);
 static void dmRestoreText(const std::wstring& peer, const std::wstring& t);  // kind: 1 ошибка, 2 нужно подтвердить выход, 3 успех с текстом
 static ULONGLONG g_gShownAt = 0;  // когда открыто окно группы (защита от клика «Принять», дошедшего до «Готов»)
 static bool g_gOpenOnJoin = false;   // после «Создать»/«Принять» - открыть окно группы, когда сервер подтвердит
+static bool g_grpAutoShown = false;  // окно группы уже автооткрывалось в этой сессии (перезапуск в группе - открыть один раз)
 static void gNotifSync() {  // число на кнопке друзей у таймера: заявки + непрочитанное в группе
     LONG n; accLock(); n = (LONG)g_frIn.size(); accUnlock();
     InterlockedExchange(&g_notifN, n + g_grpUnread + g_dmTotal);
@@ -1890,6 +1891,8 @@ static void grpOnUpdate(int newMsgs) {
         downWas.swap(downNow);
     }
     if (in && g_gOpenOnJoin) { g_gOpenOnJoin = false; grpShow(); }
+    if (in && !g_grpAutoShown) { g_grpAutoShown = true; if (!g_gw) grpShow(); }  // перезапуск программы в группе - открыть окно группы один раз
+    if (!in) g_grpAutoShown = false;                                             // вышел из группы - сбросить, чтобы при новом входе снова сработало
     if (g_giw && GetTickCount64() - g_grpFullAt > 5000) g_grpForceFull = true;  // окно приглашения открыто: отмену увидеть быстро
     if (g_giw) {  // приглашение отменили или оно истекло - окно закрыть
         bool still = false;

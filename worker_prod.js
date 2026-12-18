@@ -3712,6 +3712,7 @@ async function aHeartbeat(req, acc, db, env, ctx) {
   const keepRaid = game && !raid && acc.raid && now - (acc.raid_at || 0) < A_RAID_TTL && !menuLong;
   const raidStore = raid || (keepRaid ? acc.raid : "");
   const raidChanged = raidStore !== (acc.raid || "");
+  const leftRaid = (acc.loc === 2 || acc.loc === 3) && loc === 1;  // вышел из рейда в Сперанцу - снять готовность в группе
   // последнее подтверждение «в рейде с кодом» (для выдержки «в одном рейде»): пишем не чаще раза в 20 с, в Сперанце - сразу 0
   const rsConfirm = game && (loc === 2 || loc === 3) && !!raid;
   const rsAt = rsConfirm ? (raidChanged || now - (acc.rs_at || 0) > 20000 ? now : acc.rs_at) : (loc === 1 || !game || !raidStore ? 0 : acc.rs_at || 0);
@@ -3725,6 +3726,7 @@ async function aHeartbeat(req, acc, db, env, ctx) {
         raid_min = COALESCE(raid_min, 0) + ?8, sper_min = COALESCE(sper_min, 0) + ?9, wk = ?10, raids = CASE WHEN ?11 = 1 THEN COALESCE(raids, 0) ELSE COALESCE(raids, 0) END, down = ?13, hp = ?14, ar = ?15, an = ?16, dnd = ?17, menu_at = ?18, bld = ?19, rs_at = ?20 WHERE id = ?12`)
       .bind(now, game, raidStore || null, raidStore ? (raidChanged ? now : acc.raid_at) : null, ver || null, idle, loc,
         inRaid, inSper, wk, raidChanged && raidStore ? 1 : 0, acc.id, down, hp, ar, an, dnd, menuAt, bld, rsAt)];
+    if (leftRaid) st.push(db.prepare(`UPDATE grp_mem SET ready = 0, arm = 0 WHERE acc = ?1`).bind(acc.id));  // вышел из рейда - снять готовность (участники увидят свежей со своим сигналом)
     acc.dnd = dnd;
     if (raidChanged) {
       st.push(db.prepare(`UPDATE acc_raids SET end = ?1 WHERE acc = ?2 AND end IS NULL`).bind(now, acc.id));
@@ -4822,7 +4824,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-18 frame-neonbee";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-18 ready-after-raid";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
