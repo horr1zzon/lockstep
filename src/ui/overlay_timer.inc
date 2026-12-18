@@ -217,7 +217,7 @@ static void paintOverlay(Graphics& g) {
     }
 
     // закреплённый оверлей: кнопок нет, но о новом (заявки, сообщения, приглашения) говорит точка там, где кнопка друзей
-    if (cfg.locked && g_notifN > 0) {  // 13.12: красный конверт на месте кнопки друзей; новое - расходятся кольца
+    if (cfg.locked && !cfg.ovBtns && g_notifN > 0) {  // 13.12: красный конверт на месте кнопки друзей; новое - расходятся кольца (только когда полных кнопок нет)
         REAL gr = X(10), gcy = X(18), fcx = W - X(19) - gr * 2 - X(5);
         REAL dt = g_notifT0 ? (REAL)(GetTickCount64() - g_notifT0) / 1000.0f : 99.0f;
         if (dt < 4.0f) for (int i = 0; i < 2; ++i) {
@@ -229,9 +229,9 @@ static void paintOverlay(Graphics& g) {
         }
         ovBadgeIcon(g, fcx, gcy, gr * 0.8f, 1, X(1));
     }
-    if (cfg.locked && g_updOverlay) ovBadgeIcon(g, W - X(19), X(18), X(10) * 0.8f, 0, X(1));  // 13.12: новая версия - значок загрузки на месте шестерёнки (в рейде не виден)
-    // шестеренка - только в режиме перемещения (закрепленный оверлей ее все равно не нажмет) и если включён показ значков
-    if (!cfg.locked && cfg.ovBtns) {
+    if (cfg.locked && !cfg.ovBtns && g_updOverlay) ovBadgeIcon(g, W - X(19), X(18), X(10) * 0.8f, 0, X(1));  // 13.12: новая версия - значок загрузки на месте шестерёнки (в рейде не виден; только когда полных кнопок нет)
+    // значки: в режиме перемещения - всегда; в обычном (закреплённом) оверлее - если включён тумблер «Отображать значки»
+    if (!cfg.locked || cfg.ovBtns) {
         REAL gcx = W - X(19), gcy = X(18), gr = X(10);
         g_gearRect = {(LONG)(gcx - gr - X(2)), (LONG)(gcy - gr - X(2)), (LONG)(gcx + gr + X(2)), (LONG)(gcy + gr + X(2))};
         fillCircle(g, P.card, gcx, gcy, gr);
