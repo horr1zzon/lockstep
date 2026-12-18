@@ -110,7 +110,7 @@ static float panelSideOff(const RECT& t, int panelTop) {
     return max(lo, min(hi, off));
 }
 static REAL raidPushPx(const RECT& timer);  // насколько сдвинуть панель друзей вниз, если рейд вставлен между таймером и друзьями
-static void raidReparentToFriends();        // рейд (снизу таймера) переподключить под друзей, когда друзей вставили между
+static void raidReparentToFriends(int frSide);  // рейд переподключить под друзей, когда друзей вставили на ту же сторону
 static int raidChainGap(const RECT& timer, int sideF);  // рейд прицеплен к друзьям со стороны таймера - друзья отходят, чтобы рейд встал между
 // место прикрепления от заданного прямоугольника таймера (для синхронного движения при перетаскивании)
 static RECT panelDockRectFrom(const RECT& t, int side, float off) {
@@ -121,7 +121,13 @@ static RECT panelDockRectFrom(const RECT& t, int side, float off) {
     if (side == 1) { r.top = t.top - gap - h; r.bottom = t.top - gap; }
     else if (side == 3) { r.left = t.left - gap - w; r.right = t.left - gap; r.top = sy; r.bottom = sy + h; }
     else if (side == 4) { r.left = t.right + gap; r.right = t.right + gap + w; r.top = sy; r.bottom = sy + h; }
-    else { int pp = (int)raidPushPx(t); r.top += pp; r.bottom += pp; }  // снизу таймера: уступаем место рейд-оверлею
+    int pp = (int)raidPushPx(t);  // рейд вставлен между таймером и друзьями на той же стороне - друзья отходят дальше от таймера
+    if (pp) {
+        if (side == 1)      { r.top -= pp; r.bottom -= pp; }
+        else if (side == 2) { r.top += pp; r.bottom += pp; }
+        else if (side == 3) { r.left -= pp; r.right -= pp; }
+        else                { r.left += pp; r.right += pp; }
+    }
     int cg = raidChainGap(t, side);  // рейд прицеплен к друзьям со стороны таймера - друзья отходят дальше, рейд встаёт между
     if (cg) {
         if (side == 1)      { r.top -= cg; r.bottom -= cg; }
@@ -1211,7 +1217,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_guideWant = false;  // места плавно гаснут (таймер 7 доработает и остановится)
         if (side) {  // прикрепить: плавно встает на место и берет ширину таймера
             if (side >= 3) g_pnDockOff = guideOff();  // слева/справа - на той высоте, где отпустили
-            if (side == 2) raidReparentToFriends();  // встали снизу таймера, а рейд был там же - рейд уходит под друзей (друзья между)
+            raidReparentToFriends(side);  // встали на ту же сторону, где рейд - рейд уходит под друзей (друзья между)
             g_pnDock = side;
             panelCfgSaveDock();
             panelStartAnim(1, r, panelDockRect(side), 420);
@@ -1492,9 +1498,9 @@ static bool g_rsDragFromDock = false;
 static float g_rsBetween = 0;          // 0..1 - сглаженная вставка рейда между таймером и друзьями (панель друзей отъезжает вниз)
 static float g_frBetween = 0;          // 0..1 - сглаженная вставка друзей между таймером и рейдом (рейд отъезжает вниз)
 static void raidCfgSave();
-// друзей сейчас перетаскивают и наводят «снизу таймера», а рейд уже прикреплён снизу таймера - рейд уступает место
+// друзей сейчас перетаскивают и наводят на ту же сторону таймера, где уже прикреплён рейд - рейд уступает место (любая сторона)
 static bool friendsInsertingBelow() {
-    return g_pnDragging && g_pnDockHover == 2 && g_rsDock == 2 && g_rsDockTo == 0 && g_rsStrip && IsWindowVisible(g_rsStrip);
+    return g_pnDragging && g_pnDockHover != 0 && g_pnDockHover == g_rsDock && g_rsDockTo == 0 && g_rsStrip && IsWindowVisible(g_rsStrip);
 }
 static float g_rsDockOff = 0;          // слева/справа - сдвиг верха рейд-окна от верха якоря (в единицах масштаба якоря)
 // допустимый вертикальный сдвиг при прикреплении слева/справа (рейд не уходит от якоря)
@@ -1506,22 +1512,22 @@ static float raidSideOff(const RECT& a, int topY) {
     return max(lo, min(hi, off));
 }
 
-// рейд вставлен снизу таймера, а панель друзей тоже прикреплена снизу - друзья уступают место (плавно, g_rsBetween)
+// рейд вставлен между таймером и друзьями на той же стороне - друзья уступают место (плавно, g_rsBetween; любая сторона)
 static REAL raidPushPx(const RECT& t) {
-    if (g_pnDock != 2 || g_rsBetween <= 0.001f) return 0;
-    REAL kd = max(0.3f, (t.right - t.left) / 280.0f);
-    REAL h = (RS_TOP + g_rsRowsU * 22 + 6) * kd, gap = 8 * kd;
-    return g_rsBetween * (h + gap);
+    if (g_rsDockTo != 0 || g_pnDock == 0 || g_pnDock != g_rsDock || g_rsBetween <= 0.001f) return 0;
+    REAL kd = max(0.3f, (t.right - t.left) / 280.0f), gap = 8 * kd;
+    REAL ext = (g_rsDock == 1 || g_rsDock == 2) ? (RS_TOP + g_rsRowsU * 22 + 6) * kd : (t.right - t.left);  // высота или ширина рейда
+    return g_rsBetween * (ext + gap);
 }
-// друзей вставляют между таймером и рейдом - рейд (снизу таймера) уступает место на высоту панели друзей
+// друзей вставляют между таймером и рейдом - рейд уступает место на высоту/ширину панели друзей (любая сторона)
 static REAL friendsPushPx(const RECT& t) {
     if (g_frBetween <= 0.001f) return 0;
-    REAL kd = max(0.3f, (t.right - t.left) / 280.0f);
-    REAL h = (PN_TOP + g_pnRowsU * 22 + 6) * kd, gap = 8 * kd;
-    return g_frBetween * (h + gap);
+    REAL kd = max(0.3f, (t.right - t.left) / 280.0f), gap = 8 * kd;
+    REAL ext = (g_rsDock == 1 || g_rsDock == 2) ? (PN_TOP + g_pnRowsU * 22 + 6) * kd : (t.right - t.left);  // высота или ширина панели друзей
+    return g_frBetween * (ext + gap);
 }
-static void raidReparentToFriends() {  // рейд уходит под друзей (сторона снизу остаётся)
-    if (g_rsDock == 2 && g_rsDockTo == 0 && g_rsStrip && IsWindowVisible(g_rsStrip)) {
+static void raidReparentToFriends(int frSide) {  // рейд уходит под друзей (сторона прикрепления сохраняется, любая)
+    if (g_rsDock && frSide == g_rsDock && g_rsDockTo == 0 && g_rsStrip && IsWindowVisible(g_rsStrip)) {
         g_rsDockTo = 1; raidCfgSave(); g_rsSig.clear();
     }
 }
@@ -1602,9 +1608,16 @@ static RECT raidDockRectOf(HWND anchor, int side, float off) {
     RECT t; GetWindowRect(anchor, &t);
     return raidDockRectFrom(t, side, off);
 }
+static void rsPushAway(RECT& r, int side, int pp) {  // сдвинуть прямоугольник от таймера по стороне прикрепления
+    if (!pp) return;
+    if (side == 1)      { r.top -= pp; r.bottom -= pp; }
+    else if (side == 2) { r.top += pp; r.bottom += pp; }
+    else if (side == 3) { r.left -= pp; r.right -= pp; }
+    else                { r.left += pp; r.right += pp; }
+}
 static RECT raidDockRect() {
     RECT r = raidDockRectOf(raidAnchorWnd(), g_rsDock, g_rsDockOff);
-    if (g_rsDockTo == 0 && g_rsDock == 2 && g_hwnd) { RECT t; GetWindowRect(g_hwnd, &t); int pp = (int)friendsPushPx(t); r.top += pp; r.bottom += pp; }  // друзей вставляют между - рейд ниже
+    if (g_rsDockTo == 0 && g_rsDock && g_hwnd) { RECT t; GetWindowRect(g_hwnd, &t); rsPushAway(r, g_rsDock, (int)friendsPushPx(t)); }  // друзей вставляют между - рейд отходит дальше
     return r;
 }
 
@@ -1622,7 +1635,7 @@ static void dockFollowTimer(const RECT& t) {
         else if (haveFr) anchor = frRect;                       // к друзьям - к их новому месту
         else GetWindowRect(g_frStrip, &anchor);
         RECT want = raidDockRectFrom(anchor, g_rsDock, g_rsDockOff);
-        if (g_rsDockTo == 0 && g_rsDock == 2) { int pp = (int)friendsPushPx(t); want.top += pp; want.bottom += pp; }  // друзей вставляют между
+        if (g_rsDockTo == 0) rsPushAway(want, g_rsDock, (int)friendsPushPx(t));  // друзей вставляют между - рейд отходит дальше
         SetWindowPos(g_rsStrip, nullptr, want.left, want.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
@@ -1909,8 +1922,8 @@ static void raidTick(ULONGLONG now) {
     {   // плавная вставка: рейд между таймером и друзьями (друзья вниз, g_rsBetween) ИЛИ друзья между таймером и рейдом (рейд вниз, g_frBetween)
         bool shown = g_rsStrip && IsWindowVisible(g_rsStrip);
         bool frIns = friendsInsertingBelow();
-        bool betweenTarget = !frIns && g_pnDock == 2 && ((shown && g_rsDock == 2 && g_rsDockTo == 0) ||
-                              (g_rsDragging && g_rsGuideWant && g_rsHovTo == 0 && g_rsHovSide == 2));
+        bool betweenTarget = !frIns && g_pnDock != 0 && ((shown && g_rsDockTo == 0 && g_rsDock == g_pnDock) ||
+                              (g_rsDragging && g_rsGuideWant && g_rsHovTo == 0 && g_rsHovSide == g_pnDock));
         float bt = betweenTarget ? 1.0f : 0.0f;
         g_rsBetween += (bt - g_rsBetween) * 0.25f;
         if (fabsf(bt - g_rsBetween) < 0.01f) g_rsBetween = bt;
