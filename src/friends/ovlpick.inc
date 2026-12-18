@@ -33,13 +33,8 @@ static void ovlLayout(Graphics& g) {
     g_ovlHits.clear();
     REAL W = FS(OVL_W), H = FS(OVL_H), pad = FS(16);
     drawAppBg(g, (int)W, (int)H, P);          // стеклянный фон темы
-    dlgChrome(g, P, OVL_W, OVL_H, false, false);  // только рамка окна
-    {   // крестик впритык к верхнему-правому углу, как в остальных окнах
-        REAL BW = FS(46), BH = FS(44);
-        RectF clo(W - BW, 0, BW, BH);
-        winBtnClose(g, clo, g_ovlHotAct == OA_CLOSE);
-        ovlHitAdd(clo, OA_CLOSE);
-    }
+    dlgChrome(g, P, OVL_W, OVL_H, true, g_ovlHotAct == OA_CLOSE);  // рамка + крестик прежнего стиля
+    ovlHitAdd(RectF(W - FS(44), FS(10), FS(34), FS(30)), OA_CLOSE);
     Font ft(g_ffSemi, FS(16), g_semiStyle, UnitPixel), fh(g_ffSemi, FS(11.5f), g_semiStyle, UnitPixel),
         fn(g_ffSemi, FS(13.5f), g_semiStyle, UnitPixel), fs(g_ffUI, FS(10.5f), FontStyleRegular, UnitPixel), fbig(g_ffSemi, FS(18), g_semiStyle, UnitPixel);
     drawTextIn(g, T(L"Оверлей списка друзей"), &ft, P.text, RectF(pad, FS(12), W - FS(90), FS(26)), 0);
@@ -221,7 +216,7 @@ static void ovlPickerShow() {
     int x = (mi.rcWork.left + mi.rcWork.right - W) / 2, y = (mi.rcWork.top + mi.rcWork.bottom - H) / 2;
     g_ovlWnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"LockstepOvlPick_horr1zzon", L"", WS_POPUP, x, y, W, H, g_set ? g_set : nullptr, nullptr, g_inst, nullptr);
     if (!g_ovlWnd) return;
-    waSetAlpha(g_ovlWnd, 230);  // непрозрачность ~90% (стекло на сиянии)
+    waSetAlpha(g_ovlWnd, 242);  // непрозрачность ~95% (стекло на сиянии)
     waIn(g_ovlWnd);
     bringFront(g_ovlWnd);
 }

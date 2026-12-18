@@ -613,23 +613,15 @@ static void drawGoFlash(Graphics& g, GraphicsPath& card, ULONGLONG now) {
     LinearGradientBrush lg(PointF(0, (REAL)H), PointF(0, (REAL)H - gh), withA(go, (BYTE)lround(k * 115)), withA(go, 0));
     lg.SetWrapMode(WrapModeClamp);
     g.FillRectangle(&lg, 0.0f, (REAL)H - gh, (REAL)W, gh);
-    // 3) «GO» по центру: ярко, бело-зелёное, с мягким ореолом (в таймере и в отсчёте одинаково)
+    // 3) «GO» по центру: чистый текст без ореола/тени (бело-зелёное)
     {
         float ga = min(1.0f, min(t / 0.18f, (1.0f - t) / 0.18f));  // плавное появление и уход, в середине держится
         if (ga < 0) ga = 0;
-        REAL cx = (REAL)W / 2, cy = (REAL)H * 0.44f, fh = X(46);
-        GraphicsPath hb; hb.AddEllipse(cx - fh * 1.5f, cy - fh, fh * 3.0f, fh * 2);  // ореол за «GO»
-        PathGradientBrush hg(&hb); hg.SetCenterColor(withA(go, (BYTE)lround(ga * k * 150)));
-        Color he = withA(go, 0); INT hn = 1; hg.SetSurroundColors(&he, &hn); g.FillPath(&hg, &hb);
+        REAL cy = (REAL)H * 0.44f, fh = X(46);
         Font gof(g_ffSemi, fh, g_semiStyle, UnitPixel);
         StringFormat sf; sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter);
         RectF box(0, cy - fh, (REAL)W, fh * 2);
-        SolidBrush glow(withA(go, (BYTE)lround(ga * 150)));  // свечение цветом акцента (имитация numGlow)
-        for (int d2 = 3; d2 >= 1; --d2) {
-            RectF b2(box.X, box.Y + X((REAL)d2 * 0.6f), box.Width, box.Height);
-            g.DrawString(L"GO", -1, &gof, b2, &sf, &glow);
-        }
-        float mp = min(1.0f, t * 1.5f);  // цвет: белый -> акцент (mix как в редакторе)
+        float mp = min(1.0f, t * 1.5f);  // цвет: белый -> акцент
         Color goc((BYTE)lround(ga * 255),
                   (BYTE)(255 + (go.GetR() - 255) * mp),
                   (BYTE)(255 + (go.GetG() - 255) * mp),
