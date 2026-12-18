@@ -91,6 +91,7 @@
 {L"Размер", L"Size"},
 {L"Видимость", L"Visibility"},
 {L"Компактный режим", L"Compact mode"},
+{L"Отображать значки вне режима перемещения", L"Show icons when not repositioning"},
 {L"Маленький оверлей: только секунды, полоса минуты и точка статуса синхронизации. Меньше закрывает игру. Настройки в этом режиме открываются через Ctrl+Alt+O или меню значка в трее.", L"Small overlay: only seconds, the minute bar and the sync status dot. Covers less of the game. In this mode settings open with Ctrl+Alt+O or from the tray icon menu."},
 {L"Темная", L"Dark"},
 {L"Светлая", L"Light"},
