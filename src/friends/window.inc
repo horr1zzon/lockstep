@@ -190,6 +190,8 @@ static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring
     REAL th = hasD ? (tH + dH) : tH;
     REAL x = max(FS(6), min(W0 - tw - FS(6), anchor.X + anchor.Width / 2 - tw / 2)), y = anchor.Y - th - FS(6);
     if (y < FS(4)) y = anchor.GetBottom() + FS(6);
+    if (y < FS(4)) y = FS(4);
+    GraphicsState gs0 = g.Save(); g.ResetClip();  // подсказка - поверх всего: не режем её по области списка/баннера (сброс только на время подсказки)
     Color descBg(A, 0x16, 0x1a, 0x22), descTx(255, 0x9a, 0xa0, 0xac), titleTx(255, 0xe8, 0xea, 0xf0);
     Color border(A, 0x2a, 0x31, 0x40), gTop(A, 0x2a, 0x30, 0x40), gBot(A, 0x1c, 0x21, 0x29);
     { GraphicsPath sp; roundPath(sp, x, y + FS(3), tw, th, rad); SolidBrush sb(Color(90, 0, 0, 0)); g.FillPath(&sb, &sp); }  // мягкая тень
@@ -207,6 +209,7 @@ static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring
     GraphicsPath bo; roundPath(bo, x + 0.5f, y + 0.5f, tw - 1, th - 1, rad); Pen pen(border, FS(1)); g.DrawPath(&pen, &bo);  // рамка
     drawTextFit(g, title.c_str(), &ft, titleTx, RectF(x + padX, y, tw - padX * 2, tbH), 0);
     if (hasD) drawTextFit(g, desc.c_str(), &fdd, descTx, RectF(x + padX, y + tH, tw - padX * 2, dH), 0);
+    g.Restore(gs0);  // вернуть клип, который был до подсказки
 }
 static void frBadgeTip(Graphics& g, const Pal& P, REAL W0) {  // подсказка над значком под курсором
     if (g_frHotAct != FA_BADGE) return;
