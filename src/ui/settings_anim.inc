@@ -81,7 +81,7 @@ static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) - SF(SET_H - 62))
 static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
 // вкладка «Таймер и оверлей» тоже листается колесом, если содержимое не влезает
 static REAL g_timerScroll = 0;
-static const int TIMER_TOP = 58, TIMER_BOTTOM = 574 + 90 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
+static const int TIMER_TOP = 58, TIMER_BOTTOM = 574 + 168 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
 static REAL timerMaxScroll() { return max(0.0f, SF(TIMER_BOTTOM) - SF(SET_H - 62)); }
 // полоса прокрутки «Внешнего вида»: место запоминается при рисовании, тянется левой кнопкой (13.12)
 static REAL g_lsbX = 0, g_lsbTop = 0, g_lsbH = 0, g_lsbVis = 0, g_lsbGrab = -1;  // g_lsbGrab - где схватили бегунок (-1 - не тянем)
@@ -637,19 +637,24 @@ static void pageTimer(UI& u) {
            L"Настройки в этом режиме открываются через Ctrl+Alt+O или меню значка в трее.");
     uiToggle(u, W_COMPACT, RectF(oc.GetRight() - SF(20) - SF(44), cl.Y + SF(4), SF(44), SF(22)), g_pend.compact != 0);
 
-    RectF mc(SF(CX), SF(574), SF(CWID), SF(90));
+    RectF mc(SF(CX), SF(574), SF(CWID), SF(168));
     uiCard(u, mc, L"УПРАВЛЕНИЕ ОВЕРЛЕЯМИ", 0, nullptr);
-    uiButton(u, W_RSRESET, RectF(mc.GetRight() - SF(20) - SF(264), mc.Y + SF(8), SF(264), SF(26)), L"Сбросить расположение оверлеев", 0);
-    RectF r1(mc.X + SF(20), mc.Y + SF(34), SF(196), SF(28));
-    uiLabel(u, L"Отображать список друзей", r1);
-    uiButton(u, W_OVLPICK, RectF(mc.X + SF(214), mc.Y + SF(35), SF(156), SF(26)), L"Настроить список", 0);
-    uiToggle(u, W_FROVL, RectF(mc.GetRight() - SF(20) - SF(44), r1.Y + SF(3), SF(44), SF(22)), friendsOverlayOn());
-    RectF r2(mc.X + SF(20), mc.Y + SF(62), SF(500), SF(28));
-    uiLabel(u, L"Отображать оверлей «Играет с тобой» (если активно перемещение)", r2);
-    uiHelp(u, W_HELPRSMOVE, r2.X + SF(500) + SF(4), r2.Y + SF(13),
+    REAL togX = mc.GetRight() - SF(20) - SF(44);  // тумблеры по правому краю, одинаково
+    // строка 1: список друзей + «Настроить список»
+    REAL y1 = mc.Y + SF(46);
+    uiLabel(u, L"Отображать список друзей", RectF(mc.X + SF(20), y1, SF(220), SF(28)));
+    uiButton(u, W_OVLPICK, RectF(togX - SF(14) - SF(150), y1, SF(150), SF(28)), L"Настроить список", 0);
+    uiToggle(u, W_FROVL, RectF(togX, y1 + SF(3), SF(44), SF(22)), friendsOverlayOn());
+    // строка 2: оверлей «Играет с тобой»
+    REAL y2 = mc.Y + SF(88);
+    const wchar_t* rsLab = L"Отображать оверлей «Играет с тобой» (если активно перемещение)";
+    uiLabel(u, rsLab, RectF(mc.X + SF(20), y2, togX - mc.X - SF(52), SF(28)));
+    uiHelp(u, W_HELPRSMOVE, mc.X + SF(20) + textW(g, rsLab, sBody) + SF(8), y2 + SF(14),
            L"Пустой оверлей с теми, кто с тобой в рейде, будет виден при включённом свободном перемещении (Ctrl+Alt+L), "
            L"чтобы заранее поставить ему место. В обычном режиме он появляется, только когда в рейде есть хотя бы один человек.");
-    uiToggle(u, W_RSMOVE, RectF(mc.GetRight() - SF(20) - SF(44), r2.Y + SF(3), SF(44), SF(22)), g_pend.rsMoveShow != 0);
+    uiToggle(u, W_RSMOVE, RectF(togX, y2 + SF(3), SF(44), SF(22)), g_pend.rsMoveShow != 0);
+    // всегда внизу блока: «Сбросить расположение оверлеев» (новые пункты добавляются выше)
+    uiButton(u, W_RSRESET, RectF(mc.GetRight() - SF(20) - SF(264), mc.GetBottom() - SF(16) - SF(30), SF(264), SF(30)), L"Сбросить расположение оверлеев", 0);
 
     g_rcScale.Y += g_uiDy; g_rcOpac.Y += g_uiDy; g_rcVolume.Y += g_uiDy;  // прямоугольники ползунков - в координаты окна (для перетаскивания)
     g.Restore(gs0);
