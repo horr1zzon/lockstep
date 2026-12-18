@@ -21,7 +21,19 @@ static REAL g_dViewY = 0;                       // верх области со�
 static REAL g_dmMouseX = 0, g_dmMouseY = 0;     // последняя позиция мыши - для автопрокрутки при выделении
 static bool g_dmMidPan = false; static REAL g_dmMidY0 = 0;  // средняя кнопка мыши - автопрокрутка перетягиванием
 static std::map<long long, REAL> g_dmMsgOff;  // id сообщения -> смещение сверху контента (пишется при отрисовке, для перехода к сообщению)
-static long long g_dmFlash = 0; static ULONGLONG g_dmFlashAt = 0;  // подсветка сообщения, к которому перешли по цитате
+static long long g_dmFlash = 0; static ULONGLONG g_dmFlashAt = 0;  // подсветка сообщения (переход по цитате/закрепу, ответ)
+// --- подсветка сообщения, значения можно подобрать в редакторе tools/mockups/dmhl/editor.html ---
+static const REAL DM_HL_MS     = 1400;   // длительность, мс
+static const int  DM_HL_PULSES = 2;      // число вспышек-волн за время
+static const BYTE DM_HL_FILL   = 90;     // пик заливки пузыря (0-255)
+static const BYTE DM_HL_EDGE   = 150;    // пик обводки пузыря (0-255)
+static const REAL DM_HL_EDGEW  = 2.0f;   // толщина обводки, DIP
+static const bool DM_HL_CUSTOM = false;  // true - свой цвет ниже, false - акцент темы
+static const BYTE DM_HL_R = 104, DM_HL_G = 162, DM_HL_B = 255;  // свой цвет подсветки (если DM_HL_CUSTOM)
+static void dmFlashSet(long long id) {  // подсветить сообщение id (ответ/переход)
+    g_dmFlash = id; g_dmFlashAt = GetTickCount64();
+    if (g_dw) { SetTimer(g_dw, 15, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); }
+}
 static std::wstring g_dToast;
 static ULONGLONG g_dToastAt = 0;
 static long long g_dmTmp = 0;  // свои сообщения до ответа сервера: отрицательные номера
@@ -741,12 +753,12 @@ static void dwPaint(HWND w, Graphics& g) {
         drawTextIn(g, T(L"Закреплённое сообщение"), &ft, P.accent, RectF(pb.X + FS(12), pb.Y + FS(4), pb.Width - FS(60), FS(14)), 0);
         StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
         SolidBrush pt(P.text); g.DrawString(pinM.txt.c_str(), -1, &fs, RectF(pb.X + FS(12), pb.Y + FS(18), pb.Width - FS(60), FS(16)), &sf, &pt);
-        RectF ux(pb.GetRight() - FS(30), pb.Y + (pb.Height - FS(26)) / 2, FS(26), FS(26));  // открепить
+        gHit(g_dHits, pb, DA_PINBAR);  // вся плашка - переход к закреплённому сообщению (крестик добавляется поверх)
+        RectF ux(pb.GetRight() - FS(36), pb.Y + (pb.Height - FS(30)) / 2, FS(32), FS(30));  // открепить - шире и поверх DA_PINBAR
         bool hx = g_dHotH.act == DA_UNPIN; if (hx) fillRound(g, P.hover, ux, FS(7));
         Pen xp(hx ? P.text : P.muted, FS(1.5f)); REAL cx = ux.X + ux.Width / 2, cy = ux.Y + ux.Height / 2, dd = FS(4.5f);
         g.DrawLine(&xp, cx - dd, cy - dd, cx + dd, cy + dd); g.DrawLine(&xp, cx - dd, cy + dd, cx + dd, cy - dd);
-        gHit(g_dHits, ux, DA_UNPIN);
-        gHit(g_dHits, RectF(pb.X, pb.Y, pb.Width - FS(34), pb.Height), DA_PINBAR);
+        gHit(g_dHits, ux, DA_UNPIN);  // последним - перекрывает DA_PINBAR справа
     }
     RectF view(chat.X + FS(12), chat.Y + FS(10) + pinH, chat.Width - FS(24), chat.Height - FS(20) - inH - FS(10) - pinH);
     g_dViewH = view.Height; g_dViewY = view.Y;
@@ -862,10 +874,15 @@ static void dwPaint(HWND w, Graphics& g) {
             REAL selP = 0;  // прогресс анимации выделения этого сообщения 0..1
             if (g_dmSelMode) { ULONGLONG t0 = g_dmSelAnim.count(m.id) ? g_dmSelAnim[m.id] : 0; REAL p = t0 ? min(1.0f, (REAL)(GetTickCount64() - t0) / DM_SEL_MS) : 1.0f; p = p * p * (3 - 2 * p); selP = dmSelHas(m.id) ? p : 0; }
             if (selP > 0) fillRound(g, withA(P.accent, (BYTE)(55 * selP)), b, FS(12));  // выделенное - акцентная подсветка
-            if (g_dmFlash == m.id) {  // перешли к этому сообщению по цитате - мягкая вспышка
-                REAL fp = (REAL)(GetTickCount64() - g_dmFlashAt) / 900.0f;
+            if (g_dmFlash == m.id) {  // подсветка сообщения (переход по цитате/закрепу, ответ) - волны затухают
+                REAL fp = (REAL)(GetTickCount64() - g_dmFlashAt) / DM_HL_MS;
                 if (fp >= 1) g_dmFlash = 0;
-                else { REAL a = (fp < 0.25f ? fp / 0.25f : 1 - (fp - 0.25f) / 0.75f); fillRound(g, withA(P.accent, (BYTE)(70 * a)), b, FS(12)); }
+                else {
+                    REAL env = fabsf(sinf(fp * 3.14159265f * DM_HL_PULSES)) * (1 - fp);
+                    Color hc = DM_HL_CUSTOM ? Color(255, DM_HL_R, DM_HL_G, DM_HL_B) : P.accent;
+                    if (DM_HL_FILL) fillRound(g, withA(hc, (BYTE)(DM_HL_FILL * env)), b, FS(12));
+                    if (DM_HL_EDGE) strokeRound(g, withA(hc, (BYTE)(DM_HL_EDGE * env)), FS(DM_HL_EDGEW), b, FS(12));
+                }
             }
             Color tc(255, 236, 238, 242);  // текст сообщений - светлый в обоих пузырях
             REAL ty = b.Y + FS(7);
@@ -1121,7 +1138,7 @@ static void dAct(const GHit& h) {
         auto f = g_dmMsgOff.find(id);
         REAL to = g_dMaxScroll;  // не загружено (старше истории) - прокрутить к верху, подгрузится само
         if (f != g_dmMsgOff.end()) { to = g_dMaxScroll - f->second + g_dViewH * 0.30f; if (to < 0) to = 0; if (to > g_dMaxScroll) to = g_dMaxScroll;
-            g_dmFlash = id; g_dmFlashAt = GetTickCount64(); if (g_dw) SetTimer(g_dw, 15, 16, nullptr); }
+            dmFlashSet(id); }
         g_dScrollTo = to; if (g_dw) SetTimer(g_dw, 12, 16, nullptr);
         return;
     }
@@ -1156,7 +1173,7 @@ static void dmMsgMenu(long long mid) {
     int idx = r - ((int)quick.size() + 1);
     if (idx < 0 || idx >= (int)it.size()) return;
     const std::wstring lab = it[idx].text;
-    if (lab == reply.text) { g_dmReply = mid; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); SetFocus(g_dwEd); } InvalidateRect(g_dw, nullptr, FALSE); }
+    if (lab == reply.text) { g_dmReply = mid; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); SetFocus(g_dwEd); } dmFlashSet(mid); }
     else if (canEdit && lab == T(L"Изменить")) { g_dmEditId = mid; g_dmReply = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, msg.txt.c_str()); SendMessageW(g_dwEd, EM_SETSEL, (WPARAM)msg.txt.size(), (LPARAM)msg.txt.size()); SetFocus(g_dwEd); } InvalidateRect(g_dw, nullptr, FALSE); }
     else if (lab == pin.text) { int c = appChoice(g_dw, T(L"Закрепить сообщение"), T(L"Закрепить вверху чата только для себя или для вас обоих?"), T(L"Для всех"), false, T(L"Для меня")); if (c == 1) dmPinCall(mid, true); else if (c == 0) dmPinCall(mid, false); }
     else if (lab == cp.text) frCopyText(msg.txt);
@@ -1230,7 +1247,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == 15) {  // вспышка сообщения, к которому перешли по цитате - затухает
-            if (!g_dmFlash || GetTickCount64() - g_dmFlashAt >= 900) { g_dmFlash = 0; KillTimer(w, 15); }
+            if (!g_dmFlash || GetTickCount64() - g_dmFlashAt >= (ULONGLONG)DM_HL_MS) { g_dmFlash = 0; KillTimer(w, 15); }
             InvalidateRect(w, nullptr, FALSE);
             return 0;
         }
@@ -1321,7 +1338,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_dmPressMid) { KillTimer(w, 10); g_dmPressMid = 0; }  // двойной клик - не долгое нажатие
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) { long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid); dmSelSet(mid, ns); g_dmDragSel = true; g_dmDragAdd = ns; SetCapture(w); return 0; }
-        if (h >= 0 && g_dHits[h].act == DA_MSG) { g_dmReply = _wtoi64(g_dHits[h].arg.c_str()); g_dmEditId = 0; if (g_dwEd) SetFocus(g_dwEd); InvalidateRect(w, nullptr, FALSE); return 0; }
+        if (h >= 0 && g_dHits[h].act == DA_MSG) { long long mid = _wtoi64(g_dHits[h].arg.c_str()); g_dmReply = mid; g_dmEditId = 0; if (g_dwEd) SetFocus(g_dwEd); dmFlashSet(mid); return 0; }
         if (h >= 0 && g_dHits[h].act != DA_NONE && g_dHits[h].act != DA_MSG) { GHit hit = g_dHits[h]; dAct(hit); }
         return 0;
     }

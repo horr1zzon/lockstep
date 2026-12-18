@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep — редактор подсветки сообщения</title>
+<style>
+  :root{ --bg:#101113; --card:#191b20; --line:#2a2d34; --text:#e7e9ee; --muted:#8b909b; --accent:#68a2ff; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  .wrap{display:flex;gap:18px;padding:18px;flex-wrap:wrap}
+  .col{flex:1 1 360px;min-width:320px}
+  h1{font-size:16px;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:12px;margin-bottom:14px}
+  canvas{width:100%;max-width:440px;border-radius:12px;background:#0b0c0f;display:block}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:14px}
+  .row{display:flex;align-items:center;gap:10px;margin:10px 0}
+  .row label{width:150px;color:var(--muted);font-size:12px}
+  .row input[type=range]{flex:1;accent-color:var(--accent)}
+  .row .val{width:64px;text-align:right;font-variant-numeric:tabular-nums}
+  .btns{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+  button{background:#23262d;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:13px}
+  button:hover{background:#2c3038}
+  button.pri{background:var(--accent);border-color:var(--accent);color:#06111f;font-weight:600}
+  pre{background:#0b0c0f;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#cfd4df;white-space:pre-wrap}
+  .sw{display:flex;gap:8px;align-items:center}
+  .sw input[type=color]{width:38px;height:28px;border:none;background:none;padding:0;cursor:pointer}
+  .chk{display:flex;align-items:center;gap:8px}
+  .chk input{accent-color:var(--accent);width:16px;height:16px}
+  .hint{color:var(--muted);font-size:12px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="col">
+    <h1>Подсветка сообщения</h1>
+    <div class="sub">Так мигает сообщение, когда отвечаешь на него или переходишь по цитате/закрепу. Тыкай ползунки, снизу готовые значения для программы.</div>
+    <canvas id="cv" width="440" height="520"></canvas>
+    <div class="btns" style="margin-top:12px">
+      <button class="pri" id="play">Проиграть заново</button>
+      <button id="loop">Повтор: вкл</button>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="panel">
+      <div class="row"><label>Длительность</label><input type="range" id="ms" min="300" max="3000" step="50" value="1400"><div class="val" id="msv"></div></div>
+      <div class="row"><label>Волн (миганий)</label><input type="range" id="pulses" min="1" max="4" step="1" value="2"><div class="val" id="pulsesv"></div></div>
+      <div class="row"><label>Заливка (пик)</label><input type="range" id="fill" min="0" max="200" step="5" value="90"><div class="val" id="fillv"></div></div>
+      <div class="row"><label>Обводка (пик)</label><input type="range" id="edge" min="0" max="255" step="5" value="150"><div class="val" id="edgev"></div></div>
+      <div class="row"><label>Толщина обводки</label><input type="range" id="edgew" min="0" max="5" step="0.5" value="2"><div class="val" id="edgewv"></div></div>
+      <div class="row"><label>Цвет</label>
+        <div class="sw">
+          <label class="chk"><input type="checkbox" id="custom"> свой</label>
+          <input type="color" id="color" value="#68a2ff" disabled>
+        </div>
+      </div>
+      <div class="hint">Без галочки берётся акцент выбранной темы (в примере синий). Со своим цветом подсветка всегда одна и та же.</div>
+    </div>
+
+    <div class="panel">
+      <div class="sub" style="margin:0 0 8px">Значения для программы (src/friends/dm.inc)</div>
+      <pre id="out"></pre>
+      <div class="btns"><button id="copy">Скопировать</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+var cv = document.getElementById('cv'), g = cv.getContext('2d');
+var DPR = Math.min(2, window.devicePixelRatio||1);
+cv.width = 440*DPR; cv.height = 520*DPR; g.scale(DPR,DPR);
+
+var P = {
+  ms:document.getElementById('ms'), pulses:document.getElementById('pulses'),
+  fill:document.getElementById('fill'), edge:document.getElementById('edge'),
+  edgew:document.getElementById('edgew'), custom:document.getElementById('custom'),
+  color:document.getElementById('color')
+};
+function val(){ return {
+  ms:+P.ms.value, pulses:+P.pulses.value, fill:+P.fill.value,
+  edge:+P.edge.value, edgew:+P.edgew.value, custom:P.custom.checked, color:P.color.value
+};}
+function hex2rgb(h){ return [parseInt(h.substr(1,2),16),parseInt(h.substr(3,2),16),parseInt(h.substr(5,2),16)]; }
+
+// макет чата: несколько пузырей, подсвечиваем один
+var ACC = [104,162,255];
+var msgs = [
+  {me:false, t:'сегодня в рейд?'},
+  {me:true,  t:'да, через 10 минут'},
+  {me:false, t:'ок, какой код'},
+  {me:true,  t:'33333333', hl:true},
+  {me:false, t:'принял, захожу'}
+];
+
+function rr(x,y,w,h,r){ // скруглённый прямоугольник без roundRect
+  g.beginPath();
+  g.moveTo(x+r,y); g.lineTo(x+w-r,y); g.arc(x+w-r,y+r,r,-Math.PI/2,0);
+  g.lineTo(x+w,y+h-r); g.arc(x+w-r,y+h-r,r,0,Math.PI/2);
+  g.lineTo(x+r,y+h); g.arc(x+r,y+h-r,r,Math.PI/2,Math.PI);
+  g.lineTo(x,y+r); g.arc(x+r,y+r,r,Math.PI,Math.PI*1.5); g.closePath();
+}
+
+var t0 = performance.now(), loop = true;
+function env(fp,pulses){ return Math.abs(Math.sin(fp*Math.PI*pulses))*(1-fp); }
+
+function draw(){
+  var v = val();
+  g.clearRect(0,0,440,520);
+  g.fillStyle='#0b0c0f'; rr(0,0,440,520,12); g.fill();
+  var now = performance.now(), fp = (now-t0)/v.ms;
+  if (fp>=1){ if(loop){ t0=now; fp=0; } else fp=1; }
+  var y=26, pad=14;
+  for (var i=0;i<msgs.length;i++){
+    var m=msgs[i];
+    g.font='14px -apple-system,Segoe UI,Roboto,Arial';
+    var tw=Math.min(300, g.measureText(m.t).width+28), bh=40;
+    var x = m.me ? 440-pad-tw : pad;
+    // пузырь
+    if (m.me){ g.fillStyle='rgba(150,150,154,0.62)'; } else { g.fillStyle='rgba(255,255,255,0.08)'; }
+    rr(x,y,tw,bh,12); g.fill();
+    if(!m.me){ g.strokeStyle='rgba(255,255,255,0.10)'; g.lineWidth=1; rr(x,y,tw,bh,12); g.stroke(); }
+    // подсветка целевого пузыря
+    if (m.hl && fp<1){
+      var e = env(fp, v.pulses);
+      var c = v.custom ? hex2rgb(v.color) : ACC;
+      if (v.fill>0){ g.fillStyle='rgba('+c[0]+','+c[1]+','+c[2]+','+(v.fill/255*e)+')'; rr(x,y,tw,bh,12); g.fill(); }
+      if (v.edge>0 && v.edgew>0){ g.strokeStyle='rgba('+c[0]+','+c[1]+','+c[2]+','+(v.edge/255*e)+')'; g.lineWidth=v.edgew; rr(x,y,tw,bh,12); g.stroke(); }
+    }
+    g.fillStyle='rgba(236,238,242,0.95)'; g.textBaseline='middle';
+    g.fillText(m.t, x+14, y+bh/2);
+    y += bh+10;
+  }
+}
+setInterval(draw, 16);
+
+function fmt(){
+  var v=val();
+  var c = v.custom ? hex2rgb(v.color) : [104,162,255];
+  return 'static const REAL DM_HL_MS     = '+v.ms+';   // длительность, мс\n'
+       + 'static const int  DM_HL_PULSES = '+v.pulses+';      // число вспышек-волн\n'
+       + 'static const BYTE DM_HL_FILL   = '+v.fill+';     // пик заливки (0-255)\n'
+       + 'static const BYTE DM_HL_EDGE   = '+v.edge+';    // пик обводки (0-255)\n'
+       + 'static const REAL DM_HL_EDGEW  = '+v.edgew.toFixed(1)+'f;   // толщина обводки, DIP\n'
+       + 'static const bool DM_HL_CUSTOM = '+(v.custom?'true':'false')+';  // true - свой цвет, false - акцент темы\n'
+       + 'static const BYTE DM_HL_R = '+c[0]+', DM_HL_G = '+c[1]+', DM_HL_B = '+c[2]+';';
+}
+function sync(){
+  document.getElementById('msv').textContent=P.ms.value+' мс';
+  document.getElementById('pulsesv').textContent=P.pulses.value;
+  document.getElementById('fillv').textContent=P.fill.value;
+  document.getElementById('edgev').textContent=P.edge.value;
+  document.getElementById('edgewv').textContent=(+P.edgew.value).toFixed(1);
+  P.color.disabled = !P.custom.checked;
+  document.getElementById('out').textContent=fmt();
+}
+for (var k in P){ P[k].addEventListener('input', function(){ sync(); t0=performance.now(); }); }
+document.getElementById('play').onclick=function(){ t0=performance.now(); };
+document.getElementById('loop').onclick=function(e){ loop=!loop; e.target.textContent='Повтор: '+(loop?'вкл':'выкл'); if(loop)t0=performance.now(); };
+document.getElementById('copy').onclick=function(){ navigator.clipboard && navigator.clipboard.writeText(fmt()); };
+sync();
+</script>
+</body>
+</html>
