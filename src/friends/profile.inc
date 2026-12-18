@@ -557,7 +557,6 @@ static std::vector<FrHit> g_pfHits;
 static int g_pfHotAct = 0, g_pfPressAct = 0;
 static std::wstring g_pfHotArg, g_pfPressArg;
 // g_pfScroll, g_pfContentH - в window.inc (нужны истории переходов)
-static SmoothScroll g_pfSS;  // плавный (инерционный) скролл профиля
 enum { PFA_CLOSE = 200, PFA_MORE, PFA_ABOUT, PFA_ABOUT_SAVE, PFA_ABOUT_CANCEL, PFA_MAX, PFA_DM, PFA_INVITE, PFA_BANNER, PFA_EDIT, PFA_BDPICK, PFA_EDCANCEL, PFA_MIN,
        PFA_PBG, PFA_CMADD, PFA_CMEMO, PFA_CMSEND, PFA_CMDEL, PFA_PV, PFA_OPENPF, PFA_BACK, PFA_FWD, PFA_FRAME, PFA_FRMORE, PFA_BDMORE, PFA_PVOPEN, PFA_BELL, PFA_UMENU, PFA_CMREPLY, PFA_LINK, PFA_MATEPF, PFA_CMAUTHOR, PFA_ABOUT_EMOJI };
 // верхняя панель профиля (16.12, по доске «Профиль» на макете): высота, плотность (0,55 x 0,95)
@@ -3253,15 +3252,6 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_TIMER:
-        if (wp == 9) {  // плавный доезд прокрутки профиля (ультра-плавный)
-            RECT cr; GetClientRect(w, &cr);
-            float hi = (float)max(0, (int)(g_pfContentH - cr.bottom));
-            if (g_pfUpAt) { KillTimer(w, 9); return 0; }  // идёт анимация подъёма страницы - не мешаем
-            if (!ssTick(g_pfSS, 0.0f, hi)) KillTimer(w, 9);
-            g_pfScroll = (int)lroundf(g_pfSS.cur);
-            InvalidateRect(w, nullptr, FALSE);
-            return 0;
-        }
         if (wp == 4) {  // раз в 30 секунд - свежие данные (во что играет, часы)
             if (!g_frProfId.empty()) {
                 std::wstring sid = g_frProfId == L"me" ? L"" : g_frProfId;
@@ -3333,11 +3323,9 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             { RECT r; if (g_pfvWnd && GetWindowRect(g_pfvWnd, &r) && PtInRect(&r, cp)) return 0; }  // над приватностью профиль под ней не листается
         }
         RECT cr; GetClientRect(w, &cr);
-        float maxS = (float)max(0, (int)(g_pfContentH - cr.bottom));
+        int maxS = max(0, (int)(g_pfContentH - cr.bottom));
         g_pfUpAt = 0;  // колесо останавливает подъём
-        if (g_pfSS.cur != (float)g_pfScroll) g_pfSS.sync((float)g_pfScroll);  // подхватить внешние изменения
-        g_pfSS.tau = 200.0f;  // очень плавный
-        ssKick(w, g_pfSS, 9, 0.0f, maxS, -(float)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(48));
+        g_pfScroll = max(0, min(maxS, g_pfScroll - GET_WHEEL_DELTA_WPARAM(wp) * (int)FS(48) / 120));
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }

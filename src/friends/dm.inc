@@ -42,7 +42,7 @@ static const BYTE DM_DN_ARR_R = 120, DM_DN_ARR_G = 120, DM_DN_ARR_B = 120, DM_DN
 static const REAL DM_DN_ARR_W = 2.2f, DM_DN_ARR_S = 5;
 static const bool DM_DN_SHADOW= true;
 static const BYTE DM_DN_SH_A  = 0; static const REAL DM_DN_SH_DY = 0;                      // тень
-static const REAL DM_DN_SHOW  = 500;             // порог появления: пролистано вверх, px
+static const REAL DM_DN_SHOW  = 150;             // порог появления: пролистано вверх, px (появляется, как только отошёл от низа)
 static REAL g_dViewY = 0;                       // верх области сообщений (для автопрокрутки у краёв)
 static REAL g_dmMouseX = 0, g_dmMouseY = 0;     // последняя позиция мыши - для автопрокрутки при выделении
 static bool g_dmMidPan = false; static REAL g_dmMidY0 = 0;  // средняя кнопка мыши - автопрокрутка перетягиванием
@@ -1378,7 +1378,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 ULONGLONG now2 = GetTickCount64();
                 REAL dt = g_dScrollT0 ? (REAL)(now2 - g_dScrollT0) : 16.0f; g_dScrollT0 = now2;
                 if (dt > 80) dt = 80;  // был долгий провал кадра - не прыгать разом
-                g_dScroll += d * (1 - expf(-dt / 200.0f));  // при 16 мс даёт прежние ~0.28 за кадр, при просадке fps доезжает на столько же по времени
+                g_dScroll += d * (1 - expf(-dt / 49.0f));  // при 16 мс даёт прежние ~0.28 за кадр, при просадке fps доезжает на столько же по времени
             }
             InvalidateRect(w, nullptr, FALSE);
             return 0;
