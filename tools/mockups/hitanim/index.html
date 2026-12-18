@@ -3,39 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lockstep — анимация «дошёл до цели», 20 вариантов</title>
+<title>Lockstep — анимация «дошёл до цели», элегантные варианты</title>
 <style>
-  :root { --bg:#0b0c0e; --card:#101113; --accent:#3b82f6; --green:#36d07f; --text:#e8eaed; --muted:#6b7178; }
+  :root { --bg:#090a0c; --text:#eceef1; --muted:#767c85; --accent:#5b8cff; --mint:#43dd9b; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; }
-  header { padding:22px 26px 6px; }
-  h1 { font-size:20px; margin:0 0 4px; font-weight:650; }
-  .sub { color:var(--muted); font-size:13px; }
-  .bar { padding:10px 26px 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  button.ctl { background:#171a1f; color:var(--text); border:1px solid #262a31; border-radius:9px; padding:8px 14px; font-size:13px; cursor:pointer; }
-  button.ctl:hover { background:#1d2127; }
+  body { margin:0; background:radial-gradient(130% 100% at 50% -20%,#121419 0%,#07080a 70%); color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; }
+  header { padding:26px 28px 6px; }
+  h1 { font-size:20px; margin:0 0 4px; font-weight:600; letter-spacing:.2px; }
+  .sub { color:var(--muted); font-size:13px; max-width:760px; line-height:1.5; }
+  .bar { padding:12px 28px 18px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  button.ctl { background:#14161b; color:var(--text); border:1px solid #23272e; border-radius:10px; padding:8px 15px; font-size:13px; cursor:pointer; transition:.15s; }
+  button.ctl:hover { background:#1b1e24; border-color:#2e333b; }
   button.ctl.pri { background:var(--accent); border-color:var(--accent); color:#fff; }
-  label.sw { color:var(--muted); font-size:13px; display:flex; gap:6px; align-items:center; cursor:pointer; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(248px,1fr)); gap:16px; padding:6px 26px 40px; }
-  .cell { background:#0e0f12; border:1px solid #1c2026; border-radius:14px; overflow:hidden; cursor:pointer; transition:border-color .15s, transform .08s; }
-  .cell:hover { border-color:#2d333c; }
-  .cell:active { transform:scale(.99); }
-  .cell.sel { border-color:var(--green); box-shadow:0 0 0 1px var(--green); }
-  .cv-wrap { position:relative; background:
-      radial-gradient(120% 90% at 50% -10%, #15171c 0%, #0a0b0d 70%); }
-  canvas { display:block; width:100%; height:168px; }
-  .meta { display:flex; justify-content:space-between; align-items:center; padding:9px 12px; }
-  .nm { font-size:13.5px; font-weight:600; }
+  label.sw { color:var(--muted); font-size:13px; display:flex; gap:7px; align-items:center; cursor:pointer; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(256px,1fr)); gap:18px; padding:4px 28px 46px; }
+  .cell { background:linear-gradient(180deg,#0f1115,#0b0c0f); border:1px solid #1b1e24; border-radius:16px; overflow:hidden; cursor:pointer; transition:border-color .18s, transform .08s, box-shadow .18s; }
+  .cell:hover { border-color:#2b303a; box-shadow:0 10px 30px -18px rgba(0,0,0,.8); }
+  .cell:active { transform:scale(.992); }
+  .cell.sel { border-color:var(--mint); box-shadow:0 0 0 1px var(--mint), 0 10px 34px -18px rgba(67,221,155,.4); }
+  .cv-wrap { position:relative; }
+  canvas { display:block; width:100%; height:176px; }
+  .meta { display:flex; justify-content:space-between; align-items:center; padding:10px 14px 12px; }
+  .nm { font-size:13.5px; font-weight:560; }
   .no { color:var(--muted); font-size:12px; }
-  .pick { font-size:12px; color:var(--green); opacity:0; }
-  .cell.sel .pick { opacity:1; }
-  .hint { color:var(--muted); font-size:12.5px; padding:0 26px 18px; }
+  .pick { color:var(--mint); }
+  .hint { color:var(--muted); font-size:12.5px; padding:0 28px 22px; line-height:1.5; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Анимация «таймер дошёл до цели / отсчёт дошёл до 0»</h1>
-  <div class="sub">Момент, когда счётчик встаёт на секунду старта (или обратный отсчёт достигает 0). Клик по карточке — проиграть. Выбери понравившийся номер.</div>
+  <h1>Анимация момента старта — элегантные варианты</h1>
+  <div class="sub">Когда счётчик встаёт на секунду старта (или обратный отсчёт достигает 0). Спокойная дизайнерская подача: мягкие свечения, плавные переходы, сдержанная палитра. Клик по карточке — проиграть.</div>
 </header>
 <div class="bar">
   <button class="ctl pri" id="playAll">Проиграть все</button>
@@ -44,158 +42,141 @@
   <span class="sub" id="selInfo">Выбрано: —</span>
 </div>
 <div class="grid" id="grid"></div>
-<div class="hint">Карточка и цифры — условные, как на оверлее таймера. В программе анимация будет на настоящем шрифте и цветах темы.</div>
+<div class="hint">Карточка и цифры условные. В программе перенесу 1:1 на настоящий шрифт и цвета темы, с нужной длительностью.</div>
 
 <script>
 const DPR = Math.min(2, window.devicePixelRatio||1);
-const ACCENT = '#3b82f6', GREEN = '#36d07f';
-let LOOP = false, CDMODE = false, SELECTED = -1;
+const ACCENT='#5b8cff', MINT='#43dd9b', GOLD='#e7c272', WHITE='#ffffff';
+let LOOP=false, CDMODE=false, SELECTED=-1;
 
-// ---- утилиты рисования ----
-function rr(ctx,x,y,w,h,r){ // скруглённый прямоугольник (без roundRect — он в превью не работает)
-  ctx.beginPath();
-  ctx.moveTo(x+r,y);
+function rr(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y);
   ctx.lineTo(x+w-r,y); ctx.arcTo(x+w,y,x+w,y+r,r);
   ctx.lineTo(x+w,y+h-r); ctx.arcTo(x+w,y+h,x+w-r,y+h,r);
   ctx.lineTo(x+r,y+h); ctx.arcTo(x,y+h,x,y+h-r,r);
-  ctx.lineTo(x,y+r); ctx.arcTo(x,y,x+r,y,r);
-  ctx.closePath();
-}
+  ctx.lineTo(x,y+r); ctx.arcTo(x,y,x+r,y,r); ctx.closePath(); }
 function lerp(a,b,t){return a+(b-a)*t;}
+function clamp01(t){return t<0?0:t>1?1:t;}
 function easeOut(t){return 1-Math.pow(1-t,3);}
-function easeOutBack(t){const c1=1.7,c3=c1+1;return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2);}
-function hex(c,a){ // '#rrggbb' + alpha -> rgba
-  const n=parseInt(c.slice(1),16); return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
-}
+function easeInOut(t){return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;}
+function easeOutBack(t){const c1=1.5,c3=c1+1;return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2);}
+function bell(t){return Math.sin(clamp01(t)*Math.PI);} // 0..1..0
+function hx(c,a){const n=parseInt(c.slice(1),16);return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;}
+function mix(c1,c2,t){const a=parseInt(c1.slice(1),16),b=parseInt(c2.slice(1),16);
+  const r=Math.round(lerp((a>>16)&255,(b>>16)&255,t)),g=Math.round(lerp((a>>8)&255,(b>>8)&255,t)),bl=Math.round(lerp(a&255,b&255,t));
+  return `rgb(${r},${g},${bl})`; }
 
-// рисует карточку таймера; numColor — цвет числа; scale/shake/flash управляют эффектами
+// премиальная карточка таймера
 function drawCard(ctx,W,H,o){
-  o=o||{};
-  const cx=W/2, cy=H/2;
+  o=o||{}; const cx=W/2, cy=H/2;
   ctx.save();
-  ctx.translate(cx,cy);
-  if(o.scale) ctx.scale(o.scale,o.scale);
-  if(o.rot) ctx.rotate(o.rot);
-  ctx.translate(-cx+(o.dx||0),-cy+(o.dy||0));
-  const pad=14, cw=W-pad*2, ch=H-pad*2, x=pad, y=pad, r=16;
-  // фон карточки
+  ctx.translate(cx,cy); if(o.scale)ctx.scale(o.scale,o.scale); ctx.translate(-cx+(o.dx||0),-cy+(o.dy||0));
+  const pad=15,cw=W-pad*2,ch=H-pad*2,x=pad,y=pad,r=18;
+  if(o.shadow){ ctx.save(); ctx.shadowColor='rgba(0,0,0,.55)'; ctx.shadowBlur=o.shadow; ctx.shadowOffsetY=o.shadow*0.4; rr(ctx,x,y,cw,ch,r); ctx.fillStyle='#0e1013'; ctx.fill(); ctx.restore(); }
   rr(ctx,x,y,cw,ch,r);
-  const g=ctx.createLinearGradient(0,y,0,y+ch);
-  g.addColorStop(0,'#15181d'); g.addColorStop(1,'#0e1013');
+  const g=ctx.createLinearGradient(0,y,0,y+ch); g.addColorStop(0,'#181b21'); g.addColorStop(1,'#0e1014');
   ctx.fillStyle=g; ctx.fill();
-  // верхнее свечение акцента
   ctx.save(); rr(ctx,x,y,cw,ch,r); ctx.clip();
-  const gg=ctx.createRadialGradient(cx,y-6,2,cx,y-6,cw*0.6);
-  gg.addColorStop(0,hex(ACCENT,0.16)); gg.addColorStop(1,hex(ACCENT,0));
+  const gg=ctx.createRadialGradient(cx,y-8,2,cx,y-8,cw*0.62); gg.addColorStop(0,hx(ACCENT,0.14)); gg.addColorStop(1,hx(ACCENT,0));
   ctx.fillStyle=gg; ctx.fillRect(x,y,cw,ch);
+  ctx.strokeStyle='rgba(255,255,255,0.07)'; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(x+r,y+1); ctx.lineTo(x+cw-r,y+1); ctx.stroke(); // верхний блик
+  if(o.clipDraw) o.clipDraw(ctx,x,y,cw,ch);
   ctx.restore();
-  // рамка
-  ctx.lineWidth=1; ctx.strokeStyle='rgba(255,255,255,0.09)'; rr(ctx,x+.5,y+.5,cw-1,ch-1,r); ctx.stroke();
+  ctx.lineWidth=1; ctx.strokeStyle= o.border||'rgba(255,255,255,0.08)'; rr(ctx,x+.5,y+.5,cw-1,ch-1,r); ctx.stroke();
   // число
-  const num = CDMODE ? (o.go?'GO':'0') : (o.num||'00');
+  const num=CDMODE?(o.go?'GO':'0'):(o.num||'00');
   ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.font='700 '+(CDMODE?46:52)+'px "Segoe UI",system-ui,sans-serif';
-  if(o.numGlow){ ctx.shadowColor=o.numColor||GREEN; ctx.shadowBlur=o.numGlow; }
-  ctx.fillStyle=o.numColor||GREEN;
-  ctx.fillText(num, cx+(o.numDx||0), cy-4+(o.numDy||0));
-  ctx.shadowBlur=0;
-  if(!CDMODE){ // маленькая десятая
-    ctx.font='700 20px "Segoe UI",sans-serif'; ctx.fillStyle=hex('#ffffff',0.55);
-    ctx.fillText('.0', cx+56, cy+8);
-  }
-  // полоса минуты снизу
-  const by=y+ch-16, bx=x+16, bw=cw-32;
-  ctx.strokeStyle='rgba(255,255,255,0.10)'; ctx.lineWidth=4; ctx.lineCap='round';
+  ctx.font='600 '+(CDMODE?46:54)+'px "Segoe UI",system-ui,sans-serif';
+  ctx.save();
+  if(o.numBlur){ ctx.filter='blur('+o.numBlur+'px)'; }
+  if(o.numGlow){ ctx.shadowColor=o.numColor||MINT; ctx.shadowBlur=o.numGlow; }
+  ctx.globalAlpha=o.numAlpha==null?1:o.numAlpha;
+  let fill=o.numColor||MINT;
+  if(o.numGrad){ const lg=ctx.createLinearGradient(cx-60,0,cx+60,0); o.numGrad(lg); fill=lg; }
+  ctx.fillStyle=fill;
+  ctx.fillText(num, cx+(o.numDx||0), cy-3+(o.numDy||0));
+  ctx.restore();
+  if(!CDMODE){ ctx.font='600 20px "Segoe UI",sans-serif'; ctx.globalAlpha=o.numAlpha==null?0.55:0.55*o.numAlpha; ctx.fillStyle=WHITE; ctx.fillText('.0',cx+60,cy+9); ctx.globalAlpha=1; }
+  // тонкая полоса минуты
+  const by=y+ch-17,bx=x+18,bw=cw-36;
+  ctx.strokeStyle='rgba(255,255,255,0.09)'; ctx.lineWidth=3; ctx.lineCap='round';
   ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(bx+bw,by); ctx.stroke();
-  ctx.strokeStyle= o.barColor||ACCENT; ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(bx+bw*(o.bar==null?1:o.bar),by); ctx.stroke();
+  ctx.strokeStyle=o.barColor||ACCENT; ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(bx+bw*(o.bar==null?1:o.bar),by); ctx.stroke();
   ctx.restore();
 }
-
-// ---- 20 анимаций: fn(ctx,W,H,t,st) t=0..1 ----
 function base(ctx,W,H,o){ ctx.clearRect(0,0,W,H); drawCard(ctx,W,H,o); }
 
-const ANIMS = [
- {name:'Вспышка', dur:900, fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true,numColor:GREEN}); const a=Math.max(0,1-t*1.6); ctx.fillStyle=hex('#ffffff',a*0.85); ctx.fillRect(0,0,W,H);} },
+// ---- элегантные анимации ----
+const ANIMS=[
+ {name:'Мягкий блум', dur:1300, fn(ctx,W,H,t){ const k=bell(t); base(ctx,W,H,{go:true,numColor:MINT,numGlow:4+k*30}); const cx=W/2,cy=H/2-3; const g=ctx.createRadialGradient(cx,cy,2,cx,cy,W*0.5); g.addColorStop(0,hx(MINT,k*0.22)); g.addColorStop(1,hx(MINT,0)); ctx.fillStyle=g; ctx.fillRect(0,0,W,H);} },
 
- {name:'Пульс-кольцо', dur:1100, fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2-4; for(let i=0;i<2;i++){const tt=t-i*0.18; if(tt<0)continue; const rr2=lerp(18,W*0.55,easeOut(tt)); ctx.strokeStyle=hex(GREEN,(1-tt)*0.9); ctx.lineWidth=3*(1-tt)+1; ctx.beginPath(); ctx.arc(cx,cy,rr2,0,7); ctx.stroke();}} },
+ {name:'Световой блик', dur:1200, fn(ctx,W,H,t){ base(ctx,W,H,{go:true,numColor:MINT, clipDraw:(c,x,y,w,h)=>{ const p=easeInOut(t); const lx=lerp(x-w*0.3,x+w*1.2,p); const lw=w*0.28; const g=c.createLinearGradient(lx-lw,0,lx+lw,0); g.addColorStop(0,hx(WHITE,0)); g.addColorStop(.5,hx(WHITE,0.16)); g.addColorStop(1,hx(WHITE,0)); c.save(); c.translate(lx,0); c.transform(1,0,-0.35,1,0,0); c.translate(-lx,0); c.fillStyle=g; c.fillRect(x-40,y,w+80,h); c.restore(); }});} },
 
- {name:'Ударная волна', dur:1000, fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2-4,e=easeOut(t); const r0=lerp(10,W*0.6,e); ctx.lineWidth=lerp(10,1,e); ctx.strokeStyle=hex('#ffffff',(1-t)*0.7); ctx.beginPath(); ctx.arc(cx,cy,r0,0,7); ctx.stroke(); ctx.strokeStyle=hex(GREEN,(1-t)*0.9); ctx.lineWidth=lerp(6,0.5,e); ctx.beginPath(); ctx.arc(cx,cy,r0-6,0,7); ctx.stroke();} },
+ {name:'Ореол', dur:1500, fn(ctx,W,H,t){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2-3,e=easeOut(t); const r=lerp(14,W*0.5,e); ctx.lineWidth=lerp(2.4,0.4,e); ctx.strokeStyle=hx(MINT,(1-t)*0.75); ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.stroke();} },
 
- {name:'Взрыв частиц', dur:1200, init(st){st.p=[];for(let i=0;i<46;i++){const a=Math.random()*7,s=2+Math.random()*4;st.p.push({a,vx:Math.cos(a)*s,vy:Math.sin(a)*s,r:1.5+Math.random()*2.5});}},
-   fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2-4; for(const q of st.p){const d=easeOut(t); const x=cx+q.vx*28*d,y=cy+q.vy*28*d+t*t*16; ctx.fillStyle=hex(t<0.5?GREEN:'#ffffff',(1-t)); ctx.beginPath(); ctx.arc(x,y,q.r*(1-t*0.5),0,7); ctx.fill();}} },
+ {name:'Золотой перелив', dur:1300, fn(ctx,W,H,t){ const p=clamp01(t*1.2); base(ctx,W,H,{go:true, numGlow:10*bell(t), numColor:GOLD, numGrad:(lg)=>{ const s=lerp(-1.2,1.2,easeInOut(p)); lg.addColorStop(clamp01(s-0.3),hx('#caa24e',1)); lg.addColorStop(clamp01(s),hx('#fff4d6',1)); lg.addColorStop(clamp01(s+0.3),hx('#caa24e',1)); }});} },
 
- {name:'Конфетти', dur:1500, init(st){st.c=[];const C=[GREEN,ACCENT,'#f5c542','#ff5d73','#8e7dff'];for(let i=0;i<40;i++)st.c.push({x:Math.random(),y:-Math.random()*0.4,vx:(Math.random()-.5)*0.4,vy:0.5+Math.random()*0.7,rot:Math.random()*7,vr:(Math.random()-.5)*0.6,c:C[i%5],w:3+Math.random()*4});},
-   fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); for(const q of st.c){const x=(q.x+q.vx*t)*W,y=(q.y+q.vy*t)*H; ctx.save(); ctx.translate(x,y); ctx.rotate(q.rot+q.vr*t*10); ctx.fillStyle=q.c; ctx.globalAlpha=Math.max(0,1-t*0.8); ctx.fillRect(-q.w/2,-q.w/2,q.w,q.w*1.6); ctx.restore();} ctx.globalAlpha=1;} },
+ {name:'Подъём (глубина)', dur:1200, fn(ctx,W,H,t){ const e=t<0.5?easeOut(t/0.5):1-easeInOut((t-0.5)/0.5); const dy=-e*7; base(ctx,W,H,{go:true,dy, scale:1+e*0.04, shadow:6+e*16, numColor:MINT, numGlow:e*14});} },
 
- {name:'Салют', dur:1300, init(st){st.p=[];for(let i=0;i<34;i++){const a=i/34*7,s=2+Math.random()*2;st.p.push({vx:Math.cos(a)*s,vy:Math.sin(a)*s});}},
-   fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2-10,e=easeOut(t); for(const q of st.p){const x=cx+q.vx*34*e,y=cy+q.vy*34*e+t*t*22; ctx.strokeStyle=hex('#ffd36b',(1-t)*0.95); ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x-q.vx*3,y-q.vy*3); ctx.lineTo(x,y); ctx.stroke(); ctx.fillStyle=hex('#fff6d8',(1-t)); ctx.beginPath(); ctx.arc(x,y,1.5,0,7); ctx.fill();}} },
+ {name:'Аврора', dur:1500, fn(ctx,W,H,t){ const k=bell(t); base(ctx,W,H,{go:true,numColor:WHITE, clipDraw:(c,x,y,w,h)=>{ for(let i=0;i<3;i++){ const col=[MINT,ACCENT,'#7a6cff'][i]; const px=x+w*(0.3+0.2*i)+Math.sin(t*3+i)*20; const g=c.createRadialGradient(px,y+h*0.5,4,px,y+h*0.5,w*0.5); g.addColorStop(0,hx(col,k*0.22)); g.addColorStop(1,hx(col,0)); c.fillStyle=g; c.fillRect(x,y,w,h);} }});} },
 
- {name:'Свечение (блум)', dur:1100, fn(ctx,W,H,t,st){ const k=Math.sin(Math.min(1,t)*Math.PI); base(ctx,W,H,{go:true,numColor:GREEN,numGlow:6+k*34}); const cx=W/2,cy=H/2-4; const g=ctx.createRadialGradient(cx,cy,2,cx,cy,W*0.5); g.addColorStop(0,hex(GREEN,k*0.33)); g.addColorStop(1,hex(GREEN,0)); ctx.fillStyle=g; ctx.fillRect(0,0,W,H);} },
+ {name:'Частицы-мотыльки', dur:1600, init(st){st.p=[];for(let i=0;i<14;i++)st.p.push({x:0.3+Math.random()*0.4,y:0.5+Math.random()*0.2,vx:(Math.random()-.5)*0.18,vy:-0.25-Math.random()*0.3,ph:Math.random()*7,r:1+Math.random()*1.8});},
+   fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true,numGlow:8*bell(t),numColor:MINT}); for(const q of st.p){const x=(q.x+q.vx*t)*W, y=(q.y+q.vy*t)*H; const a=bell(t)*(0.5+0.5*Math.sin(q.ph+t*8)); ctx.shadowColor=MINT; ctx.shadowBlur=6; ctx.fillStyle=hx('#d6ffe9',a); ctx.beginPath(); ctx.arc(x,y,q.r,0,7); ctx.fill();} ctx.shadowBlur=0;} },
 
- {name:'Отскок числа', dur:1000, fn(ctx,W,H,t,st){ ctx.clearRect(0,0,W,H); const s=1+ (t<0.6? easeOutBack(t/0.6)*0.35 : 0.35*(1-(t-0.6)/0.4)); drawCard(ctx,W,H,{go:true,numColor:GREEN}); // число отдельно с масштабом
-   const cx=W/2,cy=H/2-4; ctx.save(); ctx.translate(cx,cy); ctx.scale(s,s); ctx.translate(-cx,-cy); ctx.textAlign='center';ctx.textBaseline='middle'; ctx.font='700 '+(CDMODE?46:52)+'px "Segoe UI",sans-serif'; ctx.fillStyle=GREEN; ctx.shadowColor=GREEN; ctx.shadowBlur=18*(1-t); ctx.fillText(CDMODE?'GO':'00',cx,cy-4); ctx.restore();} },
+ {name:'Фокус', dur:1100, fn(ctx,W,H,t){ const b=lerp(9,0,easeOut(clamp01(t*1.4))); const a=clamp01(t*2); base(ctx,W,H,{go:true,numColor:MINT,numBlur:b,numAlpha:a,numGlow:(1-clamp01(t*1.4))*0+6*bell(t)});} },
 
- {name:'Цветовая волна', dur:1100, fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true,numColor:'#ffffff'}); ctx.save(); rr(ctx,14,14,W-28,H-28,16); ctx.clip(); const x=lerp(-W*0.4,W*1.1,t); const g=ctx.createLinearGradient(x-70,0,x+70,0); g.addColorStop(0,hex(GREEN,0)); g.addColorStop(.5,hex(GREEN,0.55)); g.addColorStop(1,hex(GREEN,0)); ctx.fillStyle=g; ctx.fillRect(0,0,W,H); ctx.restore();} },
+ {name:'Акцентная черта', dur:1200, fn(ctx,W,H,t){ base(ctx,W,H,{go:true,numColor:MINT}); const cx=W/2,cy=H/2+26; const p=easeOut(clamp01((t-0.1)/0.6)); const hw=lerp(0,42,p); const g=ctx.createLinearGradient(cx-hw,0,cx+hw,0); g.addColorStop(0,hx(MINT,0)); g.addColorStop(.5,hx(MINT,0.95*(1-clamp01((t-0.7)/0.3)))); g.addColorStop(1,hx(MINT,0)); ctx.strokeStyle=g; ctx.lineWidth=2.4; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(cx-hw,cy); ctx.lineTo(cx+hw,cy); ctx.stroke();} },
 
- {name:'Молния', dur:900, init(st){st.seed=Math.random()*1000;}, fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); if(t>0.5){return;} const on=(Math.floor(t*10)%2===0); if(!on)return; const cx=W/2; ctx.strokeStyle=hex('#cfe3ff',0.9); ctx.lineWidth=2; for(let b=0;b<3;b++){ctx.beginPath(); let x=cx+(b-1)*40,y=16; ctx.moveTo(x,y); for(let i=0;i<6;i++){x+=(Math.random()-.5)*26;y+=(H-32)/6;ctx.lineTo(x,y);} ctx.stroke();} ctx.fillStyle=hex('#ffffff',(0.5-t)); ctx.fillRect(0,0,W,H);} },
+ {name:'Прожектор', dur:1200, fn(ctx,W,H,t){ base(ctx,W,H,{go:true,numColor:WHITE,numGlow:6+bell(t)*20}); const cx=W/2,cy=H/2-3,k=bell(t); ctx.save(); rr(ctx,15,15,W-30,H-30,18); ctx.clip(); const g=ctx.createRadialGradient(cx,cy,4,cx,cy,W*0.55); g.addColorStop(0,hx(WHITE,k*0.12)); g.addColorStop(.6,hx(MINT,k*0.06)); g.addColorStop(1,hx('#000000',0)); ctx.fillStyle=g; ctx.fillRect(0,0,W,H); ctx.restore();} },
 
- {name:'Звёздная вспышка', dur:1000, fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2-4,e=easeOut(t); ctx.strokeStyle=hex('#ffffff',(1-t)*0.9); for(let i=0;i<8;i++){const a=i/8*7+t*0.6; const r1=10,r2=lerp(14,W*0.5,e); ctx.lineWidth=2*(1-t)+0.5; ctx.beginPath(); ctx.moveTo(cx+Math.cos(a)*r1,cy+Math.sin(a)*r1); ctx.lineTo(cx+Math.cos(a)*r2,cy+Math.sin(a)*r2); ctx.stroke();}} },
+ {name:'Дыхание рамки', dur:1300, fn(ctx,W,H,t){ const k=bell(t); base(ctx,W,H,{go:true,numColor:MINT,numGlow:k*12}); for(let q=5;q>=1;q--){ctx.strokeStyle=hx(MINT,k*0.12*(6-q)/5); ctx.lineWidth=q*1.8; rr(ctx,15.5,15.5,W-31,H-31,18); ctx.stroke();} ctx.strokeStyle=hx(MINT,k*0.9); ctx.lineWidth=1.4; rr(ctx,16,16,W-32,H-32,17); ctx.stroke();} },
 
- {name:'Рябь', dur:1300, fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2-4; for(let i=0;i<3;i++){const tt=t-i*0.22; if(tt<0||tt>1)continue; const r=lerp(8,W*0.55,easeOut(tt)); ctx.strokeStyle=hex(ACCENT,(1-tt)*0.8); ctx.lineWidth=2; ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.stroke();}} },
+ {name:'Пыль звёзд', dur:1700, init(st){st.p=[];for(let i=0;i<22;i++)st.p.push({x:Math.random(),y:0.9+Math.random()*0.3,sp:0.3+Math.random()*0.5,ph:Math.random()*7,r:0.6+Math.random()*1.3});},
+   fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true,numGlow:6*bell(t),numColor:MINT}); ctx.save(); rr(ctx,15,15,W-30,H-30,18); ctx.clip(); for(const q of st.p){const y=(q.y-q.sp*t)*H; const a=clamp01(bell(t))*(0.4+0.6*Math.sin(q.ph+t*10)); ctx.fillStyle=hx('#eafff3',a*0.9); ctx.beginPath(); ctx.arc(q.x*W,y,q.r,0,7); ctx.fill();} ctx.restore();} },
 
- {name:'Свечение по краю', dur:1200, fn(ctx,W,H,t,st){ const k=Math.sin(Math.min(1,t)*Math.PI); base(ctx,W,H,{go:true}); for(let q=5;q>=1;q--){ctx.strokeStyle=hex(GREEN,k*0.14*(6-q)/5); ctx.lineWidth=q*2; rr(ctx,14+.5,14+.5,W-29,H-29,16); ctx.stroke();} ctx.strokeStyle=hex(GREEN,k); ctx.lineWidth=2; rr(ctx,15,15,W-30,H-30,15); ctx.stroke();} },
+ {name:'Плавная галочка', dur:1200, fn(ctx,W,H,t){ base(ctx,W,H,{go:true,numColor: mix(MINT,'#2a3340',clamp01((t-0.15)/0.3)), numAlpha: t<0.15?1:lerp(1,0.25,clamp01((t-0.15)/0.3))}); const cx=W/2,cy=H/2-2; const p=easeOut(clamp01((t-0.15)/0.55)); ctx.save(); ctx.translate(cx,cy); const s=lerp(1.5,1,easeOutBack(clamp01((t-0.15)/0.5))); ctx.scale(s,s); ctx.strokeStyle=MINT; ctx.shadowColor=MINT; ctx.shadowBlur=14*(1-t); ctx.lineWidth=5; ctx.lineCap='round'; ctx.lineJoin='round'; const A=[-20,2],B=[-6,16],C=[22,-16]; ctx.beginPath(); ctx.moveTo(A[0],A[1]); const seg=p*2; if(seg<1){ctx.lineTo(lerp(A[0],B[0],seg),lerp(A[1],B[1],seg));} else {ctx.lineTo(B[0],B[1]); ctx.lineTo(lerp(B[0],C[0],seg-1),lerp(B[1],C[1],seg-1));} ctx.stroke(); ctx.restore();} },
 
- {name:'Рывок-зум', dur:900, fn(ctx,W,H,t,st){ ctx.clearRect(0,0,W,H); const s= t<0.5? 1+easeOut(t/0.5)*0.12 : 1.12-easeOut((t-0.5)/0.5)*0.12; drawCard(ctx,W,H,{go:true,scale:s,numColor:GREEN,numGlow:14*(1-t)}); const a=Math.max(0,0.4-t); ctx.fillStyle=hex('#ffffff',a); ctx.fillRect(0,0,W,H);} },
+ {name:'Сдвиг цвета', dur:1100, fn(ctx,W,H,t){ const p=easeInOut(clamp01(t*1.3)); base(ctx,W,H,{go:true,numColor:mix(WHITE,MINT,p),numGlow:bell(t)*18});} },
 
- {name:'Неон-мерцание', dur:1100, fn(ctx,W,H,t,st){ const flick=[1,0.3,1,0.5,1,0.8,1]; const k=flick[Math.min(flick.length-1,Math.floor(t*flick.length))]; base(ctx,W,H,{go:true,numColor:GREEN,numGlow:10+k*26}); ctx.strokeStyle=hex(GREEN,k*0.8); ctx.lineWidth=2; rr(ctx,15,15,W-30,H-30,15); ctx.stroke();} },
+ {name:'Волна ряби', dur:1400, fn(ctx,W,H,t){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2-3,e=easeOut(t); const r=lerp(10,W*0.52,e); ctx.strokeStyle=hx(ACCENT,(1-t)*0.6); ctx.lineWidth=lerp(3,0.5,e); ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.stroke(); ctx.strokeStyle=hx(MINT,(1-t)*0.5); ctx.lineWidth=lerp(2,0.4,e); ctx.beginPath(); ctx.arc(cx,cy,r*0.72,0,7); ctx.stroke();} },
 
- {name:'Лучи', dur:1200, fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2-4,k=Math.sin(Math.min(1,t)*Math.PI); ctx.save(); rr(ctx,14,14,W-28,H-28,16); ctx.clip(); ctx.translate(cx,cy); ctx.rotate(t*1.2); for(let i=0;i<12;i++){ctx.rotate(Math.PI/6); const g=ctx.createLinearGradient(0,0,W*0.5,0); g.addColorStop(0,hex(GREEN,k*0.25)); g.addColorStop(1,hex(GREEN,0)); ctx.fillStyle=g; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(W*0.5,-10); ctx.lineTo(W*0.5,10); ctx.closePath(); ctx.fill();} ctx.restore();} },
+ {name:'Блик по стеклу', dur:1200, fn(ctx,W,H,t){ base(ctx,W,H,{go:true,numColor:MINT, clipDraw:(c,x,y,w,h)=>{ const p=easeInOut(t); const lx=lerp(x-w*0.5,x+w*1.3,p); c.save(); c.translate(lx,0); c.transform(1,0,-0.5,1,0,0); c.translate(-lx,0); const g=c.createLinearGradient(lx-w*0.25,0,lx+w*0.25,0); g.addColorStop(0,hx(WHITE,0)); g.addColorStop(.5,hx(WHITE,0.1)); g.addColorStop(1,hx(WHITE,0)); c.fillStyle=g; c.fillRect(x-60,y,w+120,h); c.restore(); }});} },
 
- {name:'Искры', dur:1200, init(st){st.p=[];for(let i=0;i<30;i++){const a=-Math.PI/2+(Math.random()-.5)*2.4,s=2+Math.random()*3;st.p.push({vx:Math.cos(a)*s,vy:Math.sin(a)*s});}},
-   fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true}); const cx=W/2,cy=H/2+6; for(const q of st.p){const x=cx+q.vx*24*t,y=cy+q.vy*24*t+t*t*40; ctx.fillStyle=hex(['#fff6d8','#ffd36b',GREEN][0],(1-t)); ctx.strokeStyle=hex('#ffd36b',(1-t)); ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x-q.vx*2,y-q.vy*2); ctx.stroke();}} },
+ {name:'Микро-пружина', dur:1000, fn(ctx,W,H,t){ const s=1+(t<0.55?easeOutBack(t/0.55)*0.1:0.1*(1-(t-0.55)/0.45)); ctx.clearRect(0,0,W,H); drawCard(ctx,W,H,{go:true,numColor:MINT}); const cx=W/2,cy=H/2-3; ctx.save(); ctx.translate(cx,cy); ctx.scale(s,s); ctx.translate(-cx,-cy); ctx.textAlign='center';ctx.textBaseline='middle'; ctx.font='600 '+(CDMODE?46:54)+'px "Segoe UI",sans-serif'; ctx.fillStyle=MINT; ctx.shadowColor=MINT; ctx.shadowBlur=14*(1-t); ctx.fillText(CDMODE?'GO':'00',cx,cy-3); ctx.restore();} },
 
- {name:'Заливка полосы', dur:1000, fn(ctx,W,H,t,st){ const fill = t<0.5? t/0.5 : 1; const flash=t<0.5?0:(1-(t-0.5)/0.5); base(ctx,W,H,{go:true,bar:fill,barColor:GREEN,numColor: t>0.5?GREEN:'#ffffff'}); const by=H-14-16; ctx.save(); const g=ctx.createLinearGradient(0,by-8,0,by+8); g.addColorStop(0,hex(GREEN,0)); g.addColorStop(.5,hex(GREEN,flash*0.6)); g.addColorStop(1,hex(GREEN,0)); ctx.fillStyle=g; ctx.fillRect(14,by-10,W-28,20); ctx.restore();} },
+ {name:'Сияние снизу', dur:1300, fn(ctx,W,H,t){ const k=bell(t); base(ctx,W,H,{go:true,numColor:mix(WHITE,MINT,clamp01(t*1.5)),numGlow:k*16}); ctx.save(); rr(ctx,15,15,W-30,H-30,18); ctx.clip(); const by=H-17-15; const g=ctx.createLinearGradient(0,by,0,by-H*0.6); g.addColorStop(0,hx(MINT,k*0.3)); g.addColorStop(1,hx(MINT,0)); ctx.fillStyle=g; ctx.fillRect(0,0,W,H); ctx.restore();} },
 
- {name:'Печать-галочка', dur:1100, fn(ctx,W,H,t,st){ base(ctx,W,H,{go:true,numColor: t>0.25?hex('#ffffff',0.25):GREEN}); const cx=W/2,cy=H/2-4; if(t<0.1)return; const p=easeOut(Math.min(1,(t-0.1)/0.5)); const s=lerp(1.6,1,easeOutBack(Math.min(1,(t-0.1)/0.45))); ctx.save(); ctx.translate(cx,cy); ctx.scale(s,s); ctx.strokeStyle=GREEN; ctx.lineWidth=7; ctx.lineCap='round'; ctx.lineJoin='round'; const pts=[[-22,2],[-7,18],[24,-18]]; ctx.beginPath(); ctx.moveTo(pts[0][0],pts[0][1]); const seg=p*2; if(seg<1){const x=lerp(pts[0][0],pts[1][0],seg),y=lerp(pts[0][1],pts[1][1],seg);ctx.lineTo(x,y);} else {ctx.lineTo(pts[1][0],pts[1][1]); const x=lerp(pts[1][0],pts[2][0],seg-1),y=lerp(pts[1][1],pts[2][1],seg-1); ctx.lineTo(x,y);} ctx.stroke(); ctx.restore();} },
+ {name:'Контур числа', dur:1300, fn(ctx,W,H,t){ const k=bell(t); base(ctx,W,H,{go:true,numAlpha:0.0}); const cx=W/2,cy=H/2-3; ctx.textAlign='center';ctx.textBaseline='middle'; ctx.font='600 '+(CDMODE?46:54)+'px "Segoe UI",sans-serif'; const txt=CDMODE?'GO':'00'; // обводка-свечение
+   ctx.save(); ctx.strokeStyle=hx(MINT,0.9); ctx.lineWidth=lerp(3,1,easeOut(t)); ctx.shadowColor=MINT; ctx.shadowBlur=10+k*22; ctx.strokeText(txt,cx,cy); ctx.restore(); ctx.fillStyle=hx('#eafff3',clamp01(t*1.5)); ctx.fillText(txt,cx,cy);} },
 
- {name:'Тряска + вспышка', dur:800, fn(ctx,W,H,t,st){ ctx.clearRect(0,0,W,H); const amp=(1-t)*8; const dx=Math.sin(t*60)*amp, dy=Math.cos(t*52)*amp*0.6; drawCard(ctx,W,H,{go:true,dx,dy,numColor:GREEN,numGlow:16*(1-t)}); const a=Math.max(0,0.7-t*1.4); ctx.fillStyle=hex('#ffffff',a); ctx.fillRect(0,0,W,H);} },
+ {name:'Тёплая вспышка', dur:1000, fn(ctx,W,H,t){ const k=bell(t); base(ctx,W,H,{go:true,numColor:mix(WHITE,MINT,clamp01(t*2)),numGlow:k*18}); const a=Math.max(0,0.5-t*1.1); const g=ctx.createRadialGradient(W/2,H/2,2,W/2,H/2,W*0.7); g.addColorStop(0,hx(WHITE,a*0.6)); g.addColorStop(1,hx(WHITE,0)); ctx.fillStyle=g; ctx.fillRect(0,0,W,H);} },
 ];
 
-// ---- построение сетки ----
-const grid=document.getElementById('grid');
-const cells=[];
+const grid=document.getElementById('grid'); const cells=[];
 ANIMS.forEach((an,i)=>{
   const cell=document.createElement('div'); cell.className='cell';
   const wrap=document.createElement('div'); wrap.className='cv-wrap';
   const cv=document.createElement('canvas'); wrap.appendChild(cv);
   const meta=document.createElement('div'); meta.className='meta';
-  meta.innerHTML=`<span class="nm">${i+1}. ${an.name}</span><span class="no"><span class="pick">выбрано ✓ </span>#${i+1}</span>`;
+  meta.innerHTML=`<span class="nm">${i+1}. ${an.name}</span><span class="no" data-no>#${i+1}</span>`;
   cell.appendChild(wrap); cell.appendChild(meta); grid.appendChild(cell);
-  const ctx=cv.getContext('2d');
-  const st={t:0,playing:false,state:{}};
+  const ctx=cv.getContext('2d'); const st={t:0,playing:false,state:{}};
   function resize(){ const w=cv.clientWidth,h=cv.clientHeight; cv.width=w*DPR; cv.height=h*DPR; ctx.setTransform(DPR,0,0,DPR,0,0); draw0(); }
-  function draw0(){ base(ctx,cv.clientWidth,cv.clientHeight,{go:true,numColor:GREEN}); }
+  function draw0(){ base(ctx,cv.clientWidth,cv.clientHeight,{go:true,numColor:MINT}); }
   function play(){ if(an.init)an.init(st.state); st.t=0; st.playing=true; }
-  cell.addEventListener('click',()=>{ SELECTED=i; cells.forEach(c=>c.cell.classList.remove('sel')); cell.classList.add('sel'); document.getElementById('selInfo').textContent='Выбрано: #'+(i+1)+' — '+an.name; play(); });
-  cells.push({cell,ctx,cv,st,an,play,draw0,resize});
+  cell.addEventListener('click',()=>{ SELECTED=i; cells.forEach(c=>c.cell.classList.remove('sel')); cell.classList.add('sel'); cells.forEach(c=>c.meta.querySelector('[data-no]').innerHTML='#'+(cells.indexOf(c)+1)); meta.querySelector('[data-no]').innerHTML='<span class="pick">выбрано ✓</span>'; document.getElementById('selInfo').textContent='Выбрано: #'+(i+1)+' — '+an.name; play(); });
+  cells.push({cell,ctx,cv,st,an,play,draw0,resize,meta});
   requestAnimationFrame(resize);
 });
-
 window.addEventListener('resize',()=>cells.forEach(c=>c.resize()));
 
-// общий тик (setInterval, как требует предпросмотр)
 let last=performance.now();
-setInterval(()=>{
-  const now=performance.now(), dt=now-last; last=now;
-  for(const c of cells){
-    if(!c.st.playing) continue;
-    c.st.t += dt/c.an.dur;
-    if(c.st.t>=1){ c.an.fn(c.ctx,c.cv.clientWidth,c.cv.clientHeight,1,c.st.state); if(LOOP){ if(c.an.init)c.an.init(c.st.state); c.st.t=0; } else { c.st.playing=false; setTimeout(c.draw0,120);} continue; }
-    c.an.fn(c.ctx,c.cv.clientWidth,c.cv.clientHeight,c.st.t,c.st.state);
-  }
+setInterval(()=>{ const now=performance.now(),dt=now-last; last=now;
+  for(const c of cells){ if(!c.st.playing)continue; c.st.t+=dt/c.an.dur;
+    if(c.st.t>=1){ c.an.fn(c.ctx,c.cv.clientWidth,c.cv.clientHeight,1,c.st.state); if(LOOP){ if(c.an.init)c.an.init(c.st.state); c.st.t=0; } else { c.st.playing=false; setTimeout(c.draw0,140);} continue; }
+    c.an.fn(c.ctx,c.cv.clientWidth,c.cv.clientHeight,c.st.t,c.st.state); }
 },16);
 
-document.getElementById('playAll').addEventListener('click',()=>cells.forEach((c,i)=>setTimeout(c.play,i*60)));
+document.getElementById('playAll').addEventListener('click',()=>cells.forEach((c,i)=>setTimeout(c.play,i*55)));
 document.getElementById('loop').addEventListener('click',e=>{ LOOP=!LOOP; e.target.textContent='Зациклить: '+(LOOP?'вкл':'выкл'); e.target.classList.toggle('pri',LOOP); });
 document.getElementById('cd').addEventListener('change',e=>{ CDMODE=e.target.checked; cells.forEach(c=>{ if(!c.st.playing)c.draw0(); }); });
 </script>
