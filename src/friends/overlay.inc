@@ -18,6 +18,7 @@ static RECT g_pnStartRc;
 static int g_pnStartScale = 0;
 static float g_pnWideF = 1.0f;      // независимая растяжка ширины списка друзей (левый/правый край)
 static float g_pnStartWide = 1.0f;
+static int g_pnStartMax = 8;         // cfg.ovlMax на момент начала вертикальной растяжки
 static int panelScale() { return g_pnScale ? g_pnScale : cfg.scale; }
 static int panelDpi() {
     HDC d = GetDC(nullptr);
@@ -1117,6 +1118,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         GetWindowRect(w, &g_pnStartRc);
         g_pnStartScale = panelScale();
         g_pnStartWide = g_pnWideF;
+        g_pnStartMax = cfg.ovlMax;
         g_pnDragging = true;
         SetCapture(w);
         return 0;
@@ -1142,8 +1144,12 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (fH > 0.1) g_pnWideF = max(0.5f, min(3.5f, (float)(g_pnStartWide * fH)));
         }
         if (g_pnEdges & (EDGE_T | EDGE_B)) {
-            double fV = (g_pnEdges & EDGE_B) ? (double)(sh + dy) / sh : (double)(sh - dy) / sh;
-            if (fV > 0.1) { int s = max(60, min(400, (int)lround(g_pnStartScale * fV))); if (s != panelScale()) panelSetScale(s); }
+            // верх/низ - число показываемых друзей (растянул - видно больше), шрифт не меняется
+            REAL rk = panelFreeK();
+            int rowPx = max(1, (int)(22 * rk));
+            int drows = (g_pnEdges & EDGE_B) ? dy / rowPx : -dy / rowPx;
+            int nm = max(1, min(30, g_pnStartMax + drows));
+            if (nm != cfg.ovlMax) { cfg.ovlMax = nm; writeInt(L"ovlmax", nm); ovlFilterChanged(); }
         }
         g_pnForce = true;
         REAL k = panelFreeK();  // противоположный край держим на месте
@@ -1485,7 +1491,7 @@ static bool g_rsPosLoaded = false;
 // собственный размер рейд-оверлея (как у панели друзей - масштаб, тянется за края и колесом)
 static int g_rsScale = 0;              // 0 - брать масштаб панели друзей, иначе собственный
 static int g_rsEdges = 0; static POINT g_rsStartPt; static RECT g_rsStartRc; static int g_rsStartScale = 100;
-static int raidScale() { return g_rsScale ? g_rsScale : panelScale(); }
+static int raidScale() { return g_rsScale ? g_rsScale : cfg.scale; }  // свой масштаб, иначе от таймера (не от друзей - они меняются независимо)
 static REAL raidFreeK() { return raidScale() / 100.0f * panelDpi() / 96.0f; }
 static void raidSetScale(int s) { g_rsScale = max(60, min(400, s)); g_rsSig.clear(); }
 static const float RS_TOP = 6;         // верхний отступ рейд-окна (шапки "ДРУЗЬЯ" нет)
