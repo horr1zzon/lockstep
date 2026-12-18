@@ -14,6 +14,7 @@ static bool g_frAddMode = false;  // поле сверху: false - поиск �
 static HFONT g_frFont;
 static HBRUSH g_frBrush;
 static int g_frHot = -1, g_frScroll = 0, g_frContentH = 0;
+static REAL g_frSearchBot = 0;  // низ нативного поля поиска (чтобы подсказка значка не пряталась под него)
 // плавная (инерционная) прокрутка списка друзей: цель g_frScrollTo, к ней доезжает g_frScrollF, g_frScroll = его округление
 static float g_frScrollF = 0, g_frScrollTo = 0;
 static ULONGLONG g_frScrollT0 = 0;
@@ -179,7 +180,7 @@ static REAL frBadges(Graphics* g, const std::wstring& bd, REAL x, REAL cy, REAL 
     return w ? w + FS(2) : 0;
 }
 // подсказка значка «Графит с бликом»: название - вертикальный графитовый градиент с бликом сверху, описание - тёмный фон; непрозрачность ~97%
-static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring& desc, const RectF& anchor, REAL W0) {
+static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring& desc, const RectF& anchor, REAL W0, REAL belowFloor = 0) {
     Font ft(g_ffSemi, FS(14), g_semiStyle, UnitPixel);      // название
     Font fdd(g_ffUI, FS(12), FontStyleRegular, UnitPixel);  // описание
     const BYTE A = 247;  // ~97% непрозрачности
@@ -189,7 +190,10 @@ static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring
     tw = min(tw, max(FS(160), W0 - FS(12)));
     REAL th = hasD ? (tH + dH) : tH;
     REAL x = max(FS(6), min(W0 - tw - FS(6), anchor.X + anchor.Width / 2 - tw / 2)), y = anchor.Y - th - FS(6);
-    if (y < FS(4)) y = anchor.GetBottom() + FS(6);
+    if (y < FS(4)) {  // над значком нет места - вниз; и ниже нативного поля ввода (иначе оно перекроет подсказку)
+        y = anchor.GetBottom() + FS(6);
+        if (belowFloor > 0 && y < belowFloor) y = belowFloor;
+    }
     if (y < FS(4)) y = FS(4);
     GraphicsState gs0 = g.Save(); g.ResetClip();  // подсказка - поверх всего: не режем её по области списка/баннера (сброс только на время подсказки)
     Color descBg(A, 0x16, 0x1a, 0x22), descTx(255, 0x9a, 0xa0, 0xac), titleTx(255, 0xe8, 0xea, 0xf0);
@@ -217,7 +221,7 @@ static void frBadgeTip(Graphics& g, const Pal& P, REAL W0) {  // подсказ�
     for (auto& h : g_frHits) if (h.act == FA_BADGE && h.arg == g_frHotArg) rp = &h.r;
     if (!rp) return;
     std::wstring k = g_frHotArg.substr(0, g_frHotArg.find(L'|'));
-    bdTipDraw(g, bdTitle(k), bdDesc(k), *rp, W0);
+    bdTipDraw(g, bdTitle(k), bdDesc(k), *rp, W0, g_frSearchBot > 0 ? g_frSearchBot + FS(6) : 0);
 }
 static bool frIsHot(int act, const std::wstring& arg = L"") {
     return g_frHotAct != 0 && g_frHotAct == act && g_frHotArg == arg;
@@ -869,6 +873,7 @@ static void frLayout(Graphics* g) {
     REAL fH = FS(42);
     RectF addB(W0 - pad - fH, y, fH, fH);
     RectF box(pad, y, addB.X - FS(10) - pad, fH);
+    g_frSearchBot = box.GetBottom();  // низ поля поиска - ниже него подсказку значка не режет нативное поле ввода
     RectF icoB(box.GetRight() - FS(4) - FS(34), box.Y + FS(4), FS(34), fH - FS(8));
     REAL edX = box.X + (g_frAddMode ? FS(38) : FS(16));
     std::wstring filter;

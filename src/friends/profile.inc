@@ -845,6 +845,7 @@ static bool g_pfFrMore = false;  // в блоке «Друзья» есть «и
 static void pfLayout(Graphics* g) {
     const Pal& P = pal();
     g_pfFrMore = false;
+    g_frSearchBot = 0;  // в профиле нет поля поиска над значком - подсказка не уводится вниз
     struct Swap {
         Swap() { std::swap(g_frHits, g_pfHits); std::swap(g_frHotAct, g_pfHotAct); std::swap(g_frHotArg, g_pfHotArg); }
         ~Swap() { std::swap(g_frHits, g_pfHits); std::swap(g_frHotAct, g_pfHotAct); std::swap(g_frHotArg, g_pfHotArg); }
