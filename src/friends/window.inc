@@ -14,6 +14,10 @@ static bool g_frAddMode = false;  // поле сверху: false - поиск �
 static HFONT g_frFont;
 static HBRUSH g_frBrush;
 static int g_frHot = -1, g_frScroll = 0, g_frContentH = 0;
+// плавная (инерционная) прокрутка списка друзей: цель g_frScrollTo, к ней доезжает g_frScrollF, g_frScroll = его округление
+static float g_frScrollF = 0, g_frScrollTo = 0;
+static ULONGLONG g_frScrollT0 = 0;
+static inline void frScrollSync() { g_frScrollF = (float)g_frScroll; g_frScrollTo = (float)g_frScroll; g_frScrollT0 = 0; }
 static int g_frHotAct = 0;
 static std::wstring g_frHotArg;
 static REAL g_frViewH = 300;
@@ -484,6 +488,7 @@ static void frOpenProfile(const std::wstring& id) {
     pfShow();
     g_frProfId = id;
     g_frScroll = 0;
+    frScrollSync();
     accLock();
     g_pf = ProfData();
     {   // 13.12: есть свежие данные мини-профиля (наводили на друга) - показываем сразу, полные догружаются
@@ -2044,6 +2049,7 @@ static void frApplySize() {  // окно поменяло размер - пер�
     FR_H = (int)lround(rc.bottom * 96.0 / g_frDpi);
     int maxS = max(0, (int)(g_frContentH - g_frViewH));
     if (g_frScroll > maxS) g_frScroll = maxS;
+    frScrollSync();
     frLayout(nullptr);
     frRepaint();
 }
@@ -2085,6 +2091,7 @@ static void frClick(int idx) {
     case FA_TAB0: case FA_TAB1:
         g_frTab = h.act - FA_TAB0;
         g_frScroll = 0;
+        frScrollSync();
         break;
     case FA_LOGIN_STEAM: accPushLong([]() { accBrowserFlow(L"steam", false); }); break;
     case FA_LOGIN_DISCORD: accPushLong([]() { accBrowserFlow(L"discord", false); }); break;
@@ -2139,7 +2146,7 @@ static void frClick(int idx) {
     case FA_GJOIN: grpJoinByCode(); return;
     case FA_GROUP: { bool in; accLock(); in = g_grp.in; accUnlock(); if (in) grpShow(); else grpShowSettings(true); return; }
     case FA_MAX: frToggleMax(); return;
-    case FA_PROFBACK: g_frProfId.clear(); g_frScroll = 0; break;
+    case FA_PROFBACK: g_frProfId.clear(); g_frScroll = 0; frScrollSync(); break;
     case FA_COPYNICK: frCopyText(h.arg); break;
     case FA_REMOVEF: {
         std::wstring nick;
@@ -2235,6 +2242,21 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOVE: wxFollow(w); break;
     case WM_TIMER:
         if (wp == 7) { KillTimer(w, 7); adSearchNow(); return 0; }
+        if (wp == 8) {  // плавный доезд прокрутки списка к цели (экспоненциальное сглаживание по времени - ровно при любом fps)
+            int maxS = max(0, (int)(g_frContentH - g_frViewH));  // предел мог измениться (список обновился)
+            if (g_frScrollTo > maxS) g_frScrollTo = (float)maxS;
+            float dd = g_frScrollTo - g_frScrollF;
+            if (fabsf(dd) < 0.5f) { g_frScrollF = g_frScrollTo; g_frScroll = (int)lroundf(g_frScrollF); KillTimer(w, 8); g_frScrollT0 = 0; }
+            else {
+                ULONGLONG now2 = GetTickCount64();
+                float dt = g_frScrollT0 ? (float)(now2 - g_frScrollT0) : 16.0f; g_frScrollT0 = now2;
+                if (dt > 80) dt = 80;
+                g_frScrollF += dd * (1.0f - expf(-dt / 49.0f));
+                g_frScroll = (int)lroundf(g_frScrollF);
+            }
+            frRepaint();
+            return 0;
+        }
         if (wp == WX_TIMER) { wxTick(w); return 0; }
         frRepaint();  // статусы, сообщения
         return 0;
@@ -2277,8 +2299,8 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 RECT rc;
                 GetClientRect(w, &rc);
                 int maxS = max(0, (int)(g_frContentH - g_frViewH));
-                if (y < FS(140)) g_frScroll = max(0, g_frScroll - (int)FS(8));
-                else if (y > rc.bottom - FS(30)) g_frScroll = min(maxS, g_frScroll + (int)FS(8));
+                if (y < FS(140)) { g_frScroll = max(0, g_frScroll - (int)FS(8)); frScrollSync(); }
+                else if (y > rc.bottom - FS(30)) { g_frScroll = min(maxS, g_frScroll + (int)FS(8)); frScrollSync(); }
                 SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
                 frRepaint();
             }
@@ -2370,8 +2392,11 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         int d = GET_WHEEL_DELTA_WPARAM(wp);
         if (g_frAddMode) { adPanelWheel(d); frRepaint(); return 0; }
         int maxS = max(0, (int)(g_frContentH - g_frViewH));
-        g_frScroll = max(0, min(maxS, g_frScroll - d * (int)FS(40) / 120));
-        frRepaint();
+        // плавный инерционный скролл: двигаем цель, к ней доезжаем по таймеру 8
+        g_frScrollTo -= (float)d / WHEEL_DELTA * FS(90);
+        if (g_frScrollTo < 0) g_frScrollTo = 0;
+        if (g_frScrollTo > maxS) g_frScrollTo = (float)maxS;
+        SetTimer(w, 8, 16, nullptr);
         return 0;
     }
     case WM_LBUTTONDOWN: {
@@ -2497,6 +2522,7 @@ static void showFriends() {
     g_frHotAct = 0;
     g_frHotArg.clear();
     g_frScroll = 0;
+    frScrollSync();
     g_frTab = 0;
     g_frMax = false;
     g_frAddMode = false;
