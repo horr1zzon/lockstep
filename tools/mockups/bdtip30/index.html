@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep — подсказка значка: 30 вариантов</title>
+<style>
+  :root{--bg:#0b0c10;--text:#e8eaf0;--muted:#9aa0ac;--accent:#3b82f6;--cyan:#3a9dcf;--gold:#ffc42e}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  header{padding:18px 20px 6px}
+  header h1{font-size:17px;margin:0 0 4px}
+  header p{color:var(--muted);font-size:12.5px;margin:0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;padding:16px 20px 40px}
+  .cell{border:1px solid #20242d;border-radius:14px;min-height:150px;position:relative;overflow:hidden;
+    background:radial-gradient(70% 60% at 25% 15%,#141821 0,transparent 60%),radial-gradient(70% 70% at 90% 100%,#10131a 0,transparent 55%),#0d0e12;
+    display:flex;align-items:center;justify-content:center;padding:18px}
+  .cell .tag{position:absolute;left:10px;top:9px;font-size:10.5px;color:#6a7080;letter-spacing:.04em}
+  .cell .num{position:absolute;right:10px;top:8px;font-size:10.5px;color:#4a505c}
+  /* базовая подсказка */
+  .tip{min-width:150px;max-width:220px;border-radius:9px;overflow:hidden;display:inline-block;position:relative}
+  .tip .t{padding:6px 14px 4px;font-weight:600;font-size:14px;color:#eef0f5;white-space:nowrap;position:relative}
+  .tip .d{padding:3px 14px 7px;font-size:12px;color:#9aa0ac;white-space:nowrap;position:relative}
+  .legend{color:var(--muted);font-size:12px;padding:0 20px 24px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Подсказка значка — 30 вариантов</h1>
+  <p>Тёмный стиль Lockstep, аккуратные градиенты. Наведи взгляд, выбери номер — скажи мне, и перенесу в программу.</p>
+</header>
+<div class="grid" id="grid"></div>
+<div class="legend">Пример значка: «Cadenta Studio» · «Разработчик Lockstep». Синий #3b82f6, циан #3a9dcf, золото #ffc42e.</div>
+
+<script>
+const NAME="Cadenta Studio", DESC="Разработчик Lockstep";
+// каждый вариант возвращает {label, html}. Пишем inline-стили, чтобы были независимы.
+const base=(ts,ds,wrap="",extra="")=>`<div class="tip" style="${wrap}"><div class="t" style="${ts}">${extra}${NAME}</div><div class="d" style="${ds}">${DESC}</div></div>`;
+const V=[
+ ["Классика двухтон",       ()=>base("background:#232834","background:#161a22","border:1px solid rgba(255,196,46,.6);box-shadow:0 6px 16px rgba(0,0,0,.45)")],
+ ["Синий градиент сверху",  ()=>base("background:linear-gradient(180deg,#2a5fc4,#1f3f86);color:#fff","background:#141824","border:1px solid rgba(59,130,246,.35);box-shadow:0 8px 20px rgba(0,0,0,.5)")],
+ ["Графит по диагонали",    ()=>base("background:linear-gradient(135deg,#262b36,#1a1e27)","background:linear-gradient(135deg,#171b23,#12151c)","border:1px solid #2b3240;box-shadow:0 7px 18px rgba(0,0,0,.5)")],
+ ["Синяя полоса слева",     ()=>base("background:#20242e;padding-left:16px","background:#151922;padding-left:16px","border:1px solid #242a35;box-shadow:0 6px 16px rgba(0,0,0,.45)","<span style='position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,#3b82f6,#3a9dcf)'></span>")],
+ ["Стекло матовое",         ()=>base("background:rgba(40,46,58,.72);backdrop-filter:blur(6px);color:#eef1f6","background:rgba(22,26,34,.72);backdrop-filter:blur(6px)","border:1px solid rgba(255,255,255,.1);box-shadow:0 10px 26px rgba(0,0,0,.55)")],
+ ["Золото основателя",      ()=>base("background:linear-gradient(180deg,#3a3320,#201d12);color:#ffdf8a","background:#14130d","border:1px solid rgba(255,196,46,.55);box-shadow:0 0 18px rgba(255,196,46,.18),0 6px 16px rgba(0,0,0,.5)")],
+ ["Радиальное сияние",      ()=>base("background:radial-gradient(120% 140% at 50% 0,#2d3444,#1c212b)","background:#141821","border:1px solid #2a3240;box-shadow:0 8px 20px rgba(0,0,0,.5)")],
+ ["Минимал, точка",         ()=>base("background:#1a1e27;padding-left:24px","background:#1a1e27;padding-left:24px;color:#8b909c","border:1px solid #242a35;box-shadow:0 6px 16px rgba(0,0,0,.45)","<span style='position:absolute;left:12px;top:50%;transform:translateY(-50%);width:6px;height:6px;border-radius:50%;background:#3b82f6'></span>")],
+ ["Градиентная рамка",      ()=>`<div class="tip" style="padding:1px;background:linear-gradient(135deg,#3b82f6,#3a9dcf,#8b5cf6);box-shadow:0 8px 20px rgba(0,0,0,.5)"><div style="border-radius:8px;overflow:hidden;background:#12151c"><div class="t" style="background:#1d222c">${NAME}</div><div class="d" style="background:#12151c">${DESC}</div></div></div>`],
+ ["Синее свечение рамки",   ()=>base("background:#1c2230","background:#141824","border:1px solid rgba(59,130,246,.5);box-shadow:0 0 16px rgba(59,130,246,.28),0 6px 16px rgba(0,0,0,.5)")],
+ ["Плашка-акцент у имени",  ()=>`<div class="tip" style="border:1px solid #242a35;border-radius:9px;overflow:hidden;box-shadow:0 6px 16px rgba(0,0,0,.45)"><div class="t" style="background:#1a1e27"><span style="background:rgba(59,130,246,.18);color:#9cc2ff;padding:1px 8px;border-radius:6px;font-size:12.5px">${NAME}</span></div><div class="d" style="background:#141821">${DESC}</div></div>`],
+ ["Тонкий разделитель",     ()=>base("background:#20242e","background:#171b24;border-top:1px solid rgba(255,255,255,.08)","border:1px solid #262c38;box-shadow:0 6px 16px rgba(0,0,0,.45)")],
+ ["Неоновая кромка сверху", ()=>base("background:#191d26","background:#141821","border:1px solid #232a35;box-shadow:0 6px 16px rgba(0,0,0,.5)","<span style='position:absolute;left:10%;right:10%;top:0;height:2px;background:linear-gradient(90deg,transparent,#3a9dcf,transparent)'></span>")],
+ ["Подчёркивание имени",    ()=>base("background:#1b1f28","background:#141821","border:1px solid #242a35;box-shadow:0 6px 16px rgba(0,0,0,.45)","<span style='position:absolute;left:14px;bottom:0;width:26px;height:2px;border-radius:2px;background:#3b82f6'></span>")],
+ ["Двутон с зазором",       ()=>`<div class="tip" style="border:1px solid rgba(255,196,46,.5);border-radius:9px;background:#0d0e12;box-shadow:0 7px 18px rgba(0,0,0,.5)"><div class="t" style="background:#232834;border-radius:8px 8px 0 0">${NAME}</div><div style="height:2px"></div><div class="d" style="background:#161a22;border-radius:0 0 8px 8px">${DESC}</div></div>`],
+ ["Приподнятая карточка",   ()=>base("background:#20242e","background:#171b24","box-shadow:0 14px 30px rgba(0,0,0,.6),0 2px 0 rgba(255,255,255,.04) inset")],
+ ["Градиентный текст",      ()=>`<div class="tip" style="border:1px solid #232a35;border-radius:9px;overflow:hidden;box-shadow:0 7px 18px rgba(0,0,0,.5)"><div class="t" style="background:#171b23"><span style="background-image:linear-gradient(90deg,#6ab7ff,#3a9dcf);-webkit-background-clip:text;background-clip:text;color:transparent">${NAME}</span></div><div class="d" style="background:#121520">${DESC}</div></div>`],
+ ["Графит с бликом",        ()=>base("background:linear-gradient(180deg,#2a3040,#1c2129)","background:#161a22","border:1px solid #2a3140;box-shadow:0 7px 18px rgba(0,0,0,.5)","<span style='position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.07),transparent 40%);pointer-events:none'></span>")],
+ ["Уголок-акцент",          ()=>base("background:#1a1e27","background:#141821","border:1px solid #242a35;box-shadow:0 6px 16px rgba(0,0,0,.45)","<span style='position:absolute;right:0;top:0;width:0;height:0;border-top:14px solid #3b82f6;border-left:14px solid transparent'></span>")],
+ ["Морозный синий",         ()=>base("background:rgba(42,70,120,.5);backdrop-filter:blur(6px);color:#dceaff","background:rgba(20,30,48,.6);backdrop-filter:blur(6px);color:#9fb6d6","border:1px solid rgba(120,170,240,.3);box-shadow:0 10px 24px rgba(0,0,0,.5)")],
+ ["Золотая лента слева",    ()=>base("background:#1c1a14;padding-left:16px;color:#ffe6a6","background:#15130d;padding-left:16px","border:1px solid rgba(255,196,46,.4);box-shadow:0 6px 16px rgba(0,0,0,.5)","<span style='position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,#ffd666,#b8860b)'></span>")],
+ ["Моно-стекло, хайрлайн",  ()=>base("background:rgba(26,30,39,.85);backdrop-filter:blur(4px)","background:rgba(18,21,28,.85);backdrop-filter:blur(4px)","border:1px solid rgba(255,255,255,.08);box-shadow:0 8px 20px rgba(0,0,0,.5)")],
+ ["Мягкий градиент низа",   ()=>base("background:#20242e","background:linear-gradient(180deg,#171b24,#121620)","border:1px solid #262c38;box-shadow:0 6px 16px rgba(0,0,0,.45)")],
+ ["Разделитель-точки",      ()=>base("background:#1b1f28","background:#141821;border-top:1px dashed rgba(255,255,255,.1)","border:1px solid #242a35;box-shadow:0 6px 16px rgba(0,0,0,.45)")],
+ ["Контур без заливки",     ()=>base("background:rgba(30,34,43,.4)","background:rgba(20,24,31,.4)","border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 16px rgba(0,0,0,.4)")],
+ ["Двойная рамка",          ()=>`<div class="tip" style="border:1px solid rgba(255,196,46,.5);border-radius:9px;padding:2px;background:#0f1014;box-shadow:0 7px 18px rgba(0,0,0,.5)"><div style="border:1px solid rgba(255,255,255,.06);border-radius:7px;overflow:hidden"><div class="t" style="background:#20242e">${NAME}</div><div class="d" style="background:#151922">${DESC}</div></div></div>`],
+ ["Акцентная шапка",        ()=>`<div class="tip" style="border:1px solid #242a35;border-radius:9px;overflow:hidden;box-shadow:0 7px 18px rgba(0,0,0,.5)"><div style="height:3px;background:linear-gradient(90deg,#3b82f6,#3a9dcf)"></div><div class="t" style="background:#1b1f28">${NAME}</div><div class="d" style="background:#141821">${DESC}</div></div>`],
+ ["Полностью скруглён",     ()=>base("background:#232834","background:#161a22","border:1px solid rgba(255,196,46,.5);border-radius:16px;box-shadow:0 7px 18px rgba(0,0,0,.5)","")],
+ ["Цвет под значок",        ()=>base("background:linear-gradient(180deg,#223a52,#16222e);color:#dbeaf5","background:#121a22","border:1px solid rgba(58,157,207,.4);box-shadow:0 7px 18px rgba(0,0,0,.5)")],
+ ["Премиум",                ()=>`<div class="tip" style="border:1px solid rgba(255,196,46,.45);border-radius:11px;overflow:hidden;box-shadow:0 0 22px rgba(255,196,46,.12),0 10px 24px rgba(0,0,0,.55)"><div class="t" style="background:linear-gradient(180deg,#2b3040,#1f2430);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)">${NAME}</div><div class="d" style="background:#14171f">${DESC}</div></div>`],
+];
+const grid=document.getElementById("grid");
+V.forEach((v,i)=>{
+  const [label,fn]=v;
+  const cell=document.createElement("div");cell.className="cell";
+  let html="";try{html=fn();}catch(e){html="<span style='color:#f66'>ошибка</span>";}
+  cell.innerHTML=`<span class="tag">${label}</span><span class="num">#${i+1}</span>${html}`;
+  grid.appendChild(cell);
+});
+</script>
+</body>
+</html>
