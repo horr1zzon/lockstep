@@ -1,6 +1,7 @@
 // ---------- окно "Друзья поверх игры" ----------
 // Отдельное окно поверх игры, как таймер: свое место на экране, своя горячая клавиша (по умолчанию Ctrl+Alt+F).
 // Закреплено - клики проходят в игру; в режиме свободного перемещения (Ctrl+Alt+L) его можно перетащить мышью.
+static bool g_timerDragging = false;  // таймер сейчас перетаскивают - дочерние оверлеи двигаем синхронно в WM_MOVING
 static HDC g_stDC;
 static HBITMAP g_stDib;
 static void* g_stBits;
@@ -109,10 +110,8 @@ static float panelSideOff(const RECT& t, int panelTop) {
     return max(lo, min(hi, off));
 }
 static REAL raidPushPx(const RECT& timer);  // насколько сдвинуть панель друзей вниз, если рейд вставлен между таймером и друзьями
-// место прикрепления: ширина и масштаб как у таймера
-static RECT panelDockRect(int side, float off) {
-    RECT t;
-    GetWindowRect(g_hwnd, &t);
+// место прикрепления от заданного прямоугольника таймера (для синхронного движения при перетаскивании)
+static RECT panelDockRectFrom(const RECT& t, int side, float off) {
     REAL kd = max(0.3f, (t.right - t.left) / 280.0f);
     int w = t.right - t.left, h = (int)(PN_TOP * kd + g_pnRowsU * 22 * kd + 6 * kd), gap = (int)(8 * kd);
     RECT r = {t.left, t.bottom + gap, t.left + w, t.bottom + gap + h};
@@ -122,6 +121,12 @@ static RECT panelDockRect(int side, float off) {
     else if (side == 4) { r.left = t.right + gap; r.right = t.right + gap + w; r.top = sy; r.bottom = sy + h; }
     else { int pp = (int)raidPushPx(t); r.top += pp; r.bottom += pp; }  // снизу таймера: уступаем место рейд-оверлею
     return r;
+}
+// место прикрепления: ширина и масштаб как у таймера
+static RECT panelDockRect(int side, float off) {
+    RECT t;
+    GetWindowRect(g_hwnd, &t);
+    return panelDockRectFrom(t, side, off);
 }
 static RECT panelDockRect(int side) { return panelDockRect(side, g_pnDockOff); }
 // во время перетаскивания: сдвиг слева/справа - от текущего места панели
@@ -931,16 +936,6 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         fillRound(g, withA(P.accent, (BYTE)(46 * g_pnFlash)), card, 14 * k);
         strokeRound(g, withA(P.accent, (BYTE)(255 * g_pnFlash)), 2.2f * k, RectF(card.X + k, card.Y + k, card.Width - 2 * k, card.Height - 2 * k), 13 * k);
     }
-    if (!raidOnly && g_pnDock && unlocked) {  // прикреплено: значок цепочки справа в заголовке - нажатие открепляет
-        REAL cx = w - 18 * k, cy = 15 * k;
-        if (g_pnIconHot) fillCircle(g, withA(P.bad, 70), cx, cy, 11 * k);
-        Pen lp(g_pnIconHot ? Color(255, 255, 255, 255) : withA(P.accent, 230), 1.4f * k);
-        GraphicsPath a, b;
-        roundPath(a, cx - 7 * k, cy - 3 * k, 8 * k, 6 * k, 3 * k);
-        roundPath(b, cx - 1 * k, cy - 3 * k, 8 * k, 6 * k, 3 * k);
-        g.DrawPath(&lp, &a);
-        g.DrawPath(&lp, &b);
-    }
     if (unpinBtn) {  // рейд-оверлей прикреплён: значок цепочки справа вверху - нажатие открепляет
         bool hot = unpinBtn == 2;
         REAL cx = w - 18 * k, cy = 15 * k;
@@ -1078,11 +1073,6 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (LOWORD(lp) != HTCLIENT) break;
         POINT sp;
         GetCursorPos(&sp);
-        if (g_pnDock) {
-            RECT ir = panelIconRect();
-            SetCursor(LoadCursorW(nullptr, PtInRect(&ir, sp) ? IDC_HAND : IDC_SIZEALL));
-            return TRUE;
-        }
         int e = g_pnEdges ? g_pnEdges : panelHitEdges(w, sp);
         LPCWSTR c = IDC_SIZEALL;
         if (e == (EDGE_L | EDGE_T) || e == (EDGE_R | EDGE_B)) c = IDC_SIZENWSE;
@@ -1096,15 +1086,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (cfg.locked) return 0;
         POINT sp;
         GetCursorPos(&sp);
-        if (g_pnDock) {
-            RECT ir = panelIconRect();
-            if (PtInRect(&ir, sp)) { g_pnIconPress = true; SetCapture(w); return 0; }
-            g_pnGrpDrag = true;  // тянем панель - едет и таймер
-            g_pnGrpPt = sp;
-            GetWindowRect(g_hwnd, &g_pnGrpRc);
-            SetCapture(w);
-            return 0;
-        }
+        // прикреплённую панель тоже тащим системой - при сдвиге она отцепится (WM_ENTERSIZEMOVE), как у рейда
         g_pnEdges = panelHitEdges(w, sp);
         if (!g_pnEdges) { g_pnPress = true; g_pnPressPt = sp; SetCapture(w); return 0; }  // перемещение - после сдвига мыши
         g_pnStartPt = sp;
@@ -1115,24 +1097,6 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSEMOVE: {
-        if (g_pnDock) {
-            POINT c;
-            GetCursorPos(&c);
-            if (g_pnGrpDrag) {
-                cfg.x = g_pnGrpRc.left + c.x - g_pnGrpPt.x;
-                cfg.y = g_pnGrpRc.top + c.y - g_pnGrpPt.y;
-                SetWindowPos(g_hwnd, nullptr, cfg.x, cfg.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                RECT dr = panelDockRect(g_pnDock);  // панель - сразу следом, без задержки
-                SetWindowPos(w, nullptr, dr.left, dr.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                return 0;
-            }
-            RECT ir = panelIconRect();
-            bool hot = PtInRect(&ir, c) != 0;
-            if (hot != g_pnIconHot) { g_pnIconHot = hot; g_pnForce = true; }
-            TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0};
-            TrackMouseEvent(&t);
-            return 0;
-        }
         if (g_pnPress) {  // нажатие без движения не держит поток (снег и анимации не замирают); сдвинули - перемещение системой
             POINT c; GetCursorPos(&c);
             if (abs(c.x - g_pnPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_pnPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
@@ -1167,30 +1131,10 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONUP:
         if (g_pnPress) { g_pnPress = false; ReleaseCapture(); return 0; }
-        if (g_pnGrpDrag) {
-            g_pnGrpDrag = false;
-            ReleaseCapture();
-            cfgSave();  // новое место таймера
-            return 0;
-        }
-        if (g_pnIconPress) {
-            g_pnIconPress = false;
-            ReleaseCapture();
-            POINT c;
-            GetCursorPos(&c);
-            RECT ir = panelIconRect();
-            if (PtInRect(&ir, c)) { g_pnIconHot = false; panelUndock(); }
-            return 0;
-        }
         if (g_pnEdges) ReleaseCapture();
-        return 0;
-    case WM_MOUSELEAVE:
-        if (g_pnIconHot) { g_pnIconHot = false; g_pnForce = true; }
         return 0;
     case WM_CAPTURECHANGED:
         g_pnPress = false;
-        if (g_pnGrpDrag) { g_pnGrpDrag = false; cfgSave(); }
-        g_pnIconPress = false;
         if (g_pnEdges) {
             g_pnEdges = 0;
             g_pnDragging = false;
@@ -1312,7 +1256,7 @@ static void stripTick(ULONGLONG now) {
         if ((g_rowFxBusy && !g_pnDragging && now - fxLast >= 33) || (snowOnly && !g_pnEdges && now - fxLast >= 50)) { fxLast = now; g_pnForce = true; }  // и снег (новогоднее оформление)
     }
     // прикреплено: сразу следуем за таймером (его тащат или меняют размер), без ожидания 250 мс
-    if (g_pnDock && !g_pnAnim.on && !g_pnDragging && g_frStrip && IsWindowVisible(g_frStrip)) {
+    if (g_pnDock && !g_pnAnim.on && !g_pnDragging && !g_timerDragging && g_frStrip && IsWindowVisible(g_frStrip)) {
         RECT want = panelDockRect(g_pnDock), cur;
         GetWindowRect(g_frStrip, &cur);
         if (want.right - want.left != g_stW || want.bottom - want.top != g_stH) g_pnForce = true;
@@ -1447,7 +1391,7 @@ static void stripTick(ULONGLONG now) {
         sig += L"lk" + std::to_wstring(g_lookGen);
     }
     sig += std::to_wstring(total) + L"/" + std::to_wstring(w) + L"x" + std::to_wstring(h) + L"@" + std::to_wstring(cfg.theme) + (cfg.themeOv ? L"t" : L"") + (cfg.winterOv ? L"w" : L"") + L"/" +
-           std::to_wstring(cfg.opacity) + (cfg.locked ? L"L" : L"U") + std::to_wstring(x) + L"," + std::to_wstring(y) + L"d" + std::to_wstring(g_pnDock) + (g_pnIconHot ? L"h" : L"") +
+           std::to_wstring(cfg.opacity) + (cfg.locked ? L"L" : L"U") + std::to_wstring(x) + L"," + std::to_wstring(y) + L"d" + std::to_wstring(g_pnDock) +
            L"f" + std::to_wstring((int)(g_pnFlash * 40)) + L"a" + std::to_wstring(g_pnAlpha);
     if (sig != g_stSig) {
         g_stSig = sig;
@@ -1474,7 +1418,7 @@ static void stripTick(ULONGLONG now) {
                 panelPaint(gg, rows, total, w, h, k, !cfg.locked, false, g_fpGrp, GRP_Y0);
             }
             POINT src = {0, 0}, dst = {x, y};
-            if (g_pnDragging && !g_pnEdges) { RECT cr; GetWindowRect(g_frStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система
+            if ((g_pnDragging && !g_pnEdges) || g_timerDragging) { RECT cr; GetWindowRect(g_frStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система/WM_MOVING
             SIZE sz = {w, h};
             BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_pnAlpha / 255.0), AC_SRC_ALPHA};
             UpdateLayeredWindow(g_frStrip, sdc, &dst, &sz, g_stDC, &src, 0, &bf, ULW_ALPHA);
@@ -1579,8 +1523,7 @@ static HWND raidAnchorWnd() { return g_rsDockTo == 1 ? g_frStrip : g_hwnd; }
 static bool raidAnchorOk(int to) { return to == 1 ? (g_frStrip && IsWindowVisible(g_frStrip)) : (g_hwnd && IsWindowVisible(g_hwnd)); }
 
 // место прикрепления: ширина и масштаб как у якоря (таймер или панель друзей)
-static RECT raidDockRectOf(HWND anchor, int side, float off) {
-    RECT t; GetWindowRect(anchor, &t);
+static RECT raidDockRectFrom(const RECT& t, int side, float off) {
     int aw = t.right - t.left;
     REAL kd = max(0.3f, aw / 280.0f);
     int w = aw, h = (int)((RS_TOP + g_rsRowsU * 22 + 6) * kd), gap = (int)(8 * kd);
@@ -1591,7 +1534,29 @@ static RECT raidDockRectOf(HWND anchor, int side, float off) {
     else if (side == 4) { r.left = t.right + gap; r.right = t.right + gap + w; r.top = sy; r.bottom = sy + h; }
     return r;
 }
+static RECT raidDockRectOf(HWND anchor, int side, float off) {
+    RECT t; GetWindowRect(anchor, &t);
+    return raidDockRectFrom(t, side, off);
+}
 static RECT raidDockRect() { return raidDockRectOf(raidAnchorWnd(), g_rsDock, g_rsDockOff); }
+
+// таймер тащат - прикреплённые друзья и рейд едут синхронно от его нового места (единое целое, без отцепления)
+static void dockFollowTimer(const RECT& t) {
+    RECT frRect = {}; bool haveFr = false;
+    if (g_pnDock && g_frStrip && IsWindowVisible(g_frStrip) && !g_pnAnim.on && !g_pnDragging) {
+        RECT want = panelDockRectFrom(t, g_pnDock, g_pnDockOff);
+        SetWindowPos(g_frStrip, nullptr, want.left, want.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        frRect = want; haveFr = true;
+    }
+    if (g_rsDock && g_rsStrip && IsWindowVisible(g_rsStrip) && !g_rsDragging) {
+        RECT anchor;
+        if (g_rsDockTo == 0) anchor = t;                        // рейд прикреплён к таймеру
+        else if (haveFr) anchor = frRect;                       // к друзьям - к их новому месту
+        else GetWindowRect(g_frStrip, &anchor);
+        RECT want = raidDockRectFrom(anchor, g_rsDock, g_rsDockOff);
+        SetWindowPos(g_rsStrip, nullptr, want.left, want.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
 
 static RECT raidUnpinRect() {  // значок цепочки справа вверху рейд-окна (экранные координаты)
     RECT wr; GetWindowRect(g_rsStrip, &wr);
@@ -1752,17 +1717,11 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_NCHITTEST:
         return cfg.locked ? HTTRANSPARENT : HTCLIENT;
     case WM_SETCURSOR:
-        if (LOWORD(lp) == HTCLIENT && !cfg.locked) {
-            POINT c; GetCursorPos(&c);
-            RECT ir = raidUnpinRect();
-            SetCursor(LoadCursorW(nullptr, (g_rsDock && PtInRect(&ir, c)) ? IDC_HAND : IDC_SIZEALL));
-            return TRUE;
-        }
+        if (LOWORD(lp) == HTCLIENT && !cfg.locked) { SetCursor(LoadCursorW(nullptr, IDC_SIZEALL)); return TRUE; }
         break;
     case WM_LBUTTONDOWN: {
         if (cfg.locked) return 0;
         POINT c; GetCursorPos(&c);
-        if (g_rsDock) { RECT ir = raidUnpinRect(); if (PtInRect(&ir, c)) { raidUndock(); return 0; } }  // значок цепочки - открепить
         g_rsPressPt = c;
         g_rsPress = true;
         SetCapture(w);
@@ -1770,7 +1729,7 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEMOVE: {
         POINT c; GetCursorPos(&c);
-        if (g_rsPress) {  // нажатие без движения поток не держит; сдвинули - перемещение системой
+        if (g_rsPress) {  // нажатие без движения поток не держит; сдвинули - перемещение системой (при сдвиге отцепится)
             if (abs(c.x - g_rsPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_rsPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
                 g_rsPress = false;
                 ReleaseCapture();
@@ -1778,18 +1737,8 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
-        if (g_rsDock) {  // наведение на значок открепления
-            RECT ir = raidUnpinRect();
-            bool hot = PtInRect(&ir, c) != 0;
-            if (hot != g_rsIconHot) { g_rsIconHot = hot; g_rsSig.clear(); }
-            TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0};
-            TrackMouseEvent(&t);
-        }
         break;
     }
-    case WM_MOUSELEAVE:
-        if (g_rsIconHot) { g_rsIconHot = false; g_rsSig.clear(); }
-        break;
     case WM_LBUTTONUP:
         if (g_rsPress) { g_rsPress = false; ReleaseCapture(); }
         break;
@@ -1931,7 +1880,7 @@ static void raidTick(ULONGLONG now) {
         x = max((int)mi.rcWork.left, min(g_rsX, (int)mi.rcWork.right - w));
         y = max((int)mi.rcWork.top, min(g_rsY, (int)mi.rcWork.bottom - h));
     }
-    int unpinBtn = (g_rsDock && !cfg.locked) ? (g_rsIconHot ? 2 : 1) : 0;  // значок открепления
+    int unpinBtn = 0;  // кнопок открепления нет: откреплять перетаскиванием
 
     std::wstring sig;
     sig += L"u" + std::to_wstring(unpinBtn) + L";";
@@ -1966,7 +1915,7 @@ static void raidTick(ULONGLONG now) {
                 panelPaint(gg, rows, (int)rows.size(), w, h, k, !cfg.locked, true, g_rsGrp, RS_TOP, unpinBtn);
             }
             POINT src = {0, 0}, dst = {x, y};
-            if (g_rsDragging) { RECT cr; GetWindowRect(g_rsStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система
+            if (g_rsDragging || g_timerDragging) { RECT cr; GetWindowRect(g_rsStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система/WM_MOVING
             SIZE sz = {w, h};
             BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55), AC_SRC_ALPHA};
             UpdateLayeredWindow(g_rsStrip, sdc, &dst, &sz, g_rsDC, &src, 0, &bf, ULW_ALPHA);

@@ -1140,11 +1140,19 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_ENTERSIZEMOVE:
+        g_timerDragging = true;  // дочерние оверлеи двигаем синхронно в WM_MOVING
+        return 0;
+    case WM_MOVING:
+        dockFollowTimer(*(RECT*)lp);  // прикреплённые друзья и рейд - сразу за таймером, без отцепления
+        return TRUE;
     case WM_EXITSIZEMOVE: {
+        g_timerDragging = false;
         RECT r;
         GetWindowRect(hwnd, &r);
         cfg.x = r.left;
         cfg.y = r.top;
+        dockFollowTimer(r);  // финальное точное место
         cfgSave();
         return 0;
     }
