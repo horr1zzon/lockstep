@@ -14,7 +14,7 @@ static HWND g_dw, g_dwEd;
 struct DmTab { std::wstring id, nick; };
 static std::vector<DmTab> g_dmTabs;
 static const int DM_TAB_MAX = 10;    // максимум открытых диалогов (11-й замещает самый старый)
-static const int DM_TAB_SHOWN = 3;   // сколько вкладок видно в полосе
+static const int DM_TAB_SHOWN = 2;   // сколько вкладок видно в полосе
 static bool g_dmTabDrop = false;     // открыт выпадающий список вкладок
 static REAL g_dmTabDropK = 0;        // анимация появления списка 0..1
 static void dmOpen(const std::wstring& id, const std::wstring& nick);
