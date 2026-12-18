@@ -178,32 +178,35 @@ static REAL frBadges(Graphics* g, const std::wstring& bd, REAL x, REAL cy, REAL 
     }
     return w ? w + FS(2) : 0;
 }
-// подсказка значка: название одним фоном, описание - другим (двухтоновая); anchor - прямоугольник значка, W0 - ширина окна
+// подсказка значка «Графит с бликом»: название - вертикальный графитовый градиент с бликом сверху, описание - тёмный фон; непрозрачность ~97%
 static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring& desc, const RectF& anchor, REAL W0) {
     Font ft(g_ffSemi, FS(14), g_semiStyle, UnitPixel);      // название
     Font fdd(g_ffUI, FS(12), FontStyleRegular, UnitPixel);  // описание
-    const REAL padX = FS(20), padY = FS(4), rad = FS(7), split = FS(2), tLine = FS(20), dLine = FS(26);
+    const BYTE A = 247;  // ~97% непрозрачности
+    const REAL padX = FS(14), rad = FS(9), tH = FS(28), dH = FS(26);
     bool hasD = !desc.empty();
     REAL tw = max(frMeasure(title, &ft), hasD ? frMeasure(desc, &fdd) : 0.0f) + padX * 2;
     tw = min(tw, max(FS(160), W0 - FS(12)));
-    REAL tBlock = padY + tLine, dBlock = dLine + padY;
-    REAL th = hasD ? (tBlock + split + dBlock) : (padY * 2 + tLine);
+    REAL th = hasD ? (tH + dH) : tH;
     REAL x = max(FS(6), min(W0 - tw - FS(6), anchor.X + anchor.Width / 2 - tw / 2)), y = anchor.Y - th - FS(6);
     if (y < FS(4)) y = anchor.GetBottom() + FS(6);
-    Color titleBg(255, 0x23, 0x28, 0x34), descBg(255, 0x16, 0x1a, 0x22), descTx(255, 0x9a, 0xa0, 0xac), titleTx(255, 0xe8, 0xea, 0xf0);
-    Color border = withA(Color(255, 0xff, 0xc4, 0x2e), 150);
-    { GraphicsPath sp; roundPath(sp, x, y + FS(2), tw, th, rad); SolidBrush sb(Color(110, 0, 0, 0)); g.FillPath(&sb, &sp); }  // тень
-    if (!hasD) {
-        GraphicsPath bp; roundPath(bp, x, y, tw, th, rad); SolidBrush bb(titleBg); g.FillPath(&bb, &bp);
-        drawTextFit(g, title.c_str(), &ft, titleTx, RectF(x + padX, y, tw - padX * 2, th), 0);
-    } else {
-        GraphicsPath tp; roundPathTB(tp, x, y, tw, tBlock, rad, true, false); SolidBrush tb(titleBg); g.FillPath(&tb, &tp);  // название (верх скруглён)
-        REAL dY = y + tBlock + split;
-        GraphicsPath dp; roundPathTB(dp, x, dY, tw, dBlock, rad, false, true); SolidBrush db(descBg); g.FillPath(&db, &dp);  // описание (низ скруглён)
-        drawTextFit(g, title.c_str(), &ft, titleTx, RectF(x + padX, y + padY, tw - padX * 2, tLine), 0);
-        drawTextFit(g, desc.c_str(), &fdd, descTx, RectF(x + padX, dY, tw - padX * 2, dLine), 0);
-    }
-    GraphicsPath bo; roundPath(bo, x + 0.5f, y + 0.5f, tw - 1, th - 1, rad); Pen pen(border, FS(1)); g.DrawPath(&pen, &bo);  // рамка вокруг всего
+    Color descBg(A, 0x16, 0x1a, 0x22), descTx(255, 0x9a, 0xa0, 0xac), titleTx(255, 0xe8, 0xea, 0xf0);
+    Color border(A, 0x2a, 0x31, 0x40), gTop(A, 0x2a, 0x30, 0x40), gBot(A, 0x1c, 0x21, 0x29);
+    { GraphicsPath sp; roundPath(sp, x, y + FS(3), tw, th, rad); SolidBrush sb(Color(90, 0, 0, 0)); g.FillPath(&sb, &sp); }  // мягкая тень
+    // блок названия: градиент + блик сверху (клип по скруглённому пути)
+    REAL tbH = hasD ? tH : th;
+    GraphicsPath tp; roundPathTB(tp, x, y, tw, tbH, rad, true, !hasD);
+    GraphicsState st = g.Save();
+    g.SetClip(&tp, CombineModeReplace);
+    LinearGradientBrush gr(PointF(x, y - 0.5f), PointF(x, y + tbH + 0.5f), gTop, gBot);
+    g.FillRectangle(&gr, x, y, tw, tbH);
+    LinearGradientBrush sh(PointF(x, y - 0.5f), PointF(x, y + tbH * 0.45f + 0.5f), Color((BYTE)(0.07f * A), 255, 255, 255), Color(0, 255, 255, 255));
+    g.FillRectangle(&sh, x, y, tw, tbH * 0.45f);
+    g.Restore(st);
+    if (hasD) { GraphicsPath dp; roundPathTB(dp, x, y + tH, tw, dH, rad, false, true); SolidBrush db(descBg); g.FillPath(&db, &dp); }  // описание
+    GraphicsPath bo; roundPath(bo, x + 0.5f, y + 0.5f, tw - 1, th - 1, rad); Pen pen(border, FS(1)); g.DrawPath(&pen, &bo);  // рамка
+    drawTextFit(g, title.c_str(), &ft, titleTx, RectF(x + padX, y, tw - padX * 2, tbH), 0);
+    if (hasD) drawTextFit(g, desc.c_str(), &fdd, descTx, RectF(x + padX, y + tH, tw - padX * 2, dH), 0);
 }
 static void frBadgeTip(Graphics& g, const Pal& P, REAL W0) {  // подсказка над значком под курсором
     if (g_frHotAct != FA_BADGE) return;
