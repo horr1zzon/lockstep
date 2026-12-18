@@ -624,6 +624,25 @@ static void drawGoFlash(Graphics& g, GraphicsPath& card, ULONGLONG now) {
     pg.SetCenterColor(withA(go, (BYTE)lround(k * 60)));
     Color e2 = withA(go, 0); INT nn = 1; pg.SetSurroundColors(&e2, &nn);
     g.FillPath(&pg, &gp);
+    // короткий всплеск «GO» поверх цифр (в режиме таймера; на экране отсчёта «GO» уже стоит как цифра)
+    if (!g_cdShow) {
+        float gt = t / 0.70f;  // живёт первые 70% вспышки
+        if (gt < 1.0f) {
+            float ga = sinf((gt < 1.0f ? gt : 1.0f) * 3.14159265f);                      // прозрачность 0 -> 1 -> 0
+            float s = gt < 0.40f ? 0.70f + 0.45f * (gt / 0.40f) : 1.15f - 0.15f * ((gt - 0.40f) / 0.60f);  // пружинка 0.7 -> 1.15 -> 1.0
+            REAL cx = (REAL)W / 2, cy = (REAL)H * 0.45f, fh = X(40) * s;
+            GraphicsPath hb; hb.AddEllipse(cx - fh * 1.3f, cy - fh * 0.95f, fh * 2.6f, fh * 1.9f);  // мягкий ореол за текстом
+            PathGradientBrush hg(&hb); hg.SetCenterColor(withA(go, (BYTE)lround(ga * 120)));
+            Color he = withA(go, 0); INT hn = 1; hg.SetSurroundColors(&he, &hn); g.FillPath(&hg, &hb);
+            Font gof(g_ffSemi, fh, g_semiStyle, UnitPixel);
+            StringFormat sf; sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter);
+            RectF box(0, cy - fh, (REAL)W, fh * 2);
+            SolidBrush gl(withA(go, (BYTE)lround(ga * 130)));  // подсветка цветом акцента
+            for (int d2 = 2; d2 >= 1; --d2) { RectF b2(box.X, box.Y + X(d2), box.Width, box.Height); g.DrawString(L"GO", -1, &gof, b2, &sf, &gl); }
+            SolidBrush tb(Color((BYTE)lround(ga * 240), 255, 255, 255));  // яркий белый «GO»
+            g.DrawString(L"GO", -1, &gof, box, &sf, &tb);
+        }
+    }
     g.SetClip(&old);
     g_animActive = true;
 }
