@@ -5,7 +5,7 @@
 
 static const int DW_W = 460, DW_H = 640;
 enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG, DA_BADGE,
-       DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL, DA_SELDEL, DA_SELCANCEL, DA_GOTO };  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик), DA_GOTO - перейти к сообщению (id)
+       DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL, DA_SELDEL, DA_SELCANCEL, DA_GOTO, DA_DOWN };  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик), DA_GOTO - перейти к сообщению (id)
 static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
 static const BYTE DM_PIN_ALPHA = 217;  // 85%: прозрачнее на 15% (решение 13.12)
 static HWND g_dw, g_dwEd;
@@ -18,6 +18,7 @@ static GHit g_dHotH{RectF(), -1, L""};
 static REAL g_dScroll = 0, g_dTotal = 0, g_dViewH = 0;
 static REAL g_dScrollTo = 0, g_dMaxScroll = 0;  // плавный инерционный скролл: цель и предел (из последней отрисовки)
 static ULONGLONG g_dScrollT0 = 0;               // время прошлого кадра доводки - доводка привязана ко времени, а не к числу кадров (ровно при любом fps)
+static REAL g_dDownK = 0;                        // кнопка «вниз» (к концу переписки): прогресс появления 0..1
 static REAL g_dViewY = 0;                       // верх области сообщений (для автопрокрутки у краёв)
 static REAL g_dmMouseX = 0, g_dmMouseY = 0;     // последняя позиция мыши - для автопрокрутки при выделении
 static bool g_dmMidPan = false; static REAL g_dmMidY0 = 0;  // средняя кнопка мыши - автопрокрутка перетягиванием
@@ -1092,6 +1093,25 @@ static void dwPaint(HWND w, Graphics& g) {
         drawTextIn(g, T(L"Переписка доступна только с друзьями"), &fs, P.muted, in, 1);
     }
     }  // конец обычного поля ввода (не в режиме выделения)
+    if (!g_dmSelMode) {  // кнопка «вниз»: к концу переписки, если пролистано вверх (~5+ сообщений); появляется и исчезает с анимацией
+        bool want = g_dScrollTo > FS(210) && g_dMaxScroll > FS(8);
+        REAL tg = want ? 1.0f : 0.0f;
+        if (fabsf(g_dDownK - tg) > 0.001f) { g_dDownK += (tg - g_dDownK) * 0.22f; if (fabsf(g_dDownK - tg) < 0.01f) g_dDownK = tg; SetTimer(w, 16, 16, nullptr); }
+        if (g_dDownK > 0.01f) {
+            REAL e = g_dDownK, sc = 0.5f + 0.5f * e;  // проявление + лёгкий рост
+            REAL rad = FS(20) * sc, cx = view.GetRight() - FS(24), cy = view.GetBottom() - FS(6);
+            RectF cbx(cx - rad, cy - rad, rad * 2, rad * 2);
+            bool hot = g_dHotH.act == DA_DOWN;
+            fillCircle(g, Color((BYTE)(90 * e), 0, 0, 0), cx, cy + FS(2), rad);  // мягкая тень
+            fillCircle(g, withA(cbOn ? Color(255, 24, 27, 34) : P.card, (BYTE)(240 * e)), cx, cy, rad);
+            Pen rp(withA(hot ? P.accent : withA(P.text, 90), (BYTE)(255 * e)), FS(1.2f)); g.DrawEllipse(&rp, cx - rad, cy - rad, rad * 2, rad * 2);
+            Pen ap(withA(hot ? P.accent : P.text, (BYTE)(235 * e)), FS(2.2f)); ap.SetStartCap(LineCapRound); ap.SetEndCap(LineCapRound); ap.SetLineJoin(LineJoinRound);
+            REAL d = FS(5) * sc;
+            PointF arr[3] = {PointF(cx - d, cy - d * 0.5f), PointF(cx, cy + d * 0.7f), PointF(cx + d, cy - d * 0.5f)};  // шеврон вниз
+            g.DrawLines(&ap, arr, 3);
+            if (e > 0.5f) gHit(g_dHits, cbx, DA_DOWN);
+        }
+    }
     if (g_dHotH.act == DA_BADGE && !g_dHotH.arg.empty()) {  // подсказка у значка: название и описание
         const std::wstring& k = g_dHotH.arg;
         Font ft(g_ffSemi, FS(12), g_semiStyle, UnitPixel), fd(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
@@ -1162,6 +1182,7 @@ static void dAct(const GHit& h) {
         g_dScrollTo = to; if (g_dw) SetTimer(g_dw, 12, 16, nullptr);
         return;
     }
+    case DA_DOWN: g_dScrollTo = 0; g_dScrollT0 = 0; if (g_dw) SetTimer(g_dw, 12, 16, nullptr); return;  // к концу переписки - плавно вниз
     case DA_UNPIN: dmPinCall(0, false); return;  // открепить у себя
     case DA_EDCANCEL: g_dmEditId = 0; g_dmReply = 0; if (g_dwEd) SetWindowTextW(g_dwEd, L""); InvalidateRect(g_dw, nullptr, FALSE); return;
     }
@@ -1276,6 +1297,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(w, nullptr, FALSE);
             return 0;
         }
+        if (wp == 16) { KillTimer(w, 16); InvalidateRect(w, nullptr, FALSE); return 0; }  // анимация появления/исчезания кнопки «вниз» (dwPaint сам доводит и перезаводит таймер, пока не осядет)
         if (wp == 13) {  // автопрокрутка у краёв во время выделения: тянешь вниз/вверх - список листается и выделяет
             if (!(g_dmDragSel && (GetAsyncKeyState(VK_LBUTTON) & 0x8000))) { KillTimer(w, 13); return 0; }
             REAL top = g_dViewY, bot = g_dViewY + g_dViewH, edge = FS(28), dv = 0;
@@ -1405,7 +1427,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOVE: cbFollow(); break;
     case WM_DESTROY:
-        KillTimer(w, 13); KillTimer(w, 14); KillTimer(w, 15); g_dmMidPan = false; g_dmDragSel = false; g_dmFlash = 0; g_dmMsgOff.clear(); g_dmLayItems.clear(); g_dmLaySig = 0;
+        KillTimer(w, 13); KillTimer(w, 14); KillTimer(w, 15); KillTimer(w, 16); g_dmMidPan = false; g_dmDragSel = false; g_dmFlash = 0; g_dDownK = 0; g_dmMsgOff.clear(); g_dmLayItems.clear(); g_dmLaySig = 0;
         if (g_cbWnd) DestroyWindow(g_cbWnd);
         if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
         g_dw = g_dwEd = nullptr;
@@ -1425,7 +1447,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; g_dmFlash = 0; g_dmMsgOff.clear(); g_dmLayItems.clear(); g_dmLaySig = 0; }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; g_dmFlash = 0; g_dDownK = 0; g_dmMsgOff.clear(); g_dmLayItems.clear(); g_dmLaySig = 0; }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
