@@ -1882,9 +1882,9 @@ static void grpOnUpdate(int newMsgs) {
         accLock();  // друзей сервер присылает в каждом сигнале, участников группы - реже: берём свежее из списка друзей
         if (g_grp.in) for (auto& m : g_grp.mem) {
             if (m.me) continue;
-            bool dn = m.down != 0;
-            for (auto& f : g_fr) if (f.id == m.id) dn = f.down != 0;
-            if (dn) downNow.push_back(m.id);
+            bool dn = m.down != 0, sm = m.same != 0;
+            for (auto& f : g_fr) if (f.id == m.id) { dn = f.down != 0; sm = f.same != 0; }  // свежее из списка друзей
+            if (dn && sm) downNow.push_back(m.id);  // звук нока - только если участник в одном рейде со мной
         }
         accUnlock();
         for (auto& id : downNow) if (std::find(downWas.begin(), downWas.end(), id) == downWas.end()) { nSound(SN_KNOCK); break; }
