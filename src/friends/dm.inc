@@ -701,12 +701,15 @@ static void dwPaint(HWND w, Graphics& g) {
     FrRow fr; bool haveRow = false;
     std::vector<std::pair<long long, long long>> conf;
     std::vector<std::wstring> tabAv(g_dmTabs.size());  // аватарки вкладок
+    std::vector<FrRow> allFr;  // для мини-профиля друга по наведению на вкладку
     accLock();
     msgs = g_dmMsgs; peer = g_dmPeer; loading = g_dmLoading; more = g_dmMore; readId = g_dmReadId;
     for (auto& r : g_fr) if (r.id == peer) { fr = r; haveRow = true; }
     for (size_t i = 0; i < g_dmTabs.size(); ++i) for (auto& r : g_fr) if (r.id == g_dmTabs[i].id) { tabAv[i] = r.av; break; }
+    allFr = g_fr;
     conf.swap(g_dmConfirm);
     accUnlock();
+    std::wstring hovTabId; RectF hovTabAv;  // наведённая вкладка - для мини-профиля
     {   // новые сообщения (своё отправленное и входящее) въезжают с анимацией; история при открытии - без неё
         ULONGLONG nowT = GetTickCount64();
         for (auto& c : conf) {  // своё сообщение подтвердил сервер: id временного сменился на настоящий - продолжаем ту же анимацию, не запускаем новую
@@ -741,7 +744,9 @@ static void dwPaint(HWND w, Graphics& g) {
             bool hx = g_dHotH.act == DA_TABX && g_dHotH.arg == tb.id;
             fillRound(g, act ? withA(P.accent, 40) : hot ? withA(P.text, 18) : withA(P.text, 8), tr, FS(9));
             if (act) strokeRound(g, withA(P.accent, 150), FS(1.2f), tr, FS(9));
+            gHit(g_dHits, tr, DA_TAB, tb.id);  // зона вкладки - первой, крестик ниже её перекрывает
             RectF av(tr.X + FS(7), tr.Y + FS(8), FS(20), FS(20)); frAvatar(g, P, tabAv[si], tb.nick, av, nullptr, false);
+            if (hot) { hovTabId = tb.id; hovTabAv = av; frMiniFetch(tb.id); }  // наведение на вкладку - мини-профиль друга
             bool showX = act || hot || hx;  // крестик: на активной всегда, на неактивной - при наведении
             REAL nxR = tr.GetRight() - FS(10);
             if (showX) {
@@ -754,7 +759,6 @@ static void dwPaint(HWND w, Graphics& g) {
             }
             REAL nxL = av.GetRight() + FS(7);
             drawTextIn(g, tb.nick.c_str(), &ftab, act ? P.text : withA(P.text, 235), RectF(nxL, tr.Y + FS(8), max(FS(10), nxR - nxL), FS(19)), 0);  // фиксированный шрифт, длинное - многоточием
-            gHit(g_dHits, tr, DA_TAB, tb.id);
             tx += tabW + FS(6);
         }
         if (overflow) {
@@ -1216,6 +1220,8 @@ static void dwPaint(HWND w, Graphics& g) {
             ry += rowH;
         }
     }
+    if (!hovTabId.empty() && !g_dmTabDrop)  // мини-профиль друга по наведению на вкладку - поверх всего
+        frDrawMiniCard(g, P, allFr, W0, H0, hovTabId, hovTabAv);
 }
 static LRESULT CALLBACK dEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (m == WM_KEYDOWN && wp == VK_RETURN) { dmSend(); return 0; }
@@ -1510,6 +1516,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); return 0; }  // клик гасит автопрокрутку
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (h >= 0 && g_dHits[h].act == DA_MSG) dmMsgMenu(_wtoi64(g_dHits[h].arg.c_str()));
+        else if (h >= 0 && g_dHits[h].act == DA_TAB) frFriendMenu(g_dHits[h].arg, g_dw);  // ПКМ по вкладке - меню друга, как в списке
         return 0;
     }
     case WM_KEYDOWN:

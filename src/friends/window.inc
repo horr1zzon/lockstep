@@ -654,7 +654,7 @@ static void frLinkBadge(Graphics& g, const std::wstring& p, const RectF& r, floa
 static void frSendCancel(const std::wstring& id);
 static void frCancelBtn(Graphics& g, const Pal& P, const RectF& r, bool hot, Font* f);
 static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, REAL W0);
-static void frFriendMenu(const std::wstring& id);
+static void frFriendMenu(const std::wstring& id, HWND owner = nullptr);
 static void frRemoveFriend(const std::wstring& id, const std::wstring& nick);
 static void frBlockUser(HWND owner, const std::wstring& id, const std::wstring& nick, bool block);
 static void showReportDialog(HWND owner, const std::wstring& id, const std::wstring& nick);
@@ -1859,7 +1859,7 @@ static void frSetFav(const std::wstring& id, bool on) {
 }
 
 // меню друга: избранное, скопировать ник, удалить
-static void frFriendMenu(const std::wstring& id) {
+static void frFriendMenu(const std::wstring& id, HWND owner) {
     FrRow r;
     bool found = false;
     accLock();
@@ -1889,7 +1889,7 @@ static void frFriendMenu(const std::wstring& id) {
     grpFriendMenuItems(r, gi, gc);
     items.insert(items.begin() + M_SEP, gi.begin(), gi.end());
     int gN = (int)gi.size();
-    int c = appMenu(g_frWnd, items);
+    int c = appMenu(owner ? owner : g_frWnd, items);
     if (c >= M_SEP && c < M_SEP + gN) { grpFriendMenuDo(r, gc[c - M_SEP]); frRepaint(); return; }
     if (c >= M_SEP + gN) c -= gN;
     g_frHot = -1;
@@ -1978,13 +1978,14 @@ static void frCopyText(const std::wstring& t) {
 
 
 // карточка мини-профиля рядом с аватаркой
-static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, REAL W0) {
+// мини-профиль у якоря anchor внутри окна W0 x H0 (переиспользуется в окне чата)
+static void frDrawMiniCard(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, REAL W0, REAL H0, const std::wstring& id, const RectF& anchor) {
     const FrRow* r = nullptr;
-    for (auto& x : fr) if (x.id == g_miniId) r = &x;
+    for (auto& x : fr) if (x.id == id) r = &x;
     if (!r) return;
     ProfData d;
     accLock();
-    auto it = g_miniCache.find(g_miniId);
+    auto it = g_miniCache.find(id);
     if (it != g_miniCache.end()) d = it->second.second;
     accUnlock();
     Font fh(g_ffSemi, FS(15), g_semiStyle, UnitPixel), fs(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel),
@@ -1992,13 +1993,13 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
     bool fmOk = !d.fmUrl.empty() && avGet(d.fmUrl);  // 13.12: рамка вокруг аватарки того же размера - карточка чуть выше, текст правее
     REAL fy = FS(16), fx = FS(24);  // место под рамку всегда: аватарка и текст не прыгают, когда рамка появляется
     REAL w = FS(300), h = FS(156) + fy;
-    REAL x = g_miniR.GetRight() + FS(10), y = g_miniR.Y - FS(8);
+    REAL x = anchor.GetRight() + FS(10), y = anchor.Y - FS(8);
     if (x + w > W0 - FS(8)) {  // справа не помещается (узкое окно): под аватаркой или над ней, не наезжая на саму аватарку
-        x = max(FS(8), min(g_miniR.X - FS(4), W0 - FS(8) - w));
-        y = g_miniR.GetBottom() + FS(8);
-        if (y + h > FS(FR_H) - FS(10)) y = g_miniR.Y - FS(8) - h;
+        x = max(FS(8), min(anchor.X - FS(4), W0 - FS(8) - w));
+        y = anchor.GetBottom() + FS(8);
+        if (y + h > H0 - FS(10)) y = anchor.Y - FS(8) - h;
         if (y < FS(8)) y = FS(8);
-    } else if (y + h > FS(FR_H) - FS(10)) y = FS(FR_H) - FS(10) - h;
+    } else if (y + h > H0 - FS(10)) y = H0 - FS(10) - h;
     RectF c(x, y, w, h);
     fillRound(g, Color(110, 0, 0, 0), RectF(c.X, c.Y + FS(4), c.Width, c.Height), FS(14));
     fillRound(g, P.card, c, FS(14));
@@ -2044,6 +2045,9 @@ static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, 
         drawTextIn(g, v[i].c_str(), &fv, i < 2 ? frStColor(P, 2, 1) : P.text, RectF(cr.X, cr.Y + FS(5), cr.Width, FS(24)), 1);
         drawTextIn(g, l[i], &fs, P.muted, RectF(cr.X, cr.Y + FS(29), cr.Width, FS(16)), 1);
     }
+}
+static void frDrawMini(Graphics& g, const Pal& P, const std::vector<FrRow>& fr, REAL W0) {
+    frDrawMiniCard(g, P, fr, W0, FS(FR_H), g_miniId, g_miniR);
 }
 
 static void frShowAdd();
