@@ -171,16 +171,13 @@ static void dmSyncTotals() {  // число на кнопке друзей и м
 // дата над сообщениями: «Сегодня», «Вчера» или «9 декабря»
 static std::wstring dDay(double ms, int* key) {
     ULONGLONG v = (ULONGLONG)((ms + 11644473600000.0) * 10000.0);
-    FILETIME ft = {(DWORD)v, (DWORD)(v >> 32)}, lf; SYSTEMTIME st, now;
-    FileTimeToLocalFileTime(&ft, &lf); FileTimeToSystemTime(&lf, &st); GetLocalTime(&now);
+    FILETIME ft = {(DWORD)v, (DWORD)(v >> 32)}, lf; SYSTEMTIME st;
+    FileTimeToLocalFileTime(&ft, &lf); FileTimeToSystemTime(&lf, &st);
     *key = st.wYear * 1000 + st.wMonth * 40 + st.wDay;
-    FILETIME nf; SystemTimeToFileTime(&now, &nf);
-    ULONGLONG a = ((ULONGLONG)lf.dwHighDateTime << 32 | lf.dwLowDateTime) / 864000000000ULL, b = ((ULONGLONG)nf.dwHighDateTime << 32 | nf.dwLowDateTime) / 864000000000ULL;
-    if (a == b) return T(L"Сегодня");
-    if (a + 1 == b) return T(L"Вчера");
-    wchar_t out[64];
+    wchar_t out[96];  // всегда полная дата: «понедельник, 14 декабря 2026 г.»
     const wchar_t* loc = g_lang == 1 ? L"en-US" : g_lang == 2 ? L"de-DE" : L"ru-RU";
-    if (!GetDateFormatEx(loc, 0, &st, g_lang == 1 ? L"MMMM d" : g_lang == 2 ? L"d. MMMM" : L"d MMMM", out, 64, nullptr)) swprintf(out, 64, L"%02d.%02d", st.wDay, st.wMonth);
+    const wchar_t* fmt = g_lang == 1 ? L"dddd, MMMM d, yyyy" : g_lang == 2 ? L"dddd, d. MMMM yyyy" : L"dddd, d MMMM yyyy 'г.'";
+    if (!GetDateFormatEx(loc, 0, &st, fmt, out, 96, nullptr)) swprintf(out, 96, L"%02d.%02d.%04d", st.wDay, st.wMonth, st.wYear);
     return out;
 }
 static void dmLoad(const std::wstring& peer, long long before) {
