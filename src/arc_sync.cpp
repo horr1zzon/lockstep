@@ -54,7 +54,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.10";
-static const int APP_BUILD = 33;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 34;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -295,6 +295,7 @@ struct Config {
     int flashGo = 1;    // вспышка на секунде старта
     int gameOnly = 0;   // показывать только поверх Arc Raiders
     int compact = 0;    // компактный режим
+    int rsMoveShow = 1; // показывать пустой оверлей "в рейде" в режиме перемещения (чтобы заранее поставить место)
     int winter = 1;     // новогоднее оформление окон (12.12): снег, сугробы, сосульки; у обновившихся включено
     int winterOv = 1;   // новогоднее оформление оверлеев: снег и льдинки на таймере, отсчёте, друзьях
     int themeOv = 0;    // тема окон и на оверлеях (фон, рамка, подписи); свой дизайн оверлея не трогается и вернётся при выключении
@@ -633,6 +634,7 @@ static void cfgLoad() {
     cfg.flashGo = readInt(L"overlay", L"flashGo", 1) ? 1 : 0;
     cfg.gameOnly = readInt(L"overlay", L"gameOnly", 0) ? 1 : 0;
     cfg.compact = readInt(L"overlay", L"compact", 0) ? 1 : 0;
+    cfg.rsMoveShow = readInt(L"overlay", L"rsmoveshow", 1) ? 1 : 0;
     cfg.winter = readInt(L"overlay", L"winter", 1) ? 1 : 0;
     cfg.winterOv = readInt(L"overlay", L"winterov", 1) ? 1 : 0;
     cfg.themeOv = readInt(L"overlay", L"themeov", 0) ? 1 : 0;
@@ -684,6 +686,7 @@ static void cfgSave() {
     writeInt(L"flashGo", cfg.flashGo);
     writeInt(L"gameOnly", cfg.gameOnly);
     writeInt(L"compact", cfg.compact);
+    writeInt(L"rsmoveshow", cfg.rsMoveShow);
     writeInt(L"winter", cfg.winter);
     writeInt(L"winterov", cfg.winterOv);
     writeInt(L"themeov", cfg.themeOv);

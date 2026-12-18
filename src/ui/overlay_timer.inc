@@ -845,7 +845,7 @@ enum {
     W_CHIP0 = 100,
     W_HELPKEYS = 200, W_HELP0 = 201,
     W_HELPTARGET = 230, W_HELPSOUND, W_HELPAUTO, W_HELPOVERLAY, W_HELPTHEME, W_HELPELEM, W_HELPALL, W_HELPSHARE,
-    W_HELPCOLOR, W_HELPTEXT, W_HELPFLASH, W_HELPGAME, W_HELPCOMPACT, W_HELPQUICK, W_HELPSNDSTYLE,
+    W_HELPCOLOR, W_HELPTEXT, W_HELPFLASH, W_HELPGAME, W_HELPCOMPACT, W_HELPQUICK, W_HELPSNDSTYLE, W_HELPRSMOVE,
     W_HELPABOUT, W_HELPLANG, W_HELPSPLASH, W_HELPSYNC, W_HELPTUT, W_HELPUPD, W_HELPPROF,
     W_SEG0 = 300,
     W_STEPM = 310, W_STEPP,
@@ -855,7 +855,7 @@ enum {
     W_DEF = 350, W_CANCEL, W_APPLY, W_SAVE,
     W_OPENDIR = 360,
     W_SNDSTYLE0 = 370,
-    W_VOLUME = 380, W_TESTSND, W_FLASH, W_GAMEONLY, W_COMPACT, W_QUICKPOS,
+    W_VOLUME = 380, W_TESTSND, W_FLASH, W_GAMEONLY, W_COMPACT, W_QUICKPOS, W_RSMOVE,
     W_NVOL0 = 390, W_NPLAY0 = 395,
     W_KGRP0 = 680,
     W_NUM0 = 600,  // число у ползунка: нажатие - ввести своё (8 штук)  // группы на вкладке «Управление» (5)  // звуки уведомлений: 4 ползунка и 4 кнопки «Послушать»
@@ -872,7 +872,7 @@ enum { IDC_EDTEXT = 2001, IDC_EDHEX, IDC_CBFONT, IDC_EDKEYS, IDC_EDNUM };
 struct Pending {
     UINT mods[A_COUNT], vk[A_COUNT];
     int target, sound, autostart, theme, scale, opacity;
-    int soundStyle, volume, flashGo, gameOnly, compact, quickPos;
+    int soundStyle, volume, flashGo, gameOnly, compact, quickPos, rsMoveShow;
     int lang, splash, winter, winterOv, themeOv;
     int nvol[5];  // громкость звуков уведомлений, %
 };

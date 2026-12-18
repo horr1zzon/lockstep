@@ -1587,8 +1587,8 @@ static void raidTick(ULONGLONG now) {
             }
         accUnlock();
     }
-    // показываем, когда есть кто-то в рейде; плюс пустым - в режиме перемещения (!cfg.locked), чтобы заранее поставить место
-    bool want = g_frCfgStrip && logged && !g_gameHidden && !g_hidden && !g_rsHidden && (!rows.empty() || !cfg.locked);
+    // показываем, когда есть кто-то в рейде; плюс пустым - в режиме перемещения (!cfg.locked), если включено в настройках
+    bool want = g_frCfgStrip && logged && !g_gameHidden && !g_hidden && !g_rsHidden && (!rows.empty() || (!cfg.locked && cfg.rsMoveShow));
     if (!g_rsStrip) {
         if (!want) return;
         static bool reg = false;

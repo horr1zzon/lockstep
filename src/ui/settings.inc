@@ -677,6 +677,7 @@ static void pendFromCurrent(Pending& p) {
     p.flashGo = cfg.flashGo;
     p.gameOnly = cfg.gameOnly;
     p.compact = cfg.compact;
+    p.rsMoveShow = cfg.rsMoveShow;
     p.quickPos = cfg.quickPos;
     p.lang = cfg.lang;
     p.splash = cfg.splash;
@@ -708,6 +709,7 @@ static void previewVisual() {
         g_dirty = true; panelRedraw();
     }
     cfg.opacity = g_pend.opacity;
+    cfg.rsMoveShow = g_pend.rsMoveShow;
     if (cfg.compact != g_pend.compact) {
         int cx = cfg.x + W / 2;
         cfg.compact = g_pend.compact;
@@ -734,6 +736,7 @@ static void revertVisual() {
     g_pend.opacity = g_snap.opacity;
     g_pend.scale = g_snap.scale;
     g_pend.compact = g_snap.compact;
+    g_pend.rsMoveShow = g_snap.rsMoveShow;
     if (g_lang != cfg.lang) {
         g_pend.lang = g_snap.lang;
         g_lang = cfg.lang;
@@ -989,6 +992,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_FLASH: g_pend.flashGo = !g_pend.flashGo; break;
     case W_GAMEONLY: g_pend.gameOnly = !g_pend.gameOnly; break;
     case W_QUICKPOS: g_pend.quickPos = !g_pend.quickPos; break;
+    case W_RSMOVE: g_pend.rsMoveShow = !g_pend.rsMoveShow; break;
     case W_COMPACT:
         g_pend.compact = !g_pend.compact;
         previewVisual();
@@ -1189,6 +1193,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
             g_pend.soundStyle = 0;
             g_pend.volume = 70;
             g_pend.compact = 0;
+            g_pend.rsMoveShow = 1;
             previewVisual();
         } else if (g_page == PG_SOUND) {
             for (int k = 0; k < 5; ++k) g_pend.nvol[k] = 40;  // по умолчанию 40% (2.9.1)
