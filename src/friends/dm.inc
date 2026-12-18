@@ -1099,7 +1099,7 @@ static void dwPaint(HWND w, Graphics& g) {
         if (fabsf(g_dDownK - tg) > 0.001f) { g_dDownK += (tg - g_dDownK) * 0.22f; if (fabsf(g_dDownK - tg) < 0.01f) g_dDownK = tg; SetTimer(w, 16, 16, nullptr); }
         if (g_dDownK > 0.01f) {
             REAL e = g_dDownK, sc = 0.5f + 0.5f * e;  // проявление + лёгкий рост
-            REAL rad = FS(20) * sc, cx = view.GetRight() - FS(24), cy = view.GetBottom() - FS(6);
+            REAL rad = FS(20) * sc, cx = view.X + FS(24), cy = view.GetBottom() - FS(6);
             RectF cbx(cx - rad, cy - rad, rad * 2, rad * 2);
             bool hot = g_dHotH.act == DA_DOWN;
             fillCircle(g, Color((BYTE)(90 * e), 0, 0, 0), cx, cy + FS(2), rad);  // мягкая тень
