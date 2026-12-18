@@ -725,7 +725,7 @@ static void dwPaint(HWND w, Graphics& g) {
     // шапка: полоса вкладок открытых диалогов (18.12)
     RectF moreRc;  // кнопка выпадающего списка (используется ниже для отрисовки списка)
     {
-        REAL btnsLeft = W0 - pad - FS(146);                 // левее четырёх кнопок окна
+        REAL btnsLeft = W0 - FS(168);                       // левее кнопок окна (свернуть/закрыть впритык + закреп + кисточка)
         bool overflow = (int)g_dmTabs.size() > DM_TAB_SHOWN;
         REAL stripR = btnsLeft - FS(8), moreW = overflow ? FS(34) : 0, tabsR = stripR - moreW, tabsL = pad;
         int nShown = min(DM_TAB_SHOWN, (int)g_dmTabs.size());
@@ -774,10 +774,15 @@ static void dwPaint(HWND w, Graphics& g) {
             g.DrawLines(&cp, chv, 3);
         }
     }
-    REAL bx = W0 - pad - FS(32);
-    gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"✕", DA_CLOSE, 0, &fb); bx -= FS(38);
+    {   // кнопки окна - впритык к верхнему-правому углу (как в профиле): свернуть и закрыть
+        REAL BW = FS(46), BH = FS(44);
+        RectF rClose(W0 - BW, 0, BW, BH), rMin(W0 - BW * 2, 0, BW, BH);
+        gHit(g_dHits, rClose, DA_CLOSE); winBtnClose(g, rClose, g_dHotH.act == DA_CLOSE);
+        gHit(g_dHits, rMin, DA_MIN); winBtnMin(g, rMin, g_dHotH.act == DA_MIN);
+    }
+    REAL bx = W0 - FS(46) * 2 - FS(6) - FS(32);  // закреп и кисточка - левее кнопок окна, в своём стиле
     {   // закреп: поверх всех окон и прозрачнее; включён - синяя плитка
-        RectF pr(bx, FS(18), FS(32), FS(32));
+        RectF pr(bx, FS(8), FS(32), FS(32));
         gHit(g_dHits, pr, DA_PIN);
         bool hot = g_dHotH.act == DA_PIN;
         REAL pt = g_dmPinT0 ? min(1.0f, (REAL)(GetTickCount64() - g_dmPinT0) / DM_PIN_FX_MS) : 1.0f;
@@ -794,10 +799,8 @@ static void dwPaint(HWND w, Graphics& g) {
         dmPinIcon(g, pr, g_dmPin ? Color(255, 255, 255, 255) : tc, rot, sc);
         bx -= FS(38);
     }
-    gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"—", DA_MIN, 0, &fb);
-    bx -= FS(38);
     {   // кисточка: фон этого чата (открыто окошко выбора - синяя)
-        RectF br(bx, FS(18), FS(32), FS(32));
+        RectF br(bx, FS(8), FS(32), FS(32));
         gHit(g_dHits, br, DA_BG);
         bool hot = g_dHotH.act == DA_BG, open = g_cbWnd != nullptr;
         Color tc = goldBtn(g, br, FS(9), open ? 1 : 6, hot ? 1.0f : 0.0f);

@@ -415,6 +415,38 @@ static void drawWrap(Graphics& g, const wchar_t* s, Font* f, const Color& c, con
     g.DrawString(s, -1, f, r, &sf, &b);
 }
 
+// Кнопки окна в стиле профиля: впритык к углу, во всю высоту бара, ховер - полная заливка (красная у закрытия).
+// Размеры считаются от высоты ячейки, чтобы работало при любом масштабе окна.
+static void winBtnClose(Graphics& g, const RectF& r, bool hot) {
+    if (hot) { SolidBrush hb(Color(255, 196, 43, 28)); g.FillRectangle(&hb, r); }
+    REAL cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, c = r.Height * 0.11f;
+    Pen x(Color(255, 230, 232, 236), max(1.0f, r.Height * 0.028f));
+    x.SetStartCap(LineCapRound); x.SetEndCap(LineCapRound);
+    g.DrawLine(&x, cx - c, cy - c, cx + c, cy + c);
+    g.DrawLine(&x, cx - c, cy + c, cx + c, cy - c);
+}
+static void winBtnMin(Graphics& g, const RectF& r, bool hot) {
+    if (hot) { SolidBrush hb(Color(26, 255, 255, 255)); g.FillRectangle(&hb, r); }
+    REAL cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, c = r.Height * 0.12f;
+    Pen q(Color(255, 230, 232, 236), max(1.0f, r.Height * 0.026f));
+    q.SetStartCap(LineCapRound); q.SetEndCap(LineCapRound);
+    g.DrawLine(&q, cx - c, cy, cx + c, cy);
+}
+static void winBtnMax(Graphics& g, const RectF& r, bool hot, bool restored) {
+    if (hot) { SolidBrush hb(Color(26, 255, 255, 255)); g.FillRectangle(&hb, r); }
+    REAL cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, m = r.Height * 0.12f;
+    Pen mp(Color(255, 230, 232, 236), max(1.0f, r.Height * 0.03f));
+    if (restored) {  // уже развёрнуто - значок «вернуть» (квадрат со сдвигом)
+        GraphicsPath a; roundPath(a, cx - m, cy - m + m * 0.4f, m * 2 - m * 0.4f, m * 2 - m * 0.4f, m * 0.3f);
+        g.DrawPath(&mp, &a);
+        g.DrawLine(&mp, cx - m + m * 0.4f, cy - m, cx + m, cy - m);
+        g.DrawLine(&mp, cx + m, cy - m, cx + m, cy + m - m * 0.4f);
+    } else {
+        GraphicsPath a; roundPath(a, cx - m, cy - m, m * 2, m * 2, m * 0.35f);
+        g.DrawPath(&mp, &a);
+    }
+}
+
 // Текст по базовой линии (для цифр таймера)
 static void drawTextBaseline(Graphics& g, const wchar_t* s, Font* f, const Color& c, REAL x, REAL baseline) {
     FontFamily& fam = *famOf(f);

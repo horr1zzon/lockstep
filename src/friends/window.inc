@@ -727,46 +727,17 @@ static void frLayout(Graphics* g) {
         g_profDpi = g_frDpi;
         dlgChrome(*g, P, FR_W, FR_H, false, false);
     }
-    // крестик - в любом режиме
+    // кнопки окна - впритык к верхнему-правому углу, во всю высоту бара (как в профиле): свернуть, развернуть, закрыть
     auto closeBtn = [&]() {
-        RectF r(W0 - FS(44), FS(14), FS(30), FS(30));
-        RectF rmax(r.X - FS(34), r.Y, r.Width, r.Height), rmin(rmax.X - FS(34), r.Y, r.Width, r.Height);
+        REAL BW = FS(46), BH = FS(44);
+        RectF r(W0 - BW, 0, BW, BH), rmax(W0 - BW * 2, 0, BW, BH), rmin(W0 - BW * 3, 0, BW, BH);
         frHit(r, FA_CLOSE);
         frHit(rmax, FA_MAX);
         frHit(rmin, FA_MIN);
         if (g) {
-            bool hot = frIsHot(FA_CLOSE);
-            if (hot) fillRound(*g, withA(P.bad, 200), r, FS(7));
-            Pen x(hot ? Color(255, 255, 255, 255) : P.muted, FS(1.6f));
-            x.SetStartCap(LineCapRound);
-            x.SetEndCap(LineCapRound);
-            REAL c = FS(5), cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
-            g->DrawLine(&x, cx - c, cy - c, cx + c, cy + c);
-            g->DrawLine(&x, cx - c, cy + c, cx + c, cy - c);
-            // развернуть: квадрат (или два, если уже развернуто)
-            bool hm = frIsHot(FA_MAX);
-            if (hm) fillRound(*g, withA(P.text, 24), rmax, FS(7));
-            Pen mp(hm ? P.text : P.muted, FS(1.4f));
-            REAL mx = rmax.X + rmax.Width / 2, my = rmax.Y + rmax.Height / 2, m = FS(5);
-            if (g_frMax) {
-                GraphicsPath a, b;
-                roundPath(a, mx - m, my - m + FS(2.5f), m * 2 - FS(2.5f), m * 2 - FS(2.5f), FS(2));
-                g->DrawPath(&mp, &a);
-                g->DrawLine(&mp, mx - m + FS(2.5f), my - m, mx + m, my - m);
-                g->DrawLine(&mp, mx + m, my - m, mx + m, my + m - FS(2.5f));
-            } else {
-                GraphicsPath a;
-                roundPath(a, mx - m, my - m, m * 2, m * 2, FS(2.5f));
-                g->DrawPath(&mp, &a);
-            }
-            // свернуть: черта
-            bool hn = frIsHot(FA_MIN);
-            if (hn) fillRound(*g, withA(P.text, 24), rmin, FS(7));
-            Pen np(hn ? P.text : P.muted, FS(1.6f));
-            np.SetStartCap(LineCapRound);
-            np.SetEndCap(LineCapRound);
-            REAL nx = rmin.X + rmin.Width / 2, ny = rmin.Y + rmin.Height / 2;
-            g->DrawLine(&np, nx - FS(5), ny, nx + FS(5), ny);
+            winBtnClose(*g, r, frIsHot(FA_CLOSE));
+            winBtnMax(*g, rmax, frIsHot(FA_MAX), g_frMax);
+            winBtnMin(*g, rmin, frIsHot(FA_MIN));
         }
     };
     // сообщение - всплывает поверх низа окна на 6 секунд (рисуется последним, непрозрачно)
