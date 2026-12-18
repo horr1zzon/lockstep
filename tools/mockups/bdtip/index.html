@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep — подсказка значка</title>
+<style>
+  :root{ --bg:#0e0f13; --panel:#15171c; --line:#23262e; --text:#e8eaf0; --muted:#8b909c; --accent:#3b82f6; }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  .wrap{display:flex;gap:18px;min-height:100vh;padding:18px;flex-wrap:wrap}
+  .stage{flex:1 1 420px;min-width:320px;border:1px solid var(--line);border-radius:14px;
+    background:
+      radial-gradient(60% 50% at 20% 10%, #141821 0%, transparent 60%),
+      radial-gradient(60% 60% at 90% 100%, #10131a 0%, transparent 55%),
+      #0b0c10;
+    display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;min-height:360px}
+  .panel{flex:0 0 340px;max-width:360px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  h1{font-size:15px;margin:0 0 10px}
+  .row{display:flex;align-items:center;gap:10px;margin:9px 0}
+  .row label{flex:1 1 auto;color:var(--muted);font-size:12.5px}
+  .row .val{width:46px;text-align:right;color:var(--text);font-variant-numeric:tabular-nums;font-size:12px}
+  input[type=range]{flex:0 0 150px;accent-color:var(--accent)}
+  input[type=color]{width:34px;height:24px;border:1px solid var(--line);border-radius:6px;background:none;padding:0}
+  .sec{margin:14px 0 4px;color:#aeb3bf;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:13px;cursor:pointer}
+  button.sec{background:#20242d;color:#cfd3db}
+  .hint{color:var(--muted);font-size:11.5px;margin-top:8px}
+  .badge{width:64px;height:64px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(145deg,#3a9dcf,#2a5fc4);box-shadow:0 6px 18px rgba(0,0,0,.4);position:relative;cursor:default}
+  .badge svg{width:40px;height:40px}
+  .tipwrap{position:absolute;pointer-events:none}
+  pre{white-space:pre-wrap;word-break:break-word;background:#0b0c10;border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:#aeb3bf;font-size:11.5px;margin-top:10px;display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stage" id="stage">
+    <div class="badge" id="badge" title="">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.9 7.2 17.7l.9-5.4L4.2 8.5l5.4-.8z"/></svg>
+    </div>
+    <div class="tipwrap" id="tipwrap"></div>
+  </div>
+
+  <div class="panel">
+    <h1>Подсказка значка</h1>
+
+    <div class="sec">Название (верх)</div>
+    <div class="row"><label>Фон</label><input type="color" id="c_titleBg" value="#232834"><input type="range" id="r_titleA" min="0" max="255" value="255"><span class="val" id="v_titleA">255</span></div>
+    <div class="row"><label>Размер шрифта</label><input type="range" id="r_titleSz" min="9" max="18" value="12"><span class="val" id="v_titleSz">12</span></div>
+
+    <div class="sec">Описание (низ)</div>
+    <div class="row"><label>Фон</label><input type="color" id="c_descBg" value="#161a22"><input type="range" id="r_descA" min="0" max="255" value="255"><span class="val" id="v_descA">255</span></div>
+    <div class="row"><label>Размер шрифта</label><input type="range" id="r_descSz" min="9" max="16" value="11"><span class="val" id="v_descSz">11</span></div>
+    <div class="row"><label>Цвет текста описания</label><input type="color" id="c_descTx" value="#9aa0ac"></div>
+
+    <div class="sec">Общее</div>
+    <div class="row"><label>Скругление</label><input type="range" id="r_radius" min="4" max="16" value="9"><span class="val" id="v_radius">9</span></div>
+    <div class="row"><label>Отступ по ширине</label><input type="range" id="r_padX" min="8" max="20" value="12"><span class="val" id="v_padX">12</span></div>
+    <div class="row"><label>Высота строки названия</label><input type="range" id="r_titleH" min="16" max="28" value="22"><span class="val" id="v_titleH">22</span></div>
+    <div class="row"><label>Высота строки описания</label><input type="range" id="r_descH" min="14" max="26" value="20"><span class="val" id="v_descH">20</span></div>
+    <div class="row"><label>Разделитель блоков</label><input type="range" id="r_split" min="0" max="2" value="1"><span class="val" id="v_split">1</span></div>
+
+    <div class="sec">Рамка и тень</div>
+    <div class="row"><label>Рамка</label><input type="color" id="c_border" value="#ffc42e"><input type="range" id="r_borderA" min="0" max="255" value="150"><span class="val" id="v_borderA">150</span></div>
+    <div class="row"><label>Толщина рамки</label><input type="range" id="r_borderW" min="0" max="3" step="0.5" value="1"><span class="val" id="v_borderW">1</span></div>
+    <div class="row"><label>Тень</label><input type="range" id="r_shadowA" min="0" max="200" value="110"><span class="val" id="v_shadowA">110</span></div>
+
+    <div class="btns">
+      <button id="copy">Скопировать значения</button>
+      <button class="sec" id="toggle">Показать JSON</button>
+    </div>
+    <div class="hint">Подсказка всегда видна над значком. Поиграй с фонами названия и описания — скопируй значения и пришли их мне.</div>
+    <pre id="out"></pre>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const ids=["titleBg:c","titleA:r","titleSz:r","descBg:c","descA:r","descSz:r","descTx:c","radius:r","padX:r","titleH:r","descH:r","split:r","border:c","borderA:r","borderW:r","shadowA:r"];
+function hx(h){h=h.replace('#','');return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
+function rgba(hexId,aId){const[r,g,b]=hx($(hexId).value);const a=aId?(+$(aId).value/255):1;return `rgba(${r},${g},${b},${a})`;}
+function val(id){return +$(id).value;}
+function render(){
+  // отразить числовые значения
+  [["r_titleA","v_titleA"],["r_titleSz","v_titleSz"],["r_descA","v_descA"],["r_descSz","v_descSz"],["r_radius","v_radius"],["r_padX","v_padX"],["r_titleH","v_titleH"],["r_descH","v_descH"],["r_split","v_split"],["r_borderA","v_borderA"],["r_borderW","v_borderW"],["r_shadowA","v_shadowA"]].forEach(([r,v])=>$(v).textContent=$(r).value);
+
+  const rad=val("r_radius"),padX=val("r_padX"),tH=val("r_titleH"),dH=val("r_descH"),split=val("r_split");
+  const titleBg=rgba("c_titleBg","r_titleA"),descBg=rgba("c_descBg","r_descA");
+  const border=rgba("c_border","r_borderA"),bw=val("r_borderW"),shadow=val("r_shadowA")/255;
+  const titleSz=val("r_titleSz"),descSz=val("r_descSz"),descTx=$("c_descTx").value;
+
+  const name="Cadenta Studio", desc="Разработчик Lockstep";
+  // внутренний разделитель: 0 — без линии, 1 — тонкая линия, 2 — зазор 2px
+  let inner="";
+  if(split==1) inner=`border-top:1px solid rgba(255,255,255,.06)`;
+  const gap = split==2 ? 2 : 0;
+
+  const tip=`
+  <div style="filter:drop-shadow(0 ${2+Math.round(shadow*3)}px ${4+Math.round(shadow*8)}px rgba(0,0,0,${shadow}));">
+    <div style="border:${bw}px solid ${border};border-radius:${rad}px;overflow:hidden;min-width:150px;max-width:260px;display:inline-block">
+      <div style="background:${titleBg};height:${tH}px;line-height:${tH}px;padding:0 ${padX}px;font-weight:600;font-size:${titleSz}px;color:#e8eaf0;white-space:nowrap">${name}</div>
+      <div style="height:${gap}px"></div>
+      <div style="background:${descBg};height:${dH}px;line-height:${dH}px;padding:0 ${padX}px;font-size:${descSz}px;color:${descTx};white-space:nowrap;${inner}">${desc}</div>
+    </div>
+  </div>`;
+  const tw=$("tipwrap");tw.innerHTML=tip;
+  // поставить над значком по центру
+  const st=$("stage").getBoundingClientRect(),bd=$("badge").getBoundingClientRect();
+  const el=tw.firstElementChild.getBoundingClientRect?tw:tw;
+  tw.style.left="50%";tw.style.transform="translateX(-50%)";
+  tw.style.top=(bd.top-st.top- (tH+dH+gap+16))+"px";
+
+  const data={titleBg:$("c_titleBg").value,titleA:val("r_titleA"),titleSz,descBg:$("c_descBg").value,descA:val("r_descA"),descSz,descTx,radius:rad,padX,titleH:tH,descH:dH,split,border:$("c_border").value,borderA:val("r_borderA"),borderW:bw,shadowA:val("r_shadowA")};
+  $("out").textContent=JSON.stringify(data);
+}
+ids.forEach(s=>{const[name,k]=s.split(":");$((k)+"_"+name)&&0;});
+["c_titleBg","r_titleA","r_titleSz","c_descBg","r_descA","r_descSz","c_descTx","r_radius","r_padX","r_titleH","r_descH","r_split","c_border","r_borderA","r_borderW","r_shadowA"].forEach(id=>{const e=$(id);e&&e.addEventListener("input",render);});
+$("copy").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($("out").textContent);$("copy").textContent="Скопировано";setTimeout(()=>$("copy").textContent="Скопировать значения",1200);};
+$("toggle").onclick=()=>{const p=$("out");p.style.display=p.style.display==="block"?"none":"block";$("toggle").textContent=p.style.display==="block"?"Скрыть JSON":"Показать JSON";};
+window.addEventListener("resize",render);
+render();
+</script>
+</body>
+</html>

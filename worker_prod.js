@@ -544,7 +544,7 @@ function page(title, body, opt = {}) {
   const nfb = opt.unread || 0, nb = opt.bans || 0, nap = opt.aps || 0;
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["load", "/stats/load", "▦", "Нагрузка", "Нагрузка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"], ["ap", "/stats/fb?ap=1", "⚖", "Обжалования", "Обжал.", nap, "fb"],
-    ["awards", "/stats/awards", "★", "Награды", "Награды", 0, "badge"], ["reports", "/stats/reports", "⚠", "Жалобы", "Жалобы", opt.reps || 0, "rep"], ["ublocks", "/stats/ublocks", "⊘", "Блокировки игроков", "Блок. игроков", 0, "rep"], ["groups", "/stats/groups", "◎", "Группы", "Группы", 0, "ban"],
+    ["awards", "/stats/awards", "★", "Награды", "Награды", 0, "badge"], ["reports", "/stats/reports", "⚠", "Жалобы", "Жалобы", opt.reps || 0, "rep"], ["ublocks", "/stats/ublocks", "⊘", "Блокировки игроков", "Блок. игроков", 0, "rep"], ["freq", "/stats/friendreqs", "⇄", "Заявки в друзья", "Заявки", 0, "ban"], ["groups", "/stats/groups", "◎", "Группы", "Группы", 0, "ban"],
     ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["shots", "/stats/ocr", "▤", "Скрины (ТЕСТ)", "Скрины", 0, "ocr", [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"]]], ["shotsa", "/stats/ocr/arch", "▥", "Скрины (АРХИВ)", "Архив скринов", 0, "ocr", [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]]], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = (n, id) => n > 0 ? ` <span class="badge" data-cnt="${id === "ap" ? "apnew" : id === "fb" ? "fbnew" : "x" + id}">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
@@ -669,7 +669,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"], ["POST", "/stats/pbg", "badge"], ["POST", "/stats/frame", "badge"], ["POST", "/stats/awards/apply", "badge"], ["GET", "/stats/awards", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/friendreqs", "ban"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -3505,6 +3505,20 @@ async function handleUBlocksPage(req, env) {
 ${top.length ? `<div class="p"><h3>Чаще всего блокируют</h3>${top.map(([id, n]) => `<div class="ft"><span>${accLink(m[id], id)}</span><span class="chip ban">${n}</span></div>`).join("")}</div>` : ""}
 <div class="p"><h3>Кто кого заблокировал</h3><div style="overflow-x:auto"><table class="srt"><tr><th>Кто</th><th></th><th>Кого</th><th>Когда</th></tr>${tr || '<tr><td colspan="4" class="empty">пока никто никого не блокировал</td></tr>'}</table></div></div>`, { ...c.nav, tab: "ublocks" });
 }
+async function handleFriendReqsPage(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db;
+  // активные заявки: status = 0 (a отправил, b ещё не ответил)
+  const rows = (await db.prepare(`SELECT a, b, ts FROM acc_friends WHERE status = 0 ORDER BY ts DESC LIMIT 1000`).all()).results || [];
+  const m = await accMap(db, rows.flatMap(r => [r.a, r.b]));
+  const topTo = Object.entries(rows.reduce((o, r) => (o[r.b] = (o[r.b] || 0) + 1, o), {})).sort((a, b) => b[1] - a[1]).filter(x => x[1] > 1).slice(0, 20);
+  const topFrom = Object.entries(rows.reduce((o, r) => (o[r.a] = (o[r.a] || 0) + 1, o), {})).sort((a, b) => b[1] - a[1]).filter(x => x[1] > 1).slice(0, 20);
+  const tr = rows.map(r => `<tr><td>${accLink(m[r.a], r.a)}</td><td class="s">пригласил в друзья</td><td>${accLink(m[r.b], r.b)}</td><td data-v="${r.ts}">${fmt(r.ts)}</td></tr>`).join("");
+  return page("Lockstep - заявки в друзья", `<div class="hd"><h1>Заявки в друзья</h1><span class="s">активных: ${rows.length}</span></div>
+${topFrom.length ? `<div class="p"><h3>Больше всего отправили</h3>${topFrom.map(([id, n]) => `<div class="ft"><span>${accLink(m[id], id)}</span><span class="chip">${n}</span></div>`).join("")}</div>` : ""}
+${topTo.length ? `<div class="p"><h3>Больше всего получили</h3>${topTo.map(([id, n]) => `<div class="ft"><span>${accLink(m[id], id)}</span><span class="chip">${n}</span></div>`).join("")}</div>` : ""}
+<div class="p"><h3>Кто кого пригласил</h3><div style="overflow-x:auto"><table class="srt"><tr><th>От кого</th><th></th><th>Кому</th><th>Когда</th></tr>${tr || '<tr><td colspan="4" class="empty">активных заявок нет</td></tr>'}</table></div></div>`, { ...c.nav, tab: "freq" });
+}
 async function aFriends(req, acc, db) {
   const b = await readJson(req);
   const now = Date.now();
@@ -4825,7 +4839,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-19 grp-cd-from-leader";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-19 adm-friendreqs";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -5510,6 +5524,7 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/reports") return await handleReportsPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/reports") return await handleReportsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ublocks") return await handleUBlocksPage(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/friendreqs") return await handleFriendReqsPage(req, env);
       if (url.pathname === "/stats/groups") return req.method === "POST" ? await handleGroupsPost(req, env) : await handleGroupsPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/admins") return await handleAdminsPage(req, env);
       if (req.method === "POST" && url.pathname === "/stats/admins") return await handleAdminsPost(req, env);
