@@ -87,6 +87,7 @@ static void dmSelStart(long long id) { g_dmSelMode = true; g_dmSel.clear(); g_dm
 
 static std::map<long long, ULONGLONG> g_dmDelAnim;  // id -> время начала анимации «распыления» при удалении
 static const int DM_DEL_MS = 1200;
+static const int DM_DEL_MAX = 6;  // при массовом удалении частицами анимируем не больше стольких видимых сообщений, остальные убираем мгновенно (иначе лаги)
 // кэш исходных пикселей удаляемого сообщения (пузырь с текстом рендерим один раз) + рабочий слой частиц
 struct DmDelSrc { int sw, sh, dw, dh, padX, padTop; std::vector<unsigned> s, d; };
 static std::map<long long, DmDelSrc> g_dmDelSrc;
@@ -259,12 +260,13 @@ static void dmEditSend(long long mid, const std::wstring& t) {
     if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
     dmSimpleCall("{\"a\":\"edit\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"txt\":\"" + gJs(t) + "\"}");
 }
-static void dmDelMsg(long long mid, bool all) {
+static void dmDelMsg(long long mid, bool all, bool animate = true) {
     std::wstring peer; accLock(); peer = g_dmPeer;
     if (g_dmPinMsg == mid) g_dmPinMsg = 0;  // плашку закрепа убираем сразу
+    if (!animate) for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == mid) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }  // без частиц - убрать сразу
     accUnlock();
-    g_dmDelAnim[mid] = GetTickCount64();  // запускаем «распыление», само сообщение убираем по концу анимации (таймер 9)
-    if (g_dw) { SetTimer(g_dw, 9, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); }
+    if (animate) { g_dmDelAnim[mid] = GetTickCount64(); if (g_dw) { SetTimer(g_dw, 9, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); } }  // «распыление», само сообщение убираем по концу анимации (таймер 9)
+    else if (g_dw) { g_dmLaySig = 0; InvalidateRect(g_dw, nullptr, FALSE); }  // раскладка изменилась - пересобрать
     dmSimpleCall("{\"a\":\"del\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"v\":" + (all ? "1" : "0") + "}");
 }
 static const wchar_t* ruMsgWord(int n) {  // склонение: 1 сообщение, 2 сообщения, 5 сообщений
@@ -277,7 +279,15 @@ static const wchar_t* ruMsgWord(int n) {  // склонение: 1 сообще�
 static void dmDelMany(bool all) {  // удалить все выделенные (у меня / у всех)
     std::vector<long long> ids = g_dmSel;
     dmSelEnd();
-    for (long long id : ids) dmDelMsg(id, all);
+    REAL top = g_dTotal - g_dScroll - g_dViewH, bot = g_dTotal - g_dScroll;  // диапазон смещений, попадающих в видимую область
+    int animN = 0;
+    for (long long id : ids) {
+        auto f = g_dmMsgOff.find(id);
+        bool vis = f != g_dmMsgOff.end() && f->second >= top - FS(60) && f->second <= bot + FS(60);  // частицами - только видимые
+        bool animate = vis && animN < DM_DEL_MAX;
+        if (animate) ++animN;
+        dmDelMsg(id, all, animate);
+    }
 }
 static void dmPinCall(long long mid, bool all) {
     std::wstring peer; accLock(); peer = g_dmPeer; g_dmPinMsg = mid; accUnlock();
