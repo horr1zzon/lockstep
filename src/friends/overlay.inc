@@ -111,6 +111,7 @@ static float panelSideOff(const RECT& t, int panelTop) {
 }
 static REAL raidPushPx(const RECT& timer);  // насколько сдвинуть панель друзей вниз, если рейд вставлен между таймером и друзьями
 static void raidReparentToFriends();        // рейд (снизу таймера) переподключить под друзей, когда друзей вставили между
+static int raidChainGap(const RECT& timer, int sideF);  // рейд прицеплен к друзьям со стороны таймера - друзья отходят, чтобы рейд встал между
 // место прикрепления от заданного прямоугольника таймера (для синхронного движения при перетаскивании)
 static RECT panelDockRectFrom(const RECT& t, int side, float off) {
     REAL kd = max(0.3f, (t.right - t.left) / 280.0f);
@@ -121,6 +122,13 @@ static RECT panelDockRectFrom(const RECT& t, int side, float off) {
     else if (side == 3) { r.left = t.left - gap - w; r.right = t.left - gap; r.top = sy; r.bottom = sy + h; }
     else if (side == 4) { r.left = t.right + gap; r.right = t.right + gap + w; r.top = sy; r.bottom = sy + h; }
     else { int pp = (int)raidPushPx(t); r.top += pp; r.bottom += pp; }  // снизу таймера: уступаем место рейд-оверлею
+    int cg = raidChainGap(t, side);  // рейд прицеплен к друзьям со стороны таймера - друзья отходят дальше, рейд встаёт между
+    if (cg) {
+        if (side == 1)      { r.top -= cg; r.bottom -= cg; }
+        else if (side == 2) { r.top += cg; r.bottom += cg; }
+        else if (side == 3) { r.left -= cg; r.right -= cg; }
+        else                { r.left += cg; r.right += cg; }
+    }
     return r;
 }
 // место прикрепления: ширина и масштаб как у таймера
@@ -1500,6 +1508,17 @@ static void raidReparentToFriends() {  // рейд уходит под друз�
     if (g_rsDock == 2 && g_rsDockTo == 0 && g_rsStrip && IsWindowVisible(g_rsStrip)) {
         g_rsDockTo = 1; raidCfgSave(); g_rsSig.clear();
     }
+}
+// рейд прицеплен к друзьям (g_rsDockTo==1) со стороны, обращённой к таймеру: друзья отходят от таймера
+// на высоту/ширину рейда, чтобы рейд встал ровно между друзьями и таймером, а не наехал на таймер
+static int raidChainGap(const RECT& t, int sideF) {
+    if (g_rsDockTo != 1 || !g_rsStrip || !IsWindowVisible(g_rsStrip)) return 0;
+    int facing = sideF == 1 ? 2 : sideF == 2 ? 1 : sideF == 3 ? 4 : 3;  // сторона друзей, смотрящая на таймер
+    if (g_rsDock != facing) return 0;  // рейд не на той стороне - конфликта нет
+    REAL kd = max(0.3f, (t.right - t.left) / 280.0f);
+    int gap = (int)(8 * kd);
+    if (sideF == 1 || sideF == 2) return (int)((RS_TOP + g_rsRowsU * 22 + 6) * kd) + gap;  // высота рейда + зазор
+    return (t.right - t.left) + gap;  // рейд слева/справа от друзей: его ширина = ширина таймера
 }
 // это место (куда/сторона) - та самая «вставка снизу таймера», дубль которой у друзей сверху не показываем
 static bool raidGuideSkip(int to, int side) { return to == 1 && side == 1 && g_pnDock == 2; }
