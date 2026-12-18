@@ -1530,7 +1530,17 @@ static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed, long long reac
     int cw = (int)(gr.GetRight() + emoPad()), ch = (int)(gr.GetBottom() + emoPad());
     POINT p = {(LONG)anchor.GetRight(), (LONG)anchor.Y};
     ClientToScreen(owner, &p);
-    g_gEmo = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"LockstepEmoji_horr1zzon", L"", WS_POPUP, p.x - cw, p.y - ch - (int)FS(6), cw, ch, owner, nullptr, g_inst, nullptr);
+    int px = p.x - cw, py = p.y - ch - (int)FS(6);
+    RECT er;
+    if (ed && GetWindowRect(ed, &er)) {  // не перекрывать поле ввода: панель над полем (а не над кнопкой), иначе под ним; с клампом по экрану
+        py = er.top - ch - (int)FS(6);
+        MONITORINFO mi = {sizeof(mi)}; GetMonitorInfo(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mi);
+        if (py < mi.rcWork.top) py = er.bottom + (int)FS(6);              // сверху не влезло - под полем
+        if (py + ch > mi.rcWork.bottom) py = mi.rcWork.bottom - ch;
+        if (px < mi.rcWork.left) px = mi.rcWork.left;
+        if (px + cw > mi.rcWork.right) px = mi.rcWork.right - cw;
+    }
+    g_gEmo = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"LockstepEmoji_horr1zzon", L"", WS_POPUP, px, py, cw, ch, owner, nullptr, g_inst, nullptr);
     if (!g_gEmo) return;
     int corner = 2; DwmSetWindowAttribute(g_gEmo, 33, &corner, sizeof(corner));
     ShowWindow(g_gEmo, SW_SHOW);
