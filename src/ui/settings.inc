@@ -278,7 +278,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     uiHelp(u, W_HELPABOUT, ix + SF(50) + min(iw - SF(74), textW(g, sub, sByline)) + SF(6), SF(53),
            L"Lockstep - таймер синхронного старта рейда для Arc Raiders. Время сверяется с серверами точного времени (NTP), "
            L"поэтому у всех друзей секунда меняется одновременно. Неофициальная фанатская программа, не связана с Embark Studios.");
-    static const wchar_t* tabs[PG_COUNT] = {L"Управление", L"Таймер", L"Внешний вид", L"Общие", L"Мой аккаунт", L"Звуки"};
+    static const wchar_t* tabs[PG_COUNT] = {L"Управление", L"Оверлей", L"Внешний вид", L"Общие", L"Мой аккаунт", L"Звуки"};
     static const wchar_t icons[PG_COUNT] = {0xE765, 0xE916, 0xE790, 0xE713, 0xE77B, 0xE767};
     if (u.mode == UI_PAINT) {  // выделение вкладки плавно переезжает
         RectF r(ix, SF(124) + g_tabA * SF(44), iw, SF(40));
