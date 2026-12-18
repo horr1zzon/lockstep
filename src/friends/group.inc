@@ -1518,7 +1518,7 @@ static LRESULT CALLBACK emoProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             int pad = (int)FS(8), m = (int)FS(16);
             bool in = (c.x >= wr.left - pad && c.x <= wr.right + pad && c.y >= wr.top - pad && c.y <= wr.bottom + pad) ||
                       (c.x >= a.left - m && c.x <= a.right + m && c.y >= a.top - m && c.y <= a.bottom + m);
-            if (in) g_emoMiss = 0; else if (++g_emoMiss >= 3) DestroyWindow(w);
+            if (in) g_emoMiss = 0; else if (++g_emoMiss >= 2) DestroyWindow(w);
         }
         return 0;
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE && !g_emoHover) DestroyWindow(w); return 0;  // в режиме наведения активацией не управляем - закрывает таймер
@@ -1566,7 +1566,7 @@ static void gEmojiPanel(const RectF& anchor, HWND owner, HWND ed, long long reac
     g_gEmo = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"LockstepEmoji_horr1zzon", L"", WS_POPUP, px, py, cw, ch, owner, nullptr, g_inst, nullptr);
     if (!g_gEmo) return;
     int corner = 2; DwmSetWindowAttribute(g_gEmo, 33, &corner, sizeof(corner));
-    if (hover) { ShowWindow(g_gEmo, SW_SHOWNA); SetTimer(g_gEmo, 7, 100, nullptr); }  // по наведению: не красть фокус, закрывать по уходу мыши (таймер)
+    if (hover) { ShowWindow(g_gEmo, SW_SHOWNA); SetTimer(g_gEmo, 7, 50, nullptr); }  // по наведению: не красть фокус, закрывать по уходу мыши (таймер)
     else { ShowWindow(g_gEmo, SW_SHOW); SetForegroundWindow(g_gEmo); }
 }
 // открыть панель по наведению на кнопку смайликов (anchor - в клиентских координатах owner)
