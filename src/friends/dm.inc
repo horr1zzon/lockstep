@@ -5,10 +5,20 @@
 
 static const int DW_W = 460, DW_H = 640;
 enum { DA_NONE, DA_CLOSE = DA_CLOSE_, DA_MIN = DA_MIN_, DA_SEND = 3, DA_EMOJI, DA_MORE, DA_JOIN, DA_PROFILE, DA_GROUP, DA_PIN, DA_BG, DA_BADGE,
-       DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL, DA_SELDEL, DA_SELCANCEL, DA_GOTO, DA_DOWN };  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик), DA_GOTO - перейти к сообщению (id)
+       DA_MSG, DA_REACT, DA_PINBAR, DA_UNPIN, DA_EDCANCEL, DA_SELDEL, DA_SELCANCEL, DA_GOTO, DA_DOWN,
+       DA_TAB, DA_TABX, DA_TABMORE };  // вкладки: переключить (arg=id), закрыть (arg=id), выпадающий список  // DA_MSG - зона сообщения (ПКМ/двойной клик), DA_REACT - чип реакции (id|смайлик), DA_GOTO - перейти к сообщению (id)
 static bool g_dmPin = false;  // чат закреплён: поверх всех окон и прозрачнее на 30% (13.12)
 static const BYTE DM_PIN_ALPHA = 217;  // 85%: прозрачнее на 15% (решение 13.12)
 static HWND g_dw, g_dwEd;
+// вкладки открытых диалогов (18.12): один список, максимум DM_TAB_MAX; в полосе видно DM_TAB_SHOWN, остальные - в выпадающем списке
+struct DmTab { std::wstring id, nick; };
+static std::vector<DmTab> g_dmTabs;
+static const int DM_TAB_MAX = 10;    // максимум открытых диалогов (11-й замещает самый старый)
+static const int DM_TAB_SHOWN = 3;   // сколько вкладок видно в полосе
+static bool g_dmTabDrop = false;     // открыт выпадающий список вкладок
+static REAL g_dmTabDropK = 0;        // анимация появления списка 0..1
+static void dmOpen(const std::wstring& id, const std::wstring& nick);
+static void dmTabClose(const std::wstring& id);
 // чат перед глазами: на переднем плане или закреплён поверх всех и не свёрнут (15.12). Иначе - уведомление и не «прочитано»
 static bool dmChatActive() { HWND w = g_dw; return w && IsWindowVisible(w) && !IsIconic(w) && (GetForegroundWindow() == w || g_dmPin); }
 static std::wstring g_dmNick;
@@ -689,9 +699,11 @@ static void dwPaint(HWND w, Graphics& g) {
     std::vector<DMsg> msgs; std::wstring peer; bool loading, more; long long readId = 0;
     FrRow fr; bool haveRow = false;
     std::vector<std::pair<long long, long long>> conf;
+    std::vector<std::wstring> tabAv(g_dmTabs.size());  // аватарки вкладок
     accLock();
     msgs = g_dmMsgs; peer = g_dmPeer; loading = g_dmLoading; more = g_dmMore; readId = g_dmReadId;
     for (auto& r : g_fr) if (r.id == peer) { fr = r; haveRow = true; }
+    for (size_t i = 0; i < g_dmTabs.size(); ++i) for (auto& r : g_fr) if (r.id == g_dmTabs[i].id) { tabAv[i] = r.av; break; }
     conf.swap(g_dmConfirm);
     accUnlock();
     {   // новые сообщения (своё отправленное и входящее) въезжают с анимацией; история при открытии - без неё
@@ -706,25 +718,45 @@ static void dwPaint(HWND w, Graphics& g) {
         for (auto it2 = g_dmAppear.begin(); it2 != g_dmAppear.end(); ) { if (nowT - it2->second >= (ULONGLONG)DM_APP_MS) it2 = g_dmAppear.erase(it2); else ++it2; }
     }
     REAL W0 = FS(DW_W), H0 = FS(DW_H), pad = FS(18);
-    // шапка: аватар (профиль), ник, статус друга
-    RectF avr(pad, FS(16), FS(40), FS(40));
+    // шапка: полоса вкладок открытых диалогов (18.12)
+    RectF moreRc;  // кнопка выпадающего списка (используется ниже для отрисовки списка)
     {
-        Color sc = haveRow ? (fr.same ? FR_GOLD : frRowColor(P, fr)) : P.muted;
-        bool on = haveRow && fr.st;
-        bool hot = g_dHotH.act == DA_PROFILE;
-        if (hot) fillRound(g, withA(P.text, 26), RectF(avr.X - FS(3), avr.Y - FS(3), avr.Width + FS(6), avr.Height + FS(6)), FS(10));
-        frAvatar(g, P, haveRow ? fr.av : L"", g_dmNick, avr, on ? &sc : nullptr, !on);
-        gHit(g_dHits, avr, DA_PROFILE);
-        REAL nx = avr.GetRight() + FS(12);
-        REAL nwMax = W0 - nx - FS(184) - FS(62);  // справа четыре кнопки окна, значки после ника не наезжают на них
-        drawTextFit(g, g_dmNick.c_str(), &fh, P.text, RectF(nx, FS(16), nwMax, FS(22)), 0);
-        if (haveRow) {  // значки после ника: 24 px с тенью, отступ 7 (выбор 13.12 по макету)
-            REAL bx2 = nx + min(nwMax, textW(g, g_dmNick.c_str(), &fh)) + FS(7);
-            for (auto& k : bdList(fr.bd)) { RectF br(bx2, FS(15), FS(24), FS(24)); bdShadow(g, br, false); bdDraw(g, k, br); gHit(g_dHits, br, DA_BADGE, k); bx2 += FS(29); }
+        REAL btnsLeft = W0 - pad - FS(146);                 // левее четырёх кнопок окна
+        bool overflow = (int)g_dmTabs.size() > DM_TAB_SHOWN;
+        REAL stripR = btnsLeft - FS(8), moreW = overflow ? FS(34) : 0, tabsR = stripR - moreW, tabsL = pad;
+        int nShown = min(DM_TAB_SHOWN, (int)g_dmTabs.size());
+        int activeIdx = -1; for (int i = 0; i < (int)g_dmTabs.size(); ++i) if (g_dmTabs[i].id == peer) activeIdx = i;
+        std::vector<int> shown; for (int i = 0; i < nShown; ++i) shown.push_back(i);
+        if (activeIdx >= nShown && nShown > 0) shown[nShown - 1] = activeIdx;  // активная всегда видна
+        REAL tabW = nShown > 0 ? min(FS(180), (tabsR - tabsL - FS(6) * (nShown - 1)) / nShown) : 0;
+        REAL tx = tabsL;
+        for (int si : shown) {
+            auto& tb = g_dmTabs[si]; bool act = tb.id == peer;
+            RectF tr(tx, FS(14), tabW, FS(36));
+            bool hot = g_dHotH.act == DA_TAB && g_dHotH.arg == tb.id;
+            fillRound(g, act ? withA(P.accent, 40) : hot ? withA(P.text, 18) : withA(P.text, 8), tr, FS(9));
+            if (act) strokeRound(g, withA(P.accent, 150), FS(1.2f), tr, FS(9));
+            RectF av(tr.X + FS(7), tr.Y + FS(8), FS(20), FS(20)); frAvatar(g, P, tabAv[si], tb.nick, av, nullptr, false);
+            RectF xr(tr.GetRight() - FS(23), tr.Y + (tr.Height - FS(18)) / 2, FS(18), FS(18));
+            bool hx = g_dHotH.act == DA_TABX && g_dHotH.arg == tb.id;
+            if (hx) fillRound(g, withA(P.text, 30), xr, FS(5));
+            { Pen xp(hx ? P.text : P.muted, FS(1.3f)); REAL cx = xr.X + xr.Width / 2, cy = xr.Y + xr.Height / 2, d = FS(3.5f); g.DrawLine(&xp, cx - d, cy - d, cx + d, cy + d); g.DrawLine(&xp, cx - d, cy + d, cx + d, cy - d); }
+            REAL nxL = av.GetRight() + FS(7), nxR = xr.X - FS(5);
+            drawTextFit(g, tb.nick.c_str(), &fb, act ? P.text : withA(P.text, 210), RectF(nxL, tr.Y + FS(9), max(FS(10), nxR - nxL), FS(18)), 0);
+            gHit(g_dHits, tr, DA_TAB, tb.id);
+            gHit(g_dHits, xr, DA_TABX, tb.id);
+            tx += tabW + FS(6);
         }
-        std::wstring st = haveRow ? frStText(fr) : std::wstring(T(L"Не в друзьях"));
-        fillCircle(g, on ? sc : withA(P.muted, 190), nx + FS(3.5f), FS(46), FS(3.2f));
-        drawTextFit(g, st.c_str(), &fs, on ? sc : withA(P.muted, 220), RectF(nx + FS(12), FS(37), W0 - nx - FS(12) - FS(184), FS(18)), 0);
+        if (overflow) {
+            moreRc = RectF(tabsR + FS(2), FS(18), FS(30), FS(30));
+            gHit(g_dHits, moreRc, DA_TABMORE);
+            bool hot = g_dHotH.act == DA_TABMORE || g_dmTabDrop;
+            if (hot) fillRound(g, withA(P.text, 26), moreRc, FS(7));
+            Pen cp(hot ? P.text : P.muted, FS(1.8f)); cp.SetStartCap(LineCapRound); cp.SetEndCap(LineCapRound); cp.SetLineJoin(LineJoinRound);
+            REAL cx = moreRc.X + moreRc.Width / 2, cy = moreRc.Y + moreRc.Height / 2, d = FS(4.5f);
+            PointF chv[3] = {PointF(cx - d, cy - d * 0.4f), PointF(cx, cy + d * 0.5f), PointF(cx + d, cy - d * 0.4f)};
+            g.DrawLines(&cp, chv, 3);
+        }
     }
     REAL bx = W0 - pad - FS(32);
     gBtn(g, P, g_dHits, g_dHotH, RectF(bx, FS(18), FS(32), FS(32)), L"✕", DA_CLOSE, 0, &fb); bx -= FS(38);
@@ -1150,6 +1182,30 @@ static void dwPaint(HWND w, Graphics& g) {
             drawTextFit(g, ds.c_str(), &fd, P.muted, RectF(b.X + FS(12), b.Y + FS(22), b.Width - FS(24), FS(17)), 1);
         }
     }
+    if (g_dmTabDrop && !g_dmTabs.empty() && moreRc.Width > 0) {  // выпадающий список всех открытых диалогов
+        REAL dw = FS(252), rowH = FS(40);
+        REAL dx = moreRc.GetRight() - dw; if (dx + dw > W0 - pad) dx = W0 - pad - dw; if (dx < pad) dx = pad;
+        REAL dy = moreRc.GetBottom() + FS(4), dh = g_dmTabs.size() * rowH + FS(8);
+        RectF dr(dx, dy, dw, dh);
+        fillRound(g, Color(120, 0, 0, 0), RectF(dr.X, dr.Y + FS(3), dr.Width, dr.Height), FS(12));
+        fillRound(g, Color(252, 24, 27, 34), dr, FS(12));
+        strokeRound(g, withA(P.text, 40), 1.0f, dr, FS(12));
+        REAL ry = dy + FS(4);
+        for (size_t i = 0; i < g_dmTabs.size(); ++i) {
+            auto& tb = g_dmTabs[i]; bool act = tb.id == peer, hot = g_dHotH.act == DA_TAB && g_dHotH.arg == tb.id;
+            RectF rr(dx + FS(4), ry, dw - FS(8), rowH);
+            if (act) fillRound(g, withA(P.accent, 34), rr, FS(8)); else if (hot) fillRound(g, withA(P.text, 18), rr, FS(8));
+            RectF av(rr.X + FS(7), rr.Y + FS(8), FS(24), FS(24)); frAvatar(g, P, tabAv[i], tb.nick, av, nullptr, false);
+            RectF xr(rr.GetRight() - FS(32), rr.Y + (rr.Height - FS(22)) / 2, FS(22), FS(22));
+            bool hx = g_dHotH.act == DA_TABX && g_dHotH.arg == tb.id;
+            if (hx) fillRound(g, withA(P.text, 30), xr, FS(6));
+            { Pen xp(hx ? P.text : P.muted, FS(1.4f)); REAL cx = xr.X + xr.Width / 2, cy = xr.Y + xr.Height / 2, d = FS(4); g.DrawLine(&xp, cx - d, cy - d, cx + d, cy + d); g.DrawLine(&xp, cx - d, cy + d, cx + d, cy - d); }
+            drawTextFit(g, tb.nick.c_str(), &fb, act ? P.text : withA(P.text, 220), RectF(av.GetRight() + FS(8), rr.Y + FS(11), xr.X - av.GetRight() - FS(12), FS(18)), 0);
+            gHit(g_dHits, rr, DA_TAB, tb.id);
+            gHit(g_dHits, xr, DA_TABX, tb.id);
+            ry += rowH;
+        }
+    }
 }
 static LRESULT CALLBACK dEdProc(HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
     if (m == WM_KEYDOWN && wp == VK_RETURN) { dmSend(); return 0; }
@@ -1205,6 +1261,9 @@ static void dAct(const GHit& h) {
         return;
     }
     case DA_DOWN: g_dScrollTo = 0; g_dScrollT0 = 0; if (g_dw) SetTimer(g_dw, 12, 16, nullptr); return;  // к концу переписки - плавно вниз
+    case DA_TAB: { std::wstring nk; for (auto& t : g_dmTabs) if (t.id == h.arg) { nk = t.nick; break; } g_dmTabDrop = false; dmOpen(h.arg, nk); return; }  // переключить вкладку
+    case DA_TABX: dmTabClose(h.arg); return;  // закрыть вкладку
+    case DA_TABMORE: g_dmTabDrop = !g_dmTabDrop; if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); return;
     case DA_UNPIN: dmPinCall(0, false); return;  // открепить у себя
     case DA_EDCANCEL: g_dmEditId = 0; g_dmReply = 0; if (g_dwEd) SetWindowTextW(g_dwEd, L""); InvalidateRect(g_dw, nullptr, FALSE); return;
     }
@@ -1415,6 +1474,10 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
         if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); return 0; }  // клик гасит автопрокрутку (сам клик не действует)
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
+        if (g_dmTabDrop) {  // открыт список вкладок: клик мимо вкладок/списка - закрыть его
+            int a = h >= 0 ? g_dHits[h].act : -1;
+            if (a != DA_TAB && a != DA_TABX && a != DA_TABMORE) { g_dmTabDrop = false; InvalidateRect(w, nullptr, FALSE); return 0; }
+        }
         if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // выделение: клик отмечает, протягивание выделяет цепочкой
             long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid);
             dmSelSet(mid, ns); g_dmDragSel = true; g_dmDragAdd = ns; SetCapture(w);
@@ -1461,12 +1524,19 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         accLock(); g_dmConfirm.clear(); accUnlock();
         dwFreeBuf();
         g_dmFastUntil = 0;
+        g_dmTabs.clear(); g_dmTabDrop = false; g_dmTabDropK = 0;
         return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
 static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     if (id.empty()) return;
+    {   // список вкладок: если диалога нет - добавить (сверх максимума вытесняем самый старый)
+        bool found = false;
+        for (auto& t : g_dmTabs) if (t.id == id) { if (!nick.empty()) t.nick = nick; found = true; break; }
+        if (!found) { if ((int)g_dmTabs.size() >= DM_TAB_MAX) g_dmTabs.erase(g_dmTabs.begin()); g_dmTabs.push_back({id, nick}); }
+    }
+    g_dmTabDrop = false;
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
@@ -1508,6 +1578,17 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     ShowWindow(g_dw, SW_SHOWNORMAL);
     SetForegroundWindow(g_dw);
     SetFocus(g_dwEd);
+}
+static void dmTabClose(const std::wstring& id) {  // закрыть вкладку: если активная - перейти на соседнюю; если последняя - закрыть окно
+    size_t idx = SIZE_MAX;
+    for (size_t i = 0; i < g_dmTabs.size(); ++i) if (g_dmTabs[i].id == id) { idx = i; break; }
+    if (idx == SIZE_MAX) return;
+    std::wstring cur; accLock(); cur = g_dmPeer; accUnlock();
+    bool wasActive = (id == cur);
+    g_dmTabs.erase(g_dmTabs.begin() + idx);
+    if (g_dmTabs.empty()) { if (g_dw) DestroyWindow(g_dw); return; }
+    if (wasActive) { size_t ni = idx < g_dmTabs.size() ? idx : g_dmTabs.size() - 1; dmOpen(g_dmTabs[ni].id, g_dmTabs[ni].nick); }
+    else if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
 }
 // сигнал принёс новое: перерисовать чат, метки и кнопку друзей; новое сообщение в свёрнутом чате - мигнуть в панели задач
 static void ntDmCheck();
