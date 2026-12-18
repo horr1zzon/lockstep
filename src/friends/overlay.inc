@@ -108,6 +108,7 @@ static float panelSideOff(const RECT& t, int panelTop) {
     float lo = -(rowsH - 16), hi = (t.bottom - t.top) / kd - 16;
     return max(lo, min(hi, off));
 }
+static REAL raidPushPx(const RECT& timer);  // насколько сдвинуть панель друзей вниз, если рейд вставлен между таймером и друзьями
 // место прикрепления: ширина и масштаб как у таймера
 static RECT panelDockRect(int side, float off) {
     RECT t;
@@ -119,6 +120,7 @@ static RECT panelDockRect(int side, float off) {
     if (side == 1) { r.top = t.top - gap - h; r.bottom = t.top - gap; }
     else if (side == 3) { r.left = t.left - gap - w; r.right = t.left - gap; r.top = sy; r.bottom = sy + h; }
     else if (side == 4) { r.left = t.right + gap; r.right = t.right + gap + w; r.top = sy; r.bottom = sy + h; }
+    else { int pp = (int)raidPushPx(t); r.top += pp; r.bottom += pp; }  // снизу таймера: уступаем место рейд-оверлею
     return r;
 }
 static RECT panelDockRect(int side) { return panelDockRect(side, g_pnDockOff); }
@@ -1505,6 +1507,17 @@ static HWND g_rsGuide;                 // окно с местами прикр�
 static float g_rsGuideA = 0;
 static bool g_rsGuideWant = false;
 static bool g_rsDragFromDock = false;
+static float g_rsBetween = 0;          // 0..1 - сглаженная вставка рейда между таймером и друзьями (панель друзей отъезжает вниз)
+
+// рейд вставлен снизу таймера, а панель друзей тоже прикреплена снизу - друзья уступают место (плавно, g_rsBetween)
+static REAL raidPushPx(const RECT& t) {
+    if (g_pnDock != 2 || g_rsBetween <= 0.001f) return 0;
+    REAL kd = max(0.3f, (t.right - t.left) / 280.0f);
+    REAL h = (RS_TOP + g_rsRowsU * 22 + 6) * kd, gap = 8 * kd;
+    return g_rsBetween * (h + gap);
+}
+// это место (куда/сторона) - та самая «вставка снизу таймера», дубль которой у друзей сверху не показываем
+static bool raidGuideSkip(int to, int side) { return to == 1 && side == 1 && g_pnDock == 2; }
 
 static void raidCfgSave() {
     CreateDirectoryW(g_cfgDir, nullptr);
@@ -1588,6 +1601,7 @@ static void raidGuidesHitTest() {
         RECT near_ = ar; InflateRect(&near_, (ar.right - ar.left) + 150, (ar.bottom - ar.top) + 150);
         if (PtInRect(&near_, c)) g_rsGuideWant = true;
         for (int i = 1; i <= 4; ++i) {
+            if (raidGuideSkip(to, i)) continue;  // дубль «снизу таймера» - не показываем у друзей сверху
             RECT s = raidDockRectOf(a, i);
             RECT hit = s; InflateRect(&hit, 26, 26);
             if (!PtInRect(&hit, c)) continue;
@@ -1646,6 +1660,7 @@ static void raidGuidesRender() {
         for (int to = 0; to <= 1; ++to) {
             if (!okTo[to]) continue;
             for (int i = 1; i <= 4; ++i) {
+                if (raidGuideSkip(to, i)) continue;  // дубль «снизу таймера»
                 RECT& s = pts[to][i];
                 RectF r((REAL)(s.left - all.left), (REAL)(s.top - all.top), (REAL)(s.right - s.left), (REAL)(s.bottom - s.top));
                 bool hot = g_rsHovTo == to && g_rsHovSide == i;
@@ -1797,6 +1812,14 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 
 static void raidTick(ULONGLONG now) {
     if (!g_rsPosLoaded) { g_rsPosLoaded = true; raidPosLoad(); }
+    {   // плавная вставка рейда между таймером и друзьями: друзья отъезжают вниз (g_rsBetween)
+        bool shown = g_rsStrip && IsWindowVisible(g_rsStrip);
+        bool betweenTarget = g_pnDock == 2 && ((shown && g_rsDock == 2 && g_rsDockTo == 0) ||
+                              (g_rsDragging && g_rsGuideWant && g_rsHovTo == 0 && g_rsHovSide == 2));
+        float bt = betweenTarget ? 1.0f : 0.0f;
+        g_rsBetween += (bt - g_rsBetween) * 0.25f;
+        if (fabsf(bt - g_rsBetween) < 0.01f) g_rsBetween = bt;
+    }
     bool logged = accLoggedIn();
     std::vector<FrRow> rows;
     if (logged) {
