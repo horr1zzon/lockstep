@@ -54,7 +54,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.10";
-static const int APP_BUILD = 31;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 32;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -117,6 +117,7 @@ static bool gateIntercept(bool tut);  // без входа через Steam пр
 static void accNickChanged();
 static void stripTick(ULONGLONG now);
 static void raidTick(ULONGLONG now);
+static void raidOverlayToggle();
 static void friendsPanelToggle();
 struct UI;
 static void pageAccount(UI& u);
@@ -128,7 +129,7 @@ static void accStart();
 
 enum {
     A_LOCK, A_HIDE, A_HIDETIMER, A_SOUND, A_RESYNC, A_BIGGER, A_SMALLER,
-    A_FAINTER, A_STRONGER, A_FRIENDS, A_CDVIEW, A_CDSTART, A_SETTINGS, A_QUIT, A_DND, A_FRWIN, A_COUNT
+    A_FAINTER, A_STRONGER, A_FRIENDS, A_CDVIEW, A_CDSTART, A_SETTINGS, A_QUIT, A_DND, A_FRWIN, A_RAID, A_COUNT
 };
 
 struct Action {
@@ -156,6 +157,7 @@ static Action g_act[A_COUNT] = {
     {L"quit", L"Закрыть программу", CA, 'Q', 0, 0},
     {L"dnd", L"Не беспокоить", CA, 'D', 0, 0},
     {L"frwin", L"Открыть список друзей", CA, 'U', 0, 0},
+    {L"raid", L"Скрыть / показать оверлей рейда", CA, 'R', 0, 0},
 };
 
 static const wchar_t* HELP_TARGET =
@@ -191,6 +193,8 @@ static const wchar_t* HELP_ACT[A_COUNT] = {
     L"Включает и выключает статус «Не беспокоить»: уведомления справа снизу не появляются, друзья видят статус у ника "
     L"и не могут пригласить тебя в группу. Сообщения приходят как обычно и ждут в чате.",
     L"Открывает окно со списком друзей. Если оно уже открыто - выводит его на передний план.",
+    L"Прячет и показывает отдельный оверлей с теми, кто сейчас с вами в одном рейде. "
+    L"Оверлей друзей и таймер остаются на месте.",
 };
 
 static const wchar_t* HELP_HOTKEYS =

@@ -1489,6 +1489,7 @@ static void raidCfgSave() {
         swprintf(b, 32, L"%d", g_rsY);
         WritePrivateProfileStringW(L"friends", L"rsy", b, g_cfgPath);
     }
+    WritePrivateProfileStringW(L"friends", L"rshide", g_rsHidden ? L"1" : L"0", g_cfgPath);
 }
 static void raidPosLoad() {  // место может быть отрицательным (несколько мониторов) - читаем строкой
     wchar_t b[32] = L"";
@@ -1498,6 +1499,14 @@ static void raidPosLoad() {  // место может быть отрицате�
         GetPrivateProfileStringW(L"friends", L"rsy", L"", b, 32, g_cfgPath);
         g_rsY = _wtoi(b);
     }
+    g_rsHidden = GetPrivateProfileIntW(L"friends", L"rshide", 0, g_cfgPath) != 0;
+}
+static void raidOverlayToggle() {
+    if (!accLoggedIn()) { flash(T(L"войдите в аккаунт: Настройки - Аккаунт")); return; }
+    g_rsHidden = !g_rsHidden;
+    raidCfgSave();
+    flash(g_rsHidden ? T(L"оверлей рейда: скрыт") : T(L"оверлей рейда: показан"));
+    g_rsSig.clear();
 }
 static void raidMenu() {
     std::vector<PopItem> items(1);

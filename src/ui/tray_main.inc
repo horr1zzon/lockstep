@@ -80,6 +80,9 @@ static void doAction(int a) {
     case A_FRIENDS:
         friendsPanelToggle();
         break;
+    case A_RAID:
+        raidOverlayToggle();
+        break;
     case A_CDVIEW: cdToggleView(); break;
     case A_CDSTART: cdStartStop(); break;
     case A_DND: dndSet(!g_dnd); return;

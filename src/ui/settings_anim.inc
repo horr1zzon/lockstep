@@ -439,14 +439,14 @@ static void kToggle(int b) {
 static const wchar_t* KBLK[] = {L"Оверлей", L"Размер и прозрачность", L"Таймер и обратный отсчёт", L"Друзья и группа", L"Программа"};
 static const wchar_t KBLK_IC[] = {0xE7C2, 0xE8A3, 0xE916, 0xE716, 0xE713};
 static const int KGRP[5][5] = {{A_LOCK, A_HIDE, A_HIDETIMER, -1}, {A_BIGGER, A_SMALLER, A_FAINTER, A_STRONGER, -1},
-                               {A_CDVIEW, A_CDSTART, A_SOUND, A_RESYNC, -1}, {A_FRIENDS, A_FRWIN, A_DND, -1}, {A_SETTINGS, A_QUIT, -1}};
+                               {A_CDVIEW, A_CDSTART, A_SOUND, A_RESYNC, -1}, {A_FRIENDS, A_RAID, A_FRWIN, A_DND, -1}, {A_SETTINGS, A_QUIT, -1}};
 static int kGrpCount(int b) { int n = 0; while (b >= 0 && b < 5 && KGRP[b][n] >= 0) ++n; return n; }
 static wchar_t actIcon(int a) {
     switch (a) {
     case A_LOCK: return 0xE7C2; case A_HIDE: return 0xED1A; case A_HIDETIMER: return 0xE916;
     case A_BIGGER: return 0xE8A3; case A_SMALLER: return 0xE71F; case A_FAINTER: case A_STRONGER: return 0xE706;
     case A_CDVIEW: return 0xE8AB; case A_CDSTART: return 0xE768; case A_SOUND: return 0xE767; case A_RESYNC: return 0xE895;
-    case A_FRIENDS: return 0xE716; case A_FRWIN: return 0xE77B; case A_DND: return 0xE708; case A_SETTINGS: return 0xE713; case A_QUIT: return 0xE7E8;
+    case A_FRIENDS: return 0xE716; case A_FRWIN: return 0xE77B; case A_RAID: return 0xE7C1; case A_DND: return 0xE708; case A_SETTINGS: return 0xE713; case A_QUIT: return 0xE7E8;
     }
     return 0xE765;
 }
