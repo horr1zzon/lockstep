@@ -803,7 +803,7 @@ static void dwPaint(HWND w, Graphics& g) {
     // закреплённое сообщение - плашка сверху чата (если оно есть среди загруженных)
     REAL pinH = 0; DMsg pinM; bool hasPin = false;
     RectF pinBar, pinX;  // зоны плашки закрепа - навешиваются после цикла сообщений, чтобы их не перекрыли зоны сообщений при прокрутке
-    if (g_dmPinMsg) { for (auto& o : msgs) if (o.id == g_dmPinMsg && o.k == 0) { pinM = o; hasPin = true; break; } if (hasPin) pinH = FS(40); }
+    if (g_dmPinMsg) { for (auto& o : msgs) if (o.id == g_dmPinMsg && o.k == 0) { pinM = o; hasPin = true; break; } if (hasPin) pinH = FS(46); }  // выше - чтобы под текстом/смайликами был отступ снизу
     if (hasPin) {
         RectF pb(chat.X + FS(8), chat.Y + FS(8), chat.Width - FS(16), pinH - FS(6));
         fillRound(g, cbOn ? Color(210, 16, 18, 23) : withA(P.card, 240), pb, FS(9));
