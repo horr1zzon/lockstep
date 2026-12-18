@@ -59,6 +59,7 @@
     <div class="sec">Общее</div>
     <div class="row"><label>Скругление</label><input type="range" id="r_radius" min="4" max="16" value="9"><span class="val" id="v_radius">9</span></div>
     <div class="row"><label>Отступ по ширине</label><input type="range" id="r_padX" min="8" max="20" value="12"><span class="val" id="v_padX">12</span></div>
+    <div class="row"><label>Отступ по высоте</label><input type="range" id="r_padY" min="0" max="16" value="4"><span class="val" id="v_padY">4</span></div>
     <div class="row"><label>Высота строки названия</label><input type="range" id="r_titleH" min="16" max="28" value="22"><span class="val" id="v_titleH">22</span></div>
     <div class="row"><label>Высота строки описания</label><input type="range" id="r_descH" min="14" max="26" value="20"><span class="val" id="v_descH">20</span></div>
     <div class="row"><label>Разделитель блоков</label><input type="range" id="r_split" min="0" max="2" value="1"><span class="val" id="v_split">1</span></div>
@@ -71,6 +72,7 @@
     <div class="btns">
       <button id="copy">Скопировать значения</button>
       <button class="sec" id="toggle">Показать JSON</button>
+      <button class="sec" id="reset">Сбросить</button>
     </div>
     <div class="hint">Подсказка всегда видна над значком. Поиграй с фонами названия и описания — скопируй значения и пришли их мне.</div>
     <pre id="out"></pre>
@@ -85,9 +87,9 @@ function rgba(hexId,aId){const[r,g,b]=hx($(hexId).value);const a=aId?(+$(aId).va
 function val(id){return +$(id).value;}
 function render(){
   // отразить числовые значения
-  [["r_titleA","v_titleA"],["r_titleSz","v_titleSz"],["r_descA","v_descA"],["r_descSz","v_descSz"],["r_radius","v_radius"],["r_padX","v_padX"],["r_titleH","v_titleH"],["r_descH","v_descH"],["r_split","v_split"],["r_borderA","v_borderA"],["r_borderW","v_borderW"],["r_shadowA","v_shadowA"]].forEach(([r,v])=>$(v).textContent=$(r).value);
+  [["r_titleA","v_titleA"],["r_titleSz","v_titleSz"],["r_descA","v_descA"],["r_descSz","v_descSz"],["r_radius","v_radius"],["r_padX","v_padX"],["r_padY","v_padY"],["r_titleH","v_titleH"],["r_descH","v_descH"],["r_split","v_split"],["r_borderA","v_borderA"],["r_borderW","v_borderW"],["r_shadowA","v_shadowA"]].forEach(([r,v])=>$(v).textContent=$(r).value);
 
-  const rad=val("r_radius"),padX=val("r_padX"),tH=val("r_titleH"),dH=val("r_descH"),split=val("r_split");
+  const rad=val("r_radius"),padX=val("r_padX"),padY=val("r_padY"),tH=val("r_titleH"),dH=val("r_descH"),split=val("r_split");
   const titleBg=rgba("c_titleBg","r_titleA"),descBg=rgba("c_descBg","r_descA");
   const border=rgba("c_border","r_borderA"),bw=val("r_borderW"),shadow=val("r_shadowA")/255;
   const titleSz=val("r_titleSz"),descSz=val("r_descSz"),descTx=$("c_descTx").value;
@@ -101,9 +103,9 @@ function render(){
   const tip=`
   <div style="filter:drop-shadow(0 ${2+Math.round(shadow*3)}px ${4+Math.round(shadow*8)}px rgba(0,0,0,${shadow}));">
     <div style="border:${bw}px solid ${border};border-radius:${rad}px;overflow:hidden;min-width:150px;max-width:260px;display:inline-block">
-      <div style="background:${titleBg};height:${tH}px;line-height:${tH}px;padding:0 ${padX}px;font-weight:600;font-size:${titleSz}px;color:#e8eaf0;white-space:nowrap">${name}</div>
+      <div style="background:${titleBg};line-height:${tH}px;padding:${padY}px ${padX}px 0;font-weight:600;font-size:${titleSz}px;color:#e8eaf0;white-space:nowrap">${name}</div>
       <div style="height:${gap}px"></div>
-      <div style="background:${descBg};height:${dH}px;line-height:${dH}px;padding:0 ${padX}px;font-size:${descSz}px;color:${descTx};white-space:nowrap;${inner}">${desc}</div>
+      <div style="background:${descBg};line-height:${dH}px;padding:0 ${padX}px ${padY}px;font-size:${descSz}px;color:${descTx};white-space:nowrap;${inner}">${desc}</div>
     </div>
   </div>`;
   const tw=$("tipwrap");tw.innerHTML=tip;
@@ -111,16 +113,23 @@ function render(){
   const st=$("stage").getBoundingClientRect(),bd=$("badge").getBoundingClientRect();
   const el=tw.firstElementChild.getBoundingClientRect?tw:tw;
   tw.style.left="50%";tw.style.transform="translateX(-50%)";
-  tw.style.top=(bd.top-st.top- (tH+dH+gap+16))+"px";
+  tw.style.top=(bd.top-st.top- (tH+dH+gap+2*padY+16))+"px";
 
-  const data={titleBg:$("c_titleBg").value,titleA:val("r_titleA"),titleSz,descBg:$("c_descBg").value,descA:val("r_descA"),descSz,descTx,radius:rad,padX,titleH:tH,descH:dH,split,border:$("c_border").value,borderA:val("r_borderA"),borderW:bw,shadowA:val("r_shadowA")};
+  const data={titleBg:$("c_titleBg").value,titleA:val("r_titleA"),titleSz,descBg:$("c_descBg").value,descA:val("r_descA"),descSz,descTx,radius:rad,padX,padY,titleH:tH,descH:dH,split,border:$("c_border").value,borderA:val("r_borderA"),borderW:bw,shadowA:val("r_shadowA")};
   $("out").textContent=JSON.stringify(data);
+  saveState();
 }
-ids.forEach(s=>{const[name,k]=s.split(":");$((k)+"_"+name)&&0;});
-["c_titleBg","r_titleA","r_titleSz","c_descBg","r_descA","r_descSz","c_descTx","r_radius","r_padX","r_titleH","r_descH","r_split","c_border","r_borderA","r_borderW","r_shadowA"].forEach(id=>{const e=$(id);e&&e.addEventListener("input",render);});
+const CTRL=["c_titleBg","r_titleA","r_titleSz","c_descBg","r_descA","r_descSz","c_descTx","r_radius","r_padX","r_padY","r_titleH","r_descH","r_split","c_border","r_borderA","r_borderW","r_shadowA"];
+const DEF={};CTRL.forEach(id=>DEF[id]=$(id).value);  // значения по умолчанию из разметки
+const KEY="lockstep_bdtip_v2";
+function saveState(){try{const o={};CTRL.forEach(id=>o[id]=$(id).value);localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}}
+function loadState(){try{const o=JSON.parse(localStorage.getItem(KEY)||"null");if(o)CTRL.forEach(id=>{if(o[id]!=null)$(id).value=o[id];});}catch(e){}}
+CTRL.forEach(id=>{const e=$(id);e&&e.addEventListener("input",render);});
 $("copy").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($("out").textContent);$("copy").textContent="Скопировано";setTimeout(()=>$("copy").textContent="Скопировать значения",1200);};
 $("toggle").onclick=()=>{const p=$("out");p.style.display=p.style.display==="block"?"none":"block";$("toggle").textContent=p.style.display==="block"?"Скрыть JSON":"Показать JSON";};
+$("reset").onclick=()=>{CTRL.forEach(id=>$(id).value=DEF[id]);try{localStorage.removeItem(KEY);}catch(e){}render();};
 window.addEventListener("resize",render);
+loadState();
 render();
 </script>
 </body>
