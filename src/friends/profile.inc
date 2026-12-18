@@ -3336,7 +3336,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         float maxS = (float)max(0, (int)(g_pfContentH - cr.bottom));
         g_pfUpAt = 0;  // колесо останавливает подъём
         if (g_pfSS.cur != (float)g_pfScroll) g_pfSS.sync((float)g_pfScroll);  // подхватить внешние изменения
-        g_pfSS.tau = 320.0f;  // ультра-плавный
+        g_pfSS.tau = 200.0f;  // очень плавный
         ssKick(w, g_pfSS, 9, 0.0f, maxS, -(float)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(48));
         InvalidateRect(w, nullptr, FALSE);
         return 0;

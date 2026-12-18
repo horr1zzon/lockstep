@@ -180,7 +180,7 @@ static REAL frBadges(Graphics* g, const std::wstring& bd, REAL x, REAL cy, REAL 
     return w ? w + FS(2) : 0;
 }
 // подсказка значка «Графит с бликом»: название - вертикальный графитовый градиент с бликом сверху, описание - тёмный фон; непрозрачность ~97%
-static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring& desc, const RectF& anchor, REAL W0, REAL belowFloor = 0) {
+static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring& desc, const RectF& anchor, REAL W0, REAL belowFloor = 0, bool preferAbove = false) {
     Font ft(g_ffSemi, FS(14), g_semiStyle, UnitPixel);      // название
     Font fdd(g_ffUI, FS(12), FontStyleRegular, UnitPixel);  // описание
     const BYTE A = 247;  // ~97% непрозрачности
@@ -190,7 +190,9 @@ static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring
     tw = min(tw, max(FS(160), W0 - FS(12)));
     REAL th = hasD ? (tH + dH) : tH;
     REAL x = max(FS(6), min(W0 - tw - FS(6), anchor.X + anchor.Width / 2 - tw / 2)), y = anchor.Y - th - FS(6);
-    if (y < FS(4)) {  // над значком нет места - вниз; и ниже нативного поля ввода (иначе оно перекроет подсказку)
+    if (preferAbove) {  // всегда над значком (в шапке), просто прижать к верху окна - чтобы не уезжало вниз и не мешало списку
+        if (y < FS(4)) y = FS(4);
+    } else if (y < FS(4)) {  // над значком нет места - вниз; и ниже нативного поля ввода (иначе оно перекроет подсказку)
         y = anchor.GetBottom() + FS(6);
         if (belowFloor > 0 && y < belowFloor) y = belowFloor;
     }
@@ -221,7 +223,7 @@ static void frBadgeTip(Graphics& g, const Pal& P, REAL W0) {  // подсказ�
     for (auto& h : g_frHits) if (h.act == FA_BADGE && h.arg == g_frHotArg) rp = &h.r;
     if (!rp) return;
     std::wstring k = g_frHotArg.substr(0, g_frHotArg.find(L'|'));
-    bdTipDraw(g, bdTitle(k), bdDesc(k), *rp, W0, g_frSearchBot > 0 ? g_frSearchBot + FS(6) : 0);
+    bdTipDraw(g, bdTitle(k), bdDesc(k), *rp, W0, 0, true);  // в списке друзей - всегда над значком (в шапке), не уводим вниз
 }
 static bool frIsHot(int act, const std::wstring& arg = L"") {
     return g_frHotAct != 0 && g_frHotAct == act && g_frHotArg == arg;
@@ -2274,7 +2276,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 ULONGLONG now2 = GetTickCount64();
                 float dt = g_frScrollT0 ? (float)(now2 - g_frScrollT0) : 16.0f; g_frScrollT0 = now2;
                 if (dt > 80) dt = 80;
-                g_frScrollF += dd * (1.0f - expf(-dt / 320.0f));
+                g_frScrollF += dd * (1.0f - expf(-dt / 200.0f));
                 g_frScroll = (int)lroundf(g_frScrollF);
             }
             frRepaint();

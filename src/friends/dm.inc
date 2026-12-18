@@ -1378,7 +1378,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 ULONGLONG now2 = GetTickCount64();
                 REAL dt = g_dScrollT0 ? (REAL)(now2 - g_dScrollT0) : 16.0f; g_dScrollT0 = now2;
                 if (dt > 80) dt = 80;  // был долгий провал кадра - не прыгать разом
-                g_dScroll += d * (1 - expf(-dt / 320.0f));  // при 16 мс даёт прежние ~0.28 за кадр, при просадке fps доезжает на столько же по времени
+                g_dScroll += d * (1 - expf(-dt / 200.0f));  // при 16 мс даёт прежние ~0.28 за кадр, при просадке fps доезжает на столько же по времени
             }
             InvalidateRect(w, nullptr, FALSE);
             return 0;
