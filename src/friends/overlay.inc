@@ -875,7 +875,7 @@ static void grpFrameDraw(Graphics& g, int w, REAL k, Font& font, ULONGLONG now, 
     drawTextIn(g, lb, &font, fxA(gold, fx01((t - 0.3f) * 2) * A), RectF(x + 7 * k, y, fw - 14 * k, GRP_HEAD * k));
 }
 
-static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, int w, int h, REAL k, bool unlocked, bool raidOnly, GrpAnim& G, float oy) {
+static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, int w, int h, REAL k, bool unlocked, bool raidOnly, GrpAnim& G, float oy, int unpinBtn = 0) {
     OvPal ovp;  // оверлей друзей не зависит от темы программы
     ULONGLONG fxNow = GetTickCount64();
     const Pal& P = pal();
@@ -933,6 +933,17 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         REAL cx = w - 18 * k, cy = 15 * k;
         if (g_pnIconHot) fillCircle(g, withA(P.bad, 70), cx, cy, 11 * k);
         Pen lp(g_pnIconHot ? Color(255, 255, 255, 255) : withA(P.accent, 230), 1.4f * k);
+        GraphicsPath a, b;
+        roundPath(a, cx - 7 * k, cy - 3 * k, 8 * k, 6 * k, 3 * k);
+        roundPath(b, cx - 1 * k, cy - 3 * k, 8 * k, 6 * k, 3 * k);
+        g.DrawPath(&lp, &a);
+        g.DrawPath(&lp, &b);
+    }
+    if (unpinBtn) {  // рейд-оверлей прикреплён: значок цепочки справа вверху - нажатие открепляет
+        bool hot = unpinBtn == 2;
+        REAL cx = w - 18 * k, cy = 15 * k;
+        if (hot) fillCircle(g, withA(P.bad, 70), cx, cy, 11 * k);
+        Pen lp(hot ? Color(255, 255, 255, 255) : withA(P.accent, 230), 1.4f * k);
         GraphicsPath a, b;
         roundPath(a, cx - 7 * k, cy - 3 * k, 8 * k, 6 * k, 3 * k);
         roundPath(b, cx - 1 * k, cy - 3 * k, 8 * k, 6 * k, 3 * k);
@@ -1485,6 +1496,15 @@ static bool g_rsDragging = false, g_rsPress = false;
 static POINT g_rsPressPt;
 static bool g_rsPosLoaded = false;
 static const float RS_TOP = 6;         // верхний отступ рейд-окна (шапки "ДРУЗЬЯ" нет)
+// прикрепление рейд-оверлея: к таймеру или к оверлею друзей, 4 стороны (как панель друзей к таймеру)
+static int g_rsDock = 0;               // 0 нет, 1 сверху, 2 снизу, 3 слева, 4 справа
+static int g_rsDockTo = 0;             // к чему прикреплён: 0 таймер (g_hwnd), 1 друзья (g_frStrip)
+static int g_rsHovTo = 0, g_rsHovSide = 0;  // под курсором во время перетаскивания (куда/сторона)
+static bool g_rsIconHot = false;       // наведение на значок открепления
+static HWND g_rsGuide;                 // окно с местами прикрепления
+static float g_rsGuideA = 0;
+static bool g_rsGuideWant = false;
+static bool g_rsDragFromDock = false;
 
 static void raidCfgSave() {
     CreateDirectoryW(g_cfgDir, nullptr);
@@ -1496,6 +1516,11 @@ static void raidCfgSave() {
         WritePrivateProfileStringW(L"friends", L"rsy", b, g_cfgPath);
     }
     WritePrivateProfileStringW(L"friends", L"rshide", g_rsHidden ? L"1" : L"0", g_cfgPath);
+    wchar_t d[16];
+    swprintf(d, 16, L"%d", g_rsDock);
+    WritePrivateProfileStringW(L"friends", L"rsdock", d, g_cfgPath);
+    swprintf(d, 16, L"%d", g_rsDockTo);
+    WritePrivateProfileStringW(L"friends", L"rsdockto", d, g_cfgPath);
 }
 static void raidPosLoad() {  // место может быть отрицательным (несколько мониторов) - читаем строкой
     wchar_t b[32] = L"";
@@ -1506,6 +1531,9 @@ static void raidPosLoad() {  // место может быть отрицате�
         g_rsY = _wtoi(b);
     }
     g_rsHidden = GetPrivateProfileIntW(L"friends", L"rshide", 0, g_cfgPath) != 0;
+    g_rsDock = GetPrivateProfileIntW(L"friends", L"rsdock", 0, g_cfgPath);
+    if (g_rsDock < 0 || g_rsDock > 4) g_rsDock = 0;
+    g_rsDockTo = GetPrivateProfileIntW(L"friends", L"rsdockto", 0, g_cfgPath) ? 1 : 0;
 }
 static void raidOverlayToggle() {
     if (!accLoggedIn()) { flash(T(L"войдите в аккаунт: Настройки - Аккаунт")); return; }
@@ -1514,48 +1542,247 @@ static void raidOverlayToggle() {
     flash(g_rsHidden ? T(L"оверлей рейда: скрыт") : T(L"оверлей рейда: показан"));
     g_rsSig.clear();
 }
+static HWND raidAnchorWnd() { return g_rsDockTo == 1 ? g_frStrip : g_hwnd; }
+static bool raidAnchorOk(int to) { return to == 1 ? (g_frStrip && IsWindowVisible(g_frStrip)) : (g_hwnd && IsWindowVisible(g_hwnd)); }
+
+// место прикрепления: ширина и масштаб как у якоря (таймер или панель друзей)
+static RECT raidDockRectOf(HWND anchor, int side) {
+    RECT t; GetWindowRect(anchor, &t);
+    int aw = t.right - t.left;
+    REAL kd = max(0.3f, aw / 280.0f);
+    int w = aw, h = (int)((RS_TOP + g_rsRowsU * 22 + 6) * kd), gap = (int)(8 * kd);
+    RECT r = {t.left, t.bottom + gap, t.left + w, t.bottom + gap + h};
+    if (side == 1) { r.top = t.top - gap - h; r.bottom = t.top - gap; }
+    else if (side == 3) { r.left = t.left - gap - w; r.right = t.left - gap; r.top = t.top; r.bottom = t.top + h; }
+    else if (side == 4) { r.left = t.right + gap; r.right = t.right + gap + w; r.top = t.top; r.bottom = t.top + h; }
+    return r;
+}
+static RECT raidDockRect() { return raidDockRectOf(raidAnchorWnd(), g_rsDock); }
+
+static RECT raidUnpinRect() {  // значок цепочки справа вверху рейд-окна (экранные координаты)
+    RECT wr; GetWindowRect(g_rsStrip, &wr);
+    REAL k = (wr.right - wr.left) / 280.0f;
+    int cx = wr.right - (int)(18 * k), cy = wr.top + (int)(15 * k), rr = (int)(13 * k);
+    return RECT{cx - rr, cy - rr, cx + rr, cy + rr};
+}
+static void raidUndock() {
+    if (!g_rsDock || !g_rsStrip) { g_rsDock = 0; g_rsDockTo = 0; raidCfgSave(); return; }
+    RECT from; GetWindowRect(g_rsStrip, &from);
+    g_rsDock = 0; g_rsDockTo = 0;
+    g_rsX = from.left; g_rsY = from.top;
+    raidCfgSave();
+    g_rsSig.clear();
+    flash(T(L"оверлей рейда: откреплён"), 1500);
+}
+
+// какое место прикрепления под курсором (к таймеру или к друзьям); g_rsHovSide != 0 - есть выбор
+static void raidGuidesHitTest() {
+    POINT c; GetCursorPos(&c);
+    g_rsHovTo = 0; g_rsHovSide = 0;
+    g_rsGuideWant = false;
+    int best = INT_MAX;
+    for (int to = 0; to <= 1; ++to) {
+        if (!raidAnchorOk(to)) continue;
+        HWND a = to == 1 ? g_frStrip : g_hwnd;
+        RECT ar; GetWindowRect(a, &ar);
+        RECT near_ = ar; InflateRect(&near_, (ar.right - ar.left) + 150, (ar.bottom - ar.top) + 150);
+        if (PtInRect(&near_, c)) g_rsGuideWant = true;
+        for (int i = 1; i <= 4; ++i) {
+            RECT s = raidDockRectOf(a, i);
+            RECT hit = s; InflateRect(&hit, 26, 26);
+            if (!PtInRect(&hit, c)) continue;
+            int cx = (s.left + s.right) / 2 - c.x, cy = (s.top + s.bottom) / 2 - c.y, d = cx * cx + cy * cy;
+            if (d < best) { best = d; g_rsHovTo = to; g_rsHovSide = i; }
+        }
+    }
+}
+
+// места прикрепления вокруг таймера и панели друзей (одно слоёное окно на оба якоря)
+static void raidGuidesRender() {
+    const Pal& P = pal();
+    bool okTo[2] = {raidAnchorOk(0), raidAnchorOk(1)};
+    if (!okTo[0] && !okTo[1]) return;
+    RECT pts[2][5]; RECT anchorRc[2]; RECT all = {}; bool have = false;
+    REAL k = 1.0f;
+    for (int to = 0; to <= 1; ++to) {
+        if (!okTo[to]) continue;
+        HWND a = to == 1 ? g_frStrip : g_hwnd;
+        GetWindowRect(a, &anchorRc[to]);
+        k = max(0.6f, (anchorRc[to].right - anchorRc[to].left) / 280.0f);
+        if (!have) { all = anchorRc[to]; have = true; } else UnionRect(&all, &all, &anchorRc[to]);
+        for (int i = 1; i <= 4; ++i) { pts[to][i] = raidDockRectOf(a, i); UnionRect(&all, &all, &pts[to][i]); }
+    }
+    int m = (int)(26 * k); InflateRect(&all, m, m);
+    int W = all.right - all.left, H = all.bottom - all.top;
+    if (W <= 0 || H <= 0) return;
+    if (!g_rsGuide) {
+        static bool reg = false;
+        if (!reg) {
+            WNDCLASSEXW wc = {}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = DefWindowProcW; wc.hInstance = g_inst;
+            wc.lpszClassName = L"ArcSyncRaidGuide_horr1zzon"; RegisterClassExW(&wc); reg = true;
+        }
+        g_rsGuide = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                                    L"ArcSyncRaidGuide_horr1zzon", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, g_inst, nullptr);
+        if (!g_rsGuide) return;
+    }
+    HDC sdc = GetDC(nullptr);
+    HDC mdc = CreateCompatibleDC(sdc);
+    BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = W; bi.bmiHeader.biHeight = -H;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ old = SelectObject(mdc, dib);
+    {
+        Bitmap bmp(W, H, W * 4, PixelFormat32bppPARGB, (BYTE*)bits);
+        Graphics g(&bmp);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        g.Clear(Color(0, 0, 0, 0));
+        Font f(g_ffSemi, 11 * k, g_semiStyle, UnitPixel);
+        double ph = (GetTickCount64() % 1400) / 1400.0;
+        float pulse = 0.5f + 0.5f * (float)sin(ph * 6.2831853);
+        static const wchar_t* lbl[5] = {L"", L"Прикрепить сверху", L"Прикрепить снизу", L"Прикрепить слева", L"Прикрепить справа"};
+        Color ac = P.accent;
+        for (int to = 0; to <= 1; ++to) {
+            if (!okTo[to]) continue;
+            for (int i = 1; i <= 4; ++i) {
+                RECT& s = pts[to][i];
+                RectF r((REAL)(s.left - all.left), (REAL)(s.top - all.top), (REAL)(s.right - s.left), (REAL)(s.bottom - s.top));
+                bool hot = g_rsHovTo == to && g_rsHovSide == i;
+                REAL rad = 14 * k;
+                if (hot) {
+                    for (int q = 4; q >= 1; --q)
+                        strokeRound(g, withA(ac, (BYTE)((14 + 10 * pulse) * (5 - q))), 2.2f * k * q,
+                                    RectF(r.X - q * 1.6f * k, r.Y - q * 1.6f * k, r.Width + q * 3.2f * k, r.Height + q * 3.2f * k), rad + q * 1.6f * k);
+                    LinearGradientBrush lb(PointF(0, r.Y), PointF(0, r.GetBottom() + 1), withA(ac, 95), withA(ac, 45));
+                    GraphicsPath gp; roundPath(gp, r.X, r.Y, r.Width, r.Height, rad);
+                    g.FillPath(&lb, &gp);
+                    strokeRound(g, withA(ac, 255), 1.6f * k, r, rad);
+                    drawTextIn(g, T(lbl[i]), &f, Color(255, 255, 255, 255), r, 1);
+                    RectF tr((REAL)(anchorRc[to].left - all.left), (REAL)(anchorRc[to].top - all.top),
+                             (REAL)(anchorRc[to].right - anchorRc[to].left), (REAL)(anchorRc[to].bottom - anchorRc[to].top));
+                    REAL lw = 3 * k;
+                    RectF edge = i == 1 ? RectF(tr.X + rad, tr.Y - lw / 2, tr.Width - rad * 2, lw)
+                               : i == 2 ? RectF(tr.X + rad, tr.GetBottom() - lw / 2, tr.Width - rad * 2, lw)
+                               : i == 3 ? RectF(tr.X - lw / 2, tr.Y + rad, lw, tr.Height - rad * 2)
+                                        : RectF(tr.GetRight() - lw / 2, tr.Y + rad, lw, tr.Height - rad * 2);
+                    for (int q = 3; q >= 1; --q)
+                        fillRound(g, withA(ac, (BYTE)(40 * (4 - q))), RectF(edge.X - q * 2 * k, edge.Y - q * 2 * k, edge.Width + q * 4 * k, edge.Height + q * 4 * k), lw + q * 2 * k);
+                    fillRound(g, withA(ac, 255), edge, lw / 2);
+                } else {
+                    fillRound(g, withA(ac, 22), r, rad);
+                    Pen dp(withA(ac, 150), 1.4f * k); dp.SetDashStyle(DashStyleDash);
+                    GraphicsPath gp; roundPath(gp, r.X, r.Y, r.Width, r.Height, rad);
+                    g.DrawPath(&dp, &gp);
+                }
+            }
+        }
+    }
+    POINT src = {0, 0}, dst = {all.left, all.top};
+    SIZE sz = {W, H};
+    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(255 * g_rsGuideA), AC_SRC_ALPHA};
+    UpdateLayeredWindow(g_rsGuide, sdc, &dst, &sz, mdc, &src, 0, &bf, ULW_ALPHA);
+    SelectObject(mdc, old); DeleteObject(dib); DeleteDC(mdc); ReleaseDC(nullptr, sdc);
+    SetWindowPos(g_rsGuide, g_rsStrip ? g_rsStrip : HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (!IsWindowVisible(g_rsGuide)) ShowWindow(g_rsGuide, SW_SHOWNOACTIVATE);
+}
+static void raidGuidesTick(HWND panel) {
+    float target = g_rsGuideWant ? 1.0f : 0.0f;
+    g_rsGuideA += (target - g_rsGuideA) * 0.25f;
+    if (fabsf(target - g_rsGuideA) < 0.02f) g_rsGuideA = target;
+    if (g_rsGuideA <= 0.001f) {
+        if (g_rsGuide && IsWindowVisible(g_rsGuide)) ShowWindow(g_rsGuide, SW_HIDE);
+        if (!g_rsDragging) KillTimer(panel, 7);
+        return;
+    }
+    raidGuidesRender();
+}
+
 static void raidMenu() {
-    std::vector<PopItem> items(1);
-    items[0].text = T(L"Скрыть оверлей рейда");
-    items[0].icon = 0xED1A;
-    if (appMenu(nullptr, items) == 0) g_rsHidden = true;
+    std::vector<PopItem> items;
+    if (g_rsDock) { PopItem it; it.text = T(L"Открепить"); it.icon = 0xE77A; items.push_back(it); }
+    { PopItem it; it.text = T(L"Скрыть оверлей рейда"); it.icon = 0xED1A; items.push_back(it); }
+    int c = appMenu(nullptr, items);
+    if (c < 0) return;
+    if (g_rsDock && c == 0) raidUndock();
+    else g_rsHidden = true;
 }
 static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_NCHITTEST:
         return cfg.locked ? HTTRANSPARENT : HTCLIENT;
     case WM_SETCURSOR:
-        if (LOWORD(lp) == HTCLIENT && !cfg.locked) { SetCursor(LoadCursorW(nullptr, IDC_SIZEALL)); return TRUE; }
+        if (LOWORD(lp) == HTCLIENT && !cfg.locked) {
+            POINT c; GetCursorPos(&c);
+            RECT ir = raidUnpinRect();
+            SetCursor(LoadCursorW(nullptr, (g_rsDock && PtInRect(&ir, c)) ? IDC_HAND : IDC_SIZEALL));
+            return TRUE;
+        }
         break;
-    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDOWN: {
         if (cfg.locked) return 0;
-        GetCursorPos(&g_rsPressPt);
+        POINT c; GetCursorPos(&c);
+        if (g_rsDock) { RECT ir = raidUnpinRect(); if (PtInRect(&ir, c)) { raidUndock(); return 0; } }  // значок цепочки - открепить
+        g_rsPressPt = c;
         g_rsPress = true;
         SetCapture(w);
         return 0;
-    case WM_MOUSEMOVE:
+    }
+    case WM_MOUSEMOVE: {
+        POINT c; GetCursorPos(&c);
         if (g_rsPress) {  // нажатие без движения поток не держит; сдвинули - перемещение системой
-            POINT c; GetCursorPos(&c);
             if (abs(c.x - g_rsPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_rsPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
                 g_rsPress = false;
-                g_rsDragging = true;
                 ReleaseCapture();
                 SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
             }
             return 0;
         }
-        break;
-    case WM_EXITSIZEMOVE:
-    case WM_LBUTTONUP:
-        if (g_rsPress || g_rsDragging) {
-            g_rsPress = false;
-            g_rsDragging = false;
-            ReleaseCapture();
-            RECT r; GetWindowRect(w, &r);
-            g_rsX = r.left; g_rsY = r.top;
-            raidCfgSave();
+        if (g_rsDock) {  // наведение на значок открепления
+            RECT ir = raidUnpinRect();
+            bool hot = PtInRect(&ir, c) != 0;
+            if (hot != g_rsIconHot) { g_rsIconHot = hot; g_rsSig.clear(); }
+            TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0};
+            TrackMouseEvent(&t);
         }
         break;
+    }
+    case WM_MOUSELEAVE:
+        if (g_rsIconHot) { g_rsIconHot = false; g_rsSig.clear(); }
+        break;
+    case WM_LBUTTONUP:
+        if (g_rsPress) { g_rsPress = false; ReleaseCapture(); }
+        break;
+    case WM_ENTERSIZEMOVE:  // началось системное перемещение - показываем места прикрепления
+        g_rsDragging = true;
+        g_rsDragFromDock = g_rsDock != 0;
+        if (g_rsDock) { g_rsDock = 0; g_rsDockTo = 0; }  // потащили прикреплённый - отцепляем
+        g_rsHovSide = 0;
+        raidGuidesHitTest();
+        SetTimer(w, 7, 16, nullptr);
+        return 0;
+    case WM_MOVING:
+        raidGuidesHitTest();
+        return 0;
+    case WM_TIMER:
+        if (wp == 7) raidGuidesTick(w);
+        return 0;
+    case WM_EXITSIZEMOVE: {
+        g_rsDragging = false;
+        RECT r; GetWindowRect(w, &r);
+        g_rsX = r.left; g_rsY = r.top;
+        int side = g_rsHovSide, to = g_rsHovTo;
+        g_rsHovSide = 0; g_rsGuideWant = false;
+        if (side) {  // прикрепить к выбранному якорю и стороне
+            g_rsDock = side; g_rsDockTo = to;
+            static const wchar_t* nm[5] = {L"", L"оверлей рейда: прикреплён сверху", L"оверлей рейда: прикреплён снизу", L"оверлей рейда: прикреплён слева", L"оверлей рейда: прикреплён справа"};
+            flash(T(nm[side]), 1500);
+        }
+        g_rsDragFromDock = false;
+        raidCfgSave();
+        g_rsSig.clear();
+        return 0;
+    }
     case WM_RBUTTONUP:
         if (!cfg.locked) raidMenu();
         return 0;
@@ -1629,20 +1856,33 @@ static void raidTick(ULONGLONG now) {
     fxBusy |= grpLayoutUpdate(rows, now, g_rsGrp, RS_TOP, g_rsRowsU);
     if (rows.empty()) g_rsRowsU = 1.8f;  // пустая заглушка - выше, под две строки подсказки
 
-    int w = (int)(280 * k);
-    int h = (int)((RS_TOP + g_rsRowsU * 22 + 6) * k);
-    if (g_rsX == INT_MIN) {  // место по умолчанию - под панелью друзей (или под таймером)
-        RECT fr;
-        if (g_frStrip && GetWindowRect(g_frStrip, &fr)) { g_rsX = fr.left; g_rsY = fr.bottom + (int)(8 * k); }
-        else { RECT orc; GetWindowRect(g_hwnd, &orc); g_rsX = orc.left; g_rsY = orc.bottom + (int)(8 * k); }
+    bool docked = g_rsDock && raidAnchorOk(g_rsDockTo) && !g_rsDragging;  // прикреплён и якорь на экране
+    int w, h, x, y;
+    if (docked) {  // место и размер - от якоря (таймер или панель друзей), следуем за ним каждый кадр
+        RECT dr = raidDockRect();
+        x = dr.left; y = dr.top;
+        w = max(60, (int)(dr.right - dr.left));
+        h = max(20, (int)(dr.bottom - dr.top));
+        k = w / 280.0f;
+    } else {
+        k = panelFreeK();
+        w = (int)(280 * k);
+        h = (int)((RS_TOP + g_rsRowsU * 22 + 6) * k);
+        if (g_rsX == INT_MIN) {  // место по умолчанию - под панелью друзей (или под таймером)
+            RECT fr;
+            if (g_frStrip && GetWindowRect(g_frStrip, &fr)) { g_rsX = fr.left; g_rsY = fr.bottom + (int)(8 * k); }
+            else { RECT orc; GetWindowRect(g_hwnd, &orc); g_rsX = orc.left; g_rsY = orc.bottom + (int)(8 * k); }
+        }
+        RECT want_rc = {g_rsX, g_rsY, g_rsX + w, g_rsY + h};
+        MONITORINFO mi = {sizeof(mi)};
+        GetMonitorInfoW(MonitorFromRect(&want_rc, MONITOR_DEFAULTTONEAREST), &mi);
+        x = max((int)mi.rcWork.left, min(g_rsX, (int)mi.rcWork.right - w));
+        y = max((int)mi.rcWork.top, min(g_rsY, (int)mi.rcWork.bottom - h));
     }
-    RECT want_rc = {g_rsX, g_rsY, g_rsX + w, g_rsY + h};
-    MONITORINFO mi = {sizeof(mi)};
-    GetMonitorInfoW(MonitorFromRect(&want_rc, MONITOR_DEFAULTTONEAREST), &mi);
-    int x = max((int)mi.rcWork.left, min(g_rsX, (int)mi.rcWork.right - w));
-    int y = max((int)mi.rcWork.top, min(g_rsY, (int)mi.rcWork.bottom - h));
+    int unpinBtn = (g_rsDock && !cfg.locked) ? (g_rsIconHot ? 2 : 1) : 0;  // значок открепления
 
     std::wstring sig;
+    sig += L"u" + std::to_wstring(unpinBtn) + L";";
     if (g_rsGrp.n) sig += L"grp" + std::to_wstring(g_rsGrp.n) + L";";
     if (fxBusy) sig += L"fx" + std::to_wstring(now / 33) + L";";
     else if (winterOvOn()) sig += L"sn" + std::to_wstring(now / 50) + L";";
@@ -1671,7 +1911,7 @@ static void raidTick(ULONGLONG now) {
             {
                 Bitmap bmp(w, h, w * 4, PixelFormat32bppPARGB, (BYTE*)g_rsBits);
                 Graphics gg(&bmp);
-                panelPaint(gg, rows, (int)rows.size(), w, h, k, !cfg.locked, true, g_rsGrp, RS_TOP);
+                panelPaint(gg, rows, (int)rows.size(), w, h, k, !cfg.locked, true, g_rsGrp, RS_TOP, unpinBtn);
             }
             POINT src = {0, 0}, dst = {x, y};
             if (g_rsDragging) { RECT cr; GetWindowRect(g_rsStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система
