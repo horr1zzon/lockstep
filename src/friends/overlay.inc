@@ -1289,6 +1289,13 @@ static void friendsPanelToggle() {
     g_stSig.clear();
     if (g_set) InvalidateRect(g_set, nullptr, FALSE);
 }
+static bool friendsOverlayOn() { return g_frCfgStrip != 0; }
+static void friendsOverlaySet(bool on) {  // живой тумблер из настроек (без открытия окна друзей)
+    g_frCfgStrip = on ? 1 : 0;
+    panelCfgSave();
+    g_stSig.clear();
+    if (g_set) InvalidateRect(g_set, nullptr, FALSE);
+}
 
 // вызывается из таймера кадра оверлея: показать/спрятать/перерисовать
 static void stripTick(ULONGLONG now) {

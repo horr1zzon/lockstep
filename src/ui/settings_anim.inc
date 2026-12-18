@@ -625,14 +625,17 @@ static void pageTimer(UI& u) {
            L"Настройки в этом режиме открываются через Ctrl+Alt+O или меню значка в трее.");
     uiToggle(u, W_COMPACT, RectF(oc.GetRight() - SF(20) - SF(44), cl.Y + SF(4), SF(44), SF(22)), g_pend.compact != 0);
 
-    RectF mc(SF(CX), SF(586), SF(CWID), SF(72));
+    RectF mc(SF(CX), SF(574), SF(CWID), SF(90));
     uiCard(u, mc, L"УПРАВЛЕНИЕ ОВЕРЛЕЯМИ", 0, nullptr);
-    RectF rl(mc.X + SF(20), mc.Y + SF(40), SF(500), SF(30));
-    uiLabel(u, L"Отображать оверлей «Играет с тобой» (если активно перемещение)", rl);
-    uiHelp(u, W_HELPRSMOVE, rl.X + SF(500) + SF(4), rl.Y + SF(15),
+    RectF r1(mc.X + SF(20), mc.Y + SF(34), SF(500), SF(28));
+    uiLabel(u, L"Отображать список друзей", r1);
+    uiToggle(u, W_FROVL, RectF(mc.GetRight() - SF(20) - SF(44), r1.Y + SF(3), SF(44), SF(22)), friendsOverlayOn());
+    RectF r2(mc.X + SF(20), mc.Y + SF(62), SF(500), SF(28));
+    uiLabel(u, L"Отображать оверлей «Играет с тобой» (если активно перемещение)", r2);
+    uiHelp(u, W_HELPRSMOVE, r2.X + SF(500) + SF(4), r2.Y + SF(13),
            L"Пустой оверлей с теми, кто с тобой в рейде, будет виден при включённом свободном перемещении (Ctrl+Alt+L), "
            L"чтобы заранее поставить ему место. В обычном режиме он появляется, только когда в рейде есть хотя бы один человек.");
-    uiToggle(u, W_RSMOVE, RectF(mc.GetRight() - SF(20) - SF(44), rl.Y + SF(4), SF(44), SF(22)), g_pend.rsMoveShow != 0);
+    uiToggle(u, W_RSMOVE, RectF(mc.GetRight() - SF(20) - SF(44), r2.Y + SF(3), SF(44), SF(22)), g_pend.rsMoveShow != 0);
 }
 
 // звуки уведомлений: громкость каждого типа 0-200% и «Послушать»
