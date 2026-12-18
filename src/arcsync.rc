@@ -110,8 +110,8 @@
 1 24 "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 2,9,10,62
-PRODUCTVERSION 2,9,10,62
+FILEVERSION 2,9,10,63
+PRODUCTVERSION 2,9,10,63
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -121,7 +121,7 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Cadenta Studio"
       VALUE "FileDescription", "Lockstep"
-      VALUE "FileVersion", "2.9.10.62"
+      VALUE "FileVersion", "2.9.10.63"
       VALUE "InternalName", "Lockstep"
       VALUE "OriginalFilename", "Lockstep.exe"
       VALUE "ProductName", "Lockstep | by horr1zzon"
