@@ -121,17 +121,15 @@ function frame(t){ // t 0..1
   ctx.fillStyle=`rgba(${r},${gg},${bb},${ga})`;ctx.fillText('GO',W/2,cy);
   ctx.restore();
 }
-let t0=0,playing=true;
-function loop(ts){if(!t0)t0=ts;let t=(ts-t0)/P.dur.v;
-  if(t>=1){ // пауза между проигрываниями, потом снова
-    baseCard(false);
-    if(t>1.5){t0=ts;}
-  } else frame(t);
+let t0=0,playing=false;
+function preview(){frame(0.5);} // статичный пиковый кадр для настройки (без повтора)
+function loop(ts){
+  if(playing){ if(!t0)t0=ts; let t=(ts-t0)/P.dur.v; if(t>=1){playing=false;t0=0;preview();} else frame(t); }
   requestAnimationFrame(loop);
 }
-function restart(){updCode()}
-document.getElementById('play').onclick=()=>{t0=0};
-document.querySelectorAll('#mode button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#mode button').forEach(x=>x.classList.remove('on'));b.classList.add('on');MODE=b.dataset.m;t0=0});
-updCode();requestAnimationFrame(loop);
+function restart(){updCode();if(!playing)preview();}
+document.getElementById('play').onclick=()=>{playing=true;t0=0};
+document.querySelectorAll('#mode button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#mode button').forEach(x=>x.classList.remove('on'));b.classList.add('on');MODE=b.dataset.m;playing=false;t0=0;preview()});
+updCode();preview();requestAnimationFrame(loop);
 </script>
 </body></html>

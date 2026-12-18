@@ -139,8 +139,8 @@ static LRESULT CALLBACK ovlProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
         int x = (short)LOWORD(lp), y = (short)HIWORD(lp); g_ovlDownPt = {x, y}; g_ovlMX = x; g_ovlMY = y;
         int h = ovlHitAt(x, y);
-        if (h < 0) {  // клик по шапке (не по кнопке/списку) - перетаскивание окна
-            if (y < (int)FS(52)) { POINT sp; GetCursorPos(&sp); ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(sp.x, sp.y)); }
+        if (h < 0) {  // клик по любому пустому месту (не по кнопке/списку/стрелке) - перетаскивание окна
+            POINT sp; GetCursorPos(&sp); ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(sp.x, sp.y));
             return 0;
         }
         int a = g_ovlHits[h].act;
