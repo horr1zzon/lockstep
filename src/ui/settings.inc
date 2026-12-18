@@ -995,6 +995,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_RSMOVE: g_pend.rsMoveShow = !g_pend.rsMoveShow; break;
     case W_FROVL: friendsOverlaySet(!friendsOverlayOn()); break;  // живой тумблер: оверлей списка друзей
     case W_RSRESET: resetOverlaysLayout(); break;                 // по центру экрана столбиком
+    case W_OVLPICK: ovlPickerShow(); break;                       // окно «Настроить список» оверлея друзей
     case W_COMPACT:
         g_pend.compact = !g_pend.compact;
         previewVisual();

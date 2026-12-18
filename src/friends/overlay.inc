@@ -991,7 +991,11 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
     swprintf(hd, 64, T(L"ДРУЗЬЯ · %d из %d в сети"), online, total);
     drawTextIn(g, hd, &fh, headC, RectF(12 * k, 32 * k, w - 24 * k, 18 * k));
     if (rows.empty()) {
-        drawTextIn(g, T(L"никого нет в сети"), &fs, P.muted, RectF(12 * k, (PN_TOP - 2) * k, w - 24 * k, rh));
+        if (g_ovlList.empty()) {  // список не настроен - подсказка
+            Font fhint(ffs, fsz(E_FR_STAT) * 0.86f, FontStyleRegular, UnitPixel);
+            drawTextIn(g, T(L"Тут пока никого нет"), &fs, P.text, RectF(10 * k, (PN_TOP - 4) * k, w - 20 * k, rh), 1);
+            drawTextIn(g, T(L"Настройки → Оверлей → Настроить список"), &fhint, P.muted, RectF(6 * k, (PN_TOP + 15) * k, w - 12 * k, rh), 1);
+        } else drawTextIn(g, T(L"никого нет в сети"), &fs, P.muted, RectF(12 * k, (PN_TOP - 2) * k, w - 24 * k, rh), 1);
         return;
     }
     }  // !raidOnly
@@ -1277,7 +1281,7 @@ static void stripTick(ULONGLONG now) {
         total = (int)g_fr.size();
         // в одном рейде со мной - ушли в отдельный оверлей "в рейде" (raidTick); здесь только остальные друзья
         for (auto& r : g_fr)
-            if (r.st > 0 && !r.same && rows.size() < 8) rows.push_back(r);
+            if (r.st > 0 && !r.same && ovlShown(r.id) && rows.size() < 8) rows.push_back(r);  // только выбранные в «Настроить список»
         accUnlock();
     }
     // видно, когда включено, вошли в аккаунт и оверлей сейчас может показываться (игра на переднем плане и т.д.)
@@ -1329,6 +1333,7 @@ static void stripTick(ULONGLONG now) {
     }
     for (auto& r : rows) fxBusy |= vitUpdate(r, now);  // анимации здоровья и брони
     fxBusy |= grpLayoutUpdate(rows, now, g_fpGrp, GRP_Y0, g_pnRowsU);  // раскладка строк (рейдовых тут нет)
+    if (rows.empty() && g_ovlList.empty()) g_pnRowsU = 2.0f;  // место под подсказку «Настроить список»
     g_rowFxBusy = fxBusy;
     int w = (int)(280 * k);  // статус вида "в сети (играет с тобой)" - шире
     int h = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);

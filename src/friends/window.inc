@@ -38,6 +38,8 @@ static int g_pnDock = 0;   // прикреплено к таймеру: 0 нет
 static HWND friendsPanelWnd();
 static bool g_frCollapsed[7] = {};  // свернутые группы списка друзей (6 - избранные)
 static std::vector<std::wstring> g_frFav;  // избранные друзья (id), в порядке добавления
+static std::vector<std::wstring> g_ovlList;  // кого показывать в оверлее друзей (id); пусто - никого (18.12)
+static bool ovlShown(const std::wstring& id) { for (auto& f : g_ovlList) if (f == id) return true; return false; }
 static bool g_frFavHint = true;            // показывать пустую плашку "перетащите сюда"
 static std::wstring g_frDragId;            // перетаскиваем друга
 static bool g_frDragging = false;
@@ -85,6 +87,12 @@ static void frCfgLoad() {
             if (*q == L',' || !*q) { if (!cur.empty()) g_frFav.push_back(cur); cur.clear(); if (!*q) break; }
             else cur += *q;
         }
+        GetPrivateProfileStringW(L"friends", L"ovl", L"", b, 2048, g_cfgPath);  // список оверлея
+        g_ovlList.clear(); cur.clear();
+        for (wchar_t* q = b;; ++q) {
+            if (*q == L',' || !*q) { if (!cur.empty()) g_ovlList.push_back(cur); cur.clear(); if (!*q) break; }
+            else cur += *q;
+        }
         g_frFavHint = GetPrivateProfileIntW(L"friends", L"favhint", 1, g_cfgPath) != 0;
         int fw = GetPrivateProfileIntW(L"friends", L"fw", 460, g_cfgPath), fh = GetPrivateProfileIntW(L"friends", L"fh", 660, g_cfgPath);
         FR_W = max(FR_MINW, min(1600, fw));
@@ -109,6 +117,9 @@ static void frCfgSave() {
     std::wstring fv;
     for (auto& f : g_frFav) { if (!fv.empty()) fv += L","; fv += f; }
     WritePrivateProfileStringW(L"friends", L"fav", fv.c_str(), g_cfgPath);
+    std::wstring ov;
+    for (auto& f : g_ovlList) { if (!ov.empty()) ov += L","; ov += f; }
+    WritePrivateProfileStringW(L"friends", L"ovl", ov.c_str(), g_cfgPath);
     WritePrivateProfileStringW(L"friends", L"favhint", g_frFavHint ? L"1" : L"0", g_cfgPath);
     if (!g_frMax) {
         swprintf(b, 16, L"%d", FR_W);
