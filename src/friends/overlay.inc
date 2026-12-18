@@ -16,6 +16,8 @@ static int g_pnEdges = 0;          // тянем за край - меняем р
 static POINT g_pnStartPt;
 static RECT g_pnStartRc;
 static int g_pnStartScale = 0;
+static float g_pnWideF = 1.0f;      // независимая растяжка ширины списка друзей (левый/правый край)
+static float g_pnStartWide = 1.0f;
 static int panelScale() { return g_pnScale ? g_pnScale : cfg.scale; }
 static int panelDpi() {
     HDC d = GetDC(nullptr);
@@ -57,6 +59,8 @@ static void panelCfgSave() {
     }
     swprintf(b, 32, L"%d", g_pnScale);
     WritePrivateProfileStringW(L"friends", L"ps", b, g_cfgPath);
+    swprintf(b, 32, L"%d", (int)lround(g_pnWideF * 100));
+    WritePrivateProfileStringW(L"friends", L"widef", b, g_cfgPath);
 }
 
 // ---------- прикрепление списка друзей к таймеру ----------
@@ -86,7 +90,7 @@ static REAL panelK() {
     }
     return panelFreeK();
 }
-static int panelFreeW() { return (int)(280 * panelFreeK()); }
+static int panelFreeW() { return (int)(280 * panelFreeK() * g_pnWideF); }  // ширина = масштаб * независимая растяжка
 static bool g_pnGrpDrag = false;   // прикреплена: тащим вместе с таймером
 static POINT g_pnGrpPt;
 static RECT g_pnGrpRc;
@@ -163,6 +167,8 @@ static void panelLoadDockOff() {  // может быть отрицательн�
     wchar_t b[16] = L"";
     GetPrivateProfileStringW(L"friends", L"dockoff", L"0", b, 16, g_cfgPath);
     g_pnDockOff = _wtoi(b) / 10.0f;
+    int wf = GetPrivateProfileIntW(L"friends", L"widef", 100, g_cfgPath);  // независимая ширина списка
+    g_pnWideF = (wf < 40 || wf > 400) ? 1.0f : wf / 100.0f;
 }
 static double easeOutBack(double t) {  // с легким перелетом - "магнитом" встает на место
     const double c1 = 1.2, c3 = c1 + 1;
@@ -1110,6 +1116,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         g_pnStartPt = sp;
         GetWindowRect(w, &g_pnStartRc);
         g_pnStartScale = panelScale();
+        g_pnStartWide = g_pnWideF;
         g_pnDragging = true;
         SetCapture(w);
         return 0;
@@ -1129,22 +1136,20 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         GetCursorPos(&c);
         int dx = c.x - g_pnStartPt.x, dy = c.y - g_pnStartPt.y;
         int sw = g_pnStartRc.right - g_pnStartRc.left, sh = g_pnStartRc.bottom - g_pnStartRc.top;
-        double fH = -1, fV = -1;  // во сколько раз изменить; пропорции сохраняются
-        if (g_pnEdges & EDGE_R) fH = (double)(sw + dx) / sw;
-        if (g_pnEdges & EDGE_L) fH = (double)(sw - dx) / sw;
-        if (g_pnEdges & EDGE_B) fV = (double)(sh + dy) / sh;
-        if (g_pnEdges & EDGE_T) fV = (double)(sh - dy) / sh;
-        double f = fH > fV ? fH : fV;
-        if (f <= 0) return 0;
-        int s = max(60, min(400, (int)lround(g_pnStartScale * f)));
-        if (s != panelScale()) {
-            panelSetScale(s);
-            REAL k = s / 100.0f * panelDpi() / 96.0f;
-            int nW = (int)(280 * k);
-            int nH = (int)lround(sh * (double)s / g_pnStartScale);  // примерно: высота зависит от числа строк
-            g_pnX = (g_pnEdges & EDGE_L) ? g_pnStartRc.right - nW : g_pnStartRc.left;
-            g_pnY = (g_pnEdges & EDGE_T) ? g_pnStartRc.bottom - nH : g_pnStartRc.top;
+        // раздельно: левый/правый край - только ширина (независимая растяжка), верх/низ - масштаб (шрифт и высота строк)
+        if (g_pnEdges & (EDGE_L | EDGE_R)) {
+            double fH = (g_pnEdges & EDGE_R) ? (double)(sw + dx) / sw : (double)(sw - dx) / sw;
+            if (fH > 0.1) g_pnWideF = max(0.5f, min(3.5f, (float)(g_pnStartWide * fH)));
         }
+        if (g_pnEdges & (EDGE_T | EDGE_B)) {
+            double fV = (g_pnEdges & EDGE_B) ? (double)(sh + dy) / sh : (double)(sh - dy) / sh;
+            if (fV > 0.1) { int s = max(60, min(400, (int)lround(g_pnStartScale * fV))); if (s != panelScale()) panelSetScale(s); }
+        }
+        g_pnForce = true;
+        REAL k = panelFreeK();  // противоположный край держим на месте
+        int nW = (int)(280 * k * g_pnWideF), nH = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
+        g_pnX = (g_pnEdges & EDGE_L) ? g_pnStartRc.right - nW : g_pnStartRc.left;
+        g_pnY = (g_pnEdges & EDGE_T) ? g_pnStartRc.bottom - nH : g_pnStartRc.top;
         return 0;
     }
     case WM_LBUTTONUP:
