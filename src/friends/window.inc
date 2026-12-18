@@ -2274,7 +2274,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 ULONGLONG now2 = GetTickCount64();
                 float dt = g_frScrollT0 ? (float)(now2 - g_frScrollT0) : 16.0f; g_frScrollT0 = now2;
                 if (dt > 80) dt = 80;
-                g_frScrollF += dd * (1.0f - expf(-dt / 49.0f));
+                g_frScrollF += dd * (1.0f - expf(-dt / 320.0f));
                 g_frScroll = (int)lroundf(g_frScrollF);
             }
             frRepaint();

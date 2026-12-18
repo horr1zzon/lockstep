@@ -55,7 +55,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.10";
-static const int APP_BUILD = 77;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 78;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -934,6 +934,7 @@ static Font* mkFont(FontFamily* fam, REAL px, INT style) {
 // Плавный (инерционный) скролл: цель target, к ней доезжает cur по времени (ровно при любом fps). Держит int-переменную скролла окна в синхроне.
 struct SmoothScroll {
     float cur = 0, target = 0;
+    float tau = 49.0f;  // плавность доезда: больше - дольше «плывёт» (49 - собранно, 320 - ультра-плавно)
     ULONGLONG t0 = 0;
     void set(float lo, float hi, float t) { target = t < lo ? lo : t > hi ? hi : t; }
     void add(float lo, float hi, float d) { set(lo, hi, target + d); }
@@ -943,7 +944,7 @@ struct SmoothScroll {
         ULONGLONG now = GetTickCount64();
         float dt = t0 ? (float)(now - t0) : 16.0f; t0 = now;
         if (dt > 80) dt = 80;
-        cur += dd * (1.0f - expf(-dt / 49.0f));
+        cur += dd * (1.0f - expf(-dt / tau));
         return true;
     }
     void sync(float v) { cur = target = v; t0 = 0; }  // внешний сброс/клампинг скролла - подхватить
