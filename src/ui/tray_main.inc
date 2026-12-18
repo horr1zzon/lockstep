@@ -635,12 +635,14 @@ static void showMenu() {
     ShowWindow(g_tm, SW_SHOW);
     SetForegroundWindow(g_tm);
     SetFocus(g_tm);
+    g_popMenuOpen = true;  // пока меню открыто - оверлеи не лезут поверх него
     MSG m;
     BOOL gr = 1;
     while (!g_tmDone && (gr = GetMessageW(&m, nullptr, 0, 0)) > 0) {
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
+    g_popMenuOpen = false;
     if (gr == 0) PostQuitMessage((int)m.wParam);  // выход пришел, пока меню было открыто
     if (g_tm) DestroyWindow(g_tm);
     switch (g_tmCmd) {
