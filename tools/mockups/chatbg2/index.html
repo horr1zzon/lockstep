@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep — фон чата</title>
+<style>
+  :root{--bg:#0e0f13;--panel:#15171c;--line:#23262e;--text:#e8eaf0;--muted:#8b909c;--accent:#3b82f6}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  .wrap{display:flex;gap:18px;padding:18px;flex-wrap:wrap;align-items:flex-start}
+  .stage{flex:0 0 360px}
+  .chat{width:360px;height:560px;border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+  .bg{position:absolute;inset:0;z-index:0}
+  .bgdark{position:absolute;inset:0;z-index:1}
+  .hd{position:relative;z-index:2;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;background:rgba(16,17,21,.72);border-bottom:1px solid rgba(255,255,255,.05)}
+  .hd .av{width:30px;height:30px;border-radius:50%;background:linear-gradient(145deg,#3a9dcf,#2a5fc4)}
+  .hd .nm{font-weight:600;font-size:14px}
+  .msgs{position:relative;z-index:2;flex:1;overflow:auto;padding:14px 12px;display:flex;flex-direction:column;gap:8px}
+  .row{display:flex}
+  .row.me{justify-content:flex-end}
+  .b{max-width:76%;padding:7px 11px;border-radius:14px;font-size:13px;line-height:1.3;position:relative;white-space:pre-wrap}
+  .b.them{background:var(--b-them);color:#e8eaf0;border-bottom-left-radius:5px}
+  .b.me{background:var(--b-me);color:#eef1f6;border-bottom-right-radius:5px}
+  .b .t{font-size:10px;color:#aeb3bf;opacity:.8;margin-top:3px;text-align:right}
+  .inp{position:relative;z-index:2;height:46px;display:flex;align-items:center;padding:0 12px;background:rgba(16,17,21,.72);border-top:1px solid rgba(255,255,255,.05)}
+  .inp .f{flex:1;height:30px;border-radius:9px;background:rgba(255,255,255,.06)}
+  .panel{flex:1 1 320px;min-width:300px;max-width:380px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  h1{font-size:15px;margin:0 0 10px}
+  .sec{margin:14px 0 4px;color:#aeb3bf;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .row2{display:flex;align-items:center;gap:10px;margin:9px 0}
+  .row2 label{flex:1 1 auto;color:var(--muted);font-size:12.5px}
+  .row2 .val{width:44px;text-align:right;color:var(--text);font-variant-numeric:tabular-nums;font-size:12px}
+  input[type=range]{flex:0 0 140px;accent-color:var(--accent)}
+  input[type=color]{width:34px;height:24px;border:1px solid var(--line);border-radius:6px;background:none;padding:0}
+  select{background:#20242d;color:#e8eaf0;border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12.5px}
+  .btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:13px;cursor:pointer}
+  button.sec{background:#20242d;color:#cfd3db}
+  pre{white-space:pre-wrap;word-break:break-word;background:#0b0c10;border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:#aeb3bf;font-size:11.5px;margin-top:10px;display:none}
+  .hint{color:var(--muted);font-size:11.5px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stage">
+    <div class="chat" id="chat">
+      <div class="bg" id="bg"></div>
+      <div class="bgdark" id="bgdark"></div>
+      <div class="hd"><div class="av"></div><div class="nm">user_1</div></div>
+      <div class="msgs" id="msgs"></div>
+      <div class="inp"><div class="f"></div></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h1>Фон чата</h1>
+    <div class="row2"><label>Тип</label>
+      <select id="type">
+        <option value="solid">Сплошной</option>
+        <option value="vert" selected>Градиент вертикальный</option>
+        <option value="diag">Градиент диагональный</option>
+        <option value="radial">Радиальный</option>
+        <option value="dots">Точки</option>
+        <option value="grid">Сетка</option>
+        <option value="honey">Соты</option>
+        <option value="topo">Топография</option>
+        <option value="stars">Звёзды</option>
+      </select>
+    </div>
+    <div class="sec">Цвета</div>
+    <div class="row2"><label>Цвет 1 (верх)</label><input type="color" id="c1" value="#161a22"></div>
+    <div class="row2"><label>Цвет 2 (низ)</label><input type="color" id="c2" value="#0d0f14"></div>
+    <div class="row2"><label>Цвет узора</label><input type="color" id="cp" value="#3b82f6"><input type="range" id="cpA" min="0" max="100" value="12"><span class="val" id="vcpA">12</span></div>
+
+    <div class="sec">Настройка</div>
+    <div class="row2"><label>Затемнение</label><input type="range" id="dark" min="0" max="80" value="20"><span class="val" id="vdark">20</span></div>
+    <div class="row2"><label>Размер узора</label><input type="range" id="scale" min="12" max="60" value="26"><span class="val" id="vscale">26</span></div>
+    <div class="row2"><label>Виньетка</label><input type="range" id="vig" min="0" max="80" value="30"><span class="val" id="vvig">30</span></div>
+
+    <div class="sec">Пузыри</div>
+    <div class="row2"><label>Своё сообщение</label><input type="color" id="bme" value="#2a2f3a"><input type="range" id="bmeA" min="40" max="255" value="235"><span class="val" id="vbmeA">235</span></div>
+    <div class="row2"><label>Входящее</label><input type="color" id="bthem" value="#171b24"><input type="range" id="bthemA" min="40" max="255" value="225"><span class="val" id="vbthemA">225</span></div>
+
+    <div class="btns">
+      <button id="copy">Скопировать значения</button>
+      <button class="sec" id="toggle">Показать JSON</button>
+    </div>
+    <div class="hint">Поиграй с фоном и пузырями, скопируй значения и пришли мне — перенесу в чат. Затемнение/виньетка делают текст читаемее.</div>
+    <pre id="out"></pre>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const CHAT=[["them","Йо, го в рейд?","14:02"],["me","я готов, щас зайду","14:02"],["them","беру снарягу, 2 минуты","14:03"],["me","ок, код скинь как будешь","14:03"],["them","p5078-ab12cd","14:04"],["me","принял, захожу","14:04"],["them","давай на перевале встретимся","14:05"],["me","+","14:05"]];
+function hx(h){h=h.replace('#','');return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
+function rgba(hex,a){const[r,g,b]=hx(hex);return`rgba(${r},${g},${b},${a})`;}
+function v(id){return+$(id).value;}
+function bgCss(){
+  const t=$("type").value,c1=$("c1").value,c2=$("c2").value,cp=$("cp").value,cpa=v("cpA")/100,sc=v("scale");
+  const pc=rgba(cp,cpa);
+  if(t==="solid")return{background:c1};
+  if(t==="vert")return{background:`linear-gradient(180deg,${c1},${c2})`};
+  if(t==="diag")return{background:`linear-gradient(135deg,${c1},${c2})`};
+  if(t==="radial")return{background:`radial-gradient(120% 90% at 50% 0,${c1},${c2})`};
+  const base=`linear-gradient(180deg,${c1},${c2})`;
+  if(t==="dots")return{background:`radial-gradient(${pc} 1.5px, transparent 1.6px) 0 0/${sc}px ${sc}px, ${base}`};
+  if(t==="grid")return{background:`linear-gradient(${pc} 1px, transparent 1px) 0 0/100% ${sc}px, linear-gradient(90deg,${pc} 1px, transparent 1px) 0 0/${sc}px 100%, ${base}`};
+  if(t==="honey"){const w=sc,h=Math.round(sc*0.58);return{background:`radial-gradient(circle at 50% 0,transparent ${h*0.5}px,${pc} ${h*0.5}px,${pc} ${h*0.5+1}px,transparent ${h*0.5+1}px) 0 0/${w}px ${h*2}px, ${base}`};}
+  if(t==="topo"){return{background:`repeating-radial-gradient(circle at 20% 30%, transparent 0, transparent ${sc-2}px, ${pc} ${sc-2}px, ${pc} ${sc-1}px), repeating-radial-gradient(circle at 80% 70%, transparent 0, transparent ${sc+4}px, ${pc} ${sc+4}px, ${pc} ${sc+5}px), ${base}`};}
+  if(t==="stars"){const s1=`radial-gradient(1.4px 1.4px at 30% 20%,${pc},transparent)`,s2=`radial-gradient(1.2px 1.2px at 70% 40%,${pc},transparent)`,s3=`radial-gradient(1.6px 1.6px at 50% 75%,${pc},transparent)`,s4=`radial-gradient(1px 1px at 85% 85%,${pc},transparent)`;return{background:`${s1},${s2},${s3},${s4}, ${base}`,backgroundSize:`${sc*6}px ${sc*6}px`};}
+  return{background:base};
+}
+function render(){
+  [["cpA","vcpA"],["dark","vdark"],["scale","vscale"],["vig","vvig"],["bmeA","vbmeA"],["bthemA","vbthemA"]].forEach(([r,o])=>$(o).textContent=$(r).value);
+  const css=bgCss(),bg=$("bg");
+  bg.style.background=css.background; bg.style.backgroundSize=css.backgroundSize||"";
+  // затемнение + виньетка
+  const dk=v("dark")/100, vig=v("vig")/100;
+  $("bgdark").style.background=`radial-gradient(130% 110% at 50% 40%, transparent ${100-vig*100}%, rgba(0,0,0,${vig*0.9})), rgba(8,9,12,${dk})`;
+  document.documentElement.style.setProperty("--b-me",rgba($("bme").value,v("bmeA")/255));
+  document.documentElement.style.setProperty("--b-them",rgba($("bthem").value,v("bthemA")/255));
+  const m=$("msgs"); m.innerHTML=CHAT.map(([who,tx,tm])=>`<div class="row ${who==='me'?'me':''}"><div class="b ${who}">${tx}<div class="t">${tm}</div></div></div>`).join("");
+  const data={type:$("type").value,c1:$("c1").value,c2:$("c2").value,patColor:$("cp").value,patA:v("cpA"),dark:v("dark"),scale:v("scale"),vignette:v("vig"),bubbleMe:$("bme").value,bubbleMeA:v("bmeA"),bubbleThem:$("bthem").value,bubbleThemA:v("bthemA")};
+  $("out").textContent=JSON.stringify(data);
+}
+["type","c1","c2","cp","cpA","dark","scale","vig","bme","bmeA","bthem","bthemA"].forEach(id=>$(id).addEventListener("input",render));
+$("copy").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($("out").textContent);$("copy").textContent="Скопировано";setTimeout(()=>$("copy").textContent="Скопировать значения",1200);};
+$("toggle").onclick=()=>{const p=$("out");p.style.display=p.style.display==="block"?"none":"block";$("toggle").textContent=p.style.display==="block"?"Скрыть JSON":"Показать JSON";};
+render();
+</script>
+</body>
+</html>

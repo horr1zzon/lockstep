@@ -4146,8 +4146,12 @@ async function ensureDm(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS dm_pk ON dm (pk, id)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS dm_at ON dm (at)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS dm_unread (acc TEXT, peer TEXT, n INTEGER DEFAULT 0, inv INTEGER DEFAULT 0, last INTEGER DEFAULT 0, PRIMARY KEY (acc, peer))`),
-    // закреплённое сообщение: одно на (пара, смотрящий); для «закрепить для всех» пишутся две строки
+    // закреплённое сообщение: одно на (пара, смотрящий); для «закрепить для всех» пишутся две строки (старое, для совместимости)
     db.prepare(`CREATE TABLE IF NOT EXISTS dm_pin (pk TEXT, who TEXT, mid INTEGER, at INTEGER, PRIMARY KEY (pk, who))`),
+    // несколько закрепов (как в Telegram): много строк на (пара, смотрящий)
+    db.prepare(`CREATE TABLE IF NOT EXISTS dm_pins (pk TEXT, who TEXT, mid INTEGER, at INTEGER, PRIMARY KEY (pk, who, mid))`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS dm_pins_pw ON dm_pins (pk, who)`),
+    db.prepare(`INSERT OR IGNORE INTO dm_pins (pk, who, mid, at) SELECT pk, who, mid, at FROM dm_pin WHERE mid > 0`),  // перенос прежних одиночных закрепов
   ]);
   // rd - до какого сообщения от peer прочитал acc (для двух галочек у отправителя, 11.12)
   try { await db.prepare(`ALTER TABLE dm_unread ADD COLUMN rd INTEGER DEFAULT 0`).run(); } catch (e) {}
@@ -4218,8 +4222,8 @@ async function aDm(req, acc, db) {
       await db.prepare(`UPDATE dm_unread SET n = 0, inv = 0, rd = last WHERE acc = ?1 AND peer = ?2`).bind(acc.id, peer).run();
       if (/^[0-9a-f]{32}$/.test(peer)) await notifDmRead(db, acc.id, peer);
       const rr = await db.prepare(`SELECT rd FROM dm_unread WHERE acc = ?1 AND peer = ?2`).bind(peer, acc.id).first();
-      const pn = await db.prepare(`SELECT mid FROM dm_pin WHERE pk = ?1 AND who = ?2`).bind(dmPk(acc.id, peer), acc.id).first();
-      return J({ ok: 1, msgs: await dmRows(db, rows, acc.id, now), more: rows.length === DM_PAGE ? 1 : 0, now, rd: rr ? rr.rd || 0 : 0, pin: pn ? pn.mid | 0 : 0 });
+      const pns = ((await db.prepare(`SELECT mid FROM dm_pins WHERE pk = ?1 AND who = ?2 ORDER BY mid DESC`).bind(dmPk(acc.id, peer), acc.id).all()).results || []).map(r => r.mid | 0);
+      return J({ ok: 1, msgs: await dmRows(db, rows, acc.id, now), more: rows.length === DM_PAGE ? 1 : 0, now, rd: rr ? rr.rd || 0 : 0, pin: pns[0] || 0, pins: pns });
     }
     case "send": {
       if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
@@ -4272,16 +4276,29 @@ async function aDm(req, acc, db) {
       if (b.v) await db.prepare(`UPDATE dm SET df = 1, dtt = 1, rt = ?2 WHERE id = ?1`).bind(m.id, now).run();  // у всех
       else { const col = m.frm === acc.id ? "df" : "dtt"; await db.prepare(`UPDATE dm SET ${col} = 1, rt = ?2 WHERE id = ?1`).bind(m.id, now).run(); }  // у себя
       await db.prepare(`DELETE FROM dm_pin WHERE pk = ?1 AND mid = ?2`).bind(dmPk(acc.id, peer), m.id).run();  // удалённое не держим закреплённым
+      await db.prepare(`DELETE FROM dm_pins WHERE pk = ?1 AND mid = ?2`).bind(dmPk(acc.id, peer), m.id).run();
       return J({ ok: 1 });
     }
-    case "pin": {  // закрепить: v=1 для всех (обе стороны), иначе только для себя; id=0 - открепить
+    case "pin": {  // закрепы (несколько, как в Telegram): v=1 для обеих сторон, иначе только для себя; un=1 - открепить один (mid); id=0 - открепить все
       if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
       const pk = dmPk(acc.id, peer), mid = b.id | 0;
       const who = b.v ? [acc.id, peer] : [acc.id];
-      if (!mid) { for (const w of who) await db.prepare(`DELETE FROM dm_pin WHERE pk = ?1 AND who = ?2`).bind(pk, w).run(); return J({ ok: 1 }); }
+      if (!mid) {  // открепить все
+        for (const w of who) { await db.prepare(`DELETE FROM dm_pin WHERE pk = ?1 AND who = ?2`).bind(pk, w).run(); await db.prepare(`DELETE FROM dm_pins WHERE pk = ?1 AND who = ?2`).bind(pk, w).run(); }
+        return J({ ok: 1 });
+      }
+      if (b.un) {  // открепить один
+        for (const w of who) { await db.prepare(`DELETE FROM dm_pins WHERE pk = ?1 AND who = ?2 AND mid = ?3`).bind(pk, w, mid).run(); await db.prepare(`DELETE FROM dm_pin WHERE pk = ?1 AND who = ?2 AND mid = ?3`).bind(pk, w, mid).run(); }
+        return J({ ok: 1 });
+      }
       const m = await db.prepare(`SELECT id FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(mid, pk).first();
       if (!m) return J({ err: "Сообщение не найдено" }, 404);
-      for (const w of who) await db.prepare(`INSERT INTO dm_pin (pk, who, mid, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (pk, who) DO UPDATE SET mid = ?3, at = ?4`).bind(pk, w, mid, now).run();
+      for (const w of who) {  // добавить закреп (до 20 на пару у смотрящего)
+        const cnt = (await db.prepare(`SELECT COUNT(*) n FROM dm_pins WHERE pk = ?1 AND who = ?2`).bind(pk, w).first());
+        if (cnt && cnt.n >= 20) await db.prepare(`DELETE FROM dm_pins WHERE pk = ?1 AND who = ?2 AND mid = (SELECT MIN(mid) FROM dm_pins WHERE pk = ?1 AND who = ?2)`).bind(pk, w).run();
+        await db.prepare(`INSERT OR IGNORE INTO dm_pins (pk, who, mid, at) VALUES (?1, ?2, ?3, ?4)`).bind(pk, w, mid, now).run();
+        await db.prepare(`INSERT INTO dm_pin (pk, who, mid, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (pk, who) DO UPDATE SET mid = ?3, at = ?4`).bind(pk, w, mid, now).run();  // старым клиентам - последний как одиночный
+      }
       return J({ ok: 1 });
     }
     case "read": {
@@ -4338,9 +4355,9 @@ async function dmHbPart(db, acc, now, b) {
     if (rows.length) {
       out.dm = { p: peer, msgs: await dmRows(db, rows, acc.id, now, useRt) };
     }
-    if (useRt) {  // закреплённое сообщение смотрящего - только новому клиенту
-      const pn = await db.prepare(`SELECT mid, at FROM dm_pin WHERE pk = ?1 AND who = ?2`).bind(dmPk(acc.id, peer), acc.id).first();
-      out.dpin = { p: peer, mid: pn ? pn.mid | 0 : 0, at: pn ? pn.at || 0 : 0 };
+    if (useRt) {  // закреплённые сообщения смотрящего - только новому клиенту
+      const pns = ((await db.prepare(`SELECT mid FROM dm_pins WHERE pk = ?1 AND who = ?2 ORDER BY mid DESC`).bind(dmPk(acc.id, peer), acc.id).all()).results || []).map(r => r.mid | 0);
+      out.dpin = { p: peer, mid: pns[0] || 0, mids: pns };
     }
     // dpa: 0 - чат открыт, но свёрнут или под другим окном: не прочитано, программа покажет уведомление (15.12).
     // Чат снова перед глазами - прочитано всё непрочитанное от друга, даже если новых сообщений в этом сигнале нет
