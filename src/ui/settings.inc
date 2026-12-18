@@ -104,7 +104,7 @@ static void tutGo(int i) {
     g_tut = i;
     g_tutT = GetTickCount64();
     if (TUT[i].page != g_page) setPage(TUT[i].page);
-    if (TUT[i].page == PG_LOOK) { g_lookScroll = TUT[i].scroll ? lookMaxScroll() : 0; layoutControls(); }
+    if (TUT[i].page == PG_LOOK) { g_lookScroll = TUT[i].scroll ? lookMaxScroll() : 0; layoutControls(); g_lookSS.sync(g_lookScroll); }
     if (TUT[i].page == PG_KEYS) {
         int want = TUT[i].kgrp > 0 ? TUT[i].kgrp - 1 : -1;
         if (want >= 0 && g_kOpen != want) kToggle(want);
@@ -882,8 +882,8 @@ static void setPage(int p) {
     endCapture();
     if (p != g_page) g_pageT = GetTickCount64();
     g_page = p;
-    g_lookScroll = 0;
-    g_timerScroll = 0;
+    g_lookScroll = 0; g_lookSS.sync(0);
+    g_timerScroll = 0; g_timerSS.sync(0);
     animKick();
     layoutControls();
     settingsTips(g_set);
@@ -1308,20 +1308,18 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_MOUSEWHEEL) {  // колесико, пока открыт список шрифтов/категорий - листаем его, где бы ни был фокус
         if (g_fontDrop.list) return SendMessageW(g_fontDrop.list, msg, wp, lp);
         if (g_fbDrop.list) return SendMessageW(g_fbDrop.list, msg, wp, lp);
-        if (g_page == PG_LOOK && g_tut < 0 && lookMaxScroll() > 0) {  // «Внешний вид» листается
-            REAL was = g_lookScroll;
-            g_lookScroll = max(0.0f, min(lookMaxScroll(), g_lookScroll - (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * SF(64)));
+        if (g_page == PG_LOOK && g_tut < 0 && lookMaxScroll() > 0) {  // «Внешний вид» листается (плавно)
             int sl = g_tut < 0 && g_numSlot < 0 ? sliderUnderMouse(w) : -1;  // над ползунком - двигаем его, а не листаем
             if (sl >= 0) { g_slKey = sl; sliderNudge(sl, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1); return 0; }
-            if (g_lookScroll != was) { layoutControls(); InvalidateRect(w, nullptr, FALSE); }
+            if (g_lookSS.cur != g_lookScroll) g_lookSS.sync(g_lookScroll);  // подхватить, если скролл меняли мимо (полоса/обучение)
+            ssKick(w, g_lookSS, 9, 0.0f, lookMaxScroll(), -(REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * SF(64));
             return 0;
         }
-        if (g_page == PG_TIMER && g_tut < 0 && timerMaxScroll() > 0) {  // «Таймер и оверлей» листается
+        if (g_page == PG_TIMER && g_tut < 0 && timerMaxScroll() > 0) {  // «Таймер и оверлей» листается (плавно)
             int sl = g_numSlot < 0 ? sliderUnderMouse(w) : -1;  // над ползунком - двигаем его, а не листаем
             if (sl >= 0) { g_slKey = sl; sliderNudge(sl, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? 1 : -1); return 0; }
-            REAL was = g_timerScroll;
-            g_timerScroll = max(0.0f, min(timerMaxScroll(), g_timerScroll - (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * SF(64)));
-            if (g_timerScroll != was) InvalidateRect(w, nullptr, FALSE);
+            if (g_timerSS.cur != g_timerScroll) g_timerSS.sync(g_timerScroll);
+            ssKick(w, g_timerSS, 9, 0.0f, timerMaxScroll(), -(REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * SF(64));
             return 0;
         }
         if (g_tut < 0 && g_numSlot < 0) {
@@ -1368,6 +1366,20 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOVE: wxFollow(w); break;
     case WM_TIMER:
         if (wp == WX_TIMER) { wxTick(w); return 0; }
+        if (wp == 9) {  // плавный доезд страницы «Внешний вид» / «Таймер»
+            if (g_page == PG_LOOK) {
+                bool go = ssTick(g_lookSS, 0.0f, lookMaxScroll());
+                if (g_lookScroll != g_lookSS.cur) { g_lookScroll = g_lookSS.cur; layoutControls(); }
+                InvalidateRect(w, nullptr, FALSE);
+                if (!go) KillTimer(w, 9);
+            } else if (g_page == PG_TIMER) {
+                bool go = ssTick(g_timerSS, 0.0f, timerMaxScroll());
+                g_timerScroll = g_timerSS.cur;
+                InvalidateRect(w, nullptr, FALSE);
+                if (!go) KillTimer(w, 9);
+            } else KillTimer(w, 9);
+            return 0;
+        }
         if (wp == 2) {  // демо звука
             ++g_demoStep;
             if (g_demoStep < 3) playTick(false);
@@ -1474,7 +1486,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             REAL mx = lookMaxScroll(), span = g_lsbH - g_lsbVis;
             if (mx > 0 && span > 0) {
                 REAL was = g_lookScroll;
-                g_lookScroll = max(0.0f, min(mx, ((REAL)pt.y - g_lsbGrab - g_lsbTop) / span * mx));
+                g_lookScroll = max(0.0f, min(mx, ((REAL)pt.y - g_lsbGrab - g_lsbTop) / span * mx)); g_lookSS.sync(g_lookScroll);
                 if (g_lookScroll != was) { layoutControls(); InvalidateRect(w, nullptr, FALSE); }
             }
             return 0;
@@ -1519,7 +1531,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (pt.y >= ty && pt.y <= ty + g_lsbVis) g_lsbGrab = (REAL)pt.y - ty;
             else {
                 g_lsbGrab = g_lsbVis / 2;
-                if (span > 0) { g_lookScroll = max(0.0f, min(mx, ((REAL)pt.y - g_lsbGrab - g_lsbTop) / span * mx)); layoutControls(); }
+                if (span > 0) { g_lookScroll = max(0.0f, min(mx, ((REAL)pt.y - g_lsbGrab - g_lsbTop) / span * mx)); layoutControls(); g_lookSS.sync(g_lookScroll); }
             }
             SetCapture(w);
             InvalidateRect(w, nullptr, FALSE);

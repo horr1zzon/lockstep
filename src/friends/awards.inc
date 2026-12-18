@@ -81,6 +81,7 @@ static bool g_nfLoaded = false;
 static HWND g_nfWnd = nullptr;
 static int g_nfHot = -1;           // строка*10 + часть (0 строка, 1 Принять, 2 Отклонить); 900 - «Прочитать все», 901 - «Все награды»
 static int g_nfScroll = 0;
+static SmoothScroll g_nfSS;  // плавный скролл ленты уведомлений
 static bool nfIsOpen() { return g_nfWnd != nullptr; }
 static void nfHide() { if (g_nfWnd) DestroyWindow(g_nfWnd); }
 static REAL nfRowH(const NfItem& it) { return FS(it.kind == L"fr" && it.pend ? 92 : it.kind == L"aw" ? 66 : 62); }
@@ -283,11 +284,14 @@ static LRESULT CALLBACK nfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEWHEEL: {
         RECT rc; GetClientRect(w, &rc);
         accLock(); int lh = (int)nfListH(); accUnlock();
-        int maxS = max(0, lh - (int)(rc.bottom - FS(86)));
-        g_nfScroll = max(0, min(maxS, g_nfScroll - GET_WHEEL_DELTA_WPARAM(wp) * (int)FS(48) / 120));
+        float maxS = (float)max(0, lh - (int)(rc.bottom - FS(86)));
+        ssKick(w, g_nfSS, 9, 0.0f, maxS, -(float)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(48));  // плавный доезд
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
+    case WM_TIMER:
+        if (wp == 9) { RECT rc; GetClientRect(w, &rc); accLock(); int lh = (int)nfListH(); accUnlock(); float hi = (float)max(0, lh - (int)(rc.bottom - FS(86))); if (!ssTick(g_nfSS, 0.0f, hi)) KillTimer(w, 9); g_nfScroll = (int)lroundf(g_nfSS.cur); InvalidateRect(w, nullptr, FALSE); return 0; }  // плавный доезд уведомлений
+        return 0;
     case WM_LBUTTONDOWN: {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
         for (auto it = g_nfHits.rbegin(); it != g_nfHits.rend(); ++it) if (it->r.Contains(x, y)) { nfClick(it->id); return 0; }
@@ -311,7 +315,7 @@ static void nfToggle() {
         RegisterClassW(&wc); reg = true;
     }
     accLock(); g_nfLoaded = !g_nfItems.empty(); accUnlock();  // прежний список виден сразу, свежий догрузится
-    g_nfScroll = 0; g_nfHot = -1;
+    g_nfScroll = 0; g_nfSS.sync(0); g_nfHot = -1;
     RECT r = nfRect();
     g_nfWnd = CreateWindowExW(0, L"LockstepNotif", L"", WS_CHILD | WS_CLIPSIBLINGS, r.left, r.top, r.right - r.left, r.bottom - r.top, g_pfWnd, nullptr, g_inst, nullptr);
     if (!g_nfWnd) return;
@@ -327,6 +331,7 @@ static std::vector<AwwIt> g_awwItems;
 static bool g_awwLoaded = false;
 static HWND g_awwWnd = nullptr;
 static int g_awwTab = 0, g_awwScroll = 0, g_awwHot = -1;
+static SmoothScroll g_awwSS;  // плавный скролл окна наград
 static bool g_awwOpened[5] = {};
 struct AwwHit { RectF r; int id; };   // 1..5 вкладки, 10 «Отметить все», 11 закрыть, 100+i карточка
 static std::vector<AwwHit> g_awwHits;
@@ -495,7 +500,7 @@ static void awwSeen(const std::vector<std::pair<std::wstring, std::wstring>>& it
 }
 static void awwClick(int id) {
     if (id == 11) { waClose(g_awwWnd); return; }
-    if (id >= 1 && id <= 5) { g_awwTab = id - 1; g_awwOpened[id - 1] = true; g_awwScroll = 0; InvalidateRect(g_awwWnd, nullptr, FALSE); return; }
+    if (id >= 1 && id <= 5) { g_awwTab = id - 1; g_awwOpened[id - 1] = true; g_awwScroll = 0; g_awwSS.sync(0); InvalidateRect(g_awwWnd, nullptr, FALSE); return; }
     if (id == 10) {
         accLock(); for (auto& x : g_awwItems) x.nw = 0; accUnlock();
         awwSeen({}, true);
@@ -515,7 +520,9 @@ static LRESULT CALLBACK awwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_PAINT: { PAINTSTRUCT ps; HDC hdc = BeginPaint(w, &ps); awwPaint(hdc, w); EndPaint(w, &ps); return 0; }
     case WM_ERASEBKGND: return 1;
-    case WM_TIMER: if (wp == 3) InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_TIMER:
+        if (wp == 9) { RECT rc; GetClientRect(w, &rc); float hi = (float)max(0, g_awwContentH - (int)(rc.bottom - FS(134))); if (!ssTick(g_awwSS, 0.0f, hi)) KillTimer(w, 9); g_awwScroll = (int)lroundf(g_awwSS.cur); InvalidateRect(w, nullptr, FALSE); return 0; }  // плавный доезд наград
+        if (wp == 3) InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_MOUSEMOVE: {
         REAL x = (short)LOWORD(lp), y = (short)HIWORD(lp);
         int h = -1;
@@ -529,8 +536,8 @@ static LRESULT CALLBACK awwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT) return TRUE; break;
     case WM_MOUSEWHEEL: {
         RECT rc; GetClientRect(w, &rc);
-        int maxS = max(0, g_awwContentH - (int)(rc.bottom - FS(134)));
-        g_awwScroll = max(0, min(maxS, g_awwScroll - GET_WHEEL_DELTA_WPARAM(wp) * (int)FS(60) / 120));
+        float maxS = (float)max(0, g_awwContentH - (int)(rc.bottom - FS(134)));
+        ssKick(w, g_awwSS, 9, 0.0f, maxS, -(float)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(60));  // плавный доезд
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
@@ -562,7 +569,7 @@ static void awwShow() {
     int ww = (int)min(FS(1100), (REAL)(mi.rcWork.right - mi.rcWork.left - 40)), wh = (int)min(FS(780), (REAL)(mi.rcWork.bottom - mi.rcWork.top - 40));
     int x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - ww) / 2, y = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - wh) / 2;
     for (int i = 0; i < 5; ++i) g_awwOpened[i] = false;
-    g_awwTab = 0; g_awwScroll = 0; g_awwHot = -1;
+    g_awwTab = 0; g_awwScroll = 0; g_awwHot = -1; g_awwSS.sync(0);
     accLock(); g_awwLoaded = !g_awwItems.empty(); accUnlock();
     g_awwWnd = CreateWindowExW(WS_EX_APPWINDOW, L"LockstepAwards", T(L"Lockstep - мои награды"), WS_POPUP | WS_MINIMIZEBOX, x, y, ww, wh, nullptr, nullptr, g_inst, nullptr);
     if (!g_awwWnd) return;

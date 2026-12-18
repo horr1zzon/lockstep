@@ -311,6 +311,7 @@ static std::vector<GHit> g_gHits, g_gsHits, g_giHits;
 static int g_gHot = -1, g_gsHot = -1, g_giHot = -1;
 static GHit g_gHotH{RectF(), -1, L""}, g_gsHotH{RectF(), -1, L""}, g_giHotH{RectF(), -1, L""};  // что под курсором: действие и аргумент (индексы меняются при отрисовке)
 static REAL g_gScroll = 0, g_gTotal = 0, g_gViewH = 0;  // прокрутка чата: 0 - внизу
+static SmoothScroll g_gSS;  // плавный (инерционный) скролл чата группы
 static bool g_gWasIn = false;          // окно видело группу (чтобы закрыться после распада)
 static HWND g_gEmo = nullptr;           // панель смайликов
 static long long g_gReply = 0;          // отвечаем на сообщение
@@ -863,7 +864,7 @@ static void gSendChat() {
     });
     SetWindowTextW(g_gEd, L"");
     g_gReply = 0;
-    g_gScroll = 0;
+    g_gScroll = 0; g_gSS.sync(0);
     InvalidateRect(g_gw, nullptr, FALSE);
 }
 static void gInviteMenu() {
@@ -1151,6 +1152,7 @@ static void gwPaint(HWND w, Graphics& g) {
     g_gTotal = total;
     REAL maxScroll = max(0.0f, total - view.Height);
     if (g_gScroll > maxScroll) g_gScroll = maxScroll;
+    if (g_gSS.target > maxScroll) g_gSS.target = maxScroll; if (g_gSS.cur > maxScroll) g_gSS.cur = maxScroll;
     g.SetClip(view);
     REAL y = view.GetBottom() - total + g_gScroll;
     if (total < view.Height) y = view.Y;
@@ -1673,6 +1675,7 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_APP + 71: gCdEditEnd(wp != 0); return 0;
     case WM_TIMER: if (wp == 2) { cdFlush(); return 0; }
+    if (wp == 9) { if (!ssTick(g_gSS, 0.0f, max(0.0f, g_gTotal - g_gViewH))) KillTimer(w, 9); g_gScroll = g_gSS.cur; InvalidateRect(w, nullptr, FALSE); return 0; }  // плавный доезд чата
     if (wp == 7) { gPinTick(); return 0; }
     if (wp == 3) {  // переворот «Участники» <-> «Пригласить друга»
         if ((!g_gInvT || GetTickCount64() - g_gInvT >= G_FLIP_MS + 20) && GetTickCount64() > g_gPopUntil) KillTimer(w, 3);
@@ -1719,9 +1722,7 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
         }
-        g_gScroll += (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(60);
-        if (g_gScroll < 0) g_gScroll = 0;
-        if (g_gScroll > max(0.0f, g_gTotal - g_gViewH)) g_gScroll = max(0.0f, g_gTotal - g_gViewH);
+        ssKick(w, g_gSS, 9, 0.0f, max(0.0f, g_gTotal - g_gViewH), (REAL)GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * FS(60));  // плавный доезд
         InvalidateRect(w, nullptr, FALSE);
         return 0;
     }
@@ -1767,7 +1768,7 @@ void grpShow() {
         static HFONT ef = CreateFontW(-(int)FS(15), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         SendMessageW(g_gEd, WM_SETFONT, (WPARAM)ef, TRUE);
     }
-    g_gScroll = 0;
+    g_gScroll = 0; g_gSS.sync(0);
     g_grpUnread = 0; gNotifSync();
     SetTimer(g_gw, 1, 500, nullptr);
     waIn(g_gw);

@@ -76,6 +76,7 @@ static Color mixC(const Color& a, const Color& b, REAL t) {
 // листаемая вкладка (12.12, «Внешний вид»): содержимое сдвинуто на g_uiDy, ниже g_uiClipB (нижняя панель кнопок) не нажимается
 static REAL g_uiDy = 0, g_uiClipB = 0, g_uiClipT = 0;
 static REAL g_lookScroll = 0;  // насколько пролистана вкладка «Внешний вид» (пиксели)
+static SmoothScroll g_lookSS, g_timerSS;  // плавный скролл страниц настроек
 static const int LOOK_TOP = 94, LOOK_SHIFT = 34, LOOK_CARD_H = 676, LOOK_NY_Y = 64 + 676 + 12, LOOK_BOTTOM = 64 + 676 + 12 + 80 + 34 + 14;  // карточки ниже переключателя темы; низ содержимого (DIP)
 static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) - SF(SET_H - 62)); }
 static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
