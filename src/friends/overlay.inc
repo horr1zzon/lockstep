@@ -701,9 +701,10 @@ static REAL rowFxDraw(Graphics& g, const RectF& fr, REAL k, const RowFx& f, bool
 // все размеры - в единицах панели (умножаются на k)
 struct RowLay { float y = -1, from = 0, to = 0; ULONGLONG t0 = 0; int dur = 0; bool enter = false, grp = false; };
 static std::map<std::wstring, RowLay> g_rowLay;
-static int g_grpN = 0;                              // сколько друзей в рамке
-static float g_grpH = 0, g_grpA = 0;                // текущая высота и прозрачность рамки (анимируются)
-static ULONGLONG g_grpT0 = 0, g_grpBounce = 0, g_grpLast = 0;
+// состояние золотой рамки "В ТВОЁМ РЕЙДЕ" - свой экземпляр на каждое окно (панель друзей и отдельный оверлей "в рейде")
+struct GrpAnim { int n = 0; float h = 0, a = 0; ULONGLONG t0 = 0, bounce = 0, last = 0; };
+static GrpAnim g_fpGrp;   // панель друзей (после разделения золотой рамки в ней нет)
+static GrpAnim g_rsGrp;   // отдельный оверлей "в рейде"
 static const int GRP_HEAD = 14, GRP_PAD = 4, GRP_APPEAR = 1000, GRP_ENTER = 900, GRP_MOVE = 600;
 static const float GRP_Y0 = PN_TOP - 2;
 
@@ -716,7 +717,7 @@ static float rowLayY(const RowLay& L, ULONGLONG now) {
     return L.from + (L.to - L.from) * e;
 }
 
-static bool grpLayoutUpdate(std::vector<FrRow>& rows, ULONGLONG now) {
+static bool grpLayoutUpdate(std::vector<FrRow>& rows, ULONGLONG now, GrpAnim& G, float oy, float& rowsU) {
     // порядок: сначала друзья в твоем рейде (кто раньше попал - выше), остальные как были
     std::stable_sort(rows.begin(), rows.end(), [](const FrRow& a, const FrRow& b) {
         if ((a.same != 0) != (b.same != 0)) return a.same != 0;
@@ -725,13 +726,13 @@ static bool grpLayoutUpdate(std::vector<FrRow>& rows, ULONGLONG now) {
     });
     int n = 0;
     for (auto& r : rows) n += r.same ? 1 : 0;
-    bool first = g_grpN == 0 && n > 0;
-    if (first) g_grpT0 = now;
-    g_grpN = n;
+    bool first = G.n == 0 && n > 0;
+    if (first) G.t0 = now;
+    G.n = n;
     bool busy = false;
     int gi = 0, ri = 0;
     for (auto& r : rows) {
-        float to = r.same ? GRP_Y0 + GRP_HEAD + gi++ * 22 : GRP_Y0 + (n ? GRP_HEAD + n * 22 + GRP_PAD * 2 : 0) + ri++ * 22;
+        float to = r.same ? oy + GRP_HEAD + gi++ * 22 : oy + (n ? GRP_HEAD + n * 22 + GRP_PAD * 2 : 0) + ri++ * 22;
         RowLay& L = g_rowLay[r.id];
         bool joined = r.same && !L.grp;  // только что попал в твой рейд
         L.grp = r.same != 0;
@@ -747,29 +748,29 @@ static bool grpLayoutUpdate(std::vector<FrRow>& rows, ULONGLONG now) {
             L.t0 = now + (enter && first ? 350 : 0);  // первый друг ждет, пока прорисуется рамка
         }
         if (L.t0 && now >= L.t0 + L.dur) {
-            if (L.enter) g_grpBounce = now;  // прилетел - рамка пружинит
+            if (L.enter) G.bounce = now;  // прилетел - рамка пружинит
             L.t0 = 0;
         }
         if (L.t0) busy = true;
     }
     // высота рамки и ее прозрачность - плавно (экспонента по времени)
-    float dt = g_grpLast ? (float)min<ULONGLONG>(now - g_grpLast, 100) : 16;
-    g_grpLast = now;
+    float dt = G.last ? (float)min<ULONGLONG>(now - G.last, 100) : 16;
+    G.last = now;
     float target = n ? (float)(GRP_HEAD + n * 22 + GRP_PAD) : 0, a = 1 - expf(-dt / 90.0f);
-    if (n && g_grpH < 1) g_grpH = target;  // первая рамка сразу нужного размера - ее "рисуют" кометы
-    g_grpH += (target - g_grpH) * a;
-    if (fabsf(target - g_grpH) < 0.05f) g_grpH = target;
-    g_grpA += ((n ? 1.0f : 0.0f) - g_grpA) * a;
-    if (fabsf((n ? 1.0f : 0.0f) - g_grpA) < 0.01f) g_grpA = n ? 1.0f : 0.0f;
-    if (!n && g_grpA == 0) g_grpH = 0;
-    busy |= g_grpH != target || (g_grpA != 0 && g_grpA != 1);
-    busy |= g_grpT0 && now - g_grpT0 < GRP_APPEAR + 5600;
-    busy |= g_grpBounce && now - g_grpBounce < 350;
+    if (n && G.h < 1) G.h = target;  // первая рамка сразу нужного размера - ее "рисуют" кометы
+    G.h += (target - G.h) * a;
+    if (fabsf(target - G.h) < 0.05f) G.h = target;
+    G.a += ((n ? 1.0f : 0.0f) - G.a) * a;
+    if (fabsf((n ? 1.0f : 0.0f) - G.a) < 0.01f) G.a = n ? 1.0f : 0.0f;
+    if (!n && G.a == 0) G.h = 0;
+    busy |= G.h != target || (G.a != 0 && G.a != 1);
+    busy |= G.t0 && now - G.t0 < GRP_APPEAR + 5600;
+    busy |= G.bounce && now - G.bounce < 350;
     // высота панели: по нижней строке (с учетом летящих) и рамке
-    float bottom = GRP_Y0 + 22;
+    float bottom = oy + 22;
     for (auto& r : rows) bottom = max(bottom, max(g_rowLay[r.id].y, rowLayY(g_rowLay[r.id], now)) + 22);
-    if (g_grpA > 0) bottom = max(bottom, GRP_Y0 + g_grpH + GRP_PAD);
-    g_pnRowsU = max(1.0f, (bottom - GRP_Y0) / 22.0f);
+    if (G.a > 0) bottom = max(bottom, oy + G.h + GRP_PAD);
+    rowsU = max(1.0f, (bottom - oy) / 22.0f);
     return busy;
 }
 
@@ -811,16 +812,16 @@ static PointF grpPt(REAL x, REAL y, REAL w, REAL h, REAL s, int dir) {
     return PointF(x + hw + dir * (hw - (s - hw - h)), y + h);
 }
 
-static void grpFrameDraw(Graphics& g, int w, REAL k, Font& font, ULONGLONG now) {
-    if (g_grpA <= 0.01f || g_grpH < 2) return;
+static void grpFrameDraw(Graphics& g, int w, REAL k, Font& font, ULONGLONG now, const GrpAnim& G, float oy) {
+    if (G.a <= 0.01f || G.h < 2) return;
     Color gold = lookColor(E_FR_SAME);
-    REAL x = 3.5f * k, y = GRP_Y0 * k - 0.5f, fw = w - 7 * k, fh = g_grpH * k, rad = 8 * k;
+    REAL x = 3.5f * k, y = oy * k - 0.5f, fw = w - 7 * k, fh = G.h * k, rad = 8 * k;
     x = floorf(x) + 0.5f;
     y = floorf(y) + 0.5f;
-    float pulse = g_grpBounce && now - g_grpBounce < 350 ? 1 - (float)(now - g_grpBounce) / 350 : 0;
+    float pulse = G.bounce && now - G.bounce < 350 ? 1 - (float)(now - G.bounce) / 350 : 0;
     if (pulse > 0) { REAL d = pulse * 2 * k; x -= d; y -= d * 0.5f; fw += 2 * d; fh += d; }
-    float t = g_grpT0 ? fx01((float)(now - g_grpT0) / GRP_APPEAR) : 1, e = fxEase(t);
-    float A = g_grpA;
+    float t = G.t0 ? fx01((float)(now - G.t0) / GRP_APPEAR) : 1, e = fxEase(t);
+    float A = G.a;
     // фон
     {
         GraphicsPath p;
@@ -859,22 +860,22 @@ static void grpFrameDraw(Graphics& g, int w, REAL k, Font& font, ULONGLONG now) 
         }
         if (t > 0.88f) fxGlow(g, x + fw / 2, y + fh, (13 * (1 - (t - 0.88f) / 0.12f) + 2) * k, 0.85f * A);  // встреча внизу
     }
-    if (t >= 1 && g_grpT0 && now - g_grpT0 < GRP_APPEAR + 300) {  // догорает вспышка встречи
-        float q = (float)(now - g_grpT0 - GRP_APPEAR) / 300;
+    if (t >= 1 && G.t0 && now - G.t0 < GRP_APPEAR + 300) {  // догорает вспышка встречи
+        float q = (float)(now - G.t0 - GRP_APPEAR) / 300;
         fxGlow(g, x + fw / 2, y + fh, 15 * (1 - q) * k, 0.7f * (1 - q) * A);
     }
     g.SetPixelOffsetMode(pom);
     // блик по заголовку рамки - тот же, что у строки, 5 с
-    if (g_grpT0 && now - g_grpT0 > GRP_APPEAR * 6 / 10 && now - g_grpT0 < GRP_APPEAR * 6 / 10 + 5000) {
-        float tt = (float)(now - g_grpT0 - GRP_APPEAR * 6 / 10) / 5000;
+    if (G.t0 && now - G.t0 > GRP_APPEAR * 6 / 10 && now - G.t0 < GRP_APPEAR * 6 / 10 + 5000) {
+        float tt = (float)(now - G.t0 - GRP_APPEAR * 6 / 10) / 5000;
         fxGlint(g, RectF(x, y, fw, min(fh, (GRP_HEAD + 2) * k)), rad, fxEase(tt), gold, fx01((1 - tt) / 0.1f) * 0.8f * A);
     }
     wchar_t lb[64];
-    swprintf(lb, 64, T(L"В ТВОЁМ РЕЙДЕ · %d"), max(1, g_grpN));
+    swprintf(lb, 64, T(L"В ТВОЁМ РЕЙДЕ · %d"), max(1, G.n));
     drawTextIn(g, lb, &font, fxA(gold, fx01((t - 0.3f) * 2) * A), RectF(x + 7 * k, y, fw - 14 * k, GRP_HEAD * k));
 }
 
-static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, int w, int h, REAL k, bool unlocked) {
+static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, int w, int h, REAL k, bool unlocked, bool raidOnly, GrpAnim& G, float oy) {
     OvPal ovp;  // оверлей друзей не зависит от темы программы
     ULONGLONG fxNow = GetTickCount64();
     const Pal& P = pal();
@@ -924,11 +925,11 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         g.DrawPath(&bp, &cp2);
     }
     ovIce(g, (REAL)w, 14 * k, k, 13);  // новогоднее оформление: льдинки по верхнему краю
-    if (g_pnFlash > 0.01f) {  // вспышка после прикрепления: рамка и легкая заливка акцентом
+    if (!raidOnly && g_pnFlash > 0.01f) {  // вспышка после прикрепления: рамка и легкая заливка акцентом
         fillRound(g, withA(P.accent, (BYTE)(46 * g_pnFlash)), card, 14 * k);
         strokeRound(g, withA(P.accent, (BYTE)(255 * g_pnFlash)), 2.2f * k, RectF(card.X + k, card.Y + k, card.Width - 2 * k, card.Height - 2 * k), 13 * k);
     }
-    if (g_pnDock && unlocked) {  // прикреплено: значок цепочки справа в заголовке - нажатие открепляет
+    if (!raidOnly && g_pnDock && unlocked) {  // прикреплено: значок цепочки справа в заголовке - нажатие открепляет
         REAL cx = w - 18 * k, cy = 15 * k;
         if (g_pnIconHot) fillCircle(g, withA(P.bad, 70), cx, cy, 11 * k);
         Pen lp(g_pnIconHot ? Color(255, 255, 255, 255) : withA(P.accent, 230), 1.4f * k);
@@ -950,8 +951,9 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
     bool statOwn = g_look[E_FR_STAT].hasColor != 0;
     Color sameC = lookColor(E_FR_SAME);
     auto statC = [&](const FrRow& r) { return r.same ? sameC : statOwn ? Color(g_look[E_FR_STAT].color) : frRowColor(P, r); };
-    int online = (int)rows.size();
     REAL rh = 22 * k;
+    if (!raidOnly) {
+    int online = (int)rows.size();
     // сверху - я: аватарка, ник и мой статус (в рейде / в Сперанце / в игре / в сети)
     {
         FrRow me = frMe();
@@ -979,12 +981,14 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
     wchar_t hd[64];
     swprintf(hd, 64, T(L"ДРУЗЬЯ · %d из %d в сети"), online, total);
     drawTextIn(g, hd, &fh, headC, RectF(12 * k, 32 * k, w - 24 * k, 18 * k));
-    REAL y = (PN_TOP - 2) * k;
     if (rows.empty()) {
-        drawTextIn(g, T(L"никого нет в сети"), &fs, P.muted, RectF(12 * k, y, w - 24 * k, rh));
+        drawTextIn(g, T(L"никого нет в сети"), &fs, P.muted, RectF(12 * k, (PN_TOP - 2) * k, w - 24 * k, rh));
         return;
     }
-    grpFrameDraw(g, w, k, fh, fxNow);
+    }  // !raidOnly
+    else if (rows.empty()) return;
+    REAL y = 0;
+    grpFrameDraw(g, w, k, fh, fxNow, G, oy);
     // летящие в рамку - поверх остальных
     std::vector<const FrRow*> ord;
     for (auto& r : rows) if (!g_rowLay[r.id].enter || !g_rowLay[r.id].t0) ord.push_back(&r);
@@ -1299,20 +1303,9 @@ static void stripTick(ULONGLONG now) {
     if (logged) {
         accLock();
         total = (int)g_fr.size();
+        // в одном рейде со мной - ушли в отдельный оверлей "в рейде" (raidTick); здесь только остальные друзья
         for (auto& r : g_fr)
-            if (r.st > 0 && rows.size() < 8) rows.push_back(r);
-        // участник группы не из друзей, но в одном рейде со мной - тоже в золотой рамке (13.12)
-        if (g_grp.in)
-            for (auto& m : g_grp.mem) {
-                if (m.me || !m.same || m.st <= 0) continue;
-                bool fr = false;
-                for (auto& r : g_fr) if (r.id == m.id) { fr = true; break; }
-                if (fr) continue;
-                FrRow r = m;
-                if (rows.size() >= 8) rows.pop_back();  // в рамке важнее, чем друг не в рейде
-                rows.push_back(r);
-                ++total;
-            }
+            if (r.st > 0 && !r.same && rows.size() < 8) rows.push_back(r);
         accUnlock();
     }
     // видно, когда включено, вошли в аккаунт и оверлей сейчас может показываться (игра на переднем плане и т.д.)
@@ -1363,7 +1356,7 @@ static void stripTick(ULONGLONG now) {
         fxBusy |= rowFxUpdate(r.id, r.same != 0, sameHold && r.down && r.st == 2, now);
     }
     for (auto& r : rows) fxBusy |= vitUpdate(r, now);  // анимации здоровья и брони
-    fxBusy |= grpLayoutUpdate(rows, now);  // сортирует rows: сначала те, кто с тобой в рейде
+    fxBusy |= grpLayoutUpdate(rows, now, g_fpGrp, GRP_Y0, g_pnRowsU);  // раскладка строк (рейдовых тут нет)
     g_rowFxBusy = fxBusy;
     int w = (int)(280 * k);  // статус вида "в сети (играет с тобой)" - шире
     int h = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
@@ -1415,7 +1408,7 @@ static void stripTick(ULONGLONG now) {
     h = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
 
     std::wstring sig;
-    if (g_grpN) sig += L"grp" + std::to_wstring(g_grpN) + L";";
+    if (g_fpGrp.n) sig += L"grp" + std::to_wstring(g_fpGrp.n) + L";";
     if (fxBusy) sig += L"fx" + std::to_wstring(now / 33) + L";";
     else if (winterOvOn()) sig += L"sn" + std::to_wstring(now / 50) + L";";  // снег идёт - каждый кадр новый (иначе снег стоял и прыгал при смене строк)
     for (auto& r : rows) sig += r.nick + L"|" + frStText(r) + (r.same && r.down ? L"!" : L"") + L"/" + std::to_wstring(r.hp) + L"." + std::to_wstring(r.ar) + L"." + std::to_wstring(r.an) + L";";
@@ -1452,7 +1445,7 @@ static void stripTick(ULONGLONG now) {
             {
                 Bitmap bmp(w, h, w * 4, PixelFormat32bppPARGB, (BYTE*)g_stBits);
                 Graphics gg(&bmp);
-                panelPaint(gg, rows, total, w, h, k, !cfg.locked);
+                panelPaint(gg, rows, total, w, h, k, !cfg.locked, false, g_fpGrp, GRP_Y0);
             }
             POINT src = {0, 0}, dst = {x, y};
             if (g_pnDragging && !g_pnEdges) { RECT cr; GetWindowRect(g_frStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система
@@ -1468,5 +1461,214 @@ static void stripTick(ULONGLONG now) {
         if (now - topAt >= 1000 || !IsWindowVisible(g_frStrip)) { topAt = now; SetWindowPos(g_frStrip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
     }
     if (!IsWindowVisible(g_frStrip)) ShowWindow(g_frStrip, SW_SHOWNOACTIVATE);
+}
+
+// ---------- отдельный оверлей "в рейде" ----------
+// Своё окно поверх игры, со своим местом; показывается, когда с тобой в рейде есть хотя бы один человек.
+// То же "золотое стекло" и анимации, что у рамки "В ТВОЁМ РЕЙДЕ" в панели друзей (reuse panelPaint/grpFrameDraw).
+static HWND g_rsStrip;
+static HDC g_rsDC;
+static HBITMAP g_rsDib;
+static void* g_rsBits;
+static int g_rsW, g_rsH;
+static std::wstring g_rsSig;
+static int g_rsX = INT_MIN, g_rsY = INT_MIN;
+static float g_rsRowsU = 1;
+static bool g_rsHidden = false;        // скрыт отдельным биндом (feature B)
+static bool g_rsDragging = false, g_rsPress = false;
+static POINT g_rsPressPt;
+static bool g_rsPosLoaded = false;
+static const float RS_TOP = 6;         // верхний отступ рейд-окна (шапки "ДРУЗЬЯ" нет)
+
+static void raidCfgSave() {
+    CreateDirectoryW(g_cfgDir, nullptr);
+    wchar_t b[32];
+    if (g_rsX != INT_MIN) {
+        swprintf(b, 32, L"%d", g_rsX);
+        WritePrivateProfileStringW(L"friends", L"rsx", b, g_cfgPath);
+        swprintf(b, 32, L"%d", g_rsY);
+        WritePrivateProfileStringW(L"friends", L"rsy", b, g_cfgPath);
+    }
+}
+static void raidPosLoad() {  // место может быть отрицательным (несколько мониторов) - читаем строкой
+    wchar_t b[32] = L"";
+    GetPrivateProfileStringW(L"friends", L"rsx", L"", b, 32, g_cfgPath);
+    if (b[0]) {
+        g_rsX = _wtoi(b);
+        GetPrivateProfileStringW(L"friends", L"rsy", L"", b, 32, g_cfgPath);
+        g_rsY = _wtoi(b);
+    }
+}
+static void raidMenu() {
+    std::vector<PopItem> items(1);
+    items[0].text = T(L"Скрыть оверлей рейда");
+    items[0].icon = 0xED1A;
+    if (appMenu(nullptr, items) == 0) g_rsHidden = true;
+}
+static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_NCHITTEST:
+        return cfg.locked ? HTTRANSPARENT : HTCLIENT;
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT && !cfg.locked) { SetCursor(LoadCursorW(nullptr, IDC_SIZEALL)); return TRUE; }
+        break;
+    case WM_LBUTTONDOWN:
+        if (cfg.locked) return 0;
+        GetCursorPos(&g_rsPressPt);
+        g_rsPress = true;
+        SetCapture(w);
+        return 0;
+    case WM_MOUSEMOVE:
+        if (g_rsPress) {  // нажатие без движения поток не держит; сдвинули - перемещение системой
+            POINT c; GetCursorPos(&c);
+            if (abs(c.x - g_rsPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_rsPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
+                g_rsPress = false;
+                g_rsDragging = true;
+                ReleaseCapture();
+                SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+            }
+            return 0;
+        }
+        break;
+    case WM_EXITSIZEMOVE:
+    case WM_LBUTTONUP:
+        if (g_rsPress || g_rsDragging) {
+            g_rsPress = false;
+            g_rsDragging = false;
+            ReleaseCapture();
+            RECT r; GetWindowRect(w, &r);
+            g_rsX = r.left; g_rsY = r.top;
+            raidCfgSave();
+        }
+        break;
+    case WM_RBUTTONUP:
+        if (!cfg.locked) raidMenu();
+        return 0;
+    case WM_DESTROY:
+        if (g_rsDib) { DeleteObject(g_rsDib); g_rsDib = nullptr; }
+        if (g_rsDC) { DeleteDC(g_rsDC); g_rsDC = nullptr; }
+        g_rsStrip = nullptr;
+        break;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+
+static void raidTick(ULONGLONG now) {
+    if (!g_rsPosLoaded) { g_rsPosLoaded = true; raidPosLoad(); }
+    bool logged = accLoggedIn();
+    std::vector<FrRow> rows;
+    if (logged) {
+        accLock();
+        for (auto& r : g_fr)
+            if (r.st > 0 && r.same) rows.push_back(r);
+        if (g_grp.in)  // участник группы не из друзей, но в одном рейде
+            for (auto& m : g_grp.mem) {
+                if (m.me || !m.same || m.st <= 0) continue;
+                bool fr = false;
+                for (auto& r : g_fr) if (r.id == m.id) { fr = true; break; }
+                if (fr) continue;
+                FrRow r = m;
+                rows.push_back(r);
+            }
+        accUnlock();
+    }
+    bool want = g_frCfgStrip && logged && !g_gameHidden && !g_hidden && !g_rsHidden && !rows.empty();
+    if (!g_rsStrip) {
+        if (!want) return;
+        static bool reg = false;
+        if (!reg) {
+            WNDCLASSEXW wc = {};
+            wc.cbSize = sizeof(wc);
+            wc.lpfnWndProc = raidProc;
+            wc.hInstance = g_inst;
+            wc.hCursor = LoadCursorW(nullptr, IDC_SIZEALL);
+            wc.lpszClassName = L"ArcSyncRaidPanel_horr1zzon";
+            RegisterClassExW(&wc);
+            reg = true;
+        }
+        g_rsStrip = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"ArcSyncRaidPanel_horr1zzon", L"",
+                                    WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, g_inst, nullptr);
+        if (!g_rsStrip) return;
+    }
+    if (!want) {
+        if (IsWindowVisible(g_rsStrip)) ShowWindow(g_rsStrip, SW_HIDE);
+        g_rsSig.clear();
+        return;
+    }
+    LONG_PTR ex = GetWindowLongPtrW(g_rsStrip, GWL_EXSTYLE), nex = ex;
+    if (cfg.locked) nex |= WS_EX_TRANSPARENT;
+    else nex &= ~(LONG_PTR)WS_EX_TRANSPARENT;
+    if (nex != ex) SetWindowLongPtrW(g_rsStrip, GWL_EXSTYLE, nex);
+
+    REAL k = panelFreeK();
+    bool fxBusy = false;
+    static std::map<std::wstring, ULONGLONG> sameAt;
+    for (auto& r : rows) {
+        if (r.same) sameAt[r.id] = now;
+        auto it = sameAt.find(r.id);
+        bool sameHold = r.same || (it != sameAt.end() && now - it->second < 15000);
+        fxBusy |= rowFxUpdate(r.id, r.same != 0, sameHold && r.down && r.st == 2, now);
+    }
+    for (auto& r : rows) fxBusy |= vitUpdate(r, now);
+    fxBusy |= grpLayoutUpdate(rows, now, g_rsGrp, RS_TOP, g_rsRowsU);
+
+    int w = (int)(280 * k);
+    int h = (int)((RS_TOP + g_rsRowsU * 22 + 6) * k);
+    if (g_rsX == INT_MIN) {  // место по умолчанию - под панелью друзей (или под таймером)
+        RECT fr;
+        if (g_frStrip && GetWindowRect(g_frStrip, &fr)) { g_rsX = fr.left; g_rsY = fr.bottom + (int)(8 * k); }
+        else { RECT orc; GetWindowRect(g_hwnd, &orc); g_rsX = orc.left; g_rsY = orc.bottom + (int)(8 * k); }
+    }
+    RECT want_rc = {g_rsX, g_rsY, g_rsX + w, g_rsY + h};
+    MONITORINFO mi = {sizeof(mi)};
+    GetMonitorInfoW(MonitorFromRect(&want_rc, MONITOR_DEFAULTTONEAREST), &mi);
+    int x = max((int)mi.rcWork.left, min(g_rsX, (int)mi.rcWork.right - w));
+    int y = max((int)mi.rcWork.top, min(g_rsY, (int)mi.rcWork.bottom - h));
+
+    std::wstring sig;
+    if (g_rsGrp.n) sig += L"grp" + std::to_wstring(g_rsGrp.n) + L";";
+    if (fxBusy) sig += L"fx" + std::to_wstring(now / 33) + L";";
+    else if (winterOvOn()) sig += L"sn" + std::to_wstring(now / 50) + L";";
+    for (auto& r : rows) sig += r.nick + L"|" + frStText(r) + (r.same && r.down ? L"!" : L"") + L"/" + std::to_wstring(r.hp) + L"." + std::to_wstring(r.ar) + L"." + std::to_wstring(r.an) + L";";
+    sig += L"lk" + std::to_wstring(g_lookGen) + L"/" + std::to_wstring(w) + L"x" + std::to_wstring(h) + L"@" + std::to_wstring(cfg.theme) + (cfg.themeOv ? L"t" : L"") + (cfg.winterOv ? L"w" : L"") +
+           L"/" + std::to_wstring(cfg.opacity) + (cfg.locked ? L"L" : L"U") + std::to_wstring(x) + L"," + std::to_wstring(y);
+    if (sig != g_rsSig) {
+        g_rsSig = sig;
+        HDC sdc = GetDC(nullptr);
+        if (!g_rsDC) g_rsDC = CreateCompatibleDC(sdc);
+        if (!g_rsDib || g_rsW != w || g_rsH != h) {
+            if (g_rsDib) DeleteObject(g_rsDib);
+            BITMAPINFO bi = {};
+            bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+            bi.bmiHeader.biWidth = w;
+            bi.bmiHeader.biHeight = -h;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB;
+            g_rsDib = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &g_rsBits, nullptr, 0);
+            g_rsW = w;
+            g_rsH = h;
+        }
+        if (g_rsDib) {
+            HGDIOBJ old = SelectObject(g_rsDC, g_rsDib);
+            {
+                Bitmap bmp(w, h, w * 4, PixelFormat32bppPARGB, (BYTE*)g_rsBits);
+                Graphics gg(&bmp);
+                panelPaint(gg, rows, (int)rows.size(), w, h, k, !cfg.locked, true, g_rsGrp, RS_TOP);
+            }
+            POINT src = {0, 0}, dst = {x, y};
+            if (g_rsDragging) { RECT cr; GetWindowRect(g_rsStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система
+            SIZE sz = {w, h};
+            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55), AC_SRC_ALPHA};
+            UpdateLayeredWindow(g_rsStrip, sdc, &dst, &sz, g_rsDC, &src, 0, &bf, ULW_ALPHA);
+            SelectObject(g_rsDC, old);
+        }
+        ReleaseDC(nullptr, sdc);
+    }
+    {
+        static ULONGLONG topAt = 0;
+        if (now - topAt >= 1000 || !IsWindowVisible(g_rsStrip)) { topAt = now; SetWindowPos(g_rsStrip, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+    }
+    if (!IsWindowVisible(g_rsStrip)) ShowWindow(g_rsStrip, SW_SHOWNOACTIVATE);
 }
 

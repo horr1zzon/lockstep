@@ -952,6 +952,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         updateVisibility(nowF);
         stripTick(nowF);  // друзья под оверлеем
+        raidTick(nowF);   // отдельный оверлей "в рейде"
         if (!IsWindowVisible(g_hwnd)) return 0;
         double m = fmod(clockNow(), 60.0);
         if (m < 0) m += 60.0;
