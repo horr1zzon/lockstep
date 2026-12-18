@@ -604,7 +604,7 @@ static void drawGoFlash(Graphics& g, GraphicsPath& card, ULONGLONG now) {
     float t = (float)(now - g_goFlashStart) / GO_FLASH_MS;
     if (t < 0) t = 0; else if (t > 1) t = 1;
     float k = sinf(t * 3.14159265f);  // плавно 0 -> 1 -> 0
-    Color go = lookColor(E_GO);
+    Color go((BYTE)((cfg.goColor >> 16) & 255), (BYTE)((cfg.goColor >> 8) & 255), (BYTE)(cfg.goColor & 255));  // цвет анимации GO из настроек
     Region old; g.GetClip(&old); g.SetClip(&card);
     // 1) затемнение оверлея: тёмная вуаль поверх обычного содержимого (цифры/текст тускнеют, как в редакторе - чистая карточка)
     { SolidBrush veil(Color((BYTE)lround(k * 255), 6, 8, 12)); g.FillRectangle(&veil, 0.0f, 0.0f, (REAL)W, (REAL)H); }

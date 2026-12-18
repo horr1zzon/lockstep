@@ -55,7 +55,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.10";
-static const int APP_BUILD = 63;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 64;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -305,6 +305,7 @@ struct Config {
     int rsMoveShow = 1; // показывать пустой оверлей "в рейде" в режиме перемещения (чтобы заранее поставить место)
     int cdSec = 10;     // секунды обратного отсчёта (соло; у лидера подставляется и в группу)
     int ovBtns = 1;     // показывать значки (таймер/отсчёт, друзья, шестерёнка) на активном оверлее
+    int goColor = 0x3a9dcf;  // цвет анимации «GO» (RRGGBB)
     int ovlMax = 8;     // сколько друзей показывать в оверлее списка (1-30)
     int ovlOnline = 1;  // показывать только друзей онлайн
     int ovlAway = 1;    // показывать тех, кого нет на месте (бездействие / отошёл)
@@ -651,6 +652,7 @@ static void cfgLoad() {
     cfg.rsMoveShow = readInt(L"overlay", L"rsmoveshow", 1) ? 1 : 0;
     cfg.cdSec = readInt(L"overlay", L"cd", 10);
     cfg.ovBtns = readInt(L"overlay", L"ovbtns", 1) ? 1 : 0;
+    cfg.goColor = readInt(L"overlay", L"gocolor", 0x3a9dcf) & 0xFFFFFF;
     if (cfg.cdSec < 1 || cfg.cdSec > 600) cfg.cdSec = 10;
     cfg.ovlMax = readInt(L"overlay", L"ovlmax", 8);
     if (cfg.ovlMax < 1 || cfg.ovlMax > 30) cfg.ovlMax = 8;
@@ -702,6 +704,7 @@ static void cfgSave() {
     writeInt(L"target", cfg.target);
     writeInt(L"cd", cfg.cdSec);
     writeInt(L"ovbtns", cfg.ovBtns);
+    writeInt(L"gocolor", cfg.goColor);
     writeInt(L"ovlmax", cfg.ovlMax);
     writeInt(L"ovlonline", cfg.ovlOnline);
     writeInt(L"ovlaway", cfg.ovlAway);

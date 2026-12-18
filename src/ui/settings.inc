@@ -1008,6 +1008,21 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_CDSEC_UP: cfg.cdSec = min(600, cfg.cdSec + 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // секунды отсчёта
     case W_CDSEC_DN: cfg.cdSec = max(1, cfg.cdSec - 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;
     case W_OVBTNS: cfg.ovBtns = !cfg.ovBtns; writeInt(L"ovbtns", cfg.ovBtns); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // значки на оверлее
+    case W_GOCOLOR: {  // цвет анимации GO - палитра Windows
+        static COLORREF custGo[16] = {};
+        CHOOSECOLORW cc = {sizeof(cc)};
+        cc.hwndOwner = g_set;
+        cc.lpCustColors = custGo;
+        cc.rgbResult = RGB((cfg.goColor >> 16) & 255, (cfg.goColor >> 8) & 255, cfg.goColor & 255);
+        cc.Flags = CC_FULLOPEN | CC_RGBINIT;
+        if (ChooseColorW(&cc)) {
+            cfg.goColor = (GetRValue(cc.rgbResult) << 16) | (GetGValue(cc.rgbResult) << 8) | GetBValue(cc.rgbResult);
+            writeInt(L"gocolor", cfg.goColor);
+            renderOverlay();
+            if (g_set) InvalidateRect(g_set, nullptr, FALSE);
+        }
+        break;
+    }
     case W_COMPACT:
         g_pend.compact = !g_pend.compact;
         previewVisual();
@@ -1312,15 +1327,20 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     switch (msg) {
     case WM_PAINT: {
+        static HDC g_setBufDC = nullptr; static HBITMAP g_setBuf = nullptr; static int g_setBufW = 0, g_setBufH = 0;
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(w, &ps);
         RECT rc;
         GetClientRect(w, &rc);
-        HDC mdc = CreateCompatibleDC(hdc);
-        HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
-        HGDIOBJ old = SelectObject(mdc, bmp);
+        if (!g_setBufDC) g_setBufDC = CreateCompatibleDC(hdc);
+        if (!g_setBuf || g_setBufW != rc.right || g_setBufH != rc.bottom) {  // кэш бэкбуфера: пересоздаём только при смене размера, не на каждый кадр (плавные ползунки)
+            if (g_setBuf) DeleteObject(g_setBuf);
+            g_setBuf = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            g_setBufW = rc.right; g_setBufH = rc.bottom;
+        }
+        HGDIOBJ old = SelectObject(g_setBufDC, g_setBuf);
         {
-            Graphics g(mdc);
+            Graphics g(g_setBufDC);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetPixelOffsetMode(PixelOffsetModeHalf);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
@@ -1329,10 +1349,8 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             settingsUI(u, rc.right, rc.bottom);
             wxEnd(g, rc.right, rc.bottom);
         }
-        BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
-        SelectObject(mdc, old);
-        DeleteObject(bmp);
-        DeleteDC(mdc);
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, g_setBufDC, 0, 0, SRCCOPY);
+        SelectObject(g_setBufDC, old);
         EndPaint(w, &ps);
         return 0;
     }
