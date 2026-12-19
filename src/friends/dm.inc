@@ -270,14 +270,18 @@ static void dmEditSend(long long mid, const std::wstring& t) {
     if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
     dmSimpleCall("{\"a\":\"edit\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"txt\":\"" + gJs(t) + "\"}");
 }
-static void dmDelMsg(long long mid, bool all, bool animate = true) {
-    std::wstring peer; accLock(); peer = g_dmPeer;
+static void dmDelLocal(long long mid, bool animate) {  // локально: убрать из закрепов, запустить анимацию распыления или убрать сразу (без запроса на сервер)
+    accLock();
     for (size_t i = 0; i < g_dmPins.size(); ++i) if (g_dmPins[i] == mid) { g_dmPins.erase(g_dmPins.begin() + i); break; }  // убираем из закрепов сразу
     if (g_dmPinIdx >= (int)g_dmPins.size()) g_dmPinIdx = 0;
     if (!animate) for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == mid) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }  // без частиц - убрать сразу
     accUnlock();
     if (animate) { g_dmDelAnim[mid] = GetTickCount64(); if (g_dw) { SetTimer(g_dw, 9, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); } }  // «распыление», само сообщение убираем по концу анимации (таймер 9)
     else if (g_dw) { g_dmLaySig = 0; InvalidateRect(g_dw, nullptr, FALSE); }  // раскладка изменилась - пересобрать
+}
+static void dmDelMsg(long long mid, bool all, bool animate = true) {
+    std::wstring peer; accLock(); peer = g_dmPeer; accUnlock();
+    dmDelLocal(mid, animate);
     dmSimpleCall("{\"a\":\"del\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"v\":" + (all ? "1" : "0") + "}");
 }
 static const wchar_t* ruMsgWord(int n) {  // склонение: 1 сообщение, 2 сообщения, 5 сообщений
@@ -290,15 +294,20 @@ static const wchar_t* ruMsgWord(int n) {  // склонение: 1 сообще�
 static void dmDelMany(bool all) {  // удалить все выделенные (у меня / у всех)
     std::vector<long long> ids = g_dmSel;
     dmSelEnd();
+    if (ids.empty()) return;
+    std::wstring peer; accLock(); peer = g_dmPeer; accUnlock();
     REAL top = g_dTotal - g_dScroll - g_dViewH, bot = g_dTotal - g_dScroll;  // диапазон смещений, попадающих в видимую область
     int animN = 0;
+    std::string js;  // один пакет на сервер: собеседник получит все тумбстоны одним сигналом и распылит разом
     for (long long id : ids) {
         auto f = g_dmMsgOff.find(id);
         bool vis = f != g_dmMsgOff.end() && f->second >= top - FS(60) && f->second <= bot + FS(60);  // частицами - только видимые
         bool animate = vis && animN < DM_DEL_MAX;
         if (animate) ++animN;
-        dmDelMsg(id, all, animate);
+        dmDelLocal(id, animate);
+        js += (js.empty() ? "" : ",") + std::to_string(id);
     }
+    dmSimpleCall("{\"a\":\"del\",\"peer\":\"" + u8(peer) + "\",\"ids\":[" + js + "],\"v\":" + (all ? "1" : "0") + "}");
 }
 static void dmPinCall(long long mid, bool all) {  // закрепить (несколько, как в Telegram): новые сверху, сразу показываем новый
     std::wstring peer; accLock(); peer = g_dmPeer;

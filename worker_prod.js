@@ -4304,14 +4304,21 @@ async function aDm(req, acc, db) {
       await db.prepare(`UPDATE dm SET txt = ?1, edat = ?3, rt = ?3 WHERE id = ?2`).bind(txt, m.id, now).run();
       return J({ ok: 1 });
     }
-    case "del": {  // удалить: v=1 у всех (frm и to_acc), иначе только у себя. Без ограничения по времени
+    case "del": {  // удалить: v=1 у всех (frm и to_acc), иначе только у себя. Без ограничения по времени. ids - пакет (одно время rt у всех, собеседник распыляет разом)
       if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
-      const m = await db.prepare(`SELECT id, frm, to_acc FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(b.id | 0, dmPk(acc.id, peer)).first();
-      if (!m) return J({ err: "Сообщение не найдено" }, 404);
-      if (b.v) await db.prepare(`UPDATE dm SET df = 1, dtt = 1, rt = ?2 WHERE id = ?1`).bind(m.id, now).run();  // у всех
-      else { const col = m.frm === acc.id ? "df" : "dtt"; await db.prepare(`UPDATE dm SET ${col} = 1, rt = ?2 WHERE id = ?1`).bind(m.id, now).run(); }  // у себя
-      await db.prepare(`DELETE FROM dm_pin WHERE pk = ?1 AND mid = ?2`).bind(dmPk(acc.id, peer), m.id).run();  // удалённое не держим закреплённым
-      await db.prepare(`DELETE FROM dm_pins WHERE pk = ?1 AND mid = ?2`).bind(dmPk(acc.id, peer), m.id).run();
+      const pk = dmPk(acc.id, peer);
+      const ids = (Array.isArray(b.ids) ? b.ids : [b.id]).map(x => x | 0).filter(Boolean).slice(0, 100);
+      if (!ids.length) return J({ err: "Сообщение не найдено" }, 404);
+      const ms = (await db.prepare(`SELECT id, frm, to_acc FROM dm WHERE pk = ?1 AND kind = 0 AND id IN (${ids.map((_, i) => "?" + (i + 2)).join(",")})`).bind(pk, ...ids).all()).results || [];
+      if (!ms.length) return J({ err: "Сообщение не найдено" }, 404);
+      const batch = [];
+      for (const m of ms) {
+        if (b.v) batch.push(db.prepare(`UPDATE dm SET df = 1, dtt = 1, rt = ?2 WHERE id = ?1`).bind(m.id, now));  // у всех
+        else { const col = m.frm === acc.id ? "df" : "dtt"; batch.push(db.prepare(`UPDATE dm SET ${col} = 1, rt = ?2 WHERE id = ?1`).bind(m.id, now)); }  // у себя
+        batch.push(db.prepare(`DELETE FROM dm_pin WHERE pk = ?1 AND mid = ?2`).bind(pk, m.id));
+        batch.push(db.prepare(`DELETE FROM dm_pins WHERE pk = ?1 AND mid = ?2`).bind(pk, m.id));
+      }
+      await db.batch(batch);
       return J({ ok: 1 });
     }
     case "pin": {  // закрепы (несколько, как в Telegram): v=1 для обеих сторон, иначе только для себя; un=1 - открепить один (mid); id=0 - открепить все
@@ -4915,7 +4922,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-19 dm-live-fix";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-19 dm-del-batch";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
