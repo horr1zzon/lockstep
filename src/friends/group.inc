@@ -37,9 +37,9 @@ static std::mutex g_rwMx;
 static int g_rwHot = -1;         // строка под курсором (подсветка)
 // фон подсветки строки (подгоняется редактором tools/mockups/rwhover)
 static const REAL RW_HOV_INX = 4;   // отступ от левого/правого края окна, DIP
-static const REAL RW_HOV_INY = 2;   // отступ сверху/снизу внутри строки, DIP
-static const REAL RW_HOV_RAD = 8;   // скругление, DIP
-static const BYTE RW_HOV_R = 255, RW_HOV_G = 255, RW_HOV_B = 255, RW_HOV_A = 20;  // цвет и прозрачность фона
+static const REAL RW_HOV_INY = 0;   // отступ сверху/снизу внутри строки, DIP
+static const REAL RW_HOV_RAD = 4;   // скругление, DIP
+static const BYTE RW_HOV_R = 180, RW_HOV_G = 225, RW_HOV_B = 255, RW_HOV_A = 17;  // цвет и прозрачность фона
 static int rwRowAt(HWND w, int my) {  // индекс строки под курсором или -1
     int row = (int)((my - (FS(9) + FS(28))) / FS(44));
     std::lock_guard<std::mutex> lk(g_rwMx);
