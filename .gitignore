@@ -4,3 +4,4 @@
 !releases_archive/*.exe
 out/
 !pending/*.exe
+tools/ocr_jbm/*.ttf

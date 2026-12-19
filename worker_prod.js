@@ -545,7 +545,7 @@ function page(title, body, opt = {}) {
   const items = [["home", "/stats", "▣", "Сводка", "Сводка", 0, "dash"], ["load", "/stats/load", "▦", "Нагрузка", "Нагрузка", 0, "dash"], ["users", "/stats/users", "◉", "Пользователи", "Люди", 0, "users"], ["raids", "/stats/raids", "⚑", "Рейды и функции", "Рейды", 0, "raids"],
     ["fb", "/stats/fb", "✉", "Обратная связь", "Связь", nfb, "fb"], ["acc", "/stats/acc", "◈", "Аккаунты", "Аккаунты", 0, "acc"], ["bans", "/stats/bans", "⛔", "Блокировки", "Блоки", -nb, "bans"], ["ap", "/stats/fb?ap=1", "⚖", "Обжалования", "Обжал.", nap, "fb"],
     ["awards", "/stats/awards", "★", "Награды", "Награды", 0, "badge"], ["reports", "/stats/reports", "⚠", "Жалобы", "Жалобы", opt.reps || 0, "rep"], ["ublocks", "/stats/ublocks", "⊘", "Блокировки игроков", "Блок. игроков", 0, "rep"], ["freq", "/stats/friendreqs", "⇄", "Заявки в друзья", "Заявки", 0, "ban"], ["groups", "/stats/groups", "◎", "Группы", "Группы", 0, "ban"],
-    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["shots", "/stats/ocr", "▤", "Скрины (ТЕСТ)", "Скрины", 0, "ocr", [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"]]], ["shotsa", "/stats/ocr/arch", "▥", "Скрины (АРХИВ)", "Архив скринов", 0, "ocr", [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]]], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
+    ["test", "/stats/test", "⚗", "Тестовая версия", "Тест", 0, "test"], ["shots", "/stats/ocr", "▤", "Скрины (ТЕСТ)", "Скрины", 0, "ocr", [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"], ["shadow", "/stats/ocr/shadow", "Теневой"]]], ["shotsa", "/stats/ocr/arch", "▥", "Скрины (АРХИВ)", "Архив скринов", 0, "ocr", [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]]], ["log", "/stats/log", "☰", "Журнал", "Журнал", 0, "log"], ["admins", "/stats/admins", "⚙", "Админы и роли", "Админы", 0, "admins"]].filter(i => P(i[6]));
   const bd = (n, id) => n > 0 ? ` <span class="badge" data-cnt="${id === "ap" ? "apnew" : id === "fb" ? "fbnew" : "x" + id}">${n}</span>` : n < 0 ? ` <span class="badge dk">${-n}</span>` : "";
   const side = adm ? `<aside class="side"><a class="logo" href="/stats"><span class="lk">${siteLogo(26, "a")}<b>LOCKSTEP</b><i></i><em>CADENTA<br>STUDIO</em></span><small>admin</small></a>
 ${items.map(([id, h, ic, l, , n, , sub]) => sub ? `<div class="nvg${sub.some(x => x[0] === opt.tab) ? " op" : ""}"><a class="nv ${sub.some(x => x[0] === opt.tab) ? "on" : ""}" href="${h}" onclick="this.parentNode.classList.toggle('op');return false"><b>${ic}</b>${l}<i class="car">▾</i></a><div class="nvs">${sub.map(([sid, sh, sl]) => `<a class="nv ${opt.tab === sid ? "on" : ""}" href="${sh}">${sl}</a>`).join("")}</div></div>` : `<a class="nv ${opt.tab === id ? "on" : ""}" href="${h}"><b>${ic}</b>${l}${id === "fb" || id === "ap" ? ` <span class="badge" data-cnt="${id === "ap" ? "apnew" : "fbnew"}" style="${n ? "" : "display:none"}">${n}</span>` : bd(n, id)}</a>`).join("")}
@@ -669,7 +669,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"], ["POST", "/stats/pbg", "badge"], ["POST", "/stats/frame", "badge"], ["POST", "/stats/awards/apply", "badge"], ["GET", "/stats/awards", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["POST", "/stats/ocr/del", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/friendreqs", "ban"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/shadow", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["POST", "/stats/ocr/del", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/friendreqs", "ban"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -4445,9 +4445,11 @@ async function aOcr(req, acc, db, env) {
   const fid = crypto.randomUUID().replace(/-/g, "");
   await env.FILES.put("ocr/" + fid, buf, { httpMetadata: { contentType: "image/png" } });
   const n = (x, lo, hi) => Math.max(lo, Math.min(hi, +x || 0));
-  await db.prepare(`INSERT INTO ocr_shots (acc, at, txt, why, raid, ver, w, h, gw, gh, dpi, hud, fid) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`)
+  // теневой ридер: read2/conf2 кладём в ex (у снимков кода оно иначе пустое), схему не меняем
+  const ex = (b.read2 !== undefined && b.read2 !== null) ? JSON.stringify({ read2: clean(b.read2, 48), conf2: n(b.conf2, 0, 100) | 0 }) : null;
+  await db.prepare(`INSERT INTO ocr_shots (acc, at, txt, why, raid, ver, w, h, gw, gh, dpi, hud, fid, ex) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`)
     .bind(acc.id, now, clean(b.txt, 48), clean(b.why, 12), /^[0-9a-f]{64}$/.test(String(b.raid || "")) ? b.raid : "", clean(b.v, 16),
-      n(b.w, 0, 9999) | 0, n(b.h, 0, 9999) | 0, n(b.gw, 0, 16000) | 0, n(b.gh, 0, 16000) | 0, n(b.dpi, 0, 1000) | 0, Math.round(n(b.hud, 0, 10) * 100) / 100, fid).run();
+      n(b.w, 0, 9999) | 0, n(b.h, 0, 9999) | 0, n(b.gw, 0, 16000) | 0, n(b.gh, 0, 16000) | 0, n(b.dpi, 0, 1000) | 0, Math.round(n(b.hud, 0, 10) * 100) / 100, fid, ex).run();
   return J({ ok: 1 });
 }
 // снимок полос ХП и брони: тело - PNG как есть, данные - в ?m= (json). Не чаще 30 с и 120 в сутки на аккаунт
@@ -4680,9 +4682,45 @@ upd();
 })();</script>
 <script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr" });
 }
+// теневой ридер (19.12): боевое чтение кода (txt) против экспериментального (ex.read2, разрешение 20x28,
+// банк из JetBrains Mono). Только сравнение, на рейд/таймер не влияет. Отдельная вкладка, чтобы не мешать боевым снимкам
+async function handleShadowPage(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db;
+  await ensureOcr(db);
+  const sp = new URL(req.url).searchParams, q = (sp.get("q") || "").trim().toLowerCase(), diff = sp.get("diff") === "1";
+  const w = [], a = [];
+  if (q) { w.push(`(LOWER(COALESCE(a.nick, '')) LIKE ? OR LOWER(COALESCE(o.txt, '')) LIKE ? OR LOWER(COALESCE(o.ex, '')) LIKE ?)`); a.push("%" + q + "%", "%" + q + "%", "%" + q + "%"); }
+  const rows = ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = 0 AND COALESCE(o.kind, '') = '' AND o.ex IS NOT NULL AND o.ex LIKE '%read2%'${w.map(x => " AND " + x).join("")} ORDER BY o.id DESC LIMIT 400`).bind(...a).all()).results || []);
+  let both = 0, same = 0;
+  const items = rows.map(r => {
+    let ex = {}; try { ex = JSON.parse(r.ex) || {}; } catch (e) {}
+    const read2 = String(ex.read2 || ""), conf2 = ex.conf2 | 0;
+    const lt = codeTail5(r.txt), nt = codeTail5(read2);
+    const has = lt && nt;
+    const m = has && lt === nt;
+    if (has) { both++; if (m) same++; }
+    return { r, read2, conf2, lt, nt, has, m };
+  }).filter(it => !diff || (it.has && !it.m));
+  const trs = items.map(({ r, read2, conf2, lt, nt, has, m }) => {
+    const scale = [r.gw && r.gh ? r.gw + "x" + r.gh : "", r.dpi ? r.dpi + "%" : "", r.hud ? "HUD " + r.hud : ""].filter(Boolean).join(" · ");
+    const chip = !has ? `<span class="chip">нет хвоста</span>` : m ? `<span class="chip vl">совпало</span>` : `<span class="chip" style="background:#7f1d1d;color:#fecaca">разошлось</span>`;
+    return `<tr${has && !m ? ' style="background:rgba(185,28,28,.10)"' : ""}><td data-t="${r.at}" class="s"></td><td><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}<div class="s">${esc(r.ver || "")}</div></td>
+<td><code style="font-size:14px">${esc(r.txt || "—")}</code>${lt ? ` <span class="chip vl">${esc(lt)}</span>` : ""}<div class="s">${esc(r.why || "")}</div></td>
+<td><code style="font-size:14px">${esc(read2 || "—")}</code>${nt ? ` <span class="chip vp">${esc(nt)}</span>` : ""}<div class="s">уверенность ${conf2}%</div></td>
+<td>${chip}</td><td class="s">${esc(scale)}</td>
+<td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:90px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
+  }).join("");
+  const rate = both ? Math.round(same * 100 / both) : 0;
+  return page("Lockstep - теневой ридер", `${shotTabs("shadow")}<div class="hd"><h1>Теневой ридер кода</h1><span class="s">боевое чтение против экспериментального (20x28, JetBrains Mono) · только сравнение, на игру не влияет · по последним 5 символам совпало ${same} из ${both} (${rate}%)</span></div>
+<div class="p"><form method="get" action="/stats/ocr/shadow" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap"><input name="q" value="${esc(q)}" placeholder="ник или код" style="flex:1;min-width:160px">
+<label class="s" style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="diff" value="1"${diff ? " checked" : ""} onchange="this.form.submit()"> только расхождения</label><button>Найти</button></form>
+<div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Боевой</th><th>Новый (20x28)</th><th>Хвост</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="7" class="s">Пока пусто. Нужна тестовая сборка с теневым ридером, данные появятся с рейдов.</td></tr>'}</tbody></table></div></div>
+<script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: "shadow" });
+}
 // подвкладки «Скрины (ТЕСТ)»
 function shotTabs(on) {
-  const T = on.endsWith("a") ? [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]] : [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"]];
+  const T = on.endsWith("a") ? [["ocra", "/stats/ocr/arch", "Коды"], ["hpa", "/stats/hp/arch", "ХП"], ["mapa", "/stats/map/arch", "Карты"]] : [["ocr", "/stats/ocr", "Коды"], ["hp", "/stats/hp", "ХП"], ["map", "/stats/map", "Карты"], ["shadow", "/stats/ocr/shadow", "Теневой"]];
   return `<div class="shtabs">${T.map(([id, h, l]) => `<a class="${id === on ? "on" : ""}" href="${h}">${l}</a>`).join("")}</div>
 <style>.shtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.shtabs a{padding:7px 12px;border-radius:8px;background:rgba(255,255,255,.05);color:inherit;text-decoration:none;font-size:13px}.shtabs a.on{background:rgba(255,255,255,.14);font-weight:600}</style>`;
 }
@@ -5000,7 +5038,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-19 ocr-del";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-20 shadow-ocr";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -5691,6 +5729,7 @@ export default {
       if (req.method === "POST" && url.pathname === "/stats/admins") return await handleAdminsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
       if (req.method === "GET" && url.pathname === "/stats/load") return await handleLoadPage(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/ocr/shadow") return await handleShadowPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr") return await handleOcrPage(req, env, 0);
       if (req.method === "GET" && url.pathname === "/stats/ocr/arch") return await handleOcrPage(req, env, 1);
       if (req.method === "GET" && url.pathname === "/stats/hp") return await handleOcrPage(req, env, 0, "hp");

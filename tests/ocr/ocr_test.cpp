@@ -23,13 +23,13 @@ static const int GL_W = 10, GL_H = 14;
 struct Glyph { wchar_t c; unsigned char bits[GL_W * GL_H]; bool user = false; };  // user - выучен у этого пользователя
 static std::vector<Glyph> g_glyphs;
 static bool g_glyphsLoaded = false;
+// теневой ридер (ocrCode2): банк эталонов из JetBrains Mono в большем разрешении 20x28.
+// Только для сравнения в админке (поле read2 снимка), на боевое чтение и рейд не влияет.
+static const int GL2_W = 20, GL2_H = 28;
+struct Glyph2 { wchar_t c; const char* bits; };
+#include "glyphbank2.inc"
 static std::mutex g_raidMx;
 static std::vector<BYTE> g_lastShot;   // последний снимок (для обучения по ручному вводу)
-static int g_lastShotW = 0, g_lastShotH = 0;
-static ULONGLONG g_lastShotAt = 0;
-
-  // 2 - новый формат шаблонов
-// встроенный набор шаблонов (собран по образцам из игры) - работает сразу, без обучения
 static const char* GLYPHS_BUILTIN[] = {  // с экрана: 2560x1440 (все 30 символов) + 1920x1080 (частично)
     "p:00000000000000000000000000000001101000000111111100011000011001100000100110000010011000001001100001100111111100011000000001100000000110000000",
     "5:01111111000111111100010000000001000000000100000000011111100001100001000000000110000000011001100011000011111000000010000000000000000000000000",
@@ -482,6 +482,27 @@ static void glyphBits(const BYTE* px, int w, int y0, int y1, const Seg& s, unsig
             bits[gy * GL_W + gx] = ink * 100 >= tot * 35;
         }
 }
+// то же, что glyphBits, но в большем разрешении GL2 (для теневого ридера ocrCode2)
+static void glyphBits2(const BYTE* px, int w, int y0, int y1, const Seg& s, unsigned char* bits) {
+    int gh = y1 - y0 + 1, sw = s.x1 - s.x0 + 1;
+    int gw = max(sw, gh * 6 / 10);
+    int bx = s.x0 - (gw - sw) / 2;
+    for (int gy = 0; gy < GL2_H; ++gy)
+        for (int gx = 0; gx < GL2_W; ++gx) {
+            int xa = bx + gx * gw / GL2_W, xb = bx + (gx + 1) * gw / GL2_W;
+            int ya = y0 + gy * gh / GL2_H, yb = y0 + (gy + 1) * gh / GL2_H;
+            if (xb <= xa) xb = xa + 1;
+            if (yb <= ya) yb = ya + 1;
+            int ink = 0, tot = 0;
+            for (int y = ya; y < yb; ++y)
+                for (int x = xa; x < xb; ++x) {
+                    ++tot;
+                    if (x >= s.x0 && x <= s.x1 && (s.id < 0 || t_lab[(size_t)y * w + x] == s.id))
+                        ink += inkPx(px + (y * w + x) * 4);
+                }
+            bits[gy * GL2_W + gx] = ink * 100 >= tot * 35;
+        }
+}
 // узкий низкий символ посередине строки - дефис
 static bool isDash(const BYTE* px, int w, int y0, int y1, const Seg& s) {
     int top = y1, bot = y0;
@@ -591,16 +612,10 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     // к дефису прилипают блики песка, и он перестаёт быть похож на дефис (11.12)
     bool fixedDash = segs.size() == 17;
     int bh = y1 - y0 + 1;
-    // рейд различают только последние 5 символов кода (сервер): их читаем строго, префикс - нестрого и потом отбрасываем (19.12)
-    std::vector<char> dash(segs.size(), 0);
-    for (size_t si = 0; si < segs.size(); ++si)
-        dash[si] = ((fixedDash && (si == 5 || si == 11)) || isDash(px, w, y0, y1, segs[si])) ? 1 : 0;
-    size_t glyphN = 0; for (char d : dash) if (!d) ++glyphN;
-    size_t keyFromIdx = 0, seen = 0;  // с какого сегмента идут последние 5 символов (не-дефисы)
-    { size_t need = glyphN >= 5 ? glyphN - 5 : 0; for (size_t si = 0; si < segs.size(); ++si) if (!dash[si]) { if (seen == need) { keyFromIdx = si; break; } ++seen; } }
     for (size_t si = 0; si < segs.size(); ++si) {
         auto& sg = segs[si];
-        if (dash[si]) { s += L'-'; continue; }
+        if (fixedDash && (si == 5 || si == 11)) { s += L'-'; continue; }
+        if (isDash(px, w, y0, y1, sg)) { s += L'-'; continue; }
         if (g_glyphs.empty()) return L"";
         unsigned char b[GL_W * GL_H];
         glyphBits(px, w, y0, y1, sg, b);
@@ -624,8 +639,8 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
         }
         if (fixedDash && si == 0) { s += L'p'; continue; }  // код всегда начинается с p (версия игры)
         // символов ровно 17 (формат совпал) - мелкий шрифт на снегу читаем с допуском побольше; иначе строго
-        // рейд различают только последние 5 символов: строго проверяем их, префикс берём как прочитался и потом отбрасываем
-        bool key = si >= keyFromIdx;
+        // рейд различают только последние 5 символов (решение 11.12): строго проверяем их, остальные берём как прочитались
+        bool key = !fixedDash || si >= 12;
         if (key && best > GL_W * GL_H * (fixedDash ? 12 : 8) / 100) return L"";  // не уверены - этот кадр пропускаем, прочитаем следующий
         // d/q и b/p отличаются только тем, вверх или вниз уходит палочка: проверяем это прямо по точкам символа
         if (bc == L'd' || bc == L'q' || bc == L'b' || bc == L'p') {
@@ -667,24 +682,67 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     // дефис по краям - это кусок значка рядом с кодом, не часть кода
     while (!s.empty() && s.back() == L'-') s.pop_back();
     while (!s.empty() && s[0] == L'-') s.erase(0, 1);
-    // проверка последних 5 символов: только буквы/цифры, без гласных и y (в кодах игры их нет, ~85 рейдов)
-    auto last5ok = [](const std::wstring& t) -> bool {
-        if (t.size() < 5) return false;
-        std::wstring k = t.substr(t.size() - 5);
-        for (wchar_t ch : k) if (!((ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9'))) return false;
-        return k.find_first_of(L"aeiouy") == std::wstring::npos;
-    };
-    // полный формат 5-5-5 прочитан - вернём как есть (для показа кода); иначе важны только последние 5
-    if (s.size() == 17 && s[5] == L'-' && s[11] == L'-') {
-        bool allok = true;
-        for (int i = 0; i < 17; ++i)
-            if (i != 5 && i != 11 && !((s[i] >= L'a' && s[i] <= L'z') || (s[i] >= L'0' && s[i] <= L'9'))) allok = false;
-        if (allok && last5ok(s)) return s;
+    // формат: 5-5-5, первая группа - версия игры (p + цифры)
+    if (s.size() != 17 || s[5] != L'-' || s[11] != L'-') return L"";
+    for (int i = 0; i < 17; ++i)
+        if (i != 5 && i != 11 && !((s[i] >= L'a' && s[i] <= L'z') || (s[i] >= L'0' && s[i] <= L'9'))) return L"";
+    // в кодах игры нет гласных и y (проверено по ~85 рейдам) - такой код считаем ошибкой чтения
+    if (s.substr(12).find_first_of(L"aeiouy") != std::wstring::npos) return L"";
+    return s;
+}
+// ===== теневой ридер (ocrCode2) =====
+// Экспериментальное чтение в большем разрешении 20x28 по банку из JetBrains Mono.
+// Только для сравнения в админке: ничего не возвращает в боевой путь, на рейд/таймер не влияет.
+// Симметричное покрытие с допуском в 1 точку (как у карт): min(покрытие кандидата шаблоном, шаблона кандидатом).
+static float glyph2Score(const unsigned char* c, const char* t) {
+    auto T = [&](int y, int x) { return t[y * GL2_W + x] == '1'; };
+    auto C = [&](int y, int x) { return c[y * GL2_W + x] != 0; };
+    auto nearT = [&](int y, int x) { for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) { int yy = y + dy, xx = x + dx; if (yy < 0 || yy >= GL2_H || xx < 0 || xx >= GL2_W) continue; if (T(yy, xx)) return true; } return false; };
+    auto nearC = [&](int y, int x) { for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) { int yy = y + dy, xx = x + dx; if (yy < 0 || yy >= GL2_H || xx < 0 || xx >= GL2_W) continue; if (C(yy, xx)) return true; } return false; };
+    int nc = 0, nt = 0, hc = 0, ht = 0;
+    for (int y = 0; y < GL2_H; ++y) for (int x = 0; x < GL2_W; ++x) {
+        if (C(y, x)) { ++nc; if (nearT(y, x)) ++hc; }
+        if (T(y, x)) { ++nt; if (nearC(y, x)) ++ht; }
     }
-    // префикс прочитать не удалось - берём только последние 5 символов (рейд определяют они)
-    std::wstring t; for (wchar_t ch : s) if (ch != L'-') t += ch;
-    if (last5ok(t)) return t.substr(t.size() - 5);
-    return L"";
+    if (!nc || !nt) return 0;
+    return min((float)hc / nc, (float)ht / nt);
+}
+static std::wstring ocrCode2(const BYTE* px, int w, int h, int* confOut) {
+    if (confOut) *confOut = 0;
+    if (g_glyphs2N <= 0) return L"";
+    int savedInk = t_inkMin, savedSat = t_satMax;
+    t_inkMin = 190; t_satMax = 45;  // детерминированно, как первый проход боевого чтения
+    int y0, y1;
+    std::vector<Seg> segs;
+    std::wstring s;
+    if (segmentText(px, w, h, y0, y1, segs, false)) {
+        bool fixedDash = segs.size() == 17;
+        int minConf = 100;
+        for (size_t si = 0; si < segs.size(); ++si) {
+            auto& sg = segs[si];
+            if (fixedDash && (si == 5 || si == 11)) { s += L'-'; continue; }
+            if (isDash(px, w, y0, y1, sg)) { s += L'-'; continue; }
+            unsigned char b[GL2_W * GL2_H];
+            glyphBits2(px, w, y0, y1, sg, b);
+            float best = 0;
+            wchar_t bc = L'?';
+            bool digitOnly = fixedDash && si >= 1 && si <= 4;
+            for (int i = 0; i < g_glyphs2N; ++i) {
+                if (digitOnly && !(g_glyphs2[i].c >= L'0' && g_glyphs2[i].c <= L'9')) continue;
+                float sc = glyph2Score(b, g_glyphs2[i].bits);
+                if (sc > best) { best = sc; bc = g_glyphs2[i].c; }
+            }
+            if (fixedDash && si == 0) bc = L'p';  // код всегда начинается с p
+            bool key = !fixedDash || si >= 12;    // рейд решают последние 5 символов
+            if (key) minConf = min(minConf, (int)(best * 100 + 0.5f));
+            s += bc;
+        }
+        while (!s.empty() && s.back() == L'-') s.pop_back();
+        while (!s.empty() && s[0] == L'-') s.erase(0, 1);
+        if (confOut) *confOut = s.empty() ? 0 : minConf;
+    }
+    t_inkMin = savedInk; t_satMax = savedSat;
+    return s;
 }
 // обучение: снимок + код, который пользователь видит сам
 static bool grabCorner(HWND gw, std::vector<BYTE>& px, int& w, int& h) {

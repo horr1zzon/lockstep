@@ -4,6 +4,11 @@ static const int GL_W = 10, GL_H = 14;
 struct Glyph { wchar_t c; unsigned char bits[GL_W * GL_H]; bool user = false; };  // user - выучен у этого пользователя
 static std::vector<Glyph> g_glyphs;
 static bool g_glyphsLoaded = false;
+// теневой ридер (ocrCode2): банк эталонов из JetBrains Mono в большем разрешении 20x28.
+// Только для сравнения в админке (поле read2 снимка), на боевое чтение и рейд не влияет.
+static const int GL2_W = 20, GL2_H = 28;
+struct Glyph2 { wchar_t c; const char* bits; };
+#include "glyphbank2.inc"
 static std::mutex g_raidMx;
 static std::vector<BYTE> g_lastShot;   // последний снимок (для обучения по ручному вводу)
 static int g_lastShotW = 0, g_lastShotH = 0;
@@ -491,6 +496,27 @@ static void glyphBits(const BYTE* px, int w, int y0, int y1, const Seg& s, unsig
             bits[gy * GL_W + gx] = ink * 100 >= tot * 35;
         }
 }
+// то же, что glyphBits, но в большем разрешении GL2 (для теневого ридера ocrCode2)
+static void glyphBits2(const BYTE* px, int w, int y0, int y1, const Seg& s, unsigned char* bits) {
+    int gh = y1 - y0 + 1, sw = s.x1 - s.x0 + 1;
+    int gw = max(sw, gh * 6 / 10);
+    int bx = s.x0 - (gw - sw) / 2;
+    for (int gy = 0; gy < GL2_H; ++gy)
+        for (int gx = 0; gx < GL2_W; ++gx) {
+            int xa = bx + gx * gw / GL2_W, xb = bx + (gx + 1) * gw / GL2_W;
+            int ya = y0 + gy * gh / GL2_H, yb = y0 + (gy + 1) * gh / GL2_H;
+            if (xb <= xa) xb = xa + 1;
+            if (yb <= ya) yb = ya + 1;
+            int ink = 0, tot = 0;
+            for (int y = ya; y < yb; ++y)
+                for (int x = xa; x < xb; ++x) {
+                    ++tot;
+                    if (x >= s.x0 && x <= s.x1 && (s.id < 0 || t_lab[(size_t)y * w + x] == s.id))
+                        ink += inkPx(px + (y * w + x) * 4);
+                }
+            bits[gy * GL2_W + gx] = ink * 100 >= tot * 35;
+        }
+}
 // узкий низкий символ посередине строки - дефис
 static bool isDash(const BYTE* px, int w, int y0, int y1, const Seg& s) {
     int top = y1, bot = y0;
@@ -676,6 +702,60 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
         if (i != 5 && i != 11 && !((s[i] >= L'a' && s[i] <= L'z') || (s[i] >= L'0' && s[i] <= L'9'))) return L"";
     // в кодах игры нет гласных и y (проверено по ~85 рейдам) - такой код считаем ошибкой чтения
     if (s.substr(12).find_first_of(L"aeiouy") != std::wstring::npos) return L"";
+    return s;
+}
+// ===== теневой ридер (ocrCode2) =====
+// Экспериментальное чтение в большем разрешении 20x28 по банку из JetBrains Mono.
+// Только для сравнения в админке: ничего не возвращает в боевой путь, на рейд/таймер не влияет.
+// Симметричное покрытие с допуском в 1 точку (как у карт): min(покрытие кандидата шаблоном, шаблона кандидатом).
+static float glyph2Score(const unsigned char* c, const char* t) {
+    auto T = [&](int y, int x) { return t[y * GL2_W + x] == '1'; };
+    auto C = [&](int y, int x) { return c[y * GL2_W + x] != 0; };
+    auto nearT = [&](int y, int x) { for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) { int yy = y + dy, xx = x + dx; if (yy < 0 || yy >= GL2_H || xx < 0 || xx >= GL2_W) continue; if (T(yy, xx)) return true; } return false; };
+    auto nearC = [&](int y, int x) { for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) { int yy = y + dy, xx = x + dx; if (yy < 0 || yy >= GL2_H || xx < 0 || xx >= GL2_W) continue; if (C(yy, xx)) return true; } return false; };
+    int nc = 0, nt = 0, hc = 0, ht = 0;
+    for (int y = 0; y < GL2_H; ++y) for (int x = 0; x < GL2_W; ++x) {
+        if (C(y, x)) { ++nc; if (nearT(y, x)) ++hc; }
+        if (T(y, x)) { ++nt; if (nearC(y, x)) ++ht; }
+    }
+    if (!nc || !nt) return 0;
+    return min((float)hc / nc, (float)ht / nt);
+}
+static std::wstring ocrCode2(const BYTE* px, int w, int h, int* confOut) {
+    if (confOut) *confOut = 0;
+    if (g_glyphs2N <= 0) return L"";
+    int savedInk = t_inkMin, savedSat = t_satMax;
+    t_inkMin = 190; t_satMax = 45;  // детерминированно, как первый проход боевого чтения
+    int y0, y1;
+    std::vector<Seg> segs;
+    std::wstring s;
+    if (segmentText(px, w, h, y0, y1, segs, false)) {
+        bool fixedDash = segs.size() == 17;
+        int minConf = 100;
+        for (size_t si = 0; si < segs.size(); ++si) {
+            auto& sg = segs[si];
+            if (fixedDash && (si == 5 || si == 11)) { s += L'-'; continue; }
+            if (isDash(px, w, y0, y1, sg)) { s += L'-'; continue; }
+            unsigned char b[GL2_W * GL2_H];
+            glyphBits2(px, w, y0, y1, sg, b);
+            float best = 0;
+            wchar_t bc = L'?';
+            bool digitOnly = fixedDash && si >= 1 && si <= 4;
+            for (int i = 0; i < g_glyphs2N; ++i) {
+                if (digitOnly && !(g_glyphs2[i].c >= L'0' && g_glyphs2[i].c <= L'9')) continue;
+                float sc = glyph2Score(b, g_glyphs2[i].bits);
+                if (sc > best) { best = sc; bc = g_glyphs2[i].c; }
+            }
+            if (fixedDash && si == 0) bc = L'p';  // код всегда начинается с p
+            bool key = !fixedDash || si >= 12;    // рейд решают последние 5 символов
+            if (key) minConf = min(minConf, (int)(best * 100 + 0.5f));
+            s += bc;
+        }
+        while (!s.empty() && s.back() == L'-') s.pop_back();
+        while (!s.empty() && s[0] == L'-') s.erase(0, 1);
+        if (confOut) *confOut = s.empty() ? 0 : minConf;
+    }
+    t_inkMin = savedInk; t_satMax = savedSat;
     return s;
 }
 // обучение: снимок + код, который пользователь видит сам
@@ -935,9 +1015,11 @@ static void ocrShot(HWND gw, const BYTE* px, int w, int h, const std::wstring& t
     UINT dpi = GetDpiForWindow(gw);
     char raid[65]; accLock(); strcpy(raid, g_raidHash); accUnlock();
     char hud[16]; snprintf(hud, 16, "%.2f", g_hudS > 0 ? g_hudS : 0.0);
+    int conf2 = 0; std::wstring read2 = ocrCode2(px, w, h, &conf2);  // теневой ридер, только для админки
     std::string body = "{\"img\":\"" + img + "\",\"txt\":\"" + u8(txt) + "\",\"why\":\"" + why + "\",\"raid\":\"" + raid + "\",\"v\":\"" + u8(APP_VERSION + 1) + "." + std::to_string(APP_BUILD) +
                        "\",\"w\":" + std::to_string(w) + ",\"h\":" + std::to_string(h) + ",\"gw\":" + std::to_string(rc.right) + ",\"gh\":" + std::to_string(rc.bottom) +
-                       ",\"dpi\":" + std::to_string(dpi ? dpi * 100 / 96 : 0) + ",\"hud\":" + hud + "}";
+                       ",\"dpi\":" + std::to_string(dpi ? dpi * 100 / 96 : 0) + ",\"hud\":" + hud +
+                       ",\"read2\":\"" + u8(read2) + "\",\"conf2\":" + std::to_string(conf2) + "}";
     upPush([body]() { std::string r; apiCall(L"POST", L"/a/ocr", body, &r); });
 }
 static void saveSample(const BYTE* px, int w, int h, const wchar_t* tag) {
