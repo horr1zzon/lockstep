@@ -4124,10 +4124,10 @@ async function aGroup(req, acc, db) {
       if (!m || !em) return J({ who: [] });
       const rows = (await db.prepare(`SELECT gr.acc acc, gr.at at, a.nick nick, a.avatar av FROM grp_react gr LEFT JOIN acc a ON a.id = gr.acc WHERE gr.gid = ?1 AND gr.mid = ?2 AND gr.e = ?3 ORDER BY gr.at`).bind(g.id, m.id, em).all()).results || [];
       const seen = new Set(rows.map(x => x.acc));
-      let who = rows.map(x => ({ nick: x.nick || "?", at: x.at || 0, av: x.av || "", me: x.acc === acc.id ? 1 : 0 }));
+      let who = rows.map(x => ({ id: x.acc, nick: x.nick || "?", at: x.at || 0, av: x.av || "", me: x.acc === acc.id ? 1 : 0 }));
       let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}
       const extra = (r[em] || []).filter(id => !seen.has(id));
-      if (extra.length) { const ns = (await db.prepare(`SELECT id, nick, avatar FROM acc WHERE id IN (${extra.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...extra).all()).results || []; const nm = new Map(ns.map(x => [x.id, x])); for (const id of extra) { const a2 = nm.get(id) || {}; who.push({ nick: a2.nick || "?", at: 0, av: a2.avatar || "", me: id === acc.id ? 1 : 0 }); } }
+      if (extra.length) { const ns = (await db.prepare(`SELECT id, nick, avatar FROM acc WHERE id IN (${extra.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...extra).all()).results || []; const nm = new Map(ns.map(x => [x.id, x])); for (const id of extra) { const a2 = nm.get(id) || {}; who.push({ id, nick: a2.nick || "?", at: 0, av: a2.avatar || "", me: id === acc.id ? 1 : 0 }); } }
       return J({ who });
     }
     case "noinv": {  // запрет приглашать меня: всем (с исключениями) или конкретному человеку
@@ -4285,10 +4285,10 @@ async function aDm(req, acc, db) {
       if (!m || !em) return J({ who: [] });
       const rows = (await db.prepare(`SELECT dr.acc acc, dr.at at, a.nick nick, a.avatar av FROM dm_react dr LEFT JOIN acc a ON a.id = dr.acc WHERE dr.pk = ?1 AND dr.mid = ?2 AND dr.e = ?3 ORDER BY dr.at`).bind(dmPk(acc.id, peer), m.id, em).all()).results || [];
       const seen = new Set(rows.map(x => x.acc));
-      let who = rows.map(x => ({ nick: x.nick || "?", at: x.at || 0, av: x.av || "", me: x.acc === acc.id ? 1 : 0 }));
+      let who = rows.map(x => ({ id: x.acc, nick: x.nick || "?", at: x.at || 0, av: x.av || "", me: x.acc === acc.id ? 1 : 0 }));
       let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}  // старые реакции без времени - ник есть, время 0
       const extra = (r[em] || []).filter(id => !seen.has(id));
-      if (extra.length) { const ns = (await db.prepare(`SELECT id, nick, avatar FROM acc WHERE id IN (${extra.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...extra).all()).results || []; const nm = new Map(ns.map(x => [x.id, x])); for (const id of extra) { const a2 = nm.get(id) || {}; who.push({ nick: a2.nick || "?", at: 0, av: a2.avatar || "", me: id === acc.id ? 1 : 0 }); } }
+      if (extra.length) { const ns = (await db.prepare(`SELECT id, nick, avatar FROM acc WHERE id IN (${extra.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...extra).all()).results || []; const nm = new Map(ns.map(x => [x.id, x])); for (const id of extra) { const a2 = nm.get(id) || {}; who.push({ id, nick: a2.nick || "?", at: 0, av: a2.avatar || "", me: id === acc.id ? 1 : 0 }); } }
       return J({ who });
     }
     case "edit": {  // правка своего сообщения, не позже 10 минут
@@ -4912,7 +4912,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-19 react-who-av";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-19 react-who-id";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)

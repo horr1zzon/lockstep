@@ -53,6 +53,34 @@ static void ntReply(const NToast& c) {
     grpShow();
     if (g_gEd) SetFocus(g_gEd);
 }
+static bool ntHasEmo(const std::wstring& t) {  // есть ли в тексте наши смайлики
+    for (size_t i = 0; i < t.size();) { size_t l = 0; if (emoMatch(t.c_str() + i, t.size() - i, &l) >= 0) return true; ++i; }
+    return false;
+}
+// превью с нашими смайликами в одну строку (GDI+), обрезается по ширине с «…»
+static void ntInline(Graphics& g, const std::wstring& t, Font& f, const Color& col, REAL x, REAL y, REAL maxW, REAL emoPx) {
+    REAL right = x + maxW, lh = f.GetHeight(&g);
+    SolidBrush br(col);
+    StringFormat sf; sf.SetFormatFlags(StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
+    size_t i = 0;
+    while (i < t.size()) {
+        size_t l = 0; int e = emoMatch(t.c_str() + i, t.size() - i, &l);
+        if (e >= 0) {
+            if (x + emoPx > right) break;
+            emoDraw(g, e, RectF(x, y + (lh - emoPx) / 2, emoPx, emoPx), 255);
+            x += emoPx + emoPx * 0.08f; i += l; continue;
+        }
+        size_t j = i; while (j < t.size()) { size_t ll = 0; if (emoMatch(t.c_str() + j, t.size() - j, &ll) >= 0) break; ++j; }
+        std::wstring run = t.substr(i, j - i);
+        RectF bb; g.MeasureString(run.c_str(), (INT)run.size(), &f, RectF(0, 0, 100000, 1000), &sf, &bb);
+        if (x + bb.Width <= right) { g.DrawString(run.c_str(), -1, &f, PointF(x, y), &sf, &br); x += bb.Width; i = j; }
+        else {  // кусок не влезает - рисуем с многоточием и выходим
+            StringFormat se; se.SetTrimming(StringTrimmingEllipsisCharacter); se.SetFormatFlags(StringFormatFlagsNoWrap);
+            g.DrawString(run.c_str(), -1, &f, RectF(x, y, right - x, lh + 2), &se, &br);
+            break;
+        }
+    }
+}
 static void ntPaint(NToast* t, Graphics& g) {
     REAL k = g_ntK, W = NT_W * k, H = t->h * k;
     g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -91,15 +119,20 @@ static void ntPaint(NToast* t, Graphics& g) {
         tw -= lw;
     }
     drawTextIn(g, title.c_str(), &ft, Color(255, 236, 240, 247), RectF(tx, 14 * k, tw, 20 * k), 0);
-    {   // текст в две строки
+    {   // текст
         StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisWord);
-        SolidBrush tb(Color(255, 160, 170, 186));
+        Color tc(255, 160, 170, 186);
         RectF tr(tx, 36 * k, W - tx - 16 * k, 34 * k);
-        g.DrawString(t->text.c_str(), -1, &fs, tr, &sf, &tb);
+        int lines = 1;
+        if (ntHasEmo(t->text)) ntInline(g, t->text, fs, tc, tx, 36 * k, tr.Width, 16 * k);  // с нашими смайликами - одна строка
+        else {
+            SolidBrush tb(tc);
+            g.DrawString(t->text.c_str(), -1, &fs, tr, &sf, &tb);
+            SizeF sz; INT chars = 0, ln = 1;  // сколько строк занял текст (1 или 2)
+            g.MeasureString(t->text.c_str(), -1, &fs, SizeF(tr.Width, 1000 * k), &sf, &sz, &chars, &ln);
+            lines = max(1, min(2, (int)ln));
+        }
         if (!t->hint.empty()) {  // подсказка под текстом, подчёркнутая
-            SizeF sz; INT chars = 0, lines = 1;  // сколько строк занял текст (1 или 2)
-            g.MeasureString(t->text.c_str(), -1, &fs, SizeF(tr.Width, 1000 * k), &sf, &sz, &chars, &lines);
-            lines = max(1, min(2, (int)lines));
             Font fu(g_ffUI, 12.5f * k, FontStyleUnderline, UnitPixel);
             SolidBrush hb(Color(255, 236, 240, 247));
             g.DrawString(t->hint.c_str(), -1, &fu, PointF(tx, 36 * k + lines * fs.GetHeight(&g) + 3 * k), &hb);

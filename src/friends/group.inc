@@ -27,7 +27,7 @@ static std::wstring rwTime(double ms) {  // как в Telegram: «сегодня
     return cmTime(ms);  // старые - полная дата
 }
 enum { WM_RWHO_SHOW = WM_APP + 95 };
-struct RwRow { std::wstring nick; double at; bool me; std::wstring av; };
+struct RwRow { std::wstring nick; double at; bool me; std::wstring av; std::wstring id; };
 static HWND g_rwWnd = nullptr;
 static std::vector<RwRow> g_rwRows;
 static std::wstring g_rwEmoji;
@@ -68,7 +68,17 @@ static LRESULT CALLBACK rwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER: if (wp == 1) { InvalidateRect(w, nullptr, FALSE); if (GetTickCount64() - g_rwT0 > 4000) KillTimer(w, 1); } return 0;  // подгруженные аватарки появляются (до ~4 с)
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) DestroyWindow(w); return 0;
     case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
-    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: DestroyWindow(w); return 0;
+    case WM_LBUTTONDOWN: {  // клик по строке - профиль того, кто поставил реакцию
+        int my = (short)HIWORD(lp); std::wstring openId;
+        {   std::lock_guard<std::mutex> lk(g_rwMx);
+            int row = (int)((my - (FS(9) + FS(28))) / FS(44));
+            if (row >= 0 && row < (int)g_rwRows.size() && !g_rwRows[row].id.empty()) openId = g_rwRows[row].me ? L"me" : g_rwRows[row].id;
+        }
+        DestroyWindow(w);
+        if (!openId.empty()) frOpenProfile(openId);
+        return 0;
+    }
+    case WM_RBUTTONDOWN: DestroyWindow(w); return 0;
     case WM_DESTROY: if (g_rwWnd == w) g_rwWnd = nullptr; return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
@@ -105,7 +115,7 @@ static void reactWhoFetch(bool grp, const std::wstring& peer, long long id, cons
                                : ("{\"a\":\"rwho\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(id) + ",\"e\":\"" + jEsc(emoji) + "\"}");
         std::string r; JV j; int code = apiCall(L"POST", grp ? L"/a/grp" : L"/a/dm", body, &r);
         std::vector<RwRow> rows;
-        if (code == 200 && jParseUtf8(r, j)) for (auto& x : j[L"who"].a) rows.push_back({ x[L"nick"].str(), jnum(x[L"at"]), x[L"me"].num() != 0, x[L"av"].str() });  // jnum - полное double (num() режет до int, время в мс не влезает)
+        if (code == 200 && jParseUtf8(r, j)) for (auto& x : j[L"who"].a) rows.push_back({ x[L"nick"].str(), jnum(x[L"at"]), x[L"me"].num() != 0, x[L"av"].str(), x[L"id"].str() });  // jnum - полное double (num() режет до int, время в мс не влезает)
         { std::lock_guard<std::mutex> lk(g_rwMx); g_rwRows = std::move(rows); }
         PostMessageW(owner, WM_RWHO_SHOW, 0, 0);
     });
