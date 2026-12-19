@@ -874,7 +874,12 @@ static std::wstring g_dmPeer;                   // открытый чат
 static std::vector<DMsg> g_dmMsgs;
 static long long g_dmLast = 0;                  // последнее полученное сообщение открытого чата
 static long long g_dmRt = 0;                    // наибольшее rt (реакции/правки/удаления) - шлём как drt, чтобы досылать изменения
-static long long g_dmPinMsg = 0;                // закреплённое сообщение открытого чата (0 - нет)
+static std::vector<long long> g_dmPins;         // закреплённые сообщения открытого чата, новые сверху (как в Telegram)
+static int g_dmPinIdx = 0;                       // какой закреп сейчас показан в плашке
+static void dmPinsSet(std::vector<long long> v) {  // вызывать под accLock; сбрасывает индекс, если список сменился
+    if (v != g_dmPins) { g_dmPins = std::move(v); if (g_dmPinIdx >= (int)g_dmPins.size()) g_dmPinIdx = 0; }
+}
+static long long dmPinTop() { return g_dmPins.empty() ? 0 : g_dmPins[min((int)g_dmPins.size() - 1, max(0, g_dmPinIdx))]; }  // показываемый закреп
 static long long g_dmReadId = 0;                // до какого моего сообщения друг прочитал (две галочки)
 static volatile ULONGLONG g_dmFastUntil = 0;     // чат открыт и в фокусе - сигнал раз в секунду
 static void dmParseMsgs(const JV& a, std::vector<DMsg>& out) {
@@ -916,7 +921,8 @@ static int dmParseHb(const JV& j) {
         for (auto& m : nm) {
             if (m.del) {  // удалено у меня - убрать из списка
                 for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == m.id) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }
-                if (g_dmPinMsg == m.id) g_dmPinMsg = 0;
+                for (size_t i = 0; i < g_dmPins.size(); ++i) if (g_dmPins[i] == m.id) { g_dmPins.erase(g_dmPins.begin() + i); break; }
+                if (g_dmPinIdx >= (int)g_dmPins.size()) g_dmPinIdx = 0;
                 continue;
             }
             bool have = false;
@@ -925,8 +931,13 @@ static int dmParseHb(const JV& j) {
             if (m.id > g_dmLast) g_dmLast = m.id;
         }
     }
-    if (j[L"dpin"].t == 5 && j[L"dpin"][L"p"].str() == g_dmPeer && !g_dmPeer.empty())
-        g_dmPinMsg = (long long)j[L"dpin"][L"mid"].num();
+    if (j[L"dpin"].t == 5 && j[L"dpin"][L"p"].str() == g_dmPeer && !g_dmPeer.empty()) {
+        const JV& md = j[L"dpin"][L"mids"];
+        std::vector<long long> v;
+        if (md.t == 4) { for (auto& x : md.a) { long long id = (long long)x.num(); if (id) v.push_back(id); } }  // список закрепов (новые сверху)
+        else { long long m = (long long)j[L"dpin"][L"mid"].num(); if (m) v.push_back(m); }  // старый формат - один
+        dmPinsSet(std::move(v));
+    }
     return newMsgs;
 }
 static ULONGLONG g_hbPauseUntil = 0;  // пауза сигнала после ошибок сервера

@@ -214,7 +214,13 @@ static void dmLoad(const std::wstring& peer, long long before) {
                 for (auto& m : h) if (m.id > g_dmLast) g_dmLast = m.id;
                 g_dmMore = j[L"more"].num() != 0;
                 g_dmReadId = max(g_dmReadId, (long long)j[L"rd"].num());
-                if (!before) g_dmPinMsg = (long long)j[L"pin"].num();  // закреплённое - из первой загрузки (не из подгрузки старых)
+                if (!before) {  // закрепы - из первой загрузки (не из подгрузки старых), новые сверху
+                    std::vector<long long> pv;
+                    const JV& pj = j[L"pins"];
+                    if (pj.t == 4) { for (auto& x : pj.a) { long long id = (long long)x.num(); if (id) pv.push_back(id); } }
+                    else { long long m = (long long)j[L"pin"].num(); if (m) pv.push_back(m); }  // старый сервер - один
+                    g_dmPins = pv; g_dmPinIdx = 0;
+                }
             }
             g_dmLoading = false; g_dmMoreBusy = false;
         }
@@ -266,7 +272,8 @@ static void dmEditSend(long long mid, const std::wstring& t) {
 }
 static void dmDelMsg(long long mid, bool all, bool animate = true) {
     std::wstring peer; accLock(); peer = g_dmPeer;
-    if (g_dmPinMsg == mid) g_dmPinMsg = 0;  // плашку закрепа убираем сразу
+    for (size_t i = 0; i < g_dmPins.size(); ++i) if (g_dmPins[i] == mid) { g_dmPins.erase(g_dmPins.begin() + i); break; }  // убираем из закрепов сразу
+    if (g_dmPinIdx >= (int)g_dmPins.size()) g_dmPinIdx = 0;
     if (!animate) for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == mid) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }  // без частиц - убрать сразу
     accUnlock();
     if (animate) { g_dmDelAnim[mid] = GetTickCount64(); if (g_dw) { SetTimer(g_dw, 9, 16, nullptr); InvalidateRect(g_dw, nullptr, FALSE); } }  // «распыление», само сообщение убираем по концу анимации (таймер 9)
@@ -293,10 +300,27 @@ static void dmDelMany(bool all) {  // удалить все выделенные
         dmDelMsg(id, all, animate);
     }
 }
-static void dmPinCall(long long mid, bool all) {
-    std::wstring peer; accLock(); peer = g_dmPeer; g_dmPinMsg = mid; accUnlock();
+static void dmPinCall(long long mid, bool all) {  // закрепить (несколько, как в Telegram): новые сверху, сразу показываем новый
+    std::wstring peer; accLock(); peer = g_dmPeer;
+    bool has = false; for (long long p : g_dmPins) if (p == mid) has = true;
+    if (!has) { g_dmPins.push_back(mid); std::sort(g_dmPins.begin(), g_dmPins.end(), std::greater<long long>()); }  // mid DESC - как отдаёт сервер
+    for (size_t i = 0; i < g_dmPins.size(); ++i) if (g_dmPins[i] == mid) { g_dmPinIdx = (int)i; break; }
+    accUnlock();
     if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
     dmSimpleCall("{\"a\":\"pin\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"v\":" + (all ? "1" : "0") + "}");
+}
+static void dmUnpin(long long mid) {  // открепить один (у себя)
+    std::wstring peer; accLock(); peer = g_dmPeer;
+    for (size_t i = 0; i < g_dmPins.size(); ++i) if (g_dmPins[i] == mid) { g_dmPins.erase(g_dmPins.begin() + i); break; }
+    if (g_dmPinIdx >= (int)g_dmPins.size()) g_dmPinIdx = 0;
+    accUnlock();
+    if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
+    dmSimpleCall("{\"a\":\"pin\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(mid) + ",\"un\":1}");
+}
+static void dmUnpinAll() {  // открепить все
+    std::wstring peer; accLock(); peer = g_dmPeer; g_dmPins.clear(); g_dmPinIdx = 0; accUnlock();
+    if (g_dw) InvalidateRect(g_dw, nullptr, FALSE);
+    dmSimpleCall("{\"a\":\"pin\",\"peer\":\"" + u8(peer) + "\",\"id\":0}");
 }
 static bool g_dmReactInit = (g_emoReactFn = dmReactById, true);  // панель смайликов в режиме реакции зовёт эту функцию
 static void dmSend() {
@@ -840,17 +864,26 @@ static void dwPaint(HWND w, Graphics& g) {
         g.DrawImage(cbf, RectF(chat.X, chat.Y, (REAL)cbf->GetWidth(), (REAL)cbf->GetHeight()));
         g.ResetClip();
     } else fillRound(g, withA(P.card, 230), chat, FS(12));
-    // закреплённое сообщение - плашка сверху чата (если оно есть среди загруженных)
-    REAL pinH = 0; DMsg pinM; bool hasPin = false;
+    // закреплённые сообщения - плашка сверху чата (несколько, как в Telegram; показываем текущий g_dmPinIdx, клик листает к следующему выше)
+    REAL pinH = 0; DMsg pinM; bool hasPin = false, pinLoaded = false;
     RectF pinBar, pinX;  // зоны плашки закрепа - навешиваются после цикла сообщений, чтобы их не перекрыли зоны сообщений при прокрутке
-    if (g_dmPinMsg) { for (auto& o : msgs) if (o.id == g_dmPinMsg && o.k == 0) { pinM = o; hasPin = true; break; } if (hasPin) pinH = FS(46); }  // выше - чтобы под текстом/смайликами был отступ снизу
+    int pinN = (int)g_dmPins.size();
+    long long pinId = dmPinTop();
+    if (pinId) { hasPin = true; pinH = FS(46); for (auto& o : msgs) if (o.id == pinId && o.k == 0) { pinM = o; pinLoaded = true; break; } }  // выше - чтобы под текстом/смайликами был отступ снизу
     if (hasPin) {
         RectF pb(chat.X + FS(8), chat.Y + FS(8), chat.Width - FS(16), pinH - FS(6));
         fillRound(g, cbOn ? Color(210, 16, 18, 23) : withA(P.card, 240), pb, FS(9));
         fillRound(g, withA(P.accent, 28), pb, FS(9));  // лёгкий акцентный оттенок - плашка слегка выделяется
-        SolidBrush ac(P.accent); g.FillRectangle(&ac, pb.X + FS(2), pb.Y + FS(6), FS(3), pb.Height - FS(12));
-        drawTextIn(g, T(L"Закреплённое сообщение"), &ft, P.accent, RectF(pb.X + FS(12), pb.Y + FS(4), pb.Width - FS(60), FS(14)), 0);
-        { EmoK ek(1.25f); dwDraw(g, pinM.txt, RectF(pb.X + FS(12), pb.Y + FS(17), pb.Width - FS(60), FS(18)), FS(12), P.text, false, 0, false, &pb, 1); }  // цветные смайлики в превью закрепа - маленькие под размер строки (не FS(24), иначе вылезают)
+        // слева столбик делений: по одному на каждый закреп, текущий ярче (как в Telegram)
+        REAL barX = pb.X + FS(3), barTop = pb.Y + FS(6), barH = pb.Height - FS(12);
+        int segN = min(pinN, 6); REAL gap = FS(2), segH = segN > 0 ? (barH - gap * (segN - 1)) / segN : barH;
+        for (int s = 0; s < segN; ++s) { RectF sr(barX, barTop + s * (segH + gap), FS(3), segH); fillRound(g, withA(P.accent, s == min(g_dmPinIdx, segN - 1) ? 255 : 90), sr, FS(1.5f)); }
+        REAL txtR = FS(60);  // место справа под счётчик и крестик
+        std::wstring title = T(L"Закреплённое сообщение");
+        if (pinN > 1) title += L"  " + std::to_wstring(g_dmPinIdx + 1) + L"/" + std::to_wstring(pinN);  // счётчик при нескольких
+        drawTextIn(g, title.c_str(), &ft, P.accent, RectF(pb.X + FS(12), pb.Y + FS(4), pb.Width - txtR, FS(14)), 0);
+        if (pinLoaded) { EmoK ek(1.25f); dwDraw(g, pinM.txt, RectF(pb.X + FS(12), pb.Y + FS(17), pb.Width - txtR, FS(18)), FS(12), P.text, false, 0, false, &pb, 1); }  // цветные смайлики в превью закрепа - маленькие под размер строки
+        else drawTextIn(g, L"…", &ft, P.muted, RectF(pb.X + FS(12), pb.Y + FS(17), pb.Width - txtR, FS(18)), 0);
         RectF ux(pb.GetRight() - FS(36), pb.Y + (pb.Height - FS(30)) / 2, FS(32), FS(30));  // открепить - шире и поверх DA_PINBAR
         bool hx = g_dHotH.act == DA_UNPIN; if (hx) fillRound(g, P.hover, ux, FS(7));
         Pen xp(hx ? P.text : P.muted, FS(1.5f)); REAL cx = ux.X + ux.Width / 2, cy = ux.Y + ux.Height / 2, dd = FS(4.5f);
@@ -1274,8 +1307,12 @@ static void dAct(const GHit& h) {
         if (p != std::wstring::npos) dmReactById(_wtoi64(h.arg.c_str()), h.arg.substr(p + 1));
         return;
     }
-    case DA_PINBAR: {  // клик по плашке закрепа - промотать к сообщению
-        if (g_dmPinMsg) { GHit gg{RectF(), DA_GOTO, std::to_wstring(g_dmPinMsg)}; dAct(gg); }
+    case DA_PINBAR: {  // клик по плашке закрепа - промотать к текущему закрепу, затем листнуть к следующему выше (как в Telegram)
+        long long cur = dmPinTop();
+        if (cur) {
+            GHit gg{RectF(), DA_GOTO, std::to_wstring(cur)}; dAct(gg);
+            if ((int)g_dmPins.size() > 1) { g_dmPinIdx = (g_dmPinIdx + 1) % (int)g_dmPins.size(); if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); }  // следующий по иерархии (новые сверху -> листаем к более старым)
+        }
         return;
     }
     case DA_GOTO: {  // перейти к цитируемому (или закреплённому) сообщению: плавная прокрутка + мягкая вспышка
@@ -1292,7 +1329,7 @@ static void dAct(const GHit& h) {
     case DA_TAB: { std::wstring nk; for (auto& t : g_dmTabs) if (t.id == h.arg) { nk = t.nick; break; } g_dmTabDrop = false; dmOpen(h.arg, nk); return; }  // переключить вкладку
     case DA_TABX: dmTabClose(h.arg); return;  // закрыть вкладку
     case DA_TABMORE: g_dmTabDrop = !g_dmTabDrop; if (g_dw) InvalidateRect(g_dw, nullptr, FALSE); return;
-    case DA_UNPIN: dmPinCall(0, false); return;  // открепить у себя
+    case DA_UNPIN: { long long cur = dmPinTop(); if (cur) dmUnpin(cur); return; }  // открепить текущий показанный закреп
     case DA_EDCANCEL: g_dmEditId = 0; g_dmReply = 0; if (g_dwEd) SetWindowTextW(g_dwEd, L""); InvalidateRect(g_dw, nullptr, FALSE); return;
     }
     InvalidateRect(g_dw, nullptr, FALSE);
@@ -1308,7 +1345,8 @@ static void dmMsgMenu(long long mid) {
     bool canEdit = msg.me && gNowMs() - msg.at <= 600000;  // своё и не позже 10 минут
     PopItem reply; reply.text = T(L"Ответить"); reply.icon = 0xE8CA; it.push_back(reply);
     if (canEdit) { PopItem ed; ed.text = T(L"Изменить"); ed.icon = 0xE70F; it.push_back(ed); }
-    PopItem pin; pin.text = T(L"Закрепить"); pin.icon = 0xE718; it.push_back(pin);
+    bool pinned = false; for (long long p : g_dmPins) if (p == mid) pinned = true;
+    PopItem pin; pin.text = pinned ? T(L"Открепить") : T(L"Закрепить"); pin.icon = 0xE718; it.push_back(pin);
     PopItem cp; cp.text = T(L"Копировать текст"); cp.icon = 0xE8C8; it.push_back(cp);
     PopItem sel; sel.text = T(L"Выделить"); sel.icon = 0xE762; it.push_back(sel);
     PopItem del; del.text = T(L"Удалить"); del.icon = 0xE74D; del.danger = true; it.push_back(del);
@@ -1325,7 +1363,7 @@ static void dmMsgMenu(long long mid) {
     const std::wstring lab = it[idx].text;
     if (lab == reply.text) { g_dmReply = mid; g_dmEditId = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, L""); SetFocus(g_dwEd); } dmFlashSet(mid); }
     else if (canEdit && lab == T(L"Изменить")) { g_dmEditId = mid; g_dmReply = 0; if (g_dwEd) { SetWindowTextW(g_dwEd, msg.txt.c_str()); SendMessageW(g_dwEd, EM_SETSEL, (WPARAM)msg.txt.size(), (LPARAM)msg.txt.size()); SetFocus(g_dwEd); } InvalidateRect(g_dw, nullptr, FALSE); }
-    else if (lab == pin.text) { int c = appChoice(g_dw, T(L"Закрепить сообщение"), T(L"Закрепить вверху чата только для себя или для вас обоих?"), T(L"Для всех"), false, T(L"Для меня")); if (c == 1) dmPinCall(mid, true); else if (c == 0) dmPinCall(mid, false); }
+    else if (lab == pin.text) { if (pinned) dmUnpin(mid); else { int c = appChoice(g_dw, T(L"Закрепить сообщение"), T(L"Закрепить вверху чата только для себя или для вас обоих?"), T(L"Для всех"), false, T(L"Для меня")); if (c == 1) dmPinCall(mid, true); else if (c == 0) dmPinCall(mid, false); } }
     else if (lab == cp.text) frCopyText(msg.txt);
     else if (lab == sel.text) dmSelStart(mid);  // режим выделения нескольких сообщений
     else if (lab == del.text) { bool all = true; if (appConfirmCheck(g_dw, T(L"Удалить сообщение?"), T(L"Удалить для всех"), true, T(L"Удалить"), true, &all) == 1) dmDelMsg(mid, all); }
@@ -1547,7 +1585,7 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_gEmo && g_emoOwner == w) DestroyWindow(g_gEmo);
         g_dw = g_dwEd = nullptr;
         g_dmPin = false;  // закрыли чат - закреп снят (новое окно откроется обычным)
-        accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; accUnlock();
+        accLock(); g_dmPeer.clear(); g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPins.clear(); g_dmPinIdx = 0; g_dmReadId = 0; accUnlock();
         g_dmReply = 0; g_dmEditId = 0;
         g_dmSelMode = false; g_dmSel.clear(); g_dmSelAnim.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmAppInit = false; g_dmPressMid = 0; g_dmDragSel = false;
         accLock(); g_dmConfirm.clear(); accUnlock();
@@ -1569,7 +1607,7 @@ static void dmOpen(const std::wstring& id, const std::wstring& nick) {
     bool same;
     accLock();
     same = g_dw && g_dmPeer == id;
-    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPinMsg = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; g_dmFlash = 0; g_dDownK = 0; g_dmMsgOff.clear(); g_dmLayItems.clear(); g_dmLaySig = 0; }
+    if (!same) { g_dmPeer = id; g_dmMsgs.clear(); g_dmLast = 0; g_dmRt = 0; g_dmPins.clear(); g_dmPinIdx = 0; g_dmReadId = 0; g_dmMore = false; g_dmReply = 0; g_dmEditId = 0; g_dmSelMode = false; g_dmSel.clear(); g_dmDelAnim.clear(); g_dmDelSrc.clear(); g_dmDelAnchor.clear(); g_dmAppear.clear(); g_dmSeen.clear(); g_dmConfirm.clear(); g_dmAppInit = false; g_dmFlash = 0; g_dDownK = 0; g_dmMsgOff.clear(); g_dmLayItems.clear(); g_dmLaySig = 0; }
     g_dmU.erase(id);
     accUnlock();
     g_dmNick = nick;
