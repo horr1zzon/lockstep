@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: фон подсветки строки реакций</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#0f1113; color:#e6e8ec; font:14px/1.45 "Segoe UI",system-ui,sans-serif; }
+  .wrap { display:flex; flex-wrap:wrap; gap:28px; padding:24px; align-items:flex-start; }
+  .preview { background:#101214; border:1px solid #2a2d33; border-radius:12px; padding:34px; }
+  .panel { background:#141821; border:1px solid #2a2d33; border-radius:12px; padding:18px 20px; width:320px; }
+  h2 { font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:#8b93a0; margin:0 0 14px; }
+  .row { display:flex; align-items:center; gap:10px; margin:12px 0; }
+  .row label { width:120px; color:#aeb6c2; font-size:13px; }
+  .row input[type=range] { flex:1; }
+  .row .val { width:46px; text-align:right; color:#e6e8ec; font-variant-numeric:tabular-nums; }
+  canvas { display:block; border-radius:10px; }
+  pre { background:#0c0e10; border:1px solid #2a2d33; border-radius:10px; padding:14px; margin:16px 0 0;
+        color:#d6dbe2; font:12.5px/1.5 "Cascadia Code",Consolas,monospace; white-space:pre-wrap; }
+  .hint { color:#7d8694; font-size:12px; margin-top:10px; }
+  button { margin-top:12px; background:#2a5fc4; color:#fff; border:0; border-radius:8px; padding:9px 14px; font-size:13px; cursor:pointer; }
+  button:hover { background:#3b82f6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <div class="preview"><canvas id="cv" width="300" height="236"></canvas></div>
+    <div class="hint">Наведи курсор на строку в превью, чтобы увидеть подсветку.</div>
+  </div>
+  <div class="panel">
+    <h2>Фон подсветки строки</h2>
+    <div class="row"><label>Отступ слева/справа</label><input id="inx" type="range" min="0" max="16" step="1" value="4"><span class="val" id="inx_v">4</span></div>
+    <div class="row"><label>Отступ сверху/снизу</label><input id="iny" type="range" min="0" max="12" step="1" value="2"><span class="val" id="iny_v">2</span></div>
+    <div class="row"><label>Скругление</label><input id="rad" type="range" min="0" max="20" step="1" value="8"><span class="val" id="rad_v">8</span></div>
+    <div class="row"><label>Красный</label><input id="r" type="range" min="0" max="255" step="1" value="255"><span class="val" id="r_v">255</span></div>
+    <div class="row"><label>Зелёный</label><input id="g" type="range" min="0" max="255" step="1" value="255"><span class="val" id="g_v">255</span></div>
+    <div class="row"><label>Синий</label><input id="b" type="range" min="0" max="255" step="1" value="255"><span class="val" id="b_v">255</span></div>
+    <div class="row"><label>Прозрачность</label><input id="a" type="range" min="0" max="120" step="1" value="20"><span class="val" id="a_v">20</span></div>
+    <pre id="out"></pre>
+    <button id="copy">Скопировать код</button>
+  </div>
+</div>
+<script>
+var cv = document.getElementById('cv'), cx = cv.getContext('2d');
+var P = { inx:4, iny:2, rad:8, r:255, g:255, b:255, a:20 };
+var ids = ['inx','iny','rad','r','g','b','a'];
+var hot = -1;                 // строка под курсором
+var PAD = 12, HEAD = 28, ROWH = 44, TOP = 9;  // как в программе (DIP ~ px)
+var rows = [
+  { nick:'horr1zzon7682', time:'сегодня в 15:23', me:false },
+  { nick:'horr1zzon',     time:'сегодня в 15:23', me:true  }
+];
+function rr(x,y,w,h,r){ r=Math.min(r,w/2,h/2); cx.beginPath();
+  cx.moveTo(x+r,y); cx.arcTo(x+w,y,x+w,y+h,r); cx.arcTo(x+w,y+h,x,y+h,r);
+  cx.arcTo(x,y+h,x,y,r); cx.arcTo(x,y,x+w,y,r); cx.closePath(); }
+function draw(){
+  var W = cv.width, H = cv.height;
+  cx.clearRect(0,0,W,H);
+  cx.fillStyle = '#181a1e'; rr(0,0,W,H,10); cx.fill();
+  cx.strokeStyle = 'rgba(230,232,236,.14)'; cx.lineWidth = 1; rr(.5,.5,W-1,H-1,10); cx.stroke();
+  // шапка: смайлик + число
+  cx.font = '15px "Segoe UI Emoji","Segoe UI"'; cx.textBaseline = 'top';
+  cx.fillText('🔥', PAD, TOP);
+  cx.fillStyle = '#8b93a0'; cx.font = '600 12px "Segoe UI"'; cx.fillText(String(rows.length), PAD+24, TOP+2);
+  var y = TOP + HEAD, avS = 32, txtX = PAD + avS + 10;
+  for (var i=0;i<rows.length;i++){
+    if (i === hot){
+      cx.fillStyle = 'rgba('+P.r+','+P.g+','+P.b+','+(P.a/255).toFixed(3)+')';
+      rr(P.inx, y+P.iny, W-2*P.inx, ROWH-2*P.iny, P.rad); cx.fill();
+    }
+    // аватарка
+    cx.save(); cx.beginPath(); cx.arc(PAD+avS/2, y+ROWH/2, avS/2, 0, 7); cx.clip();
+    cx.fillStyle = i===1 ? '#3a4150' : '#2a2f38'; cx.fillRect(PAD, y+(ROWH-avS)/2, avS, avS);
+    cx.fillStyle = '#9aa3b0'; cx.font = '600 14px "Segoe UI"'; cx.textAlign='center'; cx.textBaseline='middle';
+    cx.fillText(rows[i].nick[0].toUpperCase(), PAD+avS/2, y+ROWH/2+1); cx.restore();
+    cx.textAlign='left'; cx.textBaseline='top';
+    cx.fillStyle = rows[i].me ? '#4da3ff' : '#e6e8ec'; cx.font = '600 13px "Segoe UI"';
+    cx.fillText(rows[i].nick, txtX, y+5);
+    cx.fillStyle = '#8b93a0'; cx.font = '11px "Segoe UI"'; cx.fillText(rows[i].time, txtX, y+22);
+    cx.font = '15px "Segoe UI Emoji"'; cx.fillText('🔥', W-PAD-20, y+(ROWH-18)/2);
+    y += ROWH;
+  }
+}
+cv.addEventListener('mousemove', function(e){
+  var rc = cv.getBoundingClientRect(), my = e.clientY - rc.top;
+  var row = Math.floor((my - (TOP+HEAD)) / ROWH);
+  var nh = (row>=0 && row<rows.length) ? row : -1;
+  cv.style.cursor = nh>=0 ? 'pointer' : 'default';
+  if (nh !== hot){ hot = nh; }
+});
+cv.addEventListener('mouseleave', function(){ hot = -1; });
+function out(){
+  document.getElementById('out').textContent =
+    'static const REAL RW_HOV_INX = '+P.inx+';   // отступ от левого/правого края окна, DIP\n' +
+    'static const REAL RW_HOV_INY = '+P.iny+';   // отступ сверху/снизу внутри строки, DIP\n' +
+    'static const REAL RW_HOV_RAD = '+P.rad+';   // скругление, DIP\n' +
+    'static const BYTE RW_HOV_R = '+P.r+', RW_HOV_G = '+P.g+', RW_HOV_B = '+P.b+', RW_HOV_A = '+P.a+';';
+}
+ids.forEach(function(k){
+  var el = document.getElementById(k);
+  el.addEventListener('input', function(){ P[k] = +el.value; document.getElementById(k+'_v').textContent = el.value; out(); });
+});
+document.getElementById('copy').addEventListener('click', function(){
+  navigator.clipboard && navigator.clipboard.writeText(document.getElementById('out').textContent);
+});
+out();
+setInterval(draw, 1000/30);
+</script>
+</body>
+</html>
