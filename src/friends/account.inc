@@ -76,12 +76,14 @@ static void pageAccount(UI& u) {
             if (l.p == PROV[i]) L = &l;
         if (u.mode == UI_PAINT) drawBrand(g, PROV[i], RectF(r.X, r.Y + (r.Height - SF(22)) / 2, SF(22), SF(22)), 0, L != nullptr);
         uiLabel(u, PROVN[i], RectF(r.X + SF(32), r.Y, r.Width - SF(32), r.Height));
+        bool ytSoon = PROV[i] == std::wstring(L"youtube");  // привязку YouTube на сервере пока не сделали - кнопки нет, статус «скоро»
         if (u.mode == UI_PAINT) {
-            std::wstring t = L ? (L->name.empty() ? std::wstring(T(L"привязан")) : L->name) : std::wstring(T(L"не привязан"));
+            std::wstring t = L ? (L->name.empty() ? std::wstring(T(L"привязан")) : L->name) : std::wstring(T(ytSoon ? L"скоро" : L"не привязан"));
             drawTextIn(g, t.c_str(), sBody, L ? P.go : P.muted, RectF(c2.X + SF(170), r.Y, SF(280), r.Height));
         }
         RectF br(c2.GetRight() - SF(20) - SF(140), r.Y, SF(140), SF(30));
         if (L) uiButton(u, W_ACC0 + AK_UNLINK0 + i, br, L"Отвязать", 0);
+        else if (ytSoon) {}  // кнопки «Привязать» для YouTube нет
         else if (!g_accLogging) uiButton(u, W_ACC0 + AK_LINK0 + i, br, L"Привязать", 1);
         else if (g_accPendingP == PROV[i]) uiButton(u, W_ACC0 + AK_CANCEL, br, L"Отмена", 0);
     }

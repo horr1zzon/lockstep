@@ -422,6 +422,7 @@
 {L"вход не выполнен", L"not signed in"},
 {L"загрузка...", L"loading..."},
 {L"не привязан", L"not linked"},
+{L"скоро", L"soon"},
 {L"онлайн", L"online"},
 {L"привязан", L"linked"},
 {L"с вами", L"with you"},

@@ -549,6 +549,10 @@ static LRESULT CALLBACK awwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN: if (wp == VK_ESCAPE) waClose(w); return 0;
     case WM_DESTROY:
+        {   // окно наград закрыли - всё, что было новым, помечаем просмотренным на сервере, чтобы при следующем открытии «НОВОЕ» и точки не возвращались
+            bool any = false; accLock(); for (auto& x : g_awwItems) if (x.nw) { x.nw = 0; any = true; } accUnlock();
+            if (any) awwSeen({}, true);
+        }
         if (g_awwWnd == w) { g_awwWnd = nullptr; g_awwHot = -1; }
         return 0;
     }

@@ -1308,10 +1308,11 @@ static void pfLayout(Graphics* g) {
                 RectF rr(lc.X + FS(16), ry, lc.Width - FS(32), rhh);
                 ry += rhh + rg;
                 bool canOpen = l && !l->url.empty();
+                bool ytSoon = !l && std::wstring(order[i]) == L"youtube";  // привязку YouTube на сервере пока не сделали - не кликается, подпись «скоро»
                 int act = l ? FA_PLINK : FA_PLINKADD;
                 std::wstring arg = l ? l->url : std::wstring(order[i]);
-                frHit(rr, act, arg);
-                bool hot = frIsHot(act, arg) && (canOpen || !l);
+                if (!ytSoon) frHit(rr, act, arg);
+                bool hot = frIsHot(act, arg) && (canOpen || (!l && !ytSoon));
                 float& hv = g_pfHover[i];
                 float target = hot ? 1.0f : 0.0f;
                 hv += (target - hv) * 0.3f;
@@ -1325,7 +1326,7 @@ static void pfLayout(Graphics* g) {
                     if (l) drawTextFit(*g, (l->name.empty() ? std::wstring(names[i]) : l->name).c_str(), &fs, P.text, RectF(rr.X + FS(34), rr.Y, rr.Width - FS(42), rr.Height), 0);
                     else {
                         drawTextIn(*g, names[i], &fs, P.muted, RectF(rr.X + FS(34), rr.Y, rr.Width - FS(42), rr.Height));
-                        drawTextIn(*g, T(L"Привязать"), &fx, P.accent, RectF(rr.X, rr.Y, rr.Width - FS(10), rr.Height), 2);
+                        drawTextIn(*g, T(ytSoon ? L"скоро" : L"Привязать"), &fx, ytSoon ? P.muted : P.accent, RectF(rr.X, rr.Y, rr.Width - FS(10), rr.Height), 2);
                     }
                 }
                 ++shown;
