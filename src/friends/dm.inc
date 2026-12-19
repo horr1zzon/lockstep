@@ -1001,6 +1001,8 @@ static void dwPaint(HWND w, Graphics& g) {
             REAL replyH = m.rp ? FS(20) : 0, chipH = m.rc.empty() ? 0 : FS(26);
             REAL by = y + (joined ? FS(1) : FS(5)), bh = h - (joined ? FS(3) : FS(8)) - chipH;  // пузырь без зоны чипов
             RectF b(m.me ? view.GetRight() - it.w - FS(2) : view.X + FS(2), by, it.w, bh);
+            // зоны нажатия сообщения регистрируем только в видимой области чата: сообщение, прокрученное выше view, иначе клало бы зону в шапку и перекрывало кнопки (кисточка/булавка) - gHitAt берёт последнюю зону
+            bool rowVis = by + bh > view.Y && by < view.GetBottom();
             if (g_dmAppear.count(m.id)) {  // новое сообщение мягко въезжает со своей стороны (один лёгкий переезд, без качания)
                 REAL ap = min(1.0f, (REAL)(GetTickCount64() - g_dmAppear[m.id]) / DM_APP_MS);
                 const REAL c1 = 1.15f, c3 = c1 + 1;  // easeOutBack: мягкий доезд с небольшим переездом
@@ -1015,7 +1017,7 @@ static void dwPaint(HWND w, Graphics& g) {
                 dmDissolve(g, ab, m.me, dp, m.id, m.txt, tPx, tPad, cbOn);
                 y += h; continue;
             }
-            if (m.id > 0) gHit(g_dHits, RectF(view.X, by, view.Width, bh), DA_MSG, std::to_wstring(m.id));  // невидимая зона во всю ширину: взять/тянуть выделение можно и мимо пузыря (пузырь и чипы добавляются позже и перекрывают для точных кликов)
+            if (rowVis && m.id > 0) gHit(g_dHits, RectF(view.X, by, view.Width, bh), DA_MSG, std::to_wstring(m.id));  // невидимая зона во всю ширину: взять/тянуть выделение можно и мимо пузыря (пузырь и чипы добавляются позже и перекрывают для точных кликов)
             {   // пузыри: цвет и прозрачность под текущий фон чата (своё / входящее), обводка - из таблицы
                 Color bMe, bThem, bBrd; cbBubColors(bMe, bThem, bBrd);
                 fillRound(g, m.me ? bMe : bThem, b, FS(12));
@@ -1067,14 +1069,14 @@ static void dwPaint(HWND w, Graphics& g) {
                     REAL ew = dwWidth(rr.e, FS(13)), cw = textW(g, cnt.c_str(), &ft);
                     RectF chip(rx, ry, ew + cw + FS(16), FS(22));
                     fillRound(g, rr.mine ? withA(P.accent, 70) : (cbOn ? Color(150, 20, 22, 28) : P.chip), chip, FS(11));
-                    gHit(g_dHits, chip, DA_REACT, std::to_wstring(m.id) + L"|" + rr.e);
+                    if (rowVis) gHit(g_dHits, chip, DA_REACT, std::to_wstring(m.id) + L"|" + rr.e);
                     dwDraw(g, rr.e, RectF(chip.X + FS(6), chip.Y, ew + FS(2), chip.Height), FS(13), tc, false, 0, false, &view, 1);
                     drawTextIn(g, cnt.c_str(), &ft, tc, RectF(chip.X + FS(8) + ew, chip.Y, cw + FS(4), chip.Height), 0);
                     rx += chip.Width + FS(6);
                 }
             }
-            if (m.id > 0) gHit(g_dHits, b, DA_MSG, std::to_wstring(m.id));  // зона ПКМ (меню) и двойного клика (ответ)
-            if (hasQ && m.rp && !m.rpd && !g_dmSelMode) gHit(g_dHits, qRect, DA_GOTO, std::to_wstring(m.rp));  // клик по цитате - перейти к тому сообщению (поверх DA_MSG)
+            if (rowVis && m.id > 0) gHit(g_dHits, b, DA_MSG, std::to_wstring(m.id));  // зона ПКМ (меню) и двойного клика (ответ)
+            if (rowVis && hasQ && m.rp && !m.rpd && !g_dmSelMode) gHit(g_dHits, qRect, DA_GOTO, std::to_wstring(m.rp));  // клик по цитате - перейти к тому сообщению (поверх DA_MSG)
             if (g_dmSelMode && m.id > 0) {  // кружок-галочка с внутренней стороны пузыря
                 bool on = dmSelHas(m.id);
                 REAL modeP = min(1.0f, (REAL)(GetTickCount64() - g_dmSelModeAt) / DM_SEL_MS); modeP = modeP * modeP * (3 - 2 * modeP);
@@ -1092,6 +1094,7 @@ static void dwPaint(HWND w, Graphics& g) {
         } else if (it.kind == 4) {  // пропущенное приглашение в группу - карточка с золотой кромкой
             auto& m = msgs[it.mi];
             RectF c(view.X + FS(2), y + FS(6), min(view.Width - FS(4), FS(320)), h - FS(12));
+            bool cardVis = c.GetBottom() > view.Y && c.Y < view.GetBottom();  // зону кнопки регистрируем только в видимой области (как у сообщений)
             bool raid = m.txt == L"r";
             REAL bandH = raid ? FS(30) : 0, oy = raid ? bandH : 0;  // в рейде - сверху полоса с пояснением, текст ниже
             if (cbOn) fillRound(g, Color(214, 16, 18, 23), c, FS(12));  // на фоне - плотная подложка, иначе картинка просвечивает
@@ -1127,8 +1130,8 @@ static void dwPaint(HWND w, Graphics& g) {
                 drawTextIn(g, sub, &fs, P.muted, RectF(c.X + FS(16), c.Y + FS(50), c.Width - FS(30), FS(18)), 0);
             }
             RectF br(c.X + FS(16), c.GetBottom() - FS(42), FS(130), FS(30));
-            if (m.g == 1 || m.g == 4) gBtn(g, P, g_dHits, g_dHotH, br, T(L"Вступить"), DA_JOIN, 3, &fb, std::to_wstring(m.id));
-            else if (m.g == 2) gBtn(g, P, g_dHits, g_dHotH, RectF(br.X, br.Y, FS(160), br.Height), T(L"Открыть группу"), DA_GROUP, 0, &fb);
+            if (m.g == 1 || m.g == 4) gBtn(g, P, g_dHits, g_dHotH, br, T(L"Вступить"), DA_JOIN, 3, &fb, std::to_wstring(m.id), !cardVis);
+            else if (m.g == 2) gBtn(g, P, g_dHits, g_dHotH, RectF(br.X, br.Y, FS(160), br.Height), T(L"Открыть группу"), DA_GROUP, 0, &fb, L"", !cardVis);
             else {
                 const wchar_t* why = m.g == 3 ? T(L"Группа заполнена") : m.g == 5 ? T(L"Приглашение отменено") : T(L"Группа расформирована");
                 drawTextIn(g, why, &fs, withA(P.muted, 220), RectF(br.X, br.Y, c.Width - FS(30), br.Height), 0);
