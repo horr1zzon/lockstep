@@ -8,6 +8,8 @@ static void ntInvite(const GInv& v);
 static void ntGroupMsg(int cnt);
 
 // ---- список «кто поставил реакцию» по ПКМ на чипе реакции (личный чат и группа), в нашем стиле, непрозрачность 98%
+static int emoWhole(const std::wstring& t);                         // emoji.inc (подключён ниже)
+static void emoDraw(Graphics& g, int i, const RectF& r, BYTE alpha);  // emoji.inc
 enum { WM_RWHO_SHOW = WM_APP + 95 };
 struct RwRow { std::wstring nick; double at; bool me; };
 static HWND g_rwWnd = nullptr;
@@ -25,16 +27,18 @@ static LRESULT CALLBACK rwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g.Clear(P.dark ? Color(255, 24, 26, 30) : Color(255, 246, 247, 249));
             RectF all(0, 0, (REAL)rc.right, (REAL)rc.bottom);
             strokeRound(g, withA(P.text, 36), 1.0f, RectF(0.5f, 0.5f, all.Width - 1, all.Height - 1), FS(10));
-            Font fn(g_ffSemi, FS(13), g_semiStyle, UnitPixel), fh(g_ffSemi, FS(12), g_semiStyle, UnitPixel), ft(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+            Font fn(g_ffSemi, FS(13), g_semiStyle, UnitPixel), fh(g_ffSemi, FS(12), g_semiStyle, UnitPixel), ft(g_ffUI, FS(11), FontStyleRegular, UnitPixel), fe(g_ffUI, FS(15), FontStyleRegular, UnitPixel);
             REAL pad = FS(12), y = FS(9);
             std::lock_guard<std::mutex> lk(g_rwMx);
-            dwDraw(g, g_rwEmoji, RectF(pad, y, FS(18), FS(18)), FS(16), P.text, false, 0, false, nullptr, 1);  // шапка: смайлик + число
+            int ei = emoWhole(g_rwEmoji);  // шапка: смайлик (GDI+, не DirectWrite) + число
+            if (ei >= 0) emoDraw(g, ei, RectF(pad, y, FS(18), FS(18)), 255);
+            else { SolidBrush eb(P.text); g.DrawString(g_rwEmoji.c_str(), -1, &fe, PointF(pad, y), &eb); }
             drawTextIn(g, std::to_wstring((int)g_rwRows.size()).c_str(), &fh, P.muted, RectF(pad + FS(24), y + FS(2), FS(60), FS(16)), 0);
-            y += FS(26);
-            for (auto& r : g_rwRows) {
-                drawTextIn(g, r.nick.c_str(), &fn, r.me ? P.accent : P.text, RectF(pad, y, all.Width - pad * 2 - FS(118), FS(18)), 0);
-                if (r.at > 0) { StringFormat sf; sf.SetAlignment(StringAlignmentFar); sf.SetLineAlignment(StringAlignmentCenter); SolidBrush mb(P.muted); g.DrawString(cmTime(r.at).c_str(), -1, &ft, RectF(all.Width - pad - FS(126), y, FS(126), FS(18)), &sf, &mb); }
-                y += FS(26);
+            y += FS(28);
+            for (auto& r : g_rwRows) {  // ник, под ним дата и время - вертикально
+                drawTextIn(g, r.nick.c_str(), &fn, r.me ? P.accent : P.text, RectF(pad, y + FS(3), all.Width - pad * 2, FS(17)), 0);
+                if (r.at > 0) drawTextIn(g, cmTime(r.at).c_str(), &ft, P.muted, RectF(pad, y + FS(20), all.Width - pad * 2, FS(15)), 0);
+                y += FS(40);
             }
         }
         BitBlt(dc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
@@ -51,16 +55,16 @@ static void reactWhoShow(HWND owner) {  // по готовым g_rwRows/g_rwAnch
     static bool reg = false;
     if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = rwProc; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"LockstepReactWho"; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.style = CS_DROPSHADOW; RegisterClassW(&wc); reg = true; }
     if (g_rwWnd) { DestroyWindow(g_rwWnd); g_rwWnd = nullptr; }
-    REAL rowW = FS(110); int n;
+    REAL rowW = FS(120); int n;
     HDC sdc = GetDC(nullptr);
-    {   Graphics g(sdc); Font fn(g_ffSemi, FS(13), g_semiStyle, UnitPixel), ft(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+    {   Graphics g(sdc); Font fn(g_ffSemi, FS(13), g_semiStyle, UnitPixel), ft(g_ffUI, FS(11), FontStyleRegular, UnitPixel);
         std::lock_guard<std::mutex> lk(g_rwMx); n = (int)g_rwRows.size();
-        for (auto& r : g_rwRows) { REAL nw = textW(g, r.nick.c_str(), &fn), tw = r.at > 0 ? textW(g, cmTime(r.at).c_str(), &ft) + FS(16) : 0; rowW = max(rowW, nw + tw); }
+        for (auto& r : g_rwRows) { REAL nw = textW(g, r.nick.c_str(), &fn), tw = r.at > 0 ? textW(g, cmTime(r.at).c_str(), &ft) : 0; rowW = max(rowW, max(nw, tw)); }  // ник и время в разных строках
     }
     ReleaseDC(nullptr, sdc);
     if (n < 1) return;
-    int w = (int)(rowW + FS(24)); w = max(w, (int)FS(170)); w = min(w, (int)FS(440));
-    int h = (int)(FS(9) + FS(26) + n * FS(26) + FS(8));
+    int w = (int)(rowW + FS(28)); w = max(w, (int)FS(170)); w = min(w, (int)FS(360));
+    int h = (int)(FS(9) + FS(28) + n * FS(40) + FS(8));
     int x = g_rwAnchor.right + (int)FS(8), y = g_rwAnchor.top - (int)FS(6);
     HMONITOR mon = MonitorFromPoint(POINT{ g_rwAnchor.right, g_rwAnchor.top }, MONITOR_DEFAULTTONEAREST); MONITORINFO mi = { sizeof(mi) }; GetMonitorInfoW(mon, &mi);
     if (x + w > mi.rcWork.right) x = g_rwAnchor.left - (int)FS(8) - w;  // нет места справа - показать слева
