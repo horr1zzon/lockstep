@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep — пузыри под каждый фон чата</title>
+<style>
+  :root{--bg:#0e0f13;--panel:#15171c;--line:#23262e;--text:#e8eaf0;--muted:#8b909c;--accent:#3b82f6}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  header{padding:16px 20px 2px}
+  header h1{font-size:16px;margin:0 0 3px}
+  header p{color:var(--muted);font-size:12px;margin:0}
+  .wrap{display:flex;gap:16px;padding:14px 20px 40px;flex-wrap:wrap;align-items:flex-start}
+  .left{flex:0 0 330px}
+  .chat{width:330px;height:500px;border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+  .cbg{position:absolute;inset:0;background-size:cover;background-position:center;z-index:0}
+  .cdark{position:absolute;inset:0;z-index:1}
+  .chd{position:relative;z-index:2;height:46px;display:flex;align-items:center;gap:9px;padding:0 13px;background:rgba(16,17,21,.72);border-bottom:1px solid rgba(255,255,255,.05)}
+  .chd .av{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#3a9dcf,#2a5fc4)}
+  .chd .nm{font-weight:600;font-size:13.5px}
+  .cmsgs{position:relative;z-index:2;flex:1;overflow:auto;padding:12px 11px;display:flex;flex-direction:column;gap:7px}
+  .row{display:flex}.row.me{justify-content:flex-end}
+  .b{max-width:76%;padding:6px 10px;border-radius:13px;font-size:12.5px;line-height:1.3;white-space:pre-wrap;border:1px solid transparent}
+  .b.them{border-bottom-left-radius:5px}
+  .b.me{border-bottom-right-radius:5px}
+  .b .t{font-size:9.5px;opacity:.75;margin-top:2px;text-align:right}
+  .cinp{position:relative;z-index:2;height:42px;display:flex;align-items:center;padding:0 11px;background:rgba(16,17,21,.72);border-top:1px solid rgba(255,255,255,.05)}
+  .cinp .f{flex:1;height:28px;border-radius:9px;background:rgba(255,255,255,.06)}
+  .panel{flex:1 1 320px;min-width:300px;max-width:400px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+  .tab{padding:5px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;cursor:pointer;background:#16181e;color:#cfd3db}
+  .tab.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .tab .d{width:7px;height:7px;border-radius:50%;background:#4ad07a;display:inline-block;margin-left:5px;vertical-align:middle;opacity:0}
+  .tab.touched .d{opacity:1}
+  .sec{margin:12px 0 4px;color:#aeb3bf;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .row2{display:flex;align-items:center;gap:10px;margin:8px 0}
+  .row2 label{flex:1 1 auto;color:var(--muted);font-size:12.5px}
+  .row2 .val{width:40px;text-align:right;color:var(--text);font-variant-numeric:tabular-nums;font-size:12px}
+  input[type=range]{flex:0 0 130px;accent-color:var(--accent)}
+  input[type=color]{width:34px;height:24px;border:1px solid var(--line);border-radius:6px;background:none;padding:0}
+  .btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:13px;cursor:pointer}
+  button.sec{background:#20242d;color:#cfd3db}
+  .hint{color:var(--muted);font-size:11.5px;margin-top:8px}
+  pre{white-space:pre-wrap;word-break:break-word;background:#0b0c10;border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:#aeb3bf;font-size:11px;margin-top:10px;display:none;max-height:220px;overflow:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>Пузыри сообщений под каждый фон чата</h1>
+  <p>Выбери фон вкладкой, подстрой цвет и прозрачность пузырей (своё / входящее). Значения копятся по всем фонам — в конце жми «Скопировать все».</p>
+</header>
+<div class="wrap">
+  <div class="left">
+    <div class="chat">
+      <div class="cbg" id="cbg"></div>
+      <div class="cdark" id="cdark"></div>
+      <div class="chd"><div class="av"></div><div class="nm">user_1</div></div>
+      <div class="cmsgs" id="cmsgs"></div>
+      <div class="cinp"><div class="f"></div></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="tabs" id="tabs"></div>
+    <div class="sec">Своё сообщение</div>
+    <div class="row2"><label>Цвет</label><input type="color" id="bme"><input type="range" id="bmeA" min="0" max="255"><span class="val" id="vbmeA"></span></div>
+    <div class="sec">Входящее сообщение</div>
+    <div class="row2"><label>Цвет</label><input type="color" id="bthem"><input type="range" id="bthemA" min="0" max="255"><span class="val" id="vbthemA"></span></div>
+    <div class="sec">Обводка / текст (общее, превью)</div>
+    <div class="row2"><label>Обводка пузыря</label><input type="range" id="brd" min="0" max="60"><span class="val" id="vbrd"></span></div>
+    <div class="row2"><label>Затемнение фона (превью)</label><input type="range" id="dark" min="0" max="80" value="35"><span class="val" id="vdark">35</span></div>
+
+    <div class="btns">
+      <button id="copyall">Скопировать все</button>
+      <button class="sec" id="copyone">Скопировать этот фон</button>
+      <button class="sec" id="toggle">Показать JSON</button>
+      <button class="sec" id="reset">Сбросить этот</button>
+    </div>
+    <div class="hint">Своё — справа, входящее — слева. Обводка — тонкая светлая рамка пузыря (для читаемости на светлых фонах). Затемнение в превью только чтобы оценить контраст.</div>
+    <pre id="out"></pre>
+  </div>
+</div>
+
+<script>
+const BGS=[
+ ["none","Без фона",""],["town","Город","img/town.jpg"],["dam","Плотина","img/dam.jpg"],["overpass","Эстакада","img/overpass.jpg"],
+ ["observatory","Обсерватория","img/observatory.jpg"],["flood","Наводнение","img/flood.jpg"],["robot","Робот","img/robot.jpg"],
+ ["radar","Радары","img/radar.jpg"],["bunker","Бункер","img/bunker.jpg"],["desert","Пустыня","img/desert.jpg"],
+ ["tower","Вышка","img/tower.jpg"],["aurora","Сияние","img/aurora.jpg"],["topography","Топография","img/topography.jpg"],
+];
+// дефолты: «Без фона» — как сейчас в программе (серые/светлые), с фоном — плотнее
+const DEF_NONE={bme:"#767a76",bmeA:158,bthem:"#ffffff",bthemA:18,brd:9};
+const DEF_BG  ={bme:"#36465e",bmeA:224,bthem:"#101318",bthemA:199,brd:8};
+const CHAT=[["them","Йо, го в рейд?","14:02"],["me","я готов, щас зайду","14:02"],["them","беру снарягу, 2 минуты","14:03"],["me","ок, код скинь","14:03"],["them","p5141-78z08-gbw28","14:04"],["me","принял, захожу","14:04"],["them","давай на перевале","14:05"],["me","+","14:05"]];
+const $=id=>document.getElementById(id);
+const state={}; BGS.forEach(([k])=>state[k]=Object.assign({},k==="none"?DEF_NONE:DEF_BG,{touched:false}));
+let cur="none";
+function hx(h){h=h.replace('#','');return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];}
+function rgba(hex,a){const[r,g,b]=hx(hex);return`rgba(${r},${g},${b},${a})`;}
+function buildTabs(){
+  const t=$("tabs");t.innerHTML="";
+  BGS.forEach(([k,name])=>{const e=document.createElement("div");e.className="tab"+(k===cur?" on":"")+(state[k].touched?" touched":"");e.innerHTML=name+'<span class="d"></span>';e.onclick=()=>{cur=k;loadCur();};t.appendChild(e);});
+}
+function loadCur(){
+  const s=state[cur];
+  $("bme").value=s.bme;$("bmeA").value=s.bmeA;$("bthem").value=s.bthem;$("bthemA").value=s.bthemA;$("brd").value=s.brd;
+  render();
+}
+function pull(){const s=state[cur];s.bme=$("bme").value;s.bmeA=+$("bmeA").value;s.bthem=$("bthem").value;s.bthemA=+$("bthemA").value;s.brd=+$("brd").value;s.touched=true;}
+function render(){
+  const s=state[cur];
+  $("vbmeA").textContent=s.bmeA;$("vbthemA").textContent=s.bthemA;$("vbrd").textContent=s.brd;$("vdark").textContent=$("dark").value;
+  const bg=BGS.find(b=>b[0]===cur)[2];
+  $("cbg").style.background=bg?`url(${bg})`:"#15171c";$("cbg").style.backgroundSize="cover";
+  const dk=+$("dark").value/100;
+  $("cdark").style.background=`rgba(8,9,12,${cur==="none"?dk*0.4:dk})`;
+  const brd=`rgba(255,255,255,${s.brd/255})`;
+  $("cmsgs").innerHTML=CHAT.map(([who,tx,tm])=>{
+    const col=who==="me"?rgba(s.bme,s.bmeA/255):rgba(s.bthem,s.bthemA/255);
+    return `<div class="row ${who==='me'?'me':''}"><div class="b ${who}" style="background:${col};border-color:${brd};color:#eef1f6">${tx}<div class="t">${tm}</div></div></div>`;
+  }).join("");
+  buildTabs();
+  $("out").textContent=JSON.stringify(exportAll(),null,1);
+}
+function exportAll(){const o={};BGS.forEach(([k])=>{const s=state[k];o[k]={bubbleMe:s.bme,bubbleMeA:s.bmeA,bubbleThem:s.bthem,bubbleThemA:s.bthemA,border:s.brd};});return o;}
+["bme","bmeA","bthem","bthemA","brd"].forEach(id=>$(id).addEventListener("input",()=>{pull();render();}));
+$("dark").addEventListener("input",render);
+$("copyall").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(JSON.stringify(exportAll()));$("copyall").textContent="Скопировано все";setTimeout(()=>$("copyall").textContent="Скопировать все",1200);};
+$("copyone").onclick=()=>{const s=state[cur];const o={[cur]:{bubbleMe:s.bme,bubbleMeA:s.bmeA,bubbleThem:s.bthem,bubbleThemA:s.bthemA,border:s.brd}};navigator.clipboard&&navigator.clipboard.writeText(JSON.stringify(o));$("copyone").textContent="Скопировано";setTimeout(()=>$("copyone").textContent="Скопировать этот фон",1200);};
+$("toggle").onclick=()=>{const p=$("out");p.style.display=p.style.display==="block"?"none":"block";$("toggle").textContent=p.style.display==="block"?"Скрыть JSON":"Показать JSON";};
+$("reset").onclick=()=>{state[cur]=Object.assign({},cur==="none"?DEF_NONE:DEF_BG,{touched:false});loadCur();};
+loadCur();
+</script>
+</body>
+</html>

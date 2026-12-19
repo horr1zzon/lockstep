@@ -115,10 +115,10 @@ static void dmDissolve(Graphics& g, const RectF& b, bool me, REAL p, long long i
             sg.SetSmoothingMode(SmoothingModeAntiAlias); sg.SetTextRenderingHint(TextRenderingHintAntiAlias);
             RectF rb(0, 0, (REAL)sw, (REAL)sh);
             if (me) {
-                LinearGradientBrush lg(PointF(0, 0), PointF(0, (REAL)sh), cbOn ? Color(224, 84, 86, 94) : Color(111, 0x30, 0x53, 0x98), cbOn ? Color(219, 70, 72, 80) : Color(111, 0x24, 0x43, 0x82));
+                LinearGradientBrush lg(PointF(0, 0), PointF(0, (REAL)sh), cbOn ? Color(224, 84, 86, 94) : Color(158, 114, 114, 118), cbOn ? Color(219, 70, 72, 80) : Color(115, 114, 114, 118));
                 GraphicsPath gp; roundPath(gp, 0, 0, (REAL)sw, (REAL)sh, FS(12)); sg.FillPath(&lg, &gp);
             } else {
-                fillRound(sg, cbOn ? Color(199, 20, 22, 28) : Color(153, 0x09, 0x10, 0x1a), rb, FS(12));
+                fillRound(sg, cbOn ? Color(199, 20, 22, 28) : Color(18, 255, 255, 255), rb, FS(12));
                 strokeRound(sg, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, rb, FS(12));
             }
             Font tf(g_ffSemi, tPx, g_semiStyle, UnitPixel); SolidBrush tb(Color(236, 238, 242));  // текст (без смайликов - для распыления формы хватает)
@@ -818,14 +818,7 @@ static void dwPaint(HWND w, Graphics& g) {
         g.SetClip(&cp);
         g.DrawImage(cbf, RectF(chat.X, chat.Y, (REAL)cbf->GetWidth(), (REAL)cbf->GetHeight()));
         g.ResetClip();
-    } else {  // фон по умолчанию: диагональный градиент + лёгкое затемнение (выбор пользователя)
-        GraphicsPath cp; roundPath(cp, chat.X, chat.Y, (REAL)(int)chat.Width, (REAL)(int)chat.Height, FS(12));
-        g.SetClip(&cp);
-        LinearGradientBrush bgg(PointF(chat.X, chat.Y), PointF(chat.GetRight(), chat.GetBottom()), Color(255, 0x4e, 0x5b, 0x79), Color(255, 0x12, 0x12, 0x40));
-        g.FillRectangle(&bgg, chat);
-        SolidBrush dk(Color(74, 8, 9, 12)); g.FillRectangle(&dk, chat);  // затемнение ~29%
-        g.ResetClip();
-    }
+    } else fillRound(g, withA(P.card, 230), chat, FS(12));
     // закреплённое сообщение - плашка сверху чата (если оно есть среди загруженных)
     REAL pinH = 0; DMsg pinM; bool hasPin = false;
     RectF pinBar, pinX;  // зоны плашки закрепа - навешиваются после цикла сообщений, чтобы их не перекрыли зоны сообщений при прокрутке
@@ -961,11 +954,11 @@ static void dwPaint(HWND w, Graphics& g) {
             }
             if (m.id > 0) gHit(g_dHits, RectF(view.X, by, view.Width, bh), DA_MSG, std::to_wstring(m.id));  // невидимая зона во всю ширину: взять/тянуть выделение можно и мимо пузыря (пузырь и чипы добавляются позже и перекрывают для точных кликов)
             if (m.me) {  // свои - акцентом, с лёгким градиентом
-                LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), cbOn ? Color(224, 84, 86, 94) : Color(111, 0x30, 0x53, 0x98), cbOn ? Color(219, 70, 72, 80) : Color(111, 0x24, 0x43, 0x82));  // своё - синее по фону-градиенту (выбор пользователя)
+                LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), cbOn ? Color(224, 84, 86, 94) : Color(158, 114, 114, 118), cbOn ? Color(219, 70, 72, 80) : Color(115, 114, 114, 118));  // как в макете (13.12)
                 GraphicsPath gp; roundPath(gp, b.X, b.Y, b.Width, b.Height, FS(12));
                 g.FillPath(&lg, &gp);
             } else {
-                fillRound(g, cbOn ? Color(199, 20, 22, 28) : Color(153, 0x09, 0x10, 0x1a), b, FS(12));  // входящее - тёмное по фону-градиенту
+                fillRound(g, cbOn ? Color(199, 20, 22, 28) : Color(18, 255, 255, 255), b, FS(12));  // как в макете (13.12): на фоне - плотнее
                 strokeRound(g, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, b, FS(12));
             }
             REAL selP = 0;  // прогресс анимации выделения этого сообщения 0..1
