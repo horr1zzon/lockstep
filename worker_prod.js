@@ -1731,12 +1731,12 @@ const xfetch = (u, o = {}) => fetch(u, { ...o, signal: o.signal || AbortSignal.t
 const TEST_JSON = "https://raw.githubusercontent.com/horr1zzon/lockstep_prod_releases/main/test/test.json";
 async function testRel(db) {
   const now = Date.now();
-  if (now - testCache.at < 30000) return testCache.v;
+  if (now - testCache.at < 12000) return testCache.v;  // память 12 с (было 30) - тестовая версия доходит быстрее
   await testSchema(db);
   let j = null;
   try { const r = await db.prepare(`SELECT j FROM test_cfg WHERE id = 1`).first(); j = r ? JSON.parse(r.j) : null; } catch {}
   try {
-    const r = await xfetch(TEST_JSON + "?t=" + Math.floor(now / 60000), { cf: { cacheTtl: 60 } });
+    const r = await xfetch(TEST_JSON + "?t=" + Math.floor(now / 15000), { cf: { cacheTtl: 15 } });  // буст-ключ раз в 15 с, кэш 15 с (было 60) - тест подхватывается за ~15-25 с
     if (r.ok) { const f = await r.json(); if (f && f.v && f.url) testCache.file = { v: String(f.v), build: f.build | 0, url: String(f.url), sha256: String(f.sha256 || ""), notes: f.notes || "", file: 1 }; }
   } catch {}
   // GitHub не ответил за 3 с - берём прошлый удачный test.json, а не test_cfg: иначе тестерам на один сигнал пропадала версия
@@ -4922,7 +4922,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-19 dm-del-batch";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-19 test-fast";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
