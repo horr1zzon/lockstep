@@ -669,7 +669,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"], ["POST", "/stats/pbg", "badge"], ["POST", "/stats/frame", "badge"], ["POST", "/stats/awards/apply", "badge"], ["GET", "/stats/awards", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/friendreqs", "ban"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["POST", "/stats/ocr/del", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/friendreqs", "ban"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -4489,6 +4489,57 @@ async function handleOcrImg(req, env) {
   if (!o) return new Response("Not found", { status: 404 });
   return new Response(o.body, { headers: { "content-type": (o.httpMetadata && o.httpMetadata.contentType) || "image/png", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'", "cache-control": "private, max-age=86400" } });
 }
+// удаление снимков админом (19.12): по id (один/отмеченные), по отчёту карты целиком, пакетом отчётов, «очистить вкладку». Право ocr. Удаляет и из R2
+async function ocrDelByIds(db, env, ids) {
+  ids = [...new Set((ids || []).map(x => x | 0).filter(x => x > 0))];
+  if (!ids.length) return 0;
+  const fids = [];
+  for (let k = 0; k < ids.length; k += 90) {
+    const part = ids.slice(k, k + 90);
+    const rs = (await db.prepare(`SELECT fid FROM ocr_shots WHERE id IN (${part.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...part).all()).results || [];
+    for (const r of rs) if (r.fid) fids.push("ocr/" + r.fid);
+  }
+  if (env.FILES && fids.length) for (let k = 0; k < fids.length; k += 200) { try { await env.FILES.delete(fids.slice(k, k + 200)); } catch (e) {} }
+  for (let k = 0; k < ids.length; k += 90) { const part = ids.slice(k, k + 90); await db.prepare(`DELETE FROM ocr_shots WHERE id IN (${part.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...part).run(); }
+  return ids.length;
+}
+async function mapReportIds(db, acc, rid) {
+  const rs = (await db.prepare(`SELECT id FROM ocr_shots WHERE kind = 'map' AND acc = ?1 AND json_extract(ex, '$.rid') = ?2`).bind(acc | 0, rid).all()).results || [];
+  return rs.map(r => r.id);
+}
+async function handleOcrDel(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db, b = await readJson(req);
+  await ensureOcr(db);
+  let ids = [], what = "";
+  if (Array.isArray(b.ids)) { ids = b.ids.map(x => x | 0); what = "снимки по списку"; }
+  else if (Array.isArray(b.reports)) {
+    await ensureMapMarks(db);
+    for (const rep of (b.reports || [])) {
+      const rid = String(rep.rid || ""); if (!/^[0-9a-f]{16}$/.test(rid)) continue;
+      ids.push(...await mapReportIds(db, rep.acc, rid));
+      try { await db.prepare(`DELETE FROM map_marks WHERE k = ?1`).bind((rep.acc | 0) + "|" + rid).run(); } catch (e) {}
+    }
+    what = (b.reports || []).length + " отчётов карт";
+  }
+  else if (b.rid) {
+    const rid = String(b.rid || ""); if (!/^[0-9a-f]{16}$/.test(rid)) return J({ err: "bad rid" }, 400);
+    ids = await mapReportIds(db, b.acc, rid);
+    await ensureMapMarks(db); try { await db.prepare(`DELETE FROM map_marks WHERE k = ?1`).bind((b.acc | 0) + "|" + rid).run(); } catch (e) {}
+    what = "отчёт карты";
+  }
+  else if (b.all) {
+    const kind = b.kind === "hp" ? "hp" : b.kind === "map" ? "map" : "", arch = b.arch ? 1 : 0;
+    const { w, a } = ocrWhere(b.f || {}), q = String(b.q || "").trim().toLowerCase();
+    const rs = (await db.prepare(`SELECT o.id id, a.nick nick, o.txt txt FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = ? AND COALESCE(o.kind, '') = ?${w.map(x => " AND " + x).join("")}`).bind(arch, kind, ...a).all()).results || [];
+    ids = rs.filter(r => !q || String(r.nick || "").toLowerCase().includes(q) || String(r.txt || "").toLowerCase().includes(q)).map(r => r.id);
+    what = "вкладка " + (kind || "коды") + (arch ? " архив" : "");
+  }
+  else return J({ err: "nothing" }, 400);
+  const n = await ocrDelByIds(db, env, ids);
+  await alog(db, req, "ocrdel", String(n), what);
+  return J({ ok: 1, n });
+}
 // новые (arch = 0) или уже скачанные (arch = 1), свежие сверху
 // фильтр (14.12): res - "" все, "169" только 16:9, "n169" все кроме 16:9, "WxH" одно разрешение окна игры; why - причина снимка
 const OCR_169 = "ABS(o.gw * 9 - o.gh * 16) <= o.gh * 16 / 50";  // 16:9 с допуском 2% (1366x768 и т. п.)
@@ -4603,17 +4654,30 @@ async function handleOcrPage(req, env, arch, kind = "") {
     const tail = kind ? "" : codeTail5(r.txt);
     const mates = (matesMap.get(r.raid) || []).filter(m => m.acc !== r.acc);
     const matesTxt = mates.length ? "с кем в рейде: " + mates.map(m => esc(m.nick || ("acc" + m.acc)) + (m.num ? " #" + m.num : "")).join(", ") : "";
-    return `<tr${near ? ' class="ocrnear"' : ""}><td data-t="${r.at}" class="s"></td><td><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}<div class="s">${esc(r.ver || "")}</div></td>
+    return `<tr${near ? ' class="ocrnear"' : ""}><td style="text-align:center"><input type="checkbox" class="ocrck" value="${r.id}"></td><td data-t="${r.at}" class="s"></td><td><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}<div class="s">${esc(r.ver || "")}</div></td>
 <td><span class="${w[1]}">${w[0]}</span>${near ? '<div class="s">рядом по времени</div>' : ""}</td><td><code style="font-size:14px">${esc(r.txt || "—")}</code>${tail ? ` <span class="chip vl" title="последние 5 символов - по ним определяется рейд">${esc(tail)}</span>` : ""}<div class="s">${r.raid ? "рейд " + esc(r.raid.slice(0, 8)) : ""}</div>${matesTxt ? `<div class="s">${matesTxt}</div>` : ""}</td>
-<td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:${kind ? 180 : 90}px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
+<td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:${kind ? 180 : 90}px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td><td><button type="button" class="btn del1" data-id="${r.id}" title="Удалить снимок" style="padding:4px 9px;border-color:#7f1d1d;color:#fca5a5">✕</button></td></tr>`;
   }).join("");
   return page(kind ? "Lockstep - скрины ХП" : "Lockstep - снимки кода", `${shotTabs(kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr")}${arch ? "" : shotToggle(kind ? "hp" : "code", swOn, kind ? "Сбор скринов ХП" : "Сбор снимков кода", kind ? "Левый нижний угол кадра игры с полосами ХП и брони." : "Угол кадра игры с кодом лобби.")}<div class="hd"><h1>${kind ? (arch ? "Скрины ХП: архив" : "Скрины ХП и брони") : arch ? "Снимки кода: архив" : "Снимки кода лобби"}</h1><span class="s">${arch ? "уже скачанные" : "новые, ещё не скачанные · после «Скачать архив» уходят в архив"} · хранятся 7 дней · ${rows.length}${rows.length >= 400 ? " (показаны последние 400)" : ""} шт.</span></div>
 <div class="p"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap"><input name="q" value="${esc(q)}" placeholder="${kind ? "ник" : "ник или код"}" style="flex:1;min-width:160px">
 <select name="res" onchange="this.form.submit()" title="Разрешение окна игры"><option value="">Все экраны</option><option value="169"${F.res === "169" ? " selected" : ""}>Только 16:9</option><option value="n169"${F.res === "n169" ? " selected" : ""}>Не 16:9</option>${resList.map(r => { const v = r.gw + "x" + r.gh; return `<option value="${v}"${F.res === v ? " selected" : ""}>${v} (${r.n})</option>`; }).join("")}</select>
 <select name="why" onchange="this.form.submit()" title="Почему снят"><option value="">Любая причина</option>${Object.keys(why).map(k => `<option value="${k}"${F.why === k ? " selected" : ""}>${why[k][0]}</option>`).join("")}</select>
 <button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}${fq}" title="${arch ? "снимки и данные одним файлом" : "снимки и данные одним файлом; скачанные уйдут в архив"}"${arch ? "" : ` onclick="setTimeout(()=>location.reload(),4000)"`}>Скачать архив</a>` : ""}</form>
-<div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Почему</th><th>Прочитано</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="6" class="s">Пока пусто</td></tr>'}</tbody></table></div></div>
+${rows.length ? `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><button type="button" class="btn ocrdel" disabled>Удалить отмеченные</button><button type="button" class="btn ocrclear" style="border-color:#7f1d1d;color:#fca5a5">${arch ? "Очистить архив" : "Очистить всё"}</button><span class="s ocrst"></span></div>` : ""}
+<div style="overflow-x:auto"><table><thead><tr><th><input type="checkbox" class="ocrall" title="отметить все"></th><th>Когда</th><th>Кто</th><th>Почему</th><th>Прочитано</th><th>Экран</th><th>Снимок</th><th></th></tr></thead><tbody>${trs || '<tr><td colspan="8" class="s">Пока пусто</td></tr>'}</tbody></table></div></div>
 <style>tr.ocrnear td{background:rgba(232,176,74,.06)}</style>
+<script>(function(){
+var KIND=${JSON.stringify(kind)},ARCH=${arch ? 1 : 0},Q=${JSON.stringify(q)},FRES=${JSON.stringify(F.res)},FWHY=${JSON.stringify(F.why)};
+function sel(){return Array.prototype.slice.call(document.querySelectorAll('.ocrck:checked')).map(function(c){return +c.value})}
+function upd(){var n=sel().length,b=document.querySelector('.ocrdel');if(b){b.disabled=!n;b.textContent='Удалить отмеченные'+(n?' ('+n+')':'')}}
+var all=document.querySelector('.ocrall');if(all)all.onchange=function(){document.querySelectorAll('.ocrck').forEach(function(c){c.checked=all.checked});upd()};
+document.querySelectorAll('.ocrck').forEach(function(c){c.onchange=upd});
+function del(body,msg){if(!confirm(msg))return;var st=document.querySelector('.ocrst');if(st)st.textContent='удаляю';fetch('/stats/ocr/del',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(st)st.textContent=(r.ok&&j.ok)?('удалено '+j.n):('ошибка'+(j&&j.err?': '+j.err:''));if(r.ok&&j.ok)setTimeout(function(){location.reload()},600)})}).catch(function(){if(st)st.textContent='нет связи'})}
+var bd=document.querySelector('.ocrdel');if(bd)bd.onclick=function(){var ids=sel();if(ids.length)del({ids:ids},'Удалить '+ids.length+' снимков? Их нельзя восстановить.')};
+document.querySelectorAll('.del1').forEach(function(b){b.onclick=function(){del({ids:[+b.dataset.id]},'Удалить этот снимок?')}});
+var bc=document.querySelector('.ocrclear');if(bc)bc.onclick=function(){del({all:1,kind:KIND,arch:ARCH,q:Q,f:{res:FRES,why:FWHY}},'Очистить всю вкладку'+((Q||FRES||FWHY)?' по текущему фильтру':'')+'? Удалятся все снимки, не только показанные. Нельзя восстановить.')};
+upd();
+})();</script>
 <script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr" });
 }
 // подвкладки «Скрины (ТЕСТ)»
@@ -4723,9 +4787,11 @@ async function handleMapPage(req, env, arch) {
     const crops = items.filter(i => i.why === "panel" || i.why === "bar"), deps = items.filter(i => i.why === "depart"), frames = items.filter(i => i.why === "frame");
     const img = (i, h) => `<a href="/stats/ocr/img?id=${i.fid}" target="_blank" title="${esc(MAP_PART[i.why] || "")}${i.x.t ? " · " + i.x.t + " с от начала рейда" : ""}"><img src="/stats/ocr/img?id=${i.fid}" loading="lazy" style="max-height:${h}px;max-width:100%;border-radius:6px;background:#000"></a>`;
     const first = items[0];
+    const rid = (first && first.x && first.x.rid) || "";
     const mark = `<div class="mk" data-k="${esc(mk)}"><div style="display:flex;gap:6px"><button type="button" class="mkb mky${M.ok === 1 ? " on" : ""}" data-v="1" title="Программа прочитала верно">✓</button><button type="button" class="mkb mkn${M.ok === 0 ? " on" : ""}" data-v="0" title="Прочитала неверно или не прочитала">✕</button></div>
-<textarea class="mkt" placeholder="Комментарий: какая карта на самом деле, что не так" rows="4">${esc(M.note || "")}</textarea><span class="s mks"></span></div>`;
-    return `<div class="p" style="margin-bottom:12px;display:flex;gap:14px;align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap"><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}
+<textarea class="mkt" placeholder="Комментарий: какая карта на самом деле, что не так" rows="4">${esc(M.note || "")}</textarea><span class="s mks"></span>
+<button type="button" class="btn mapdel" data-rid="${esc(rid)}" data-acc="${r.acc}" style="border-color:#7f1d1d;color:#fca5a5">Удалить отчёт</button></div>`;
+    return `<div class="p" style="margin-bottom:12px;display:flex;gap:14px;align-items:flex-start"><div style="flex:1;min-width:0"><div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap"><label style="align-self:center"><input type="checkbox" class="mapck" data-rid="${esc(rid)}" data-acc="${r.acc}"></label><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}
 <span class="s" data-t="${first.at}"></span><span class="s">${esc(r.ver || "")} · ${r.gw && r.gh ? r.gw + "x" + r.gh : ""}${r.dpi ? " · " + r.dpi + "%" : ""}${first.x.lang ? " · Windows " + ({ 1049: "RU", 1033: "EN", 2057: "EN", 1031: "DE", 1058: "UK", 1087: "KK" }[first.x.lang] || first.x.lang) : ""}</span>
 ${(() => { const bt = ((items.find(i => i.why === "bar") || {}).txt) || "", pt = ((items.find(i => i.why === "panel") || {}).txt) || "";
   // «~Название 62%» - программа не узнала карту, это самый похожий образец (14.12)
@@ -4743,7 +4809,8 @@ ${deps.length ? `<div class="s" style="margin-top:10px">Отправление (
   }).join("");
   return page("Lockstep - карты", `${shotTabs(arch ? "mapa" : "map")}<div class="hd"><h1>${arch ? "Карты: архив" : "Карты"}</h1><span class="s">отчётов ${reps.size}</span></div>
 ${arch ? "" : shotToggle("map", on, "Сбор снимков карт", "В Сперанце программа раз в 4 с снимает панель «Места назначения» и держит последний снимок, где видна карта (с 2.8.6.20 читает её название). На «Отправлении» этот снимок и строка поиска уходят на сервер, через 2 минуты - 5 кадров игры раз в 15 с. Не больше 12 отчётов в сутки на человека.")}
-<div class="p" style="margin-bottom:12px"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px"><input name="q" value="${esc(q)}" placeholder="ник" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}">Скачать архив</a>` : ""}</form></div>
+<div class="p" style="margin-bottom:12px"><form method="get" action="${arch ? B + "/arch" : B}" style="display:flex;gap:8px"><input name="q" value="${esc(q)}" placeholder="ник" style="flex:1"><button>Найти</button>${rows.length ? `<a class="btn" href="${B}/tar?a=${arch ? 1 : 0}${q ? "&q=" + encodeURIComponent(q) : ""}">Скачать архив</a>` : ""}</form>
+${reps.size ? `<div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn mapdel2" disabled>Удалить отмеченные</button><button type="button" class="btn mapclear" style="border-color:#7f1d1d;color:#fca5a5">${arch ? "Очистить архив" : "Очистить всё"}</button><span class="s mapst"></span></div>` : ""}</div>
 ${cards || '<div class="p s">Пока пусто</div>'}
 <style>.mk{width:260px;flex:none;display:flex;flex-direction:column;gap:8px}.mkb{width:44px;height:36px;font-size:18px;border-radius:10px;background:#1a1c21;border:1px solid #2c2f37;color:#9aa0aa;cursor:pointer}
 .mky.on{background:#14532d;border-color:#22c55e;color:#fff}.mkn.on{background:#7f1d1d;border-color:#ef4444;color:#fff}.mkt{width:100%;box-sizing:border-box;resize:vertical;font:inherit;font-size:13px}@media(max-width:800px){.p:has(.mk){flex-direction:column}.mk{width:100%}}</style>
@@ -4752,7 +4819,18 @@ async function mkSave(box){const k=box.dataset.k,on=box.querySelector(".mkb.on")
  try{const r=await fetch("/stats/map/mark",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({k,ok:on?+on.dataset.v:null,note:box.querySelector(".mkt").value})});st.textContent=r.ok?"сохранено":"ошибка"}catch(e){st.textContent="нет связи"}}
 document.querySelectorAll(".mk").forEach(box=>{box.querySelectorAll(".mkb").forEach(b=>b.onclick=()=>{const was=b.classList.contains("on");box.querySelectorAll(".mkb").forEach(x=>x.classList.remove("on"));if(!was)b.classList.add("on");mkSave(box)});
  let t;box.querySelector(".mkt").addEventListener("input",()=>{clearTimeout(t);box.querySelector(".mks").textContent="";t=setTimeout(()=>mkSave(box),900)});box.querySelector(".mkt").addEventListener("blur",()=>{clearTimeout(t);mkSave(box)})});
-</script><script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: arch ? "mapa" : "map" });
+</script>
+<script>(function(){
+var ARCH=${arch ? 1 : 0},Q=${JSON.stringify(q)};
+function sel(){return Array.prototype.slice.call(document.querySelectorAll('.mapck:checked')).map(function(c){return {rid:c.dataset.rid,acc:+c.dataset.acc}})}
+function upd(){var n=sel().length,b=document.querySelector('.mapdel2');if(b){b.disabled=!n;b.textContent='Удалить отмеченные'+(n?' ('+n+')':'')}}
+document.querySelectorAll('.mapck').forEach(function(c){c.onchange=upd});
+function del(body,msg){if(!confirm(msg))return;var st=document.querySelector('.mapst');if(st)st.textContent='удаляю';fetch('/stats/ocr/del',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(st)st.textContent=(r.ok&&j.ok)?('удалено '+j.n):('ошибка'+(j&&j.err?': '+j.err:''));if(r.ok&&j.ok)setTimeout(function(){location.reload()},600)})}).catch(function(){if(st)st.textContent='нет связи'})}
+var b2=document.querySelector('.mapdel2');if(b2)b2.onclick=function(){var r=sel();if(r.length)del({reports:r},'Удалить '+r.length+' отчётов карт целиком? Нельзя восстановить.')};
+document.querySelectorAll('.mapdel').forEach(function(b){b.onclick=function(){del({rid:b.dataset.rid,acc:+b.dataset.acc},'Удалить этот отчёт карты целиком (все кадры)?')}});
+var bc=document.querySelector('.mapclear');if(bc)bc.onclick=function(){del({all:1,kind:'map',arch:ARCH,q:Q},'Очистить всю вкладку карт'+(Q?' по фильтру':'')+'? Удалятся все отчёты, не только показанные. Нельзя восстановить.')};
+upd();
+})();</script><script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: arch ? "mapa" : "map" });
 }
 async function grpSweep(db, now) {
   await ensureGrp(db); await ensureDm(db);
@@ -4922,7 +5000,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-19 test-fast";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-19 ocr-del";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -5623,6 +5701,7 @@ export default {
       if (req.method === "GET" && url.pathname === "/stats/map/tar") return await handleOcrTar(req, env);
       if (req.method === "POST" && url.pathname === "/stats/map/mark") return await handleMapMark(req, env);
       if (req.method === "POST" && (url.pathname === "/stats/map" || url.pathname === "/stats/shots")) return await handleShotsPost(req, env);
+      if (req.method === "POST" && url.pathname === "/stats/ocr/del") return await handleOcrDel(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr/img") return await handleOcrImg(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr/tar") return await handleOcrTar(req, env);
       if (req.method === "GET" && url.pathname === "/stats/test") return await handleTestPage(req, env);
