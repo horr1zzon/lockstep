@@ -2342,7 +2342,19 @@ static DWORD WINAPI raidThread(LPVOID) {
                                 if (!cand.empty() && candN < 2) ocrShot(gw, px.data(), w, h, cand + L" / " + code, "unsure");  // два прочтения подряд разные
                                 cand = code; candN = 1;
                             }
-                            if (candN >= 3 || (g_raidCode[0] && tail5(code) == tail5(std::wstring(g_raidCode)))) {  // новый код - с трёх одинаковых прочтений подряд (14.12, было 2), уже принятый - сразу
+                            bool sameAsCur = g_raidCode[0] && tail5(code) == tail5(std::wstring(g_raidCode));
+                            // Внутри одного рейда код лобби не меняется. Если текущий код виден недавно и мы не в меню,
+                            // то отличный хвост - это ошибка распознавания (путаница 9/0 и т. п.), а не новый рейд: не переключаем,
+                            // иначе g_raidStartAt сбрасывается и «в рейде N мин» падает в 0 (19.12, лог horr1zzon p5141-...-w9rt7 ⇄ w0rt7).
+                            // Новый рейд примем после выхода в Сперанцу (g_inMenu) или когда текущий код не виден дольше RAID_SWITCH_GAP.
+                            const ULONGLONG RAID_SWITCH_GAP = 25000;
+                            bool switchBlocked = g_raidCode[0] && !sameAsCur && !g_inMenu && now - g_raidSeenAt < RAID_SWITCH_GAP;
+                            if (switchBlocked) {
+                                static ULONGLONG blkLog = 0;
+                                if (now - blkLog > 15000) { blkLog = now; logLine(L"рейд: мелькнувший код %ls отклонён (текущий %ls, ошибка распознавания)", code.c_str(), g_raidCode); }
+                                wait = 300;
+                            }
+                            else if (candN >= 3 || sameAsCur) {  // новый код - с трёх одинаковых прочтений подряд (14.12, было 2), уже принятый - сразу
                                 char was[65]; accLock(); strcpy(was, g_raidHash); accUnlock();
                                 setRaidCode(code, false);
                                 accLock(); bool changed = strcmp(was, g_raidHash) != 0; accUnlock();
