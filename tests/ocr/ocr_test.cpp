@@ -591,10 +591,16 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     // к дефису прилипают блики песка, и он перестаёт быть похож на дефис (11.12)
     bool fixedDash = segs.size() == 17;
     int bh = y1 - y0 + 1;
+    // рейд различают только последние 5 символов кода (сервер): их читаем строго, префикс - нестрого и потом отбрасываем (19.12)
+    std::vector<char> dash(segs.size(), 0);
+    for (size_t si = 0; si < segs.size(); ++si)
+        dash[si] = ((fixedDash && (si == 5 || si == 11)) || isDash(px, w, y0, y1, segs[si])) ? 1 : 0;
+    size_t glyphN = 0; for (char d : dash) if (!d) ++glyphN;
+    size_t keyFromIdx = 0, seen = 0;  // с какого сегмента идут последние 5 символов (не-дефисы)
+    { size_t need = glyphN >= 5 ? glyphN - 5 : 0; for (size_t si = 0; si < segs.size(); ++si) if (!dash[si]) { if (seen == need) { keyFromIdx = si; break; } ++seen; } }
     for (size_t si = 0; si < segs.size(); ++si) {
         auto& sg = segs[si];
-        if (fixedDash && (si == 5 || si == 11)) { s += L'-'; continue; }
-        if (isDash(px, w, y0, y1, sg)) { s += L'-'; continue; }
+        if (dash[si]) { s += L'-'; continue; }
         if (g_glyphs.empty()) return L"";
         unsigned char b[GL_W * GL_H];
         glyphBits(px, w, y0, y1, sg, b);
@@ -618,8 +624,8 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
         }
         if (fixedDash && si == 0) { s += L'p'; continue; }  // код всегда начинается с p (версия игры)
         // символов ровно 17 (формат совпал) - мелкий шрифт на снегу читаем с допуском побольше; иначе строго
-        // рейд различают только последние 5 символов (решение 11.12): строго проверяем их, остальные берём как прочитались
-        bool key = !fixedDash || si >= 12;
+        // рейд различают только последние 5 символов: строго проверяем их, префикс берём как прочитался и потом отбрасываем
+        bool key = si >= keyFromIdx;
         if (key && best > GL_W * GL_H * (fixedDash ? 12 : 8) / 100) return L"";  // не уверены - этот кадр пропускаем, прочитаем следующий
         // d/q и b/p отличаются только тем, вверх или вниз уходит палочка: проверяем это прямо по точкам символа
         if (bc == L'd' || bc == L'q' || bc == L'b' || bc == L'p') {
@@ -661,13 +667,24 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     // дефис по краям - это кусок значка рядом с кодом, не часть кода
     while (!s.empty() && s.back() == L'-') s.pop_back();
     while (!s.empty() && s[0] == L'-') s.erase(0, 1);
-    // формат: 5-5-5, первая группа - версия игры (p + цифры)
-    if (s.size() != 17 || s[5] != L'-' || s[11] != L'-') return L"";
-    for (int i = 0; i < 17; ++i)
-        if (i != 5 && i != 11 && !((s[i] >= L'a' && s[i] <= L'z') || (s[i] >= L'0' && s[i] <= L'9'))) return L"";
-    // в кодах игры нет гласных и y (проверено по ~85 рейдам) - такой код считаем ошибкой чтения
-    if (s.substr(12).find_first_of(L"aeiouy") != std::wstring::npos) return L"";
-    return s;
+    // проверка последних 5 символов: только буквы/цифры, без гласных и y (в кодах игры их нет, ~85 рейдов)
+    auto last5ok = [](const std::wstring& t) -> bool {
+        if (t.size() < 5) return false;
+        std::wstring k = t.substr(t.size() - 5);
+        for (wchar_t ch : k) if (!((ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9'))) return false;
+        return k.find_first_of(L"aeiouy") == std::wstring::npos;
+    };
+    // полный формат 5-5-5 прочитан - вернём как есть (для показа кода); иначе важны только последние 5
+    if (s.size() == 17 && s[5] == L'-' && s[11] == L'-') {
+        bool allok = true;
+        for (int i = 0; i < 17; ++i)
+            if (i != 5 && i != 11 && !((s[i] >= L'a' && s[i] <= L'z') || (s[i] >= L'0' && s[i] <= L'9'))) allok = false;
+        if (allok && last5ok(s)) return s;
+    }
+    // префикс прочитать не удалось - берём только последние 5 символов (рейд определяют они)
+    std::wstring t; for (wchar_t ch : s) if (ch != L'-') t += ch;
+    if (last5ok(t)) return t.substr(t.size() - 5);
+    return L"";
 }
 // обучение: снимок + код, который пользователь видит сам
 static bool grabCorner(HWND gw, std::vector<BYTE>& px, int& w, int& h) {

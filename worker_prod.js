@@ -4463,6 +4463,22 @@ async function ocrRows(db, q, arch, kind = "", f = {}) {
   return ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = ? AND COALESCE(o.kind, '') = ?${w.map(x => " AND " + x).join("")} ORDER BY o.id DESC LIMIT 400`).bind(arch ? 1 : 0, kind, ...a).all()).results || [])
     .filter(r => !q || String(r.nick || "").toLowerCase().includes(q) || String(r.txt || "").toLowerCase().includes(q));
 }
+// рейд определяют последние 5 символов кода (хеш в ocr_shots.raid = acc_raids.raid): кто ещё был в том же рейде
+async function raidMatesMap(db, hashes) {
+  const hs = [...new Set(hashes.filter(h => h && String(h).length >= 8))];
+  const m = new Map();
+  if (!hs.length) return m;
+  for (let k = 0; k < hs.length; k += 60) {
+    const part = hs.slice(k, k + 60);
+    const rows = (await db.prepare(`SELECT ar.raid raid, ar.acc acc, a.nick nick, a.num num FROM acc_raids ar JOIN acc a ON a.id = ar.acc WHERE ar.raid IN (${part.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...part).all()).results || [];
+    for (const r of rows) { if (!m.has(r.raid)) m.set(r.raid, new Map()); m.get(r.raid).set(r.acc, { nick: r.nick, num: r.num }); }
+  }
+  const out = new Map();
+  for (const [h, mp] of m) out.set(h, [...mp.entries()].map(([acc, v]) => ({ acc, nick: v.nick, num: v.num })));
+  return out;
+}
+// последние 5 символов кода (рейд определяют они)
+function codeTail5(txt) { return String(txt || "").replace(/-/g, "").slice(-5); }
 // архив .tar: shots.json (все данные) + снимки как есть. tar, а не zip: zip требует CRC по всем байтам, на это не хватит лимита CPU
 async function handleOcrTar(req, env) {
   const c = await adminCtxLite(req, env);
@@ -4479,13 +4495,15 @@ async function handleOcrTar(req, env) {
   const san = (v, n) => String(v || "").replace(/[^A-Za-z0-9_.-]+/g, "_").slice(0, n);
   let marks = new Map();
   if (kind === "map") { await ensureMapMarks(db); const ks = [...new Set(rows.map(r => { let x = {}; try { x = JSON.parse(r.ex || "{}"); } catch (e) {} return r.acc + "|" + (x.rid || ""); }))]; marks = await mapMarksOf(db, ks); }
+  const matesMap = kind ? new Map() : await raidMatesMap(db, rows.map(r => r.raid));
   const list = rows.map((r, i) => {
     let mx = {}; try { mx = kind === "map" && r.ex ? JSON.parse(r.ex) : {}; } catch (e) {}
     const file = kind === "map" ? `shots/${san(mx.rid, 16)}_${String(mx.idx | 0).padStart(2, "0")}_${san(r.why, 8)}_${san(r.nick, 20) || "acc" + r.acc}.${mx.jpg ? "jpg" : "png"}`
       : `shots/${String(i + 1).padStart(3, "0")}_${san(r.nick, 20) || "acc" + r.acc}_${san((r.txt || "").split(" / ")[0], 20) || "none"}_${san(r.why, 8)}.png`;
     const MK = kind === "map" ? marks.get(r.acc + "|" + (mx.rid || "")) : null;
+    const mates = kind ? [] : (matesMap.get(r.raid) || []).filter(m => m.acc !== r.acc).map(m => (m.nick || ("acc" + m.acc)) + (m.num ? " #" + m.num : ""));
     return { ...(MK ? { mark: MK.ok === 1 ? "верно" : MK.ok === 0 ? "неверно" : "", note: MK.note || "" } : {}), file, fid: r.fid, at: new Date(r.at).toISOString(), nick: r.nick || "", num: r.num || 0, acc: r.acc, ver: r.ver || "", why: r.why || "", read: r.txt || "",
-      raid: r.raid || "", shot: r.w && r.h ? r.w + "x" + r.h : "", game: r.gw && r.gh ? r.gw + "x" + r.gh : "", dpi: r.dpi || 0, hud: r.hud || 0, ...(r.ex ? { ex: (() => { try { return JSON.parse(r.ex); } catch (e) { return r.ex; } })() } : {}) };
+      ...(kind ? {} : { tail5: codeTail5(r.txt), mates }), raid: r.raid || "", shot: r.w && r.h ? r.w + "x" + r.h : "", game: r.gw && r.gh ? r.gw + "x" + r.gh : "", dpi: r.dpi || 0, hud: r.hud || 0, ...(r.ex ? { ex: (() => { try { return JSON.parse(r.ex); } catch (e) { return r.ex; } })() } : {}) };
   });
   const enc = new TextEncoder();
   const hdr = (name, size, mtime) => {
@@ -4499,7 +4517,7 @@ async function handleOcrTar(req, env) {
     return h;
   };
   const pad = n => new Uint8Array((512 - n % 512) % 512);
-  const json = enc.encode(JSON.stringify({ made: new Date().toISOString(), count: list.length, kind: kind || "code", note: kind ? "read - что прочитала программа; ex: hp, ar (% брони), an (блоков щита, 0 - не найден), hs (полоса: -1 не видно, 0 есть, 1 пусто, 2 красная), cx/cy - где снимок в окне игры; game - окно игры; dpi - масштаб Windows, %; hud - масштаб HUD" : "read - что прочитала программа; shot - размер снимка; game - окно игры; dpi - масштаб Windows, %; hud - масштаб HUD", shots: list }, null, 1));
+  const json = enc.encode(JSON.stringify({ made: new Date().toISOString(), count: list.length, kind: kind || "code", note: kind ? "read - что прочитала программа; ex: hp, ar (% брони), an (блоков щита, 0 - не найден), hs (полоса: -1 не видно, 0 есть, 1 пусто, 2 красная), cx/cy - где снимок в окне игры; game - окно игры; dpi - масштаб Windows, %; hud - масштаб HUD" : "read - что прочитала программа; tail5 - последние 5 символов (по ним определяется рейд); mates - кто ещё был в том же рейде; shot - размер снимка; game - окно игры; dpi - масштаб Windows, %; hud - масштаб HUD", shots: list }, null, 1));
   const now = Date.now();
   let i = -1;
   const stream = new ReadableStream({
@@ -4533,12 +4551,16 @@ async function handleOcrPage(req, env, arch, kind = "") {
   // одновременные снимки разных людей (в пределах 3 минут) - сравнить, одинаково ли прочитался код
   const why = kind ? { ok: ["Прочитано", "chip vl"], fail: ["Не прочитано", "chip"], nohud: ["Полос не видно", "chip vp"] }
     : { new: ["Новый код", "chip vl"], fail: ["Не прочитан", "chip"], unsure: ["Сомнение", "chip vp"], raid: ["В рейде без кода", "chip"] };
+  const matesMap = kind ? new Map() : await raidMatesMap(db, rows.map(r => r.raid));
   const trs = rows.map((r, i) => {
     const near = rows.some((o, j) => j !== i && o.acc !== r.acc && Math.abs(o.at - r.at) < 180000);
     const w = why[r.why] || [esc(r.why || "-"), "chip"];
     const scale = [r.gw && r.gh ? r.gw + "x" + r.gh : "", r.dpi ? r.dpi + "%" : "", r.hud ? "HUD " + r.hud : "", kind ? "снимок " + (r.w || 0) + "x" + (r.h || 0) : ""].filter(Boolean).join(" · ");
+    const tail = kind ? "" : codeTail5(r.txt);
+    const mates = (matesMap.get(r.raid) || []).filter(m => m.acc !== r.acc);
+    const matesTxt = mates.length ? "с кем в рейде: " + mates.map(m => esc(m.nick || ("acc" + m.acc)) + (m.num ? " #" + m.num : "")).join(", ") : "";
     return `<tr${near ? ' class="ocrnear"' : ""}><td data-t="${r.at}" class="s"></td><td><b>${esc(r.nick || "?")}</b>${r.num ? ` <span class="s">#${r.num}</span>` : ""}<div class="s">${esc(r.ver || "")}</div></td>
-<td><span class="${w[1]}">${w[0]}</span>${near ? '<div class="s">рядом по времени</div>' : ""}</td><td><code style="font-size:14px">${esc(r.txt || "—")}</code><div class="s">${r.raid ? "рейд " + esc(r.raid.slice(0, 8)) : ""}</div></td>
+<td><span class="${w[1]}">${w[0]}</span>${near ? '<div class="s">рядом по времени</div>' : ""}</td><td><code style="font-size:14px">${esc(r.txt || "—")}</code>${tail ? ` <span class="chip vl" title="последние 5 символов - по ним определяется рейд">${esc(tail)}</span>` : ""}<div class="s">${r.raid ? "рейд " + esc(r.raid.slice(0, 8)) : ""}</div>${matesTxt ? `<div class="s">${matesTxt}</div>` : ""}</td>
 <td class="s">${esc(scale)}</td><td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:${kind ? 180 : 90}px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
   }).join("");
   return page(kind ? "Lockstep - скрины ХП" : "Lockstep - снимки кода", `${shotTabs(kind ? (arch ? "hpa" : "hp") : arch ? "ocra" : "ocr")}${arch ? "" : shotToggle(kind ? "hp" : "code", swOn, kind ? "Сбор скринов ХП" : "Сбор снимков кода", kind ? "Левый нижний угол кадра игры с полосами ХП и брони." : "Угол кадра игры с кодом лобби.")}<div class="hd"><h1>${kind ? (arch ? "Скрины ХП: архив" : "Скрины ХП и брони") : arch ? "Снимки кода: архив" : "Снимки кода лобби"}</h1><span class="s">${arch ? "уже скачанные" : "новые, ещё не скачанные · после «Скачать архив» уходят в архив"} · хранятся 7 дней · ${rows.length}${rows.length >= 400 ? " (показаны последние 400)" : ""} шт.</span></div>
@@ -4856,7 +4878,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-19 adm-friendreqs";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-19 ocr-tail5-mates";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
