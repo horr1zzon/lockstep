@@ -26,3 +26,4 @@ e1d6 @depart
 40f8 @depart
 2d19 
 2231 
+b55b Космопорт
