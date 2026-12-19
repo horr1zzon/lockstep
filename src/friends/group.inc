@@ -182,6 +182,28 @@ static bool dwInit() {
 }
 #include "emoji.inc"
 
+// строка с нашими смайликами в одну строку мелким фиксированным размером (GDI+), обрезка по ширине «…».
+// Для превью цитат и баннера ответа, где dwDraw рисовал бы смайлики крупными (как в сообщении).
+static void emoLine(Graphics& g, const std::wstring& t, Font& f, const Color& col, REAL x, REAL y, REAL maxW, REAL emoPx) {
+    REAL right = x + maxW, lh = f.GetHeight(&g);
+    SolidBrush br(col);
+    StringFormat sf; sf.SetFormatFlags(StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
+    size_t i = 0;
+    while (i < t.size()) {
+        size_t l = 0; int e = emoMatch(t.c_str() + i, t.size() - i, &l);
+        if (e >= 0) {
+            if (x + emoPx > right) break;
+            emoDraw(g, e, RectF(x, y + (lh - emoPx) / 2, emoPx, emoPx), 255);
+            x += emoPx + emoPx * 0.08f; i += l; continue;
+        }
+        size_t j = i; while (j < t.size()) { size_t ll = 0; if (emoMatch(t.c_str() + j, t.size() - j, &ll) >= 0) break; ++j; }
+        std::wstring run = t.substr(i, j - i);
+        RectF bb; g.MeasureString(run.c_str(), (INT)run.size(), &f, RectF(0, 0, 100000, 1000), &sf, &bb);
+        if (x + bb.Width <= right) { g.DrawString(run.c_str(), -1, &f, PointF(x, y), &sf, &br); x += bb.Width; i = j; }
+        else { StringFormat se; se.SetTrimming(StringTrimmingEllipsisCharacter); se.SetFormatFlags(StringFormatFlagsNoWrap); g.DrawString(run.c_str(), -1, &f, RectF(x, y, right - x, lh + 2), &se, &br); break; }
+    }
+}
+
 // ссылки в тексте (16.12): http(s)://... или www. до пробела; хвостовая пунктуация не входит
 struct DwLink { UINT32 at, len; std::wstring url; };
 static std::vector<DwLink> dwLinksOf(const std::wstring& t) {

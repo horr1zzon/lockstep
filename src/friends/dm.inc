@@ -1034,9 +1034,7 @@ static void dwPaint(HWND w, Graphics& g) {
                 Pen ql(Color(170, 236, 238, 242), FS(2)); ql.SetStartCap(LineCapRound); ql.SetEndCap(LineCapRound);
                 g.DrawLine(&ql, qx, ty + FS(1), qx, ty + FS(15));
                 std::wstring who = m.rpd ? std::wstring(T(L"сообщение удалено")) : (m.rpm ? std::wstring(T(L"Вы")) : g_dmNick) + L": " + m.rpt;
-                StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
-                SolidBrush qb(Color(200, 236, 238, 242));
-                g.DrawString(who.c_str(), -1, &ft, RectF(qx + FS(8), ty, b.Width - tPad * 2 - FS(8), FS(16)), &sf, &qb);
+                emoLine(g, who, ft, Color(200, 236, 238, 242), qx + FS(8), ty, b.Width - tPad * 2 - FS(8), FS(13));  // превью с нашими смайликами
                 ty += replyH;
             }
             { EmoK ek(emoMsgK(m.txt, tPx)); dwDraw(g, m.txt, RectF(b.X + tPad, ty, b.Width - tPad * 2, 10000), tPx, tc, true, 0, false, &view); }
@@ -1178,8 +1176,7 @@ static void dwPaint(HWND w, Graphics& g) {
         std::wstring body; long long tid = g_dmEditId ? g_dmEditId : g_dmReply;
         accLock(); for (auto& o : g_dmMsgs) if (o.id == tid) { body = o.txt; break; } accUnlock();
         drawTextIn(g, head.c_str(), &ft, P.accent, RectF(rb.X + FS(12), rb.Y + FS(3), rb.Width - FS(44), FS(13)), 0);
-        StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
-        SolidBrush tb(P.muted); g.DrawString(body.c_str(), -1, &fs, RectF(rb.X + FS(12), rb.Y + FS(15), rb.Width - FS(44), FS(14)), &sf, &tb);
+        emoLine(g, body, fs, P.muted, rb.X + FS(12), rb.Y + FS(15), rb.Width - FS(44), FS(13));  // превью с нашими смайликами, не квадратики
         RectF cxr(rb.GetRight() - FS(28), rb.Y + (rb.Height - FS(24)) / 2, FS(24), FS(24));
         bool hx = g_dHotH.act == DA_EDCANCEL; if (hx) fillRound(g, P.hover, cxr, FS(7));
         Pen xp(hx ? P.text : P.muted, FS(1.5f)); REAL ccx = cxr.X + cxr.Width / 2, ccy = cxr.Y + cxr.Height / 2, dd = FS(4);
