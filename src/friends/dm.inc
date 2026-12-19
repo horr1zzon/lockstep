@@ -34,7 +34,7 @@ static const int  DM_DN_POS   = 1;               // 0 слева, 1 центр, 
 static const REAL DM_DN_DX    = 120;             // отступ от края, DIP (для слева/справа)
 static const REAL DM_DN_DY    = 35;              // отступ снизу (от низа ленты), DIP
 static const REAL DM_DN_RAD   = 25;              // радиус, DIP
-static const BYTE DM_DN_BG_R  = 58, DM_DN_BG_G = 65, DM_DN_BG_B = 80, DM_DN_BG_A = 102;   // фон
+static const BYTE DM_DN_BG_R  = 58, DM_DN_BG_G = 65, DM_DN_BG_B = 80, DM_DN_BG_A = 204;   // фон (80%)
 static const bool DM_DN_BORDER= true;
 static const BYTE DM_DN_BD_R  = 120, DM_DN_BD_G = 120, DM_DN_BD_B = 120, DM_DN_BD_A = 90; // обводка
 static const REAL DM_DN_BD_W  = 1.2f;
