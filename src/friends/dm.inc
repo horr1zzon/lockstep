@@ -1544,18 +1544,19 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             int a = h >= 0 ? g_dHits[h].act : -1;
             if (a != DA_TAB && a != DA_TABAV && a != DA_TABX && a != DA_TABMORE) { g_dmTabDrop = false; InvalidateRect(w, nullptr, FALSE); return 0; }
         }
-        if (g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // выделение: клик отмечает, протягивание выделяет цепочкой
+        bool inHeader = (short)HIWORD(lp) < (int)g_dViewY;  // выше области сообщений - шапка (тянет окно, а не выделяет)
+        if (!inHeader && g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // выделение: клик отмечает, протягивание выделяет цепочкой
             long long mid = _wtoi64(g_dHits[h].arg.c_str()); bool ns = !dmSelHas(mid);
             dmSelSet(mid, ns); g_dmDragSel = true; g_dmDragAdd = ns; SetCapture(w);
             return 0;
         }
-        if (!g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // вне режима: зажатие на сообщении включает выделение
+        if (!inHeader && !g_dmSelMode && h >= 0 && g_dHits[h].act == DA_MSG) {  // вне режима: зажатие на сообщении включает выделение
             g_dmPressMid = _wtoi64(g_dHits[h].arg.c_str()); g_dmPressX = (short)LOWORD(lp); g_dmPressY = (short)HIWORD(lp);
             SetTimer(w, 10, DM_HOLD_MS, nullptr);
             return 0;
         }
         if (h < 0 || g_dHits[h].act == DA_NONE || g_dHits[h].act == DA_MSG) {
-            if ((short)HIWORD(lp) < (int)FS(66)) { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }
+            if (inHeader || (short)HIWORD(lp) < (int)FS(66)) { ReleaseCapture(); SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, 0); }  // шапка или верх окна - тянем окно
             return 0;
         }
         GHit hit = g_dHits[h];

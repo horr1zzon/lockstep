@@ -4220,7 +4220,8 @@ async function dmRows(db, rows, me, now, tomb) {
         if (qgone) m.rpd = 1;  // цитируемое удалено
         else { m.rpm = q.frm === me ? 1 : 0; m.rpt = String(q.txt || "").slice(0, 120); }
       }
-      if (r.react) { try { const rr = JSON.parse(r.react); const e = Object.entries(rr).filter(([, u]) => u.length).map(([k, u]) => ({ e: k, n: u.length, mine: u.includes(me) ? 1 : 0 })); if (e.length) m.rc = e; } catch {} }
+      if (r.react) { try { const rr = JSON.parse(r.react); const e = Object.entries(rr).filter(([, u]) => u.length).map(([k, u]) => ({ e: k, n: u.length, mine: u.includes(me) ? 1 : 0 })); if (e.length) m.rc = e; else if (tomb) m.rc = []; } catch {} }
+      else if (tomb) m.rc = [];  // досыл изменений: пустой список стирает реакции у собеседника (снятие последней)
     }
     out.push(m);
   }
@@ -4383,9 +4384,11 @@ async function dmHbPart(db, acc, now, b) {
     // новые (id > dl) и изменённые (rt > drt: реакции, правка, удаление) сообщения открытого чата
     // rt-досыл только для нового клиента (прислал drt): старые клиенты - по-прежнему только id > dl
     const useRt = b.drt !== undefined;
-    const rows = (await (useRt
-        ? db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND (id > ?2 OR (rt > ?3 AND rt > 0)) ORDER BY id LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0, b.drt | 0)
-        : db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND id > ?2 ORDER BY id LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0)).all()).results || [];
+    const drt = Math.max(0, Number(b.drt) || 0);  // rt - время в мс (~1.7e12), b.drt | 0 обрезал бы до 32 бит и ломал фильтр
+    // новейшие (ORDER BY id DESC) + разворот: новое входящее не вытесняется из лимита изменёнными старыми
+    const rows = ((await (useRt
+        ? db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND (id > ?2 OR (rt > ?3 AND rt > 0)) ORDER BY id DESC LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0, drt)
+        : db.prepare(`SELECT * FROM dm WHERE pk = ?1 AND id > ?2 ORDER BY id DESC LIMIT ${DM_PAGE}`).bind(dmPk(acc.id, peer), b.dl | 0)).all()).results || []).reverse();
     if (rows.length) {
       out.dm = { p: peer, msgs: await dmRows(db, rows, acc.id, now, useRt) };
     }
@@ -4912,7 +4915,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-19 react-who-id";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-19 dm-live-fix";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
