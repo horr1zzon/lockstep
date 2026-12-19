@@ -1509,7 +1509,7 @@ static DWORD WINAPI accThread(LPVOID) {
         cdWas = g_cdShow;
         bool cdView = grp && g_cdShow, cdFresh = cdView && GetTickCount64() - cdSince < 180000;
         bool fast = (strip && g_frAnySame) || GetTickCount64() < g_grpFastUntil || GetTickCount64() < g_dmFastUntil || cdFresh;
-        DWORD wait = fast ? 1000 : cdView ? 3000 : strip || grp ? 5000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;
+        DWORD wait = fast ? 1000 : cdView ? 3000 : strip || grp ? 5000 : g_set ? 5000 : g_frWnd ? 10000 : g_gameOn ? 20000 : 60000;  // окно настроек открыто - опрос чаще (быстрее видно новую версию)
         WaitForSingleObject(g_accEvt, wait);  // действия игрока - в actThread, тут только сигнал и аватарки
         bool kick = InterlockedExchange(&g_hbKick, 0) != 0;
         if (accLoggedIn() && (kick || (GetTickCount64() - g_accLastHb > (strip || grp ? 900u : 4000u) && GetTickCount64() >= g_hbPauseUntil))) {
