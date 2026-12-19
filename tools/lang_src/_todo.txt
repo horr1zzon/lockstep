@@ -1,0 +1,118 @@
+Accuracy - how far the time may differ from the reference: half of the server response delay. Up to 50 ms is great - for friends with similar accuracy the second changes at the same moment. Time is synced every 5 minutes.\n\nUpdates are checked every time the program starts. "Update" downloads the new version, installs it over the current one keeping your settings and restarts Lockstep.
+A Lockstep account is created automatically on first sign-in. No password needed: you confirm the sign-in on the Steam or Discord website, and the app never sees your password.\n\nAfter signing in you can link Twitch and YouTube, and friends will see whether you are in the game and in the same raid.
+Sign in with Steam or Discord - your nickname is filled in automatically, you can change it later in the app.\n\nThe app never sees your password: you confirm the sign-in on the Steam or Discord website in your browser.
+Sign in with Steam - your nickname is filled in automatically, you can change it later in the app.\n\nThe app never sees your password: you confirm the sign-in on the Steam website in your browser.
+When you sign in with Steam the nickname is filled in automatically; you can change it here. Name is optional.
+Tell about yourself: squad role, when you usually play, your Discord...
+Make them public in Steam privacy settings so friends can see your hours
+A couple of letters is enough - we'll show everyone who matches. Friends are not shown here.
+Check the nickname. People already in your friends are not shown.
+No one yet. Click the person-with-plus button at the top right, type a friend's nickname and press Enter - they will see the request.
+An account is needed for friends: add them by nickname and see who is in the game and who is in the same raid as you. No password needed - you confirm the sign-in on the Steam or Discord website, the app never sees your password. The account is created automatically on first sign-in.
+Shows and hides a separate window over the game with friends who are online: who is in the game and who is in the same raid as you.\nThe window moves separately from the timer: turn on free move and drag it with the mouse.
+%ls will be removed from your list and you from theirs. You can add them again by nickname.
+No friends yet. Type a friend's nickname above and press «+» - they will see the request in their Friends window.
+This file can't be attached: only images, txt, log, ini, json, csv and zip
+Drop screenshots, logs or a zip here - or paste a screenshot with Ctrl+V
+Too many attachments this hour - try later or send without them
+Attachments are too big: up to 8 MB each and 20 MB in total
+The server rejected one of the files: this type can't be attached
+Attachments are unavailable right now - send the message without them
+Nickname can be changed once every 30 days - next change %ls
+New nickname: %ls\nCurrent: %ls\n\nNickname can be changed once every 30 days: the next change will be available on %ls.
+Friends will see the new nickname right away. It can be changed once every 30 days - the server checks that it is free.
+No friends with that nickname. To find a new player, click the person-with-plus button.
+Your message has been received.\n\nThank you for helping us improve Lockstep.\nWe will review it and contact you if needed.
+Ideas, bugs, questions - the author reads every message. Fields marked with * are required.
+You have the latest version (%ls) · checked at %02d:%02d
+Nicknames in the in-game friends panel (and your own nickname in the top row).
+Labels like "in raid", "in Speranza" etc. Without a custom color they follow the status: green - in game, blue - online.
+Friends panel background. Transparency - the slider right of the wheel.
+Color of a friend in the same raid as you (gold by default).
+A style code is your whole look (timer and friends panel) in one line. Copy it and send it to friends: they press "Paste code" and paste it - and the whole party's overlay looks the same.\n"My styles" - up to 10 named looks of your own, switched in one click.
+Paste the code you were sent (Ctrl+V) and press "Apply". The window stays open - you can try another code.
+This is not a Lockstep style code - make sure you copied all of it
+What should the current look be called? You'll be able to apply it in one click.
+Save the current look under your own name and switch between styles in one click.
+No styles of your own yet. Set up the look and press "Save current style".
+The friends panel is hidden now - show it to see the changes
+Status under the nickname in the "Friends" window. Without a custom color it follows the status: green - in game, blue - online, gray - offline.
+Group names in the "Friends" window: "FAVORITES", "IN GAME", "ONLINE" etc.
+Background of the "Friends" window. Without a custom color - same as the rest of the app.
+Highlight of a friend in the same raid as you (gold by default).
+The friends overlay is hidden now - show it to see the changes
+Border of the row of a friend who is downed in the same raid as you.
+Background of a downed friend's row. Transparency - the slider right of the wheel.
+Broken heart icon on the right of a downed friend's row.
+This code has no changes shared with the open section (text colors, font, background, border)
+Changes applied to the open section. To keep them, press "Save" in settings
+Icon to the left of the gear - opens the friends list. Visible when the overlay is unlocked.
+Dark or light theme for the program windows. Overlays on top of the game do not change.
+Removes both overlays - timer and friends - from the screen. Bring them back with the same shortcut or by double-clicking the Lockstep tray icon.
+Hides and shows only the timer overlay. The friends overlay stays where it is.
+Hides and shows only the friends overlay on top of the game (who is in game and who is in the same raid with you). The timer stays where it is.\nThe window moves separately from the timer: enable free move and drag it with the mouse.
+Health bar of a friend in the same raid as you. When health is low (30% or less), it turns red.
+Armor blocks of a friend in the same raid as you: 4, 7 or 9 depending on the shield worn.
+The author has restricted Lockstep on this computer.\nReason: %ls\n\nIf this is a mistake, press "Write to the author".
+Your access to Lockstep has been restricted.\n\nReason: %ls\nBlocked until: %ls\n\nIf this is a mistake, please contact us.
+You are invited to the group "%ls".\nDo you really want to leave the group "%ls"?
+All members will be removed and the chat deleted. Continue?
+You are the leader: if you leave, the group will be disbanded and the chat deleted.\nDo you really want to leave the group?
+Group members can see the 6-character code in the group window. You can join by code even if you are not friends.
+Switches the overlay between the timer and the countdown.\nIn a group the leader switches it: for the others it changes a second after the leader's transition.
+Starts the countdown, press again to stop.\nIn a group the leader starts it and it runs for everyone at the same time. The leader sets the length in the group window.
+Large countdown digits. Until customized they look like the timer's.
+Tenths of a second on the right. Until customized they look like the timer's.
+Line under the bar: who runs the countdown, "Starting...", "Go!" and the start shortcut.
+Bar fill - time left. Until customized it looks like the timer's minute bar.
+Background under the countdown bar. Until customized it looks like the timer's.
+Digits and bar color in the last 5 seconds. Until customized it is the timer's.
+Color of zero, the bar and "Go!". Until customized it is the timer's "press" color.
+Stopwatch icon on the overlay - switches between timer and countdown. Visible when the overlay is unlocked.
+Changes show on the countdown screen - switch the overlay to the countdown
+You are the leader of «%ls».\nIf you close the app, the group will be disbanded.
+You are in the group «%ls».\nIf you close the app, you will leave the group.
+You are the leader: another member will become the leader.\nDo you really want to leave the group?
+You are the leader of «%ls».\nIf you close the app, you will leave the group and another member will become the leader.
+Your friend is in a raid: the invite will wait in your chat
+You invited them to «%ls». They were in a raid, the invite waits for them here. %ls
+You invited them to «%ls». They did not answer within 5 minutes. %ls
+The update takes less than a minute, the app restarts on its own.
+Lockstep - version %ls available\nRight-click: menu, "Update"
+Click the brush or a badge next to your name to change it
+The color, font, size and text of %ls will return to the defaults.
+All colors, fonts and texts of the overlays and the friends list will return to the defaults, the theme will become Main and the New Year decor will turn on. Changes take effect after Apply.
+Sending messages from your computer has been restricted by the developer
+Sending messages from your computer has been restricted by the developer.\nReason: %ls
+Lockstep %ls crashed.\n\nCode: 0x%08lX\nModule: %ls + 0x%llX\nexe + 0x%llX\nStep: %ls\n\nThe report is saved to %%TEMP%%\Lockstep_crash.txt
+Name: 1 to 16 characters, letters, digits and common symbols
+You can't unlink your only sign-in method. Link Steam or Discord first.
+Only letters, digits and _ - . (not at the start or end, not two in a row)
+Turns the Do not disturb status on and off: notifications in the lower right corner don't appear, friends see the status next to your nickname and can't invite you to a group. Messages still arrive and wait in the chat.
+Look of the program windows: background, glass and accent. In-game overlays do not change.
+0% turns the sound off. Above 100% the sound is louder than normal. In Do not disturb mode there are no sounds, the Listen button always works.
+Account, look, keys, timer, notification sounds and general options. Let's go through each one.
+Sign in with Steam or Discord. After that you get friends, groups, direct chat and a profile with badges and a banner.
+16 themes for the program windows. "Apply to overlays" uses the same theme on the in-game overlays.
+Apply a font or color to all text, ready-made styles and a style code you can copy and send to friends. Scroll this tab with the mouse wheel.
+Snow and icicles in the program windows and on the overlays. Turned on separately for the program and for the overlays.
+Free move: drag the overlay and resize it by the edges, then press again to lock it. Hide or show all overlays, hide only the timer.
+Overlay bigger and smaller: a short press changes it by 1%, holding speeds it up. Opacity lighter and stronger.
+Switch between timer and countdown, start and stop the countdown, 3-2-1 sound countdown and manual time sync.
+Open the friends window and turn "Do not disturb" on or off.
+Open this settings window and fully close Lockstep together with its tray icon.
+The second everyone agrees to press raid start on. On it the overlay gives a signal: a sound if the sound countdown is on, otherwise a flash.
+Volume of each sound separately: friend down, message, invite, update and award. 0% turns the sound off, "Listen" plays it.
+Only the moderators see reports, the player won't know who sent it. You can attach screenshots.
+You already reported this player recently, or sent too many reports today
+%ls will be removed from friends and won't be able to add you, message you or invite you to a group. You can unblock them in their profile.
+Brush changes the banner, the badge next to the nick changes the badge. Who sees each block is set on the block
+Show the "Playing with you" overlay (when move mode is on)
+The empty overlay of those in your raid will be visible while free move is on (Ctrl+Alt+L), so you can place it in advance. In normal mode it appears only when at least one person is in the raid.
+Hides and shows a separate overlay with those currently in the same raid as you. The friends overlay and timer stay in place.
+Opens the friends list window. If it is already open, brings it to the front.
+Leave the group or minimize the window? You can open the group again from the friends list or the tray menu.
+You are the leader: another member will become the leader.\nLeave the group or minimize the window? You can open the group again from the friends list or the tray menu.
+Delete just for you or for both of you?
+Pin at the top of the chat just for you or for both of you?
+Delete message?

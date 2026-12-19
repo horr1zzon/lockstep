@@ -3172,6 +3172,12 @@ static void pfPanelsClose() {  // закрыть с анимацией, отме
     g_pfSwap = 0;
     pflHide(); pfbHide(); pfvHide();
 }
+static HDC g_pfBufDC = nullptr; static HBITMAP g_pfBuf = nullptr; static int g_pfBufW = 0, g_pfBufH = 0; static HGDIOBJ g_pfBufOld = nullptr;  // кэш бэкбуфера профиля
+static void pfFreeBuf() {
+    if (g_pfBufDC) { if (g_pfBufOld) SelectObject(g_pfBufDC, g_pfBufOld); DeleteDC(g_pfBufDC); g_pfBufDC = nullptr; }
+    if (g_pfBuf) { DeleteObject(g_pfBuf); g_pfBuf = nullptr; }
+    g_pfBufW = g_pfBufH = 0; g_pfBufOld = nullptr;
+}
 static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_PF_BNMENU: if (wp == 0) pkShow(0); else if (wp >= 1 && wp <= 4) pkShow((int)wp); else InvalidateRect(w, nullptr, FALSE); return 0;
@@ -3202,9 +3208,14 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         HDC hdc = BeginPaint(w, &ps);
         RECT rc;
         GetClientRect(w, &rc);
-        HDC mdc = CreateCompatibleDC(hdc);
-        HBITMAP bmp = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
-        HGDIOBJ old = SelectObject(mdc, bmp);
+        if (!g_pfBufDC || g_pfBufW != rc.right || g_pfBufH != rc.bottom) {  // кэш бэкбуфера: битмап не на каждый кадр, только при смене размера
+            pfFreeBuf();
+            g_pfBufDC = CreateCompatibleDC(hdc);
+            g_pfBuf = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            g_pfBufOld = SelectObject(g_pfBufDC, g_pfBuf);
+            g_pfBufW = rc.right; g_pfBufH = rc.bottom;
+        }
+        HDC mdc = g_pfBufDC;
         {
             Graphics g(mdc);
             g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -3215,9 +3226,6 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         pfFrameKeep(mdc, rc);
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
-        SelectObject(mdc, old);
-        DeleteObject(bmp);
-        DeleteDC(mdc);
         EndPaint(w, &ps);
         return 0;
     }
@@ -3391,6 +3399,7 @@ static LRESULT CALLBACK pfProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_CLOSE: waClose(w); return 0;
     case WM_DESTROY:
+        pfFreeBuf();  // освободить кэш бэкбуфера
         g_pfSwap = 0;  // профиль закрывается - отложенная панель не открывается
         if (g_pflWnd) DestroyWindow(g_pflWnd);
         if (g_pfbWnd) DestroyWindow(g_pfbWnd);
