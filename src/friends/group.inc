@@ -34,6 +34,17 @@ static std::wstring g_rwEmoji;
 static RECT g_rwAnchor;         // чип реакции в экранных координатах
 static ULONGLONG g_rwT0 = 0;    // когда открыт (для таймера подгрузки аватарок)
 static std::mutex g_rwMx;
+static int g_rwHot = -1;         // строка под курсором (подсветка)
+// фон подсветки строки (подгоняется редактором tools/mockups/rwhover)
+static const REAL RW_HOV_INX = 4;   // отступ от левого/правого края окна, DIP
+static const REAL RW_HOV_INY = 2;   // отступ сверху/снизу внутри строки, DIP
+static const REAL RW_HOV_RAD = 8;   // скругление, DIP
+static const BYTE RW_HOV_R = 255, RW_HOV_G = 255, RW_HOV_B = 255, RW_HOV_A = 20;  // цвет и прозрачность фона
+static int rwRowAt(HWND w, int my) {  // индекс строки под курсором или -1
+    int row = (int)((my - (FS(9) + FS(28))) / FS(44));
+    std::lock_guard<std::mutex> lk(g_rwMx);
+    return (row >= 0 && row < (int)g_rwRows.size()) ? row : -1;
+}
 static LRESULT CALLBACK rwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     const Pal& P = pal();
     switch (msg) {
@@ -54,7 +65,10 @@ static LRESULT CALLBACK rwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             y += FS(28);
             REAL avS = FS(32), txtX = pad + avS + FS(10), rowH = FS(44);  // аватарка слева, ник+время, смайлик справа (как в Telegram)
             REAL txtW = all.Width - txtX - FS(26) - pad;
+            int ri = 0;
             for (auto& r : g_rwRows) {
+                if (ri == g_rwHot) fillRound(g, Color(RW_HOV_A, RW_HOV_R, RW_HOV_G, RW_HOV_B), RectF(FS(RW_HOV_INX), y + FS(RW_HOV_INY), all.Width - 2 * FS(RW_HOV_INX), rowH - 2 * FS(RW_HOV_INY)), FS(RW_HOV_RAD));
+                ++ri;
                 drawAvatar(g, r.av, r.nick, RectF(pad, y + (rowH - avS) / 2, avS, avS), avS / 2);
                 drawTextIn(g, r.nick.c_str(), &fn, r.me ? P.accent : P.text, RectF(txtX, y + FS(5), txtW, FS(17)), 0);
                 std::wstring tm = rwTime(r.at); if (!tm.empty()) drawTextIn(g, tm.c_str(), &ft, P.muted, RectF(txtX, y + FS(22), txtW, FS(15)), 0);
@@ -66,6 +80,14 @@ static LRESULT CALLBACK rwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         SelectObject(mdc, ob); DeleteObject(bm); DeleteDC(mdc); EndPaint(w, &ps); return 0;
     }
     case WM_TIMER: if (wp == 1) { InvalidateRect(w, nullptr, FALSE); if (GetTickCount64() - g_rwT0 > 4000) KillTimer(w, 1); } return 0;  // подгруженные аватарки появляются (до ~4 с)
+    case WM_MOUSEMOVE: {
+        int row = rwRowAt(w, (short)HIWORD(lp));
+        if (row != g_rwHot) { g_rwHot = row; InvalidateRect(w, nullptr, FALSE); }
+        TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, w, 0 }; TrackMouseEvent(&tme);
+        return 0;
+    }
+    case WM_MOUSELEAVE: if (g_rwHot != -1) { g_rwHot = -1; InvalidateRect(w, nullptr, FALSE); } return 0;
+    case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT && g_rwHot >= 0) { SetCursor(LoadCursor(nullptr, IDC_HAND)); return TRUE; } break;
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) DestroyWindow(w); return 0;
     case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
     case WM_LBUTTONDOWN: {  // клик по строке - профиль того, кто поставил реакцию
@@ -106,18 +128,40 @@ static void reactWhoShow(HWND owner) {  // по готовым g_rwRows/g_rwAnch
     HWND pw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"LockstepReactWho", L"", WS_POPUP, x, y, w, h, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     DWORD corner = 2; DwmSetWindowAttribute(pw, 33, &corner, sizeof(corner));
     SetLayeredWindowAttributes(pw, 0, 250, LWA_ALPHA);  // 98%
-    g_rwWnd = pw; g_rwT0 = GetTickCount64(); SetTimer(pw, 1, 200, nullptr); ShowWindow(pw, SW_SHOWNA); SetForegroundWindow(pw); SetFocus(pw);
+    g_rwHot = -1; g_rwWnd = pw; g_rwT0 = GetTickCount64(); SetTimer(pw, 1, 200, nullptr); ShowWindow(pw, SW_SHOWNA); SetForegroundWindow(pw); SetFocus(pw);
 }
+// склейка частых ПКМ по реакции: одно задание в очереди загрузок, оно всегда берёт
+// последние параметры; показывается только результат последнего клика (g_rwGen).
+struct RwReq { bool grp; std::wstring peer; long long id; std::wstring emoji; RECT anchor; HWND owner; long gen; };
+static std::mutex g_rwReqMx;
+static RwReq g_rwReq;
+static bool g_rwReqPending = false;
+static volatile long g_rwGen = 0;
 static void reactWhoFetch(bool grp, const std::wstring& peer, long long id, const std::wstring& emoji, RECT anchor, HWND owner) {
-    g_rwAnchor = anchor; g_rwEmoji = emoji;
-    accPushLoad([grp, peer, id, emoji, owner]() {
-        std::string body = grp ? ("{\"a\":\"rwho\",\"id\":" + std::to_string(id) + ",\"e\":\"" + jEsc(emoji) + "\"}")
-                               : ("{\"a\":\"rwho\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(id) + ",\"e\":\"" + jEsc(emoji) + "\"}");
-        std::string r; JV j; int code = apiCall(L"POST", grp ? L"/a/grp" : L"/a/dm", body, &r);
-        std::vector<RwRow> rows;
-        if (code == 200 && jParseUtf8(r, j)) for (auto& x : j[L"who"].a) rows.push_back({ x[L"nick"].str(), jnum(x[L"at"]), x[L"me"].num() != 0, x[L"av"].str(), x[L"id"].str() });  // jnum - полное double (num() режет до int, время в мс не влезает)
-        { std::lock_guard<std::mutex> lk(g_rwMx); g_rwRows = std::move(rows); }
-        PostMessageW(owner, WM_RWHO_SHOW, 0, 0);
+    long gen = InterlockedIncrement(&g_rwGen);
+    bool start = false;
+    {   std::lock_guard<std::mutex> lk(g_rwReqMx);
+        g_rwReq = { grp, peer, id, emoji, anchor, owner, gen };
+        if (!g_rwReqPending) { g_rwReqPending = true; start = true; }
+    }
+    if (!start) return;  // задание уже в работе - оно подхватит эти параметры
+    accPushLoad([]() {
+        for (;;) {
+            RwReq q; { std::lock_guard<std::mutex> lk(g_rwReqMx); q = g_rwReq; }
+            std::string body = q.grp ? ("{\"a\":\"rwho\",\"id\":" + std::to_string(q.id) + ",\"e\":\"" + jEsc(q.emoji) + "\"}")
+                                     : ("{\"a\":\"rwho\",\"peer\":\"" + u8(q.peer) + "\",\"id\":" + std::to_string(q.id) + ",\"e\":\"" + jEsc(q.emoji) + "\"}");
+            std::string r; JV j; int code = apiCall(L"POST", q.grp ? L"/a/grp" : L"/a/dm", body, &r);
+            if (q.gen == g_rwGen) {  // не устарело за время запроса
+                std::vector<RwRow> rows;
+                if (code == 200 && jParseUtf8(r, j)) for (auto& x : j[L"who"].a) rows.push_back({ x[L"nick"].str(), jnum(x[L"at"]), x[L"me"].num() != 0, x[L"av"].str(), x[L"id"].str() });  // jnum - полное double (num() режет время в мс до int)
+                g_rwAnchor = q.anchor; g_rwEmoji = q.emoji;
+                { std::lock_guard<std::mutex> lk(g_rwMx); g_rwRows = std::move(rows); }
+                PostMessageW(q.owner, WM_RWHO_SHOW, 0, 0);
+            }
+            std::lock_guard<std::mutex> lk(g_rwReqMx);
+            if (g_rwReq.gen == q.gen) { g_rwReqPending = false; return; }  // новых кликов нет - выходим
+            // иначе параметры обновились за время запроса - повторяем цикл с последними
+        }
     });
 }
 // ---- текст чата через DirectWrite: цветные смайлики и подбор шрифта для любых символов (GDI+ так не умеет).
