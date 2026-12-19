@@ -1565,10 +1565,21 @@ static LRESULT CALLBACK dwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONDOWN: {  // правый клик по сообщению - меню (реакции, ответ, правка, закреп, копировать, удалить)
         if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); return 0; }  // клик гасит автопрокрутку
         int h = gHitAt(g_dHits, (short)LOWORD(lp), (short)HIWORD(lp));
+        if (h >= 0 && g_dHits[h].act == DA_REACT) {  // ПКМ по чипу реакции - кто поставил и когда
+            std::wstring a = g_dHits[h].arg; size_t bar = a.find(L'|'); if (bar != std::wstring::npos) {
+                long long mid = _wtoi64(a.substr(0, bar).c_str()); std::wstring em = a.substr(bar + 1);
+                RECT an{ (LONG)g_dHits[h].r.X, (LONG)g_dHits[h].r.Y, (LONG)g_dHits[h].r.GetRight(), (LONG)g_dHits[h].r.GetBottom() };
+                POINT tl{ an.left, an.top }, br{ an.right, an.bottom }; ClientToScreen(w, &tl); ClientToScreen(w, &br); an = { tl.x, tl.y, br.x, br.y };
+                std::wstring peer; accLock(); peer = g_dmPeer; accUnlock();
+                reactWhoFetch(false, peer, mid, em, an, w);
+            }
+            return 0;
+        }
         if (h >= 0 && g_dHits[h].act == DA_MSG) dmMsgMenu(_wtoi64(g_dHits[h].arg.c_str()));
         else if (h >= 0 && (g_dHits[h].act == DA_TAB || g_dHits[h].act == DA_TABAV)) frFriendMenu(g_dHits[h].arg, g_dw);  // ПКМ по вкладке - меню друга, как в списке
         return 0;
     }
+    case WM_RWHO_SHOW: reactWhoShow(w); return 0;  // список «кто поставил реакцию» готов - показать
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) {
             if (g_dmMidPan) { g_dmMidPan = false; ReleaseCapture(); KillTimer(w, 14); return 0; }  // Esc выходит из автопрокрутки

@@ -6,6 +6,84 @@ static std::vector<REAL> g_grpLayHs; static unsigned long long g_grpLaySig = 0; 
 static void ntNote(const std::wstring& text);  // уведомления справа снизу (notify.inc)
 static void ntInvite(const GInv& v);
 static void ntGroupMsg(int cnt);
+
+// ---- список «кто поставил реакцию» по ПКМ на чипе реакции (личный чат и группа), в нашем стиле, непрозрачность 98%
+enum { WM_RWHO_SHOW = WM_APP + 95 };
+struct RwRow { std::wstring nick; double at; bool me; };
+static HWND g_rwWnd = nullptr;
+static std::vector<RwRow> g_rwRows;
+static std::wstring g_rwEmoji;
+static RECT g_rwAnchor;         // чип реакции в экранных координатах
+static std::mutex g_rwMx;
+static LRESULT CALLBACK rwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    const Pal& P = pal();
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps; HDC dc = BeginPaint(w, &ps); RECT rc; GetClientRect(w, &rc);
+        HDC mdc = CreateCompatibleDC(dc); HBITMAP bm = CreateCompatibleBitmap(dc, rc.right, rc.bottom); HGDIOBJ ob = SelectObject(mdc, bm);
+        {   Graphics g(mdc); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+            g.Clear(P.dark ? Color(255, 24, 26, 30) : Color(255, 246, 247, 249));
+            RectF all(0, 0, (REAL)rc.right, (REAL)rc.bottom);
+            strokeRound(g, withA(P.text, 36), 1.0f, RectF(0.5f, 0.5f, all.Width - 1, all.Height - 1), FS(10));
+            Font fn(g_ffSemi, FS(13), g_semiStyle, UnitPixel), fh(g_ffSemi, FS(12), g_semiStyle, UnitPixel), ft(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+            REAL pad = FS(12), y = FS(9);
+            std::lock_guard<std::mutex> lk(g_rwMx);
+            dwDraw(g, g_rwEmoji, RectF(pad, y, FS(18), FS(18)), FS(16), P.text, false, 0, false, nullptr, 1);  // шапка: смайлик + число
+            drawTextIn(g, std::to_wstring((int)g_rwRows.size()).c_str(), &fh, P.muted, RectF(pad + FS(24), y + FS(2), FS(60), FS(16)), 0);
+            y += FS(26);
+            for (auto& r : g_rwRows) {
+                drawTextIn(g, r.nick.c_str(), &fn, r.me ? P.accent : P.text, RectF(pad, y, all.Width - pad * 2 - FS(118), FS(18)), 0);
+                if (r.at > 0) { StringFormat sf; sf.SetAlignment(StringAlignmentFar); sf.SetLineAlignment(StringAlignmentCenter); SolidBrush mb(P.muted); g.DrawString(cmTime(r.at).c_str(), -1, &ft, RectF(all.Width - pad - FS(126), y, FS(126), FS(18)), &sf, &mb); }
+                y += FS(26);
+            }
+        }
+        BitBlt(dc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
+        SelectObject(mdc, ob); DeleteObject(bm); DeleteDC(mdc); EndPaint(w, &ps); return 0;
+    }
+    case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) DestroyWindow(w); return 0;
+    case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: DestroyWindow(w); return 0;
+    case WM_DESTROY: if (g_rwWnd == w) g_rwWnd = nullptr; return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static void reactWhoShow(HWND owner) {  // по готовым g_rwRows/g_rwAnchor открыть список справа от реакции
+    static bool reg = false;
+    if (!reg) { WNDCLASSW wc = {}; wc.lpfnWndProc = rwProc; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"LockstepReactWho"; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.style = CS_DROPSHADOW; RegisterClassW(&wc); reg = true; }
+    if (g_rwWnd) { DestroyWindow(g_rwWnd); g_rwWnd = nullptr; }
+    REAL rowW = FS(110); int n;
+    HDC sdc = GetDC(nullptr);
+    {   Graphics g(sdc); Font fn(g_ffSemi, FS(13), g_semiStyle, UnitPixel), ft(g_ffUI, FS(11.5f), FontStyleRegular, UnitPixel);
+        std::lock_guard<std::mutex> lk(g_rwMx); n = (int)g_rwRows.size();
+        for (auto& r : g_rwRows) { REAL nw = textW(g, r.nick.c_str(), &fn), tw = r.at > 0 ? textW(g, cmTime(r.at).c_str(), &ft) + FS(16) : 0; rowW = max(rowW, nw + tw); }
+    }
+    ReleaseDC(nullptr, sdc);
+    if (n < 1) return;
+    int w = (int)(rowW + FS(24)); w = max(w, (int)FS(170)); w = min(w, (int)FS(440));
+    int h = (int)(FS(9) + FS(26) + n * FS(26) + FS(8));
+    int x = g_rwAnchor.right + (int)FS(8), y = g_rwAnchor.top - (int)FS(6);
+    HMONITOR mon = MonitorFromPoint(POINT{ g_rwAnchor.right, g_rwAnchor.top }, MONITOR_DEFAULTTONEAREST); MONITORINFO mi = { sizeof(mi) }; GetMonitorInfoW(mon, &mi);
+    if (x + w > mi.rcWork.right) x = g_rwAnchor.left - (int)FS(8) - w;  // нет места справа - показать слева
+    if (x < mi.rcWork.left) x = mi.rcWork.left;
+    if (y + h > mi.rcWork.bottom) y = mi.rcWork.bottom - h;
+    if (y < mi.rcWork.top) y = mi.rcWork.top;
+    HWND pw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"LockstepReactWho", L"", WS_POPUP, x, y, w, h, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+    DWORD corner = 2; DwmSetWindowAttribute(pw, 33, &corner, sizeof(corner));
+    SetLayeredWindowAttributes(pw, 0, 250, LWA_ALPHA);  // 98%
+    g_rwWnd = pw; ShowWindow(pw, SW_SHOWNA); SetForegroundWindow(pw); SetFocus(pw);
+}
+static void reactWhoFetch(bool grp, const std::wstring& peer, long long id, const std::wstring& emoji, RECT anchor, HWND owner) {
+    g_rwAnchor = anchor; g_rwEmoji = emoji;
+    accPushLoad([grp, peer, id, emoji, owner]() {
+        std::string body = grp ? ("{\"a\":\"rwho\",\"id\":" + std::to_string(id) + ",\"e\":\"" + jEsc(emoji) + "\"}")
+                               : ("{\"a\":\"rwho\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(id) + ",\"e\":\"" + jEsc(emoji) + "\"}");
+        std::string r; JV j; int code = apiCall(L"POST", grp ? L"/a/grp" : L"/a/dm", body, &r);
+        std::vector<RwRow> rows;
+        if (code == 200 && jParseUtf8(r, j)) for (auto& x : j[L"who"].a) rows.push_back({ x[L"nick"].str(), x[L"at"].num(), x[L"me"].num() != 0 });
+        { std::lock_guard<std::mutex> lk(g_rwMx); g_rwRows = std::move(rows); }
+        PostMessageW(owner, WM_RWHO_SHOW, 0, 0);
+    });
+}
 // ---- текст чата через DirectWrite: цветные смайлики и подбор шрифта для любых символов (GDI+ так не умеет).
 // Рисуется прямо в буфер окна (тот же HDC, что у GDI+): перед этим GDI+ сбрасывается (Flush).
 static ID2D1Factory* g_d2f;
@@ -1742,8 +1820,17 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONUP: {
         int h = gHitAt(g_gHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (h >= 0 && g_gHits[h].act == GA_MEMBER) { std::wstring id = g_gHits[h].arg; gMemberMenu(id); }
+        else if (h >= 0 && g_gHits[h].act == GA_REACT) {  // ПКМ по чипу реакции - кто поставил и когда
+            std::wstring a = g_gHits[h].arg; size_t bar = a.find(L'|'); if (bar != std::wstring::npos) {
+                long long mid = _wtoi64(a.substr(0, bar).c_str()); std::wstring em = a.substr(bar + 1);
+                RECT an{ (LONG)g_gHits[h].r.X, (LONG)g_gHits[h].r.Y, (LONG)g_gHits[h].r.GetRight(), (LONG)g_gHits[h].r.GetBottom() };
+                POINT tl{ an.left, an.top }, br{ an.right, an.bottom }; ClientToScreen(w, &tl); ClientToScreen(w, &br); an = { tl.x, tl.y, br.x, br.y };
+                reactWhoFetch(true, L"", mid, em, an, w);
+            }
+        }
         return 0;
     }
+    case WM_RWHO_SHOW: reactWhoShow(w); return 0;  // список «кто поставил реакцию» готов - показать
     case WM_KEYDOWN: if (wp == VK_ESCAPE) { if (g_gInvOpen) gInvToggle(false); else ShowWindow(w, SW_MINIMIZE); } return 0;
     case WM_DESTROY: g_gPin = false; g_gPinT0 = 0; g_gw = g_gEd = g_gInvEd = nullptr; g_gReply = 0; g_gWasIn = false; g_gInvOpen = false; g_gInvT = 0; g_grpLayHs.clear(); g_grpLaySig = 0; return 0;
     }

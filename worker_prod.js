@@ -3872,6 +3872,7 @@ async function ensureGrp(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS grp_inv (gid TEXT, to_acc TEXT, from_acc TEXT, at INTEGER, exp INTEGER, PRIMARY KEY (gid, to_acc))`),
     db.prepare(`CREATE TABLE IF NOT EXISTS grp_note (acc TEXT, at INTEGER, txt TEXT)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS grp_msg (id INTEGER PRIMARY KEY AUTOINCREMENT, gid TEXT, at INTEGER, acc TEXT, nick TEXT, txt TEXT, sys INTEGER DEFAULT 0, reply INTEGER, react TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS grp_react (gid TEXT, mid INTEGER, acc TEXT, e TEXT, at INTEGER, PRIMARY KEY (gid, mid, acc, e))`),
     db.prepare(`CREATE INDEX IF NOT EXISTS grp_msg_g ON grp_msg (gid, id)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS acc_noinv (acc TEXT, who TEXT, PRIMARY KEY (acc, who))`),  // acc запретил приглашать себя человеку who
     db.prepare(`CREATE INDEX IF NOT EXISTS grp_note_acc ON grp_note (acc)`),
@@ -4109,10 +4110,25 @@ async function aGroup(req, acc, db) {
       const em = String(b.e || "").slice(0, 16);
       if (!m || !em) return J({ err: "Сообщение не найдено" }, 404);
       let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}
-      const l = new Set(r[em] || []); l.has(acc.id) ? l.delete(acc.id) : l.add(acc.id);
+      const l = new Set(r[em] || []); const had = l.has(acc.id); had ? l.delete(acc.id) : l.add(acc.id);
       if (l.size) r[em] = [...l]; else delete r[em];
+      if (had) await db.prepare(`DELETE FROM grp_react WHERE gid = ?1 AND mid = ?2 AND acc = ?3 AND e = ?4`).bind(g.id, m.id, acc.id, em).run();
+      else await db.prepare(`INSERT OR REPLACE INTO grp_react (gid, mid, acc, e, at) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(g.id, m.id, acc.id, em, now).run();
       await db.prepare(`UPDATE grp_msg SET react = ?1, rt = ?3 WHERE id = ?2`).bind(JSON.stringify(r), m.id, now).run();
       return J({ ok: 1 });
+    }
+    case "rwho": {  // кто поставил реакцию em на сообщение id группы и когда
+      if (!g) return J({ who: [] });
+      const em = String(b.e || "").slice(0, 16);
+      const m = await db.prepare(`SELECT id, react FROM grp_msg WHERE id = ?1 AND gid = ?2`).bind(b.id | 0, g.id).first();
+      if (!m || !em) return J({ who: [] });
+      const rows = (await db.prepare(`SELECT gr.acc acc, gr.at at, a.nick nick FROM grp_react gr LEFT JOIN acc a ON a.id = gr.acc WHERE gr.gid = ?1 AND gr.mid = ?2 AND gr.e = ?3 ORDER BY gr.at`).bind(g.id, m.id, em).all()).results || [];
+      const seen = new Set(rows.map(x => x.acc));
+      let who = rows.map(x => ({ nick: x.nick || "?", at: x.at || 0, me: x.acc === acc.id ? 1 : 0 }));
+      let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}
+      const extra = (r[em] || []).filter(id => !seen.has(id));
+      if (extra.length) { const ns = (await db.prepare(`SELECT id, nick FROM acc WHERE id IN (${extra.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...extra).all()).results || []; const nm = new Map(ns.map(x => [x.id, x.nick])); for (const id of extra) who.push({ nick: nm.get(id) || "?", at: 0, me: id === acc.id ? 1 : 0 }); }
+      return J({ who });
     }
     case "noinv": {  // запрет приглашать меня: всем (с исключениями) или конкретному человеку
       if (b.to) { const st = b.v ? db.prepare(`INSERT OR IGNORE INTO acc_noinv (acc, who) VALUES (?1, ?2)`) : db.prepare(`DELETE FROM acc_noinv WHERE acc = ?1 AND who = ?2`); await st.bind(acc.id, String(b.to)).run(); return J({ ok: 1 }); }
@@ -4152,6 +4168,8 @@ async function ensureDm(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS dm_pins (pk TEXT, who TEXT, mid INTEGER, at INTEGER, PRIMARY KEY (pk, who, mid))`),
     db.prepare(`CREATE INDEX IF NOT EXISTS dm_pins_pw ON dm_pins (pk, who)`),
     db.prepare(`INSERT OR IGNORE INTO dm_pins (pk, who, mid, at) SELECT pk, who, mid, at FROM dm_pin WHERE mid > 0`),  // перенос прежних одиночных закрепов
+    // кто и когда поставил реакцию (для списка по ПКМ); сами счётчики по-прежнему в dm.react
+    db.prepare(`CREATE TABLE IF NOT EXISTS dm_react (pk TEXT, mid INTEGER, acc TEXT, e TEXT, at INTEGER, PRIMARY KEY (pk, mid, acc, e))`),
   ]);
   // rd - до какого сообщения от peer прочитал acc (для двух галочек у отправителя, 11.12)
   try { await db.prepare(`ALTER TABLE dm_unread ADD COLUMN rd INTEGER DEFAULT 0`).run(); } catch (e) {}
@@ -4244,18 +4262,34 @@ async function aDm(req, acc, db) {
       const m = await db.prepare(`SELECT id, react FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(b.id | 0, dmPk(acc.id, peer)).first();
       if (!m || !em) return J({ err: "Сообщение не найдено" }, 404);
       let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}
+      const pk = dmPk(acc.id, peer);
       const l = new Set(r[em] || []); const had = l.has(acc.id); had ? l.delete(acc.id) : l.add(acc.id);
       if (l.size) r[em] = [...l]; else delete r[em];
+      if (had) await db.prepare(`DELETE FROM dm_react WHERE pk = ?1 AND mid = ?2 AND acc = ?3 AND e = ?4`).bind(pk, m.id, acc.id, em).run();
+      else await db.prepare(`INSERT OR REPLACE INTO dm_react (pk, mid, acc, e, at) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(pk, m.id, acc.id, em, now).run();
       if (!had) {  // добавил новую: не больше 3 реакций от одного на сообщение, 4-я вытесняет самую старую (по порядку)
         let mine = Object.keys(r).filter(k => r[k].includes(acc.id));
         while (mine.length > 3) {
           const old = mine[0]; const s = new Set(r[old]); s.delete(acc.id);
           if (s.size) r[old] = [...s]; else delete r[old];
+          await db.prepare(`DELETE FROM dm_react WHERE pk = ?1 AND mid = ?2 AND acc = ?3 AND e = ?4`).bind(pk, m.id, acc.id, old).run();
           mine = mine.slice(1);
         }
       }
       await db.prepare(`UPDATE dm SET react = ?1, rt = ?3 WHERE id = ?2`).bind(JSON.stringify(r), m.id, now).run();
       return J({ ok: 1 });
+    }
+    case "rwho": {  // кто поставил реакцию em на сообщение id и когда (для списка по ПКМ)
+      const em = String(b.e || "").slice(0, 16);
+      const m = await db.prepare(`SELECT id, react FROM dm WHERE id = ?1 AND pk = ?2 AND kind = 0`).bind(b.id | 0, dmPk(acc.id, peer)).first();
+      if (!m || !em) return J({ who: [] });
+      const rows = (await db.prepare(`SELECT dr.acc acc, dr.at at, a.nick nick FROM dm_react dr LEFT JOIN acc a ON a.id = dr.acc WHERE dr.pk = ?1 AND dr.mid = ?2 AND dr.e = ?3 ORDER BY dr.at`).bind(dmPk(acc.id, peer), m.id, em).all()).results || [];
+      const seen = new Set(rows.map(x => x.acc));
+      let who = rows.map(x => ({ nick: x.nick || "?", at: x.at || 0, me: x.acc === acc.id ? 1 : 0 }));
+      let r = {}; try { r = JSON.parse(m.react || "{}"); } catch {}  // старые реакции без времени - ник есть, время 0
+      const extra = (r[em] || []).filter(id => !seen.has(id));
+      if (extra.length) { const ns = (await db.prepare(`SELECT id, nick FROM acc WHERE id IN (${extra.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...extra).all()).results || []; const nm = new Map(ns.map(x => [x.id, x.nick])); for (const id of extra) who.push({ nick: nm.get(id) || "?", at: 0, me: id === acc.id ? 1 : 0 }); }
+      return J({ who });
     }
     case "edit": {  // правка своего сообщения, не позже 10 минут
       if (!(await isFriend(peer))) return J({ err: "Можно переписываться только с друзьями" }, 403);
@@ -4878,7 +4912,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-19 ocr-tail5-mates";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-19 react-who";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
