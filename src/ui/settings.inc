@@ -1011,6 +1011,9 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_CDSEC_UP: cfg.cdSec = min(600, cfg.cdSec + 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // секунды отсчёта
     case W_CDSEC_DN: cfg.cdSec = max(1, cfg.cdSec - 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;
     case W_OVBTNS: cfg.ovBtns = !cfg.ovBtns; writeInt(L"ovbtns", cfg.ovBtns); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // значки на оверлее
+    case W_GOCOLOR_RST:  // сброс цвета анимации GO на дефолт
+        if ((cfg.goColor & 0xFFFFFF) != 0x3a9dcf) { cfg.goColor = 0x3a9dcf; writeInt(L"gocolor", cfg.goColor); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); }
+        break;
     case W_GOCOLOR: {  // цвет анимации GO - палитра Windows
         static COLORREF custGo[16] = {};
         CHOOSECOLORW cc = {sizeof(cc)};
@@ -1222,11 +1225,14 @@ static void settingsClick(HWND w, int id, POINT pt) {
         } else if (g_page == PG_TIMER) {
             g_pend.target = 0;
             g_pend.sound = 0;
+            g_pend.scale = 170;      // стандартный размер оверлея (раньше «По умолчанию» размер не сбрасывал)
             g_pend.opacity = 92;
             g_pend.soundStyle = 0;
             g_pend.volume = 70;
             g_pend.compact = 0;
             g_pend.rsMoveShow = 1;
+            cfg.goColor = 0x3a9dcf; writeInt(L"gocolor", cfg.goColor);   // цвет анимации GO - к дефолту (применяется сразу)
+            cfg.cdSec = 10; writeInt(L"cd", cfg.cdSec); cdApplySec();     // секунды обратного отсчёта - к дефолту
             previewVisual();
         } else if (g_page == PG_SOUND) {
             for (int k = 0; k < 5; ++k) g_pend.nvol[k] = 40;  // по умолчанию 40% (2.9.1)

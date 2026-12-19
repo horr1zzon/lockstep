@@ -690,10 +690,15 @@ static void pageTimer(UI& u) {
         uiLabel(u, L"Цвет анимации GO", RectF(oc.X + SF(20), y, SF(320), SF(28)));
         RectF sw(oc.GetRight() - SF(20) - SF(54), y, SF(54), SF(26));
         bool hot = uiRegion(u, W_GOCOLOR, sw);
+        RectF rst(sw.X - SF(8) - SF(26), y, SF(26), SF(26));  // иконка сброса слева от образца - вернуть дефолтный цвет
+        bool rhot = uiRegion(u, W_GOCOLOR_RST, rst);
+        bool isDef = (cfg.goColor & 0xFFFFFF) == 0x3a9dcf;  // уже дефолт - иконка приглушена
         if (u.mode == UI_PAINT) {
             Color gc((BYTE)((cfg.goColor >> 16) & 255), (BYTE)((cfg.goColor >> 8) & 255), (BYTE)(cfg.goColor & 255));
             fillRound(g, gc, sw, SF(7));
             strokeRound(g, hot ? P.text : withA(P.text, 90), hot ? 1.5f : 1.0f, sw, SF(7));
+            if (rhot && !isDef) fillRound(g, withA(P.text, 28), rst, SF(7));
+            if (g_ffIcon) { Font fi(g_ffIcon, SF(15), FontStyleRegular, UnitPixel); wchar_t gi[2] = {0xE72C, 0}; drawTextIn(g, gi, &fi, withA(P.text, isDef ? 70 : (rhot ? 255 : 150)), rst, 1); }
         }
     }
 
