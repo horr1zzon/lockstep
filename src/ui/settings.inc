@@ -1232,7 +1232,6 @@ static void settingsClick(HWND w, int id, POINT pt) {
             g_pend.compact = 0;
             g_pend.rsMoveShow = 1;
             cfg.goColor = 0x3a9dcf; writeInt(L"gocolor", cfg.goColor);   // цвет анимации GO - к дефолту (применяется сразу)
-            cfg.cdSec = 10; writeInt(L"cd", cfg.cdSec); cdApplySec();     // секунды обратного отсчёта - к дефолту
             previewVisual();
         } else if (g_page == PG_SOUND) {
             for (int k = 0; k < 5; ++k) g_pend.nvol[k] = 40;  // по умолчанию 40% (2.9.1)
