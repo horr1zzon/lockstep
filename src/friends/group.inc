@@ -105,7 +105,7 @@ static void reactWhoFetch(bool grp, const std::wstring& peer, long long id, cons
                                : ("{\"a\":\"rwho\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(id) + ",\"e\":\"" + jEsc(emoji) + "\"}");
         std::string r; JV j; int code = apiCall(L"POST", grp ? L"/a/grp" : L"/a/dm", body, &r);
         std::vector<RwRow> rows;
-        if (code == 200 && jParseUtf8(r, j)) for (auto& x : j[L"who"].a) rows.push_back({ x[L"nick"].str(), x[L"at"].num(), x[L"me"].num() != 0, x[L"av"].str() });
+        if (code == 200 && jParseUtf8(r, j)) for (auto& x : j[L"who"].a) rows.push_back({ x[L"nick"].str(), jnum(x[L"at"]), x[L"me"].num() != 0, x[L"av"].str() });  // jnum - полное double (num() режет до int, время в мс не влезает)
         { std::lock_guard<std::mutex> lk(g_rwMx); g_rwRows = std::move(rows); }
         PostMessageW(owner, WM_RWHO_SHOW, 0, 0);
     });
