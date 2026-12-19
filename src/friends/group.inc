@@ -27,11 +27,12 @@ static std::wstring rwTime(double ms) {  // как в Telegram: «сегодня
     return cmTime(ms);  // старые - полная дата
 }
 enum { WM_RWHO_SHOW = WM_APP + 95 };
-struct RwRow { std::wstring nick; double at; bool me; };
+struct RwRow { std::wstring nick; double at; bool me; std::wstring av; };
 static HWND g_rwWnd = nullptr;
 static std::vector<RwRow> g_rwRows;
 static std::wstring g_rwEmoji;
 static RECT g_rwAnchor;         // чип реакции в экранных координатах
+static ULONGLONG g_rwT0 = 0;    // когда открыт (для таймера подгрузки аватарок)
 static std::mutex g_rwMx;
 static LRESULT CALLBACK rwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     const Pal& P = pal();
@@ -51,17 +52,20 @@ static LRESULT CALLBACK rwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             drawEmo(RectF(pad, y, FS(18), FS(18)));  // шапка: смайлик + число
             drawTextIn(g, std::to_wstring((int)g_rwRows.size()).c_str(), &fh, P.muted, RectF(pad + FS(24), y + FS(2), FS(60), FS(16)), 0);
             y += FS(28);
-            REAL txtW = all.Width - pad * 2 - FS(26);  // место справа под смайлик реакции
-            for (auto& r : g_rwRows) {  // ник, под ним «сегодня в 4:08»; смайлик реакции справа (как в Telegram)
-                drawTextIn(g, r.nick.c_str(), &fn, r.me ? P.accent : P.text, RectF(pad, y + FS(3), txtW, FS(17)), 0);
-                std::wstring tm = rwTime(r.at); if (!tm.empty()) drawTextIn(g, tm.c_str(), &ft, P.muted, RectF(pad, y + FS(20), txtW, FS(15)), 0);
-                drawEmo(RectF(all.Width - pad - FS(20), y + (FS(40) - FS(18)) / 2, FS(18), FS(18)));
-                y += FS(40);
+            REAL avS = FS(32), txtX = pad + avS + FS(10), rowH = FS(44);  // аватарка слева, ник+время, смайлик справа (как в Telegram)
+            REAL txtW = all.Width - txtX - FS(26) - pad;
+            for (auto& r : g_rwRows) {
+                drawAvatar(g, r.av, r.nick, RectF(pad, y + (rowH - avS) / 2, avS, avS), avS / 2);
+                drawTextIn(g, r.nick.c_str(), &fn, r.me ? P.accent : P.text, RectF(txtX, y + FS(5), txtW, FS(17)), 0);
+                std::wstring tm = rwTime(r.at); if (!tm.empty()) drawTextIn(g, tm.c_str(), &ft, P.muted, RectF(txtX, y + FS(22), txtW, FS(15)), 0);
+                drawEmo(RectF(all.Width - pad - FS(20), y + (rowH - FS(18)) / 2, FS(18), FS(18)));
+                y += rowH;
             }
         }
         BitBlt(dc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
         SelectObject(mdc, ob); DeleteObject(bm); DeleteDC(mdc); EndPaint(w, &ps); return 0;
     }
+    case WM_TIMER: if (wp == 1) { InvalidateRect(w, nullptr, FALSE); if (GetTickCount64() - g_rwT0 > 4000) KillTimer(w, 1); } return 0;  // подгруженные аватарки появляются (до ~4 с)
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) DestroyWindow(w); return 0;
     case WM_KEYDOWN: if (wp == VK_ESCAPE) DestroyWindow(w); return 0;
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: DestroyWindow(w); return 0;
@@ -81,8 +85,8 @@ static void reactWhoShow(HWND owner) {  // по готовым g_rwRows/g_rwAnch
     }
     ReleaseDC(nullptr, sdc);
     if (n < 1) return;
-    int w = (int)(rowW + FS(28) + FS(26)); w = max(w, (int)FS(180)); w = min(w, (int)FS(380));  // +место под смайлик справа
-    int h = (int)(FS(9) + FS(28) + n * FS(40) + FS(8));
+    int w = (int)(rowW + FS(32) + FS(10) + FS(28) + FS(26)); w = max(w, (int)FS(200)); w = min(w, (int)FS(400));  // аватарка + ник/время + смайлик справа
+    int h = (int)(FS(9) + FS(28) + n * FS(44) + FS(8));
     int x = g_rwAnchor.right + (int)FS(8), y = g_rwAnchor.top - (int)FS(6);
     HMONITOR mon = MonitorFromPoint(POINT{ g_rwAnchor.right, g_rwAnchor.top }, MONITOR_DEFAULTTONEAREST); MONITORINFO mi = { sizeof(mi) }; GetMonitorInfoW(mon, &mi);
     if (x + w > mi.rcWork.right) x = g_rwAnchor.left - (int)FS(8) - w;  // нет места справа - показать слева
@@ -92,7 +96,7 @@ static void reactWhoShow(HWND owner) {  // по готовым g_rwRows/g_rwAnch
     HWND pw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"LockstepReactWho", L"", WS_POPUP, x, y, w, h, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     DWORD corner = 2; DwmSetWindowAttribute(pw, 33, &corner, sizeof(corner));
     SetLayeredWindowAttributes(pw, 0, 250, LWA_ALPHA);  // 98%
-    g_rwWnd = pw; ShowWindow(pw, SW_SHOWNA); SetForegroundWindow(pw); SetFocus(pw);
+    g_rwWnd = pw; g_rwT0 = GetTickCount64(); SetTimer(pw, 1, 200, nullptr); ShowWindow(pw, SW_SHOWNA); SetForegroundWindow(pw); SetFocus(pw);
 }
 static void reactWhoFetch(bool grp, const std::wstring& peer, long long id, const std::wstring& emoji, RECT anchor, HWND owner) {
     g_rwAnchor = anchor; g_rwEmoji = emoji;
@@ -101,7 +105,7 @@ static void reactWhoFetch(bool grp, const std::wstring& peer, long long id, cons
                                : ("{\"a\":\"rwho\",\"peer\":\"" + u8(peer) + "\",\"id\":" + std::to_string(id) + ",\"e\":\"" + jEsc(emoji) + "\"}");
         std::string r; JV j; int code = apiCall(L"POST", grp ? L"/a/grp" : L"/a/dm", body, &r);
         std::vector<RwRow> rows;
-        if (code == 200 && jParseUtf8(r, j)) for (auto& x : j[L"who"].a) rows.push_back({ x[L"nick"].str(), x[L"at"].num(), x[L"me"].num() != 0 });
+        if (code == 200 && jParseUtf8(r, j)) for (auto& x : j[L"who"].a) rows.push_back({ x[L"nick"].str(), x[L"at"].num(), x[L"me"].num() != 0, x[L"av"].str() });
         { std::lock_guard<std::mutex> lk(g_rwMx); g_rwRows = std::move(rows); }
         PostMessageW(owner, WM_RWHO_SHOW, 0, 0);
     });
