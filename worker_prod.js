@@ -4713,14 +4713,14 @@ async function handleShadowPage(req, env) {
   }).join("");
   const rate = both ? Math.round(same * 100 / both) : 0;
   const tq = [q ? "q=" + encodeURIComponent(q) : "", diff ? "diff=1" : ""].filter(Boolean).join("&");
-  return page("Lockstep - теневой ридер", `${shotTabs("shadow")}<div class="hd"><h1>Теневой ридер кода</h1><span class="s">боевое чтение против экспериментального (20x28, JetBrains Mono) · только сравнение, на игру не влияет · по последним 5 символам совпало ${same} из ${both} (${rate}%)</span></div>
+  return page("Lockstep - теневой ридер", `${shotTabs("shadow")}<div class="hd"><h1>Теневой ридер кода</h1><span class="s">боевое чтение против экспериментального (20x28, JetBrains Mono) · только сравнение, на игру не влияет · по последним 5 символам совпало ${same} из ${both} (${rate}%) · скачанные уходят в архив</span></div>
 <div class="p"><form method="get" action="/stats/ocr/shadow" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap"><input name="q" value="${esc(q)}" placeholder="ник или код" style="flex:1;min-width:160px">
-<label class="s" style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="diff" value="1"${diff ? " checked" : ""} onchange="this.form.submit()"> только расхождения</label><button>Найти</button>${items.length ? `<a class="btn" href="/stats/ocr/shadow/tar${tq ? "?" + tq : ""}" title="кропы кода, оба чтения и хвосты одним файлом; снимки остаются на месте">Скачать архив</a>` : ""}</form>
+<label class="s" style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="diff" value="1"${diff ? " checked" : ""} onchange="this.form.submit()"> только расхождения</label><button>Найти</button>${items.length ? `<a class="btn" href="/stats/ocr/shadow/tar${tq ? "?" + tq : ""}" title="кропы кода, оба чтения и хвосты одним файлом; скачанные уйдут в архив" onclick="setTimeout(()=>location.reload(),4000)">Скачать архив</a>` : ""}</form>
 <div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Боевой</th><th>Новый (20x28)</th><th>Хвост</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="7" class="s">Пока пусто. Нужна тестовая сборка с теневым ридером, данные появятся с рейдов.</td></tr>'}</tbody></table></div></div>
 <script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: "shadow" });
 }
 // архив теневого ридера: кропы кода + оба чтения (боевое txt и новое 20x28) + хвосты и ground truth
-// одним файлом. В отличие от архива кодов НЕ уводит снимки в архив - они нужны, чтобы дообучать банк
+// одним файлом. Скачанные уходят в архив (arch=1), как на вкладке «Коды» - чтобы не тянуть те же дважды
 async function handleShadowTar(req, env) {
   const c = await adminCtxLite(req, env);
   const db = c.db;
@@ -4731,15 +4731,21 @@ async function handleShadowTar(req, env) {
   const rows = ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = 0 AND COALESCE(o.kind, '') = '' AND o.ex IS NOT NULL AND o.ex LIKE '%read2%'${w.map(x => " AND " + x).join("")} ORDER BY o.id DESC LIMIT 400`).bind(...a).all()).results || []);
   const san = (v, n) => String(v || "").replace(/[^A-Za-z0-9_.-]+/g, "_").slice(0, n);
   const matesMap = await raidMatesMap(db, rows.map(r => r.raid));
-  const list = [];
+  const list = [], ids = [];
   rows.forEach(r => {
     let ex = {}; try { ex = JSON.parse(r.ex) || {}; } catch (e) {}
     const read2 = String(ex.read2 || ""), conf2 = ex.conf2 | 0;
     const lt = codeTail5(r.txt), nt = codeTail5(read2), has = lt && nt, m = has && lt === nt;
     if (diff && !(has && !m)) return;
+    ids.push(r.id);
     const mates = (matesMap.get(r.raid) || []).filter(x => x.acc !== r.acc).map(x => (x.nick || ("acc" + x.acc)) + (x.num ? " #" + x.num : ""));
     list.push({ file: `shots/${String(list.length + 1).padStart(3, "0")}_${san(r.nick, 20) || "acc" + r.acc}_${san(r.txt, 20) || "none"}.png`, fid: r.fid, at: new Date(r.at).toISOString(), nick: r.nick || "", num: r.num || 0, acc: r.acc, ver: r.ver || "", why: r.why || "", read: r.txt || "", tail: lt, read2, conf2, tail2: nt, match: has ? m : null, mates, raid: r.raid || "", shot: r.w && r.h ? r.w + "x" + r.h : "", game: r.gw && r.gh ? r.gw + "x" + r.gh : "", dpi: r.dpi || 0, hud: r.hud || 0 });
   });
+  // скачанные уводим в архив - в следующий архив «Теневого» и в «Коды (новые)» они не попадут
+  for (let k = 0; k < ids.length; k += 90) {
+    const part = ids.slice(k, k + 90);
+    await db.prepare(`UPDATE ocr_shots SET arch = 1 WHERE id IN (${part.map((_, j) => "?" + (j + 1)).join(",")})`).bind(...part).run();
+  }
   const enc = new TextEncoder();
   const hdr = (name, size, mtime) => {
     const h = new Uint8Array(512);
@@ -5092,7 +5098,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-20 shadow-tar";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-20 shadow-tar-arch";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
