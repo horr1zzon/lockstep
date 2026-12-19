@@ -10,6 +10,22 @@ static void ntGroupMsg(int cnt);
 // ---- список «кто поставил реакцию» по ПКМ на чипе реакции (личный чат и группа), в нашем стиле, непрозрачность 98%
 static int emoWhole(const std::wstring& t);                         // emoji.inc (подключён ниже)
 static void emoDraw(Graphics& g, int i, const RectF& r, BYTE alpha);  // emoji.inc
+static std::wstring rwTime(double ms) {  // как в Telegram: «сегодня в 4:08», «вчера в 4:08», иначе полная дата
+    if (ms <= 0) return L"";
+    ULONGLONG t = (ULONGLONG)ms * 10000ULL + 116444736000000000ULL;
+    FILETIME ft; ft.dwLowDateTime = (DWORD)t; ft.dwHighDateTime = (DWORD)(t >> 32);
+    FILETIME lf; SYSTEMTIME st; FileTimeToLocalFileTime(&ft, &lf); FileTimeToSystemTime(&lf, &st);
+    SYSTEMTIME now; GetLocalTime(&now);
+    auto sameDay = [](const SYSTEMTIME& a, const SYSTEMTIME& b) { return a.wYear == b.wYear && a.wMonth == b.wMonth && a.wDay == b.wDay; };
+    wchar_t hm[16]; swprintf(hm, 16, L"%d:%02d", st.wHour, st.wMinute);
+    if (sameDay(st, now)) return std::wstring(T(L"сегодня в ")) + hm;
+    FILETIME nf; GetSystemTimeAsFileTime(&nf);
+    ULONGLONG nn = ((ULONGLONG)nf.dwHighDateTime << 32 | nf.dwLowDateTime) - 864000000000ULL;  // минус сутки
+    nf.dwLowDateTime = (DWORD)nn; nf.dwHighDateTime = (DWORD)(nn >> 32);
+    FILETIME yl; SYSTEMTIME yst; FileTimeToLocalFileTime(&nf, &yl); FileTimeToSystemTime(&yl, &yst);
+    if (sameDay(st, yst)) return std::wstring(T(L"вчера в ")) + hm;
+    return cmTime(ms);  // старые - полная дата
+}
 enum { WM_RWHO_SHOW = WM_APP + 95 };
 struct RwRow { std::wstring nick; double at; bool me; };
 static HWND g_rwWnd = nullptr;
@@ -30,14 +46,16 @@ static LRESULT CALLBACK rwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             Font fn(g_ffSemi, FS(13), g_semiStyle, UnitPixel), fh(g_ffSemi, FS(12), g_semiStyle, UnitPixel), ft(g_ffUI, FS(11), FontStyleRegular, UnitPixel), fe(g_ffUI, FS(15), FontStyleRegular, UnitPixel);
             REAL pad = FS(12), y = FS(9);
             std::lock_guard<std::mutex> lk(g_rwMx);
-            int ei = emoWhole(g_rwEmoji);  // шапка: смайлик (GDI+, не DirectWrite) + число
-            if (ei >= 0) emoDraw(g, ei, RectF(pad, y, FS(18), FS(18)), 255);
-            else { SolidBrush eb(P.text); g.DrawString(g_rwEmoji.c_str(), -1, &fe, PointF(pad, y), &eb); }
+            int ei = emoWhole(g_rwEmoji);  // смайлик через GDI+ (не DirectWrite)
+            auto drawEmo = [&](const RectF& er) { if (ei >= 0) emoDraw(g, ei, er, 255); else { SolidBrush eb(P.text); StringFormat sf; sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter); g.DrawString(g_rwEmoji.c_str(), -1, &fe, er, &sf, &eb); } };
+            drawEmo(RectF(pad, y, FS(18), FS(18)));  // шапка: смайлик + число
             drawTextIn(g, std::to_wstring((int)g_rwRows.size()).c_str(), &fh, P.muted, RectF(pad + FS(24), y + FS(2), FS(60), FS(16)), 0);
             y += FS(28);
-            for (auto& r : g_rwRows) {  // ник, под ним дата и время - вертикально
-                drawTextIn(g, r.nick.c_str(), &fn, r.me ? P.accent : P.text, RectF(pad, y + FS(3), all.Width - pad * 2, FS(17)), 0);
-                if (r.at > 0) drawTextIn(g, cmTime(r.at).c_str(), &ft, P.muted, RectF(pad, y + FS(20), all.Width - pad * 2, FS(15)), 0);
+            REAL txtW = all.Width - pad * 2 - FS(26);  // место справа под смайлик реакции
+            for (auto& r : g_rwRows) {  // ник, под ним «сегодня в 4:08»; смайлик реакции справа (как в Telegram)
+                drawTextIn(g, r.nick.c_str(), &fn, r.me ? P.accent : P.text, RectF(pad, y + FS(3), txtW, FS(17)), 0);
+                std::wstring tm = rwTime(r.at); if (!tm.empty()) drawTextIn(g, tm.c_str(), &ft, P.muted, RectF(pad, y + FS(20), txtW, FS(15)), 0);
+                drawEmo(RectF(all.Width - pad - FS(20), y + (FS(40) - FS(18)) / 2, FS(18), FS(18)));
                 y += FS(40);
             }
         }
@@ -59,11 +77,11 @@ static void reactWhoShow(HWND owner) {  // по готовым g_rwRows/g_rwAnch
     HDC sdc = GetDC(nullptr);
     {   Graphics g(sdc); Font fn(g_ffSemi, FS(13), g_semiStyle, UnitPixel), ft(g_ffUI, FS(11), FontStyleRegular, UnitPixel);
         std::lock_guard<std::mutex> lk(g_rwMx); n = (int)g_rwRows.size();
-        for (auto& r : g_rwRows) { REAL nw = textW(g, r.nick.c_str(), &fn), tw = r.at > 0 ? textW(g, cmTime(r.at).c_str(), &ft) : 0; rowW = max(rowW, max(nw, tw)); }  // ник и время в разных строках
+        for (auto& r : g_rwRows) { REAL nw = textW(g, r.nick.c_str(), &fn), tw = textW(g, rwTime(r.at).c_str(), &ft); rowW = max(rowW, max(nw, tw)); }  // ник и время в разных строках
     }
     ReleaseDC(nullptr, sdc);
     if (n < 1) return;
-    int w = (int)(rowW + FS(28)); w = max(w, (int)FS(170)); w = min(w, (int)FS(360));
+    int w = (int)(rowW + FS(28) + FS(26)); w = max(w, (int)FS(180)); w = min(w, (int)FS(380));  // +место под смайлик справа
     int h = (int)(FS(9) + FS(28) + n * FS(40) + FS(8));
     int x = g_rwAnchor.right + (int)FS(8), y = g_rwAnchor.top - (int)FS(6);
     HMONITOR mon = MonitorFromPoint(POINT{ g_rwAnchor.right, g_rwAnchor.top }, MONITOR_DEFAULTTONEAREST); MONITORINFO mi = { sizeof(mi) }; GetMonitorInfoW(mon, &mi);

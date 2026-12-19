@@ -1,4 +1,6 @@
 {L"Свободное перемещение/изменение", L"Frei bewegen/skalieren"},
+    {L"сегодня в ", L"heute um "},
+    {L"вчера в ", L"gestern um "},
 {L"Скрыть / показать", L"Ausblenden / einblenden"},
 {L"Звуковой отсчет", L"Akustischer Countdown"},
 {L"Синхронизировать время", L"Zeit synchronisieren"},
