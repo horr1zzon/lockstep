@@ -1429,9 +1429,7 @@ static void gwPaint(HWND w, Graphics& g) {
         for (auto& o : msgs) if (o.id == g_gReply) { q = std::wstring(T(L"Ответ ")) + o.nick + L": " + o.txt; break; }
         RectF rr(chat.X + FS(12), iy - replyH, chat.Width - FS(24), replyH - FS(4));
         fillRound(g, withA(P.accent, 40), rr, FS(7));
-        StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap); sf.SetLineAlignment(StringAlignmentCenter);
-        SolidBrush qb(P.text);
-        g.DrawString(q.c_str(), -1, &fs, RectF(rr.X + FS(10), rr.Y, rr.Width - FS(40), rr.Height), &sf, &qb);
+        emoLine(g, q, fs, P.text, rr.X + FS(10), rr.Y + (rr.Height - FS(16)) / 2, rr.Width - FS(40), FS(13));  // смайлики в цитате, не квадратики
         RectF xr(rr.GetRight() - FS(26), rr.Y + FS(2), FS(22), rr.Height - FS(4));
         gHit(g_gHits, xr, GA_UNREPLY);
         gGlyph(g, L"\u2715", xr, P.muted, FS(12));
@@ -1834,6 +1832,39 @@ static void gAct(const GHit& h) {
     }
     InvalidateRect(g_gw, nullptr, FALSE);
 }
+static void grpReactById(long long mid, const std::wstring& e) {  // поставить/снять реакцию (панель смайликов в режиме реакции зовёт эту функцию)
+    emoUsedStr(e);
+    grpCall("{\"a\":\"react\",\"id\":" + std::to_string(mid) + ",\"e\":\"" + gJs(e) + "\"}");
+}
+// меню по правой кнопке на сообщении группы: полоска реакций + пункты (как в личке)
+static void gMsgMenu(long long mid) {
+    if (mid <= 0) return;
+    GMsg msg; bool found = false; bool canWrite; std::wstring me;
+    accLock();
+    for (auto& o : g_grpMsgs) if (o.id == mid) { msg = o; found = true; break; }
+    canWrite = g_grp.in && (g_grp.chat || (g_grp.lead == g_grp.me && !g_grp.me.empty())); me = g_grp.me;
+    accUnlock();
+    if (!found || msg.sys || !g_grp.in) return;  // системные и неотправленные - без меню
+    std::vector<std::wstring> quick;
+    for (int i = 0; i < 8 && i < (int)(sizeof(G_EMOJI) / sizeof(G_EMOJI[0])); ++i) quick.push_back(G_EMOJI[i]);
+    std::vector<PopItem> it;
+    PopItem reply; reply.text = T(L"Ответить"); reply.icon = 0xE8CA; if (canWrite) it.push_back(reply);
+    PopItem cp; cp.text = T(L"Копировать текст"); cp.icon = 0xE8C8; it.push_back(cp);
+    int r = appReactMenu(g_gw, quick, it);
+    if (r < 0) return;
+    if (r < (int)quick.size()) { grpReactById(mid, quick[r]); return; }  // быстрый смайлик
+    if (r == (int)quick.size()) {  // «ещё» - полная панель смайликов в режиме реакции
+        POINT pt; GetCursorPos(&pt); ScreenToClient(g_gw, &pt);
+        g_emoReactFn = grpReactById;  // панель зовёт реакцию группы, не лички
+        gEmojiPanel(RectF((REAL)pt.x, (REAL)pt.y, FS(1), FS(1)), g_gw, nullptr, mid, false);
+        return;
+    }
+    int idx = r - ((int)quick.size() + 1);
+    if (idx < 0 || idx >= (int)it.size()) return;
+    const std::wstring lab = it[idx].text;
+    if (lab == reply.text) { g_gReply = mid; if (g_gEd) { SetFocus(g_gEd); } InvalidateRect(g_gw, nullptr, FALSE); }
+    else if (lab == cp.text) frCopyText(msg.txt);
+}
 static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     const Pal& P = pal();
     switch (msg) {
@@ -1922,6 +1953,7 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONUP: {
         int h = gHitAt(g_gHits, (short)LOWORD(lp), (short)HIWORD(lp));
         if (h >= 0 && g_gHits[h].act == GA_MEMBER) { std::wstring id = g_gHits[h].arg; gMemberMenu(id); }
+        else if (h >= 0 && g_gHits[h].act == GA_NONE && !g_gHits[h].arg.empty() && iswdigit(g_gHits[h].arg[0])) { gMsgMenu(_wtoi64(g_gHits[h].arg.c_str())); }  // ПКМ по сообщению - меню с реакциями
         else if (h >= 0 && g_gHits[h].act == GA_REACT) {  // ПКМ по чипу реакции - кто поставил и когда
             std::wstring a = g_gHits[h].arg; size_t bar = a.find(L'|'); if (bar != std::wstring::npos) {
                 long long mid = _wtoi64(a.substr(0, bar).c_str()); std::wstring em = a.substr(bar + 1);

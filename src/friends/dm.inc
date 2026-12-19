@@ -1361,6 +1361,7 @@ static void dmMsgMenu(long long mid) {
     if (r < (int)quick.size()) { dmReactById(mid, quick[r]); return; }  // быстрый смайлик
     if (r == (int)quick.size()) {  // «ещё» - полная панель смайликов в режиме реакции
         POINT pt; GetCursorPos(&pt); ScreenToClient(g_dw, &pt);
+        g_emoReactFn = dmReactById;  // общий указатель мог быть выставлен группой - вернуть на личку
         gEmojiPanel(RectF((REAL)pt.x, (REAL)pt.y, FS(1), FS(1)), g_dw, nullptr, mid);
         return;
     }
