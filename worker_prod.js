@@ -669,7 +669,7 @@ const authed = req => !!req.adm;
 // какая страница какое право требует
 const ADM_ROUTES = [["GET", "/stats", "dash"], ["GET", "/stats/load", "dash"], ["GET", "/stats/users", "users"], ["GET", "/stats/u", "users"], ["GET", "/stats/raids", "raids"], ["GET", "/stats/fb", "fb"],
   ["POST", "/stats/fb/act", "fb_act"], ["GET", "/stats/file", "fb"], ["GET", "/stats/acc", "acc"], ["GET", "/stats/bans", "bans"], ["POST", "/stats/ban", "ban"], ["POST", "/stats/badge", "badge"], ["POST", "/stats/banner", "badge"], ["POST", "/stats/pbg", "badge"], ["POST", "/stats/frame", "badge"], ["POST", "/stats/awards/apply", "badge"], ["GET", "/stats/awards", "badge"],
-  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/shadow", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["POST", "/stats/ocr/del", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/friendreqs", "ban"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
+  ["GET", "/stats/log", "log"], ["POST", "/stats/log", "csv"], ["GET", "/stats/admins", "admins"], ["POST", "/stats/admins", "admins"], ["GET", "/stats/test", "test"], ["POST", "/stats/test", "test"], ["GET", "/stats/ocr", "ocr"], ["GET", "/stats/ocr/shadow", "ocr"], ["GET", "/stats/ocr/shadow/tar", "ocr"], ["GET", "/stats/ocr/img", "ocr"], ["GET", "/stats/ocr/tar", "ocr"], ["GET", "/stats/ocr/arch", "ocr"], ["GET", "/stats/hp", "ocr"], ["GET", "/stats/hp/arch", "ocr"], ["GET", "/stats/hp/tar", "ocr"], ["GET", "/stats/map", "ocr"], ["GET", "/stats/map/arch", "ocr"], ["GET", "/stats/map/tar", "ocr"], ["POST", "/stats/map", "ocr"], ["POST", "/stats/map/mark", "ocr"], ["POST", "/stats/shots", "ocr"], ["POST", "/stats/ocr/del", "ocr"], ["GET", "/stats/reports", "rep"], ["POST", "/stats/reports", "rep"], ["GET", "/stats/ublocks", "rep"], ["GET", "/stats/friendreqs", "ban"], ["GET", "/stats/groups", "ban"], ["POST", "/stats/groups", "ban"]];
 const ADM_HOME = [["dash", "/stats"], ["users", "/stats/users"], ["fb", "/stats/fb"], ["raids", "/stats/raids"], ["bans", "/stats/bans"], ["acc", "/stats/acc"], ["log", "/stats/log"], ["test", "/stats/test"], ["admins", "/stats/admins"]];
 const admHome = adm => (ADM_HOME.find(([p]) => adm.perms.has(p)) || [0, "/stats/me"])[1];
 
@@ -4712,11 +4712,65 @@ async function handleShadowPage(req, env) {
 <td><a href="/stats/ocr/img?id=${r.fid}" target="_blank"><img src="/stats/ocr/img?id=${r.fid}" alt="" loading="lazy" style="max-width:460px;max-height:90px;image-rendering:pixelated;border-radius:6px;background:#000"></a></td></tr>`;
   }).join("");
   const rate = both ? Math.round(same * 100 / both) : 0;
+  const tq = [q ? "q=" + encodeURIComponent(q) : "", diff ? "diff=1" : ""].filter(Boolean).join("&");
   return page("Lockstep - теневой ридер", `${shotTabs("shadow")}<div class="hd"><h1>Теневой ридер кода</h1><span class="s">боевое чтение против экспериментального (20x28, JetBrains Mono) · только сравнение, на игру не влияет · по последним 5 символам совпало ${same} из ${both} (${rate}%)</span></div>
 <div class="p"><form method="get" action="/stats/ocr/shadow" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap"><input name="q" value="${esc(q)}" placeholder="ник или код" style="flex:1;min-width:160px">
-<label class="s" style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="diff" value="1"${diff ? " checked" : ""} onchange="this.form.submit()"> только расхождения</label><button>Найти</button></form>
+<label class="s" style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="diff" value="1"${diff ? " checked" : ""} onchange="this.form.submit()"> только расхождения</label><button>Найти</button>${items.length ? `<a class="btn" href="/stats/ocr/shadow/tar${tq ? "?" + tq : ""}" title="кропы кода, оба чтения и хвосты одним файлом; снимки остаются на месте">Скачать архив</a>` : ""}</form>
 <div style="overflow-x:auto"><table><thead><tr><th>Когда</th><th>Кто</th><th>Боевой</th><th>Новый (20x28)</th><th>Хвост</th><th>Экран</th><th>Снимок</th></tr></thead><tbody>${trs || '<tr><td colspan="7" class="s">Пока пусто. Нужна тестовая сборка с теневым ридером, данные появятся с рейдов.</td></tr>'}</tbody></table></div></div>
 <script>document.querySelectorAll("[data-t]").forEach(e=>{const d=new Date(+e.dataset.t);e.textContent=d.toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"})})</script>`, { ...c.nav, tab: "shadow" });
+}
+// архив теневого ридера: кропы кода + оба чтения (боевое txt и новое 20x28) + хвосты и ground truth
+// одним файлом. В отличие от архива кодов НЕ уводит снимки в архив - они нужны, чтобы дообучать банк
+async function handleShadowTar(req, env) {
+  const c = await adminCtxLite(req, env);
+  const db = c.db;
+  await ensureOcr(db);
+  const sp = new URL(req.url).searchParams, q = (sp.get("q") || "").trim().toLowerCase(), diff = sp.get("diff") === "1";
+  const w = [], a = [];
+  if (q) { w.push(`(LOWER(COALESCE(a.nick, '')) LIKE ? OR LOWER(COALESCE(o.txt, '')) LIKE ? OR LOWER(COALESCE(o.ex, '')) LIKE ?)`); a.push("%" + q + "%", "%" + q + "%", "%" + q + "%"); }
+  const rows = ((await db.prepare(`SELECT o.*, a.nick, a.num FROM ocr_shots o LEFT JOIN acc a ON a.id = o.acc WHERE COALESCE(o.arch, 0) = 0 AND COALESCE(o.kind, '') = '' AND o.ex IS NOT NULL AND o.ex LIKE '%read2%'${w.map(x => " AND " + x).join("")} ORDER BY o.id DESC LIMIT 400`).bind(...a).all()).results || []);
+  const san = (v, n) => String(v || "").replace(/[^A-Za-z0-9_.-]+/g, "_").slice(0, n);
+  const matesMap = await raidMatesMap(db, rows.map(r => r.raid));
+  const list = [];
+  rows.forEach(r => {
+    let ex = {}; try { ex = JSON.parse(r.ex) || {}; } catch (e) {}
+    const read2 = String(ex.read2 || ""), conf2 = ex.conf2 | 0;
+    const lt = codeTail5(r.txt), nt = codeTail5(read2), has = lt && nt, m = has && lt === nt;
+    if (diff && !(has && !m)) return;
+    const mates = (matesMap.get(r.raid) || []).filter(x => x.acc !== r.acc).map(x => (x.nick || ("acc" + x.acc)) + (x.num ? " #" + x.num : ""));
+    list.push({ file: `shots/${String(list.length + 1).padStart(3, "0")}_${san(r.nick, 20) || "acc" + r.acc}_${san(r.txt, 20) || "none"}.png`, fid: r.fid, at: new Date(r.at).toISOString(), nick: r.nick || "", num: r.num || 0, acc: r.acc, ver: r.ver || "", why: r.why || "", read: r.txt || "", tail: lt, read2, conf2, tail2: nt, match: has ? m : null, mates, raid: r.raid || "", shot: r.w && r.h ? r.w + "x" + r.h : "", game: r.gw && r.gh ? r.gw + "x" + r.gh : "", dpi: r.dpi || 0, hud: r.hud || 0 });
+  });
+  const enc = new TextEncoder();
+  const hdr = (name, size, mtime) => {
+    const h = new Uint8Array(512);
+    const put = (str, off, len) => { const b = enc.encode(str); h.set(b.subarray(0, len), off); };
+    put(name, 0, 100); put("0000644\0", 100, 8); put("0000000\0", 108, 8); put("0000000\0", 116, 8);
+    put(size.toString(8).padStart(11, "0") + "\0", 124, 12); put(Math.floor(mtime / 1000).toString(8).padStart(11, "0") + "\0", 136, 12);
+    put("        ", 148, 8); put("0", 156, 1); put("ustar\0" + "00", 257, 8);
+    let sum = 0; for (const x of h) sum += x;
+    put(sum.toString(8).padStart(6, "0") + "\0 ", 148, 8);
+    return h;
+  };
+  const pad = n => new Uint8Array((512 - n % 512) % 512);
+  const now = Date.now();
+  const json = enc.encode(JSON.stringify({ made: new Date(now).toISOString(), count: list.length, kind: "shadow", note: "read - боевое чтение кода; read2 - экспериментальное чтение (20x28, банк JetBrains Mono); tail/tail2 - последние 5 символов (по ним определяется рейд); match - совпал ли хвост (null - у кого-то хвост не прочитан); conf2 - уверенность нового чтения, %; mates - кто ещё был в том же рейде; shot - размер снимка; game - окно игры; dpi - масштаб Windows, %; hud - масштаб HUD", shots: list }, null, 1));
+  let i = -1;
+  const stream = new ReadableStream({
+    async pull(ctl) {
+      if (i < 0) { ctl.enqueue(hdr("shots.json", json.length, now)); ctl.enqueue(json); ctl.enqueue(pad(json.length)); i = 0; return; }
+      while (i < list.length) {
+        const it = list[i++];
+        const o = env.FILES && /^[0-9a-f]{32}$/.test(it.fid || "") ? await env.FILES.get("ocr/" + it.fid) : null;
+        if (!o) continue;
+        const b = new Uint8Array(await new Response(o.body).arrayBuffer());
+        ctl.enqueue(hdr(it.file, b.length, Date.parse(it.at) || now)); ctl.enqueue(b); ctl.enqueue(pad(b.length));
+        return;
+      }
+      ctl.enqueue(new Uint8Array(1024)); ctl.close();
+    }
+  });
+  const d = new Date(now + 5 * 3600000).toISOString().slice(0, 16).replace(/[-T:]/g, "");
+  return new Response(stream, { headers: { "content-type": "application/x-tar", "content-disposition": `attachment; filename="lockstep_shadow_${d}.tar"`, "cache-control": "no-store" } });
 }
 // подвкладки «Скрины (ТЕСТ)»
 function shotTabs(on) {
@@ -5038,7 +5092,7 @@ const SITE_LANGS = ["ru", "en", "de"];
 const SITE_STUDIO = false;
 const SITE_DL_STUB = true;   // кнопка «Скачать»: true - онлайн-установщик Lockstep-Setup.exe (один файл, копит репутацию), false - полный установщик
 const SITE_DL_GH = true;   // кнопка «Скачать»: true - файл с GitHub, false - с сайта (R2)
-const SITE_BUILD = "2026-12-20 shadow-ocr";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
+const SITE_BUILD = "2026-12-20 shadow-tar";  // метка сборки: видна в /lockstep/r2 - так проверяется, что деплой прошёл
 const SITE_SUPPORT = false;  // блок «Поддержать» на странице Lockstep
 
 // список изменений: показывается только то, что уже вышло (версия не новее latest.json)
@@ -5729,6 +5783,7 @@ export default {
       if (req.method === "POST" && url.pathname === "/stats/admins") return await handleAdminsPost(req, env);
       if (req.method === "GET" && url.pathname === "/stats/raids") return await handleRaids(req, env);
       if (req.method === "GET" && url.pathname === "/stats/load") return await handleLoadPage(req, env);
+      if (req.method === "GET" && url.pathname === "/stats/ocr/shadow/tar") return await handleShadowTar(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr/shadow") return await handleShadowPage(req, env);
       if (req.method === "GET" && url.pathname === "/stats/ocr") return await handleOcrPage(req, env, 0);
       if (req.method === "GET" && url.pathname === "/stats/ocr/arch") return await handleOcrPage(req, env, 1);
