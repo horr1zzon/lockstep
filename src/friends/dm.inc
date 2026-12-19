@@ -1673,6 +1673,19 @@ static void dmTabClose(const std::wstring& id) {  // закрыть вкладк
 static void ntDmCheck();
 static void dmOnUpdate(int newMsgs) {
     ntDmCheck();  // новое сообщение от друга - карточка справа снизу
+    {   // удалённые у собеседника сообщения: та же анимация распыления, что у автора (или сразу убрать, если чат закрыт)
+        std::vector<long long> inc;
+        accLock(); inc.swap(g_dmDelInc); accUnlock();
+        for (long long id : inc) {
+            accLock();
+            bool present = false; for (auto& o : g_dmMsgs) if (o.id == id) { present = true; break; }
+            if (present && !g_dmDelAnim.count(id)) {
+                if (g_dw) { g_dmDelAnim[id] = GetTickCount64(); SetTimer(g_dw, 9, 16, nullptr); }  // таймер 9 уберёт по концу анимации
+                else for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == id) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }  // чат закрыт - анимировать негде
+            }
+            accUnlock();
+        }
+    }
     LONG n = 0, inv = 0;
     accLock(); for (auto& u : g_dmU) { n += u.second.n; inv += u.second.inv; } accUnlock();
     (void)n; (void)inv;

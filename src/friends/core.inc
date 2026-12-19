@@ -872,6 +872,7 @@ struct DUnread { int n = 0, inv = 0; long long l = 0; std::wstring t; };  // l, 
 static std::map<std::wstring, DUnread> g_dmU;  // непрочитанное по другу (id)
 static std::wstring g_dmPeer;                   // открытый чат
 static std::vector<DMsg> g_dmMsgs;
+static std::vector<long long> g_dmDelInc;        // id удалённых у собеседника - запустить анимацию распыления (UI-поток в dmOnUpdate)
 static long long g_dmLast = 0;                  // последнее полученное сообщение открытого чата
 static long long g_dmRt = 0;                    // наибольшее rt (реакции/правки/удаления) - шлём как drt, чтобы досылать изменения
 static std::vector<long long> g_dmPins;         // закреплённые сообщения открытого чата, новые сверху (как в Telegram)
@@ -919,8 +920,10 @@ static int dmParseHb(const JV& j) {
         std::vector<DMsg> nm;
         dmParseMsgs(j[L"dm"][L"msgs"], nm);
         for (auto& m : nm) {
-            if (m.del) {  // удалено у меня - убрать из списка
-                for (size_t i = 0; i < g_dmMsgs.size(); ++i) if (g_dmMsgs[i].id == m.id) { g_dmMsgs.erase(g_dmMsgs.begin() + i); break; }
+            if (m.del) {  // удалено (у всех или у меня) - распылить, как у автора; само сообщение уберёт анимация
+                bool present = false;
+                for (auto& o : g_dmMsgs) if (o.id == m.id) { present = true; break; }
+                if (present) g_dmDelInc.push_back(m.id);  // анимацию запустит dmOnUpdate (UI-поток)
                 for (size_t i = 0; i < g_dmPins.size(); ++i) if (g_dmPins[i] == m.id) { g_dmPins.erase(g_dmPins.begin() + i); break; }
                 if (g_dmPinIdx >= (int)g_dmPins.size()) g_dmPinIdx = 0;
                 continue;
