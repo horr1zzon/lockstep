@@ -103,6 +103,7 @@ struct DmDelSrc { int sw, sh, dw, dh, padX, padTop; std::vector<unsigned> s, d; 
 static std::map<long long, DmDelSrc> g_dmDelSrc;
 static std::map<long long, PointF> g_dmDelAnchor;  // точка пузыря на первом кадре удаления - распыление доигрывает на месте, пока верхние опускаются
 // распыление пузыря на мелкие частицы его же цветов (как в Telegram): p 0..1 (0 - целый, 1 - исчез)
+static void cbBubColors(Color& me, Color& them, Color& brd);  // цвета пузырей под текущий фон чата
 static void dmDissolve(Graphics& g, const RectF& b, bool me, REAL p, long long id,
                        const std::wstring& txt, REAL tPx, REAL tPad, bool cbOn) {
     REAL pe = p; if (pe < 0) pe = 0; if (pe > 1) pe = 1;
@@ -114,13 +115,9 @@ static void dmDissolve(Graphics& g, const RectF& b, bool me, REAL p, long long i
         {   Graphics sg(&src); sg.Clear(Color(0, 0, 0, 0));
             sg.SetSmoothingMode(SmoothingModeAntiAlias); sg.SetTextRenderingHint(TextRenderingHintAntiAlias);
             RectF rb(0, 0, (REAL)sw, (REAL)sh);
-            if (me) {
-                LinearGradientBrush lg(PointF(0, 0), PointF(0, (REAL)sh), cbOn ? Color(224, 84, 86, 94) : Color(158, 114, 114, 118), cbOn ? Color(219, 70, 72, 80) : Color(115, 114, 114, 118));
-                GraphicsPath gp; roundPath(gp, 0, 0, (REAL)sw, (REAL)sh, FS(12)); sg.FillPath(&lg, &gp);
-            } else {
-                fillRound(sg, cbOn ? Color(199, 20, 22, 28) : Color(18, 255, 255, 255), rb, FS(12));
-                strokeRound(sg, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, rb, FS(12));
-            }
+            Color bMe, bThem, bBrd; cbBubColors(bMe, bThem, bBrd);
+            fillRound(sg, me ? bMe : bThem, rb, FS(12));
+            strokeRound(sg, bBrd, 1.0f, rb, FS(12));
             Font tf(g_ffSemi, tPx, g_semiStyle, UnitPixel); SolidBrush tb(Color(236, 238, 242));  // текст (без смайликов - для распыления формы хватает)
             StringFormat sf; sf.SetFormatFlags(StringFormatFlagsNoWrap); sf.SetTrimming(StringTrimmingNone); sf.SetLineAlignment(StringAlignmentCenter);
             sg.DrawString(txt.c_str(), -1, &tf, RectF(tPad, FS(2), sw - tPad * 2, sh - FS(4)), &sf, &tb);
@@ -390,6 +387,30 @@ static const int CB_N = (int)(sizeof(CB_DEF) / sizeof(CB_DEF[0]));
 static Bitmap* g_cbSrc[16] = {};
 static std::wstring g_cbKey;  // фон открытого чата ("" - без фона)
 static int g_cbDim = 0;       // затемнение 0..80 %
+// цвета пузырей под каждый фон чата (своё, входящее, прозрачность обводки) - подобраны пользователем в редакторе
+struct CbBub { const wchar_t* k; BYTE mr, mg, mb, ma, tr, tg, tb, ta, brd; };
+static const CbBub CB_BUB[] = {
+    {L"",            0x0a,0x69,0xaa,190, 0x03,0x1b,0x2b,190, 60},  // без фона
+    {L"town",        0x5a,0x46,0x46,190, 0x2c,0x20,0x20,190, 60},
+    {L"dam",         0x0f,0x43,0x4d,190, 0x24,0x31,0x47,190, 60},
+    {L"overpass",    0x78,0x32,0x1e,190, 0x13,0x09,0x06,190, 60},
+    {L"observatory", 0x3c,0x28,0x5a,190, 0x13,0x0b,0x1e,190, 60},
+    {L"flood",       0x82,0x5f,0x46,190, 0x32,0x24,0x1a,190, 60},
+    {L"robot",       0x46,0x28,0x14,190, 0x1f,0x12,0x0a,190, 60},
+    {L"radar",       0x1e,0x41,0x5a,190, 0x0a,0x19,0x24,190, 60},
+    {L"bunker",      0x3c,0x1e,0x23,190, 0x11,0x08,0x0a,190, 60},
+    {L"desert",      0x37,0x32,0x2d,190, 0x1f,0x1c,0x19,199, 60},
+    {L"tower",       0x64,0x64,0x5a,224, 0x2c,0x2c,0x26,199, 60},
+    {L"aurora",      0x4b,0x5a,0x3c,224, 0x1f,0x27,0x16,199, 60},
+    {L"topography",  0x05,0x41,0x41,224, 0x02,0x1d,0x1d,199, 60},
+};
+static void cbBubColors(Color& me, Color& them, Color& brd) {
+    const CbBub* b = &CB_BUB[0];
+    for (auto& x : CB_BUB) if (g_cbKey == x.k) { b = &x; break; }
+    me = Color(b->ma, b->mr, b->mg, b->mb);
+    them = Color(b->ta, b->tr, b->tg, b->tb);
+    brd = Color(b->brd, 255, 255, 255);
+}
 static HWND g_cbWnd = nullptr;
 static ULONGLONG g_cbClosedAt = 0;
 // окошко фона примагничено к правому краю чата (нет места справа - к левому): не двигается само, едет за чатом,
@@ -953,13 +974,10 @@ static void dwPaint(HWND w, Graphics& g) {
                 y += h; continue;
             }
             if (m.id > 0) gHit(g_dHits, RectF(view.X, by, view.Width, bh), DA_MSG, std::to_wstring(m.id));  // невидимая зона во всю ширину: взять/тянуть выделение можно и мимо пузыря (пузырь и чипы добавляются позже и перекрывают для точных кликов)
-            if (m.me) {  // свои - акцентом, с лёгким градиентом
-                LinearGradientBrush lg(PointF(b.X, b.Y), PointF(b.X, b.GetBottom()), cbOn ? Color(224, 84, 86, 94) : Color(158, 114, 114, 118), cbOn ? Color(219, 70, 72, 80) : Color(115, 114, 114, 118));  // как в макете (13.12)
-                GraphicsPath gp; roundPath(gp, b.X, b.Y, b.Width, b.Height, FS(12));
-                g.FillPath(&lg, &gp);
-            } else {
-                fillRound(g, cbOn ? Color(199, 20, 22, 28) : Color(18, 255, 255, 255), b, FS(12));  // как в макете (13.12): на фоне - плотнее
-                strokeRound(g, cbOn ? Color(20, 255, 255, 255) : Color(23, 255, 255, 255), 1.0f, b, FS(12));
+            {   // пузыри: цвет и прозрачность под текущий фон чата (своё / входящее), обводка - из таблицы
+                Color bMe, bThem, bBrd; cbBubColors(bMe, bThem, bBrd);
+                fillRound(g, m.me ? bMe : bThem, b, FS(12));
+                strokeRound(g, bBrd, 1.0f, b, FS(12));
             }
             REAL selP = 0;  // прогресс анимации выделения этого сообщения 0..1
             if (g_dmSelMode) { ULONGLONG t0 = g_dmSelAnim.count(m.id) ? g_dmSelAnim[m.id] : 0; REAL p = t0 ? min(1.0f, (REAL)(GetTickCount64() - t0) / DM_SEL_MS) : 1.0f; p = p * p * (3 - 2 * p); selP = dmSelHas(m.id) ? p : 0; }
