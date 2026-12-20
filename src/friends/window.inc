@@ -245,7 +245,7 @@ static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring
         LinearGradientBrush seam(PointF(x, sy - 0.5f), PointF(x, sy + sh2 + 0.5f), gBot, descBg);
         g.FillRectangle(&seam, x + FS(1), sy, tw - FS(2), sh2);
     }
-    shimmerStroke(g, RectF(x + FS(1), y + FS(1), tw - FS(2), th - FS(2)), rad, FS(2), A);  // переливающаяся обводка
+    shimmerStroke(g, RectF(x + FS(1), y + FS(1), tw - FS(2), th - FS(2)), rad, FS(1.3f), A);  // переливающаяся обводка (тонкая)
     drawTextFit(g, title.c_str(), &ft, titleTx, RectF(x + padX, y, tw - padX * 2, tbH), 0);
     if (hasD) drawTextFit(g, desc.c_str(), &fdd, descTx, RectF(x + padX, y + tH, tw - padX * 2, dH), 0);
     g.Restore(gs0);  // вернуть клип, который был до подсказки
