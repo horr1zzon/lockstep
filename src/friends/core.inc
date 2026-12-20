@@ -858,7 +858,8 @@ static bool grpParse(const JV& j, std::vector<std::wstring>& notesOut, int& newM
         GMem m; static_cast<FrRow&>(m) = rows[k++];
         m.rd = x[L"rd"].num(); m.ld = x[L"ld"].num(); m.me = x[L"me"].num();
         if (m.me && g_grpRdPend >= 0) {  // своё нажатие «Готов» ещё не дошло до этого ответа - показываем нажатое
-            if (m.rd == g_grpRdPend || GetTickCount64() - g_grpRdPendAt > 6000) g_grpRdPend = -1;
+            // подтверждено (сервер показал то, что нажали) или вышел предел попыток (15 с) - перестаём дожимать
+            if (m.rd == g_grpRdPend || GetTickCount64() - g_grpRdPendAt > 15000) g_grpRdPend = -1;
             else m.rd = g_grpRdPend;
         }
         g_grp.mem.push_back(m);

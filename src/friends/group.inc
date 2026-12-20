@@ -1816,6 +1816,7 @@ static void gAct(const GHit& h) {
         accLock(); for (auto& m : g_grp.mem) if (m.me) m.rd = want; g_grpRdPend = want; g_grpRdPendAt = GetTickCount64(); accUnlock();
         InvalidateRect(g_gw, nullptr, FALSE);
         grpCall(std::string("{\"a\":\"ready\",\"v\":") + (want ? "1" : "0") + "}");
+        if (g_gw) SetTimer(g_gw, 10, 2000, nullptr);  // дожимаем «Готов» до подтверждения сервера (на рваной сети запрос мог не дойти)
         break;
     }
     case GA_RCHECK: grpCall("{\"a\":\"rcheck\"}"); break;
@@ -1888,6 +1889,11 @@ static LRESULT CALLBACK gwProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER: if (wp == 2) { cdFlush(); return 0; }
     if (wp == 9) { if (!ssTick(g_gSS, 0.0f, max(0.0f, g_gTotal - g_gViewH))) KillTimer(w, 9); g_gScroll = g_gSS.cur; InvalidateRect(w, nullptr, FALSE); return 0; }  // плавный доезд чата
     if (wp == 7) { gPinTick(); return 0; }
+    if (wp == 10) {  // «Готов» не подтверждён сервером - дожимаем; подтвердил или вышел предел (g_grpRdPend=-1 в grpParse) - стоп
+        if (g_grpRdPend < 0) { KillTimer(w, 10); return 0; }
+        grpCall(std::string("{\"a\":\"ready\",\"v\":") + (g_grpRdPend ? "1" : "0") + "}");
+        return 0;
+    }
     if (wp == 3) {  // переворот «Участники» <-> «Пригласить друга»
         if ((!g_gInvT || GetTickCount64() - g_gInvT >= G_FLIP_MS + 20) && GetTickCount64() > g_gPopUntil) KillTimer(w, 3);
         InvalidateRect(w, nullptr, FALSE);
