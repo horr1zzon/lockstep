@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep · превью JetBrains Mono</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5/500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5/800.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5/700.css">
+<style>
+  :root{
+    --jbm:'JetBrains Mono', ui-monospace, monospace;
+    --cur:'Inter', 'Segoe UI', system-ui, sans-serif;
+    --ui:var(--jbm);
+    --bg:#0d0e11; --panel:rgba(22,24,30,.74); --panel2:rgba(28,31,38,.66);
+    --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.12);
+    --tx:#e9ebf1; --mut:#878d9b; --mut2:#5f646f;
+    --acc:#4a86ff; --accd:#2f5fd0; --gold:#e8b04a; --grn:#46d07c; --red:#e5574e;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    font-family:var(--ui);
+    background:
+      radial-gradient(900px 620px at 12% -8%, #0a0c17 0%, transparent 60%),
+      radial-gradient(500px 1100px at 108% 40%, #0e1120 0%, transparent 55%),
+      #0d0e11;
+    color:var(--tx); -webkit-font-smoothing:antialiased;
+    padding:0 0 60px;
+  }
+  /* верхняя панель */
+  .bar{
+    position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+    padding:14px 22px;background:rgba(13,14,17,.82);backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--line);
+  }
+  .bar .ttl{font-weight:700;letter-spacing:.3px}
+  .bar .ttl span{color:var(--mut);font-weight:500}
+  .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:4px;gap:4px}
+  .seg button{
+    font-family:var(--ui);font-size:13px;font-weight:600;color:var(--mut);
+    background:transparent;border:0;border-radius:8px;padding:8px 16px;cursor:pointer;transition:.15s;
+  }
+  .seg button.on{background:var(--acc);color:#fff;box-shadow:0 4px 14px rgba(74,134,255,.35)}
+  .hint{font-size:12.5px;color:var(--mut2);margin-left:auto}
+  .cur-tag{display:none}
+  body.is-cur .cur-tag{display:inline}
+  body.is-jbm .jbm-tag{display:inline}
+  .jbm-tag{display:none}
+
+  .wrap{max-width:1180px;margin:30px auto 0;padding:0 22px;
+    display:grid;grid-template-columns:300px 1fr 1fr;gap:26px;align-items:start}
+  @media(max-width:1000px){.wrap{grid-template-columns:1fr}}
+  .col{display:flex;flex-direction:column;gap:26px}
+  .cap{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--mut2);margin:0 0 10px 4px;font-weight:600}
+
+  /* стекло-карта окна */
+  .glass{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+    backdrop-filter:blur(18px);box-shadow:0 24px 60px rgba(0,0,0,.45);overflow:hidden}
+  .wh{display:flex;align-items:center;gap:11px;padding:13px 15px;border-bottom:1px solid var(--line)}
+  .wbtns{margin-left:auto;display:flex;gap:7px}
+  .wbtns i{width:13px;height:13px;border-radius:50%;background:rgba(255,255,255,.14);display:block}
+  .wbtns i.x{background:rgba(229,87,78,.5)}
+
+  .av{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;
+    font-size:15px;font-weight:700;color:#0d0e11;position:relative}
+  .av.s{width:30px;height:30px;font-size:12px}
+  .av.a{background:linear-gradient(135deg,#6ea8ff,#3a63d0)}
+  .av.b{background:linear-gradient(135deg,#f0b64a,#c67b2a)}
+  .av.c{background:linear-gradient(135deg,#59d98c,#2f9f61)}
+  .av.d{background:linear-gradient(135deg,#c08bff,#7a44c8)}
+  .av.e{background:linear-gradient(135deg,#ff9f8b,#d85a4c)}
+  .av.f{background:linear-gradient(135deg,#8fd3ff,#3f93cf)}
+  .dot{position:absolute;right:-1px;bottom:-1px;width:12px;height:12px;border-radius:50%;
+    border:2.5px solid #16181e}
+  .dot.on{background:var(--acc)} .dot.raid{background:var(--gold)}
+  .dot.dnd{background:var(--red)} .dot.off{background:#4a4f58}
+
+  .nick{font-weight:600;font-size:14.5px;display:flex;align-items:center;gap:7px}
+  .st{font-size:12.5px;color:var(--mut)}
+  .bd{width:17px;height:17px;border-radius:5px;display:inline-grid;place-items:center;font-size:10px;
+    font-weight:700;color:#0d0e11}
+  .bd.g{background:linear-gradient(135deg,#f3d27a,#d8a43a)}
+  .bd.b{background:linear-gradient(135deg,#7fb0ff,#3f6fd8);color:#fff}
+
+  /* таймер overlay */
+  .timer{padding:16px 16px 14px}
+  .trow{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:1px;color:var(--mut)}
+  .code{margin-left:auto;font-family:var(--jbm);font-size:12.5px;letter-spacing:.5px;color:var(--gold);
+    background:rgba(232,176,74,.12);border:1px solid rgba(232,176,74,.25);padding:3px 8px;border-radius:7px}
+  .big{font-size:92px;line-height:.9;font-weight:800;letter-spacing:-2px;text-align:center;
+    margin:10px 0 2px;background:linear-gradient(180deg,#eaf3ff,#9fc0ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sec{text-align:center;font-size:11px;letter-spacing:4px;color:var(--mut);margin-bottom:14px}
+  .mini{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:10px}
+  .mini+.mini{margin-top:2px}
+  .mini.hl{background:rgba(232,176,74,.08);border:1px solid rgba(232,176,74,.22)}
+  .mini .nk{font-size:13px;font-weight:600}
+  .mini .ss{margin-left:auto;font-size:11.5px;color:var(--mut)}
+
+  /* друзья */
+  .search{margin:12px 15px;display:flex;align-items:center;gap:8px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:var(--mut);font-size:13px}
+  .flist{padding:4px 8px 10px}
+  .fr{display:flex;align-items:center;gap:11px;padding:9px 9px;border-radius:12px;cursor:pointer}
+  .fr:hover{background:rgba(255,255,255,.04)}
+  .fr.raid{background:rgba(232,176,74,.07);border:1px solid rgba(232,176,74,.22)}
+  .fr .meta{min-width:0}
+  .btn{font-family:var(--ui);font-weight:600;font-size:13.5px;border-radius:11px;padding:11px 14px;cursor:pointer;border:1px solid var(--line2)}
+  .btn.acc{background:var(--acc);color:#fff;border-color:transparent;box-shadow:0 6px 18px rgba(74,134,255,.3)}
+  .btn.ghost{background:var(--panel2);color:var(--tx)}
+  .frbtns{display:flex;gap:9px;padding:6px 15px 15px}
+  .frbtns .btn{flex:1}
+
+  /* чат */
+  .msgs{padding:14px 15px;display:flex;flex-direction:column;gap:9px;min-height:150px}
+  .b{max-width:78%;padding:9px 12px;border-radius:14px;font-size:13.5px;line-height:1.35;position:relative}
+  .b .t{font-size:10.5px;color:var(--mut2);margin-top:4px;text-align:right}
+  .b.in{align-self:flex-start;background:rgba(255,255,255,.07);border:1px solid var(--line);border-bottom-left-radius:5px}
+  .b.out{align-self:flex-end;background:rgba(74,134,255,.16);border:1px solid rgba(74,134,255,.28);border-bottom-right-radius:5px}
+  .b.out .t{color:#8fb4ff}
+  .chk{color:var(--acc)}
+  .inp{display:flex;align-items:center;gap:10px;margin:4px 13px 14px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:13px;padding:10px 12px}
+  .inp .ph{flex:1;color:var(--mut);font-size:13.5px}
+  .send{width:36px;height:36px;border-radius:50%;background:var(--acc);display:grid;place-items:center;flex:none;
+    box-shadow:0 5px 16px rgba(74,134,255,.4)}
+  .send svg{width:17px;height:17px;fill:#fff}
+
+  /* настройки мини */
+  .set{padding:6px 4px 10px}
+  .srow{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px}
+  .srow+.srow{border-top:1px solid var(--line)}
+  .srow .lbl{font-size:14px}
+  .srow .sub{font-size:12px;color:var(--mut)}
+  .srow .val{margin-left:auto;font-size:13px;color:var(--mut)}
+  .sw{width:42px;height:24px;border-radius:12px;background:var(--acc);position:relative;flex:none}
+  .sw i{position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+  .sw.off{background:rgba(255,255,255,.12)} .sw.off i{right:auto;left:3px;background:#aeb3bd}
+  .sl{flex:1;max-width:150px;height:5px;border-radius:3px;background:rgba(255,255,255,.12);margin-left:auto;position:relative}
+  .sl i{position:absolute;left:62%;top:50%;transform:translate(-50%,-50%);width:15px;height:15px;border-radius:50%;background:var(--acc);box-shadow:0 2px 8px rgba(74,134,255,.5)}
+  .sl b{position:absolute;left:0;top:0;bottom:0;width:62%;border-radius:3px;background:var(--acc)}
+
+  .foot{max-width:1180px;margin:28px auto 0;padding:0 26px;color:var(--mut2);font-size:12.5px;line-height:1.6}
+  code{font-family:var(--jbm);color:var(--mut)}
+</style>
+</head>
+<body class="is-jbm">
+  <div class="bar">
+    <div class="ttl">Lockstep <span>· превью шрифта интерфейса</span></div>
+    <div class="seg" id="seg">
+      <button data-f="cur">Текущий (Selawik ≈ Inter)</button>
+      <button data-f="jbm" class="on">JetBrains Mono</button>
+    </div>
+    <div class="hint">
+      <span class="jbm-tag">сейчас: JetBrains Mono — моноширинный, как код игры</span>
+      <span class="cur-tag">сейчас: обычный интерфейсный шрифт (приближённо)</span>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <!-- таймер -->
+    <div class="col">
+      <div>
+        <p class="cap">Оверлей · таймер</p>
+        <div class="glass timer">
+          <div class="trow">РЕЙД <span class="code">p5141-452tc-fmsvx</span></div>
+          <div class="big">47</div>
+          <div class="sec">С Е К У Н Д А</div>
+          <div class="mini hl"><div class="av s b">U1<span class="dot raid"></span></div><div class="nk">user_1</div><div class="ss">в твоём рейде</div></div>
+          <div class="mini"><div class="av s c">U3<span class="dot on"></span></div><div class="nk">user_3</div><div class="ss">в Сперанце</div></div>
+          <div class="mini"><div class="av s d">U4<span class="dot dnd"></span></div><div class="nk">user_4</div><div class="ss">не беспокоить</div></div>
+        </div>
+      </div>
+      <!-- настройки мини -->
+      <div>
+        <p class="cap">Настройки · фрагмент</p>
+        <div class="glass set">
+          <div class="srow"><div><div class="lbl">Звук уведомлений</div><div class="sub">громкость</div></div><div class="sl"><b></b><i></i></div></div>
+          <div class="srow"><div><div class="lbl">Не беспокоить</div><div class="sub">Ctrl+Alt+D</div></div><div class="sw off"><i></i></div></div>
+          <div class="srow"><div><div class="lbl">Автозапуск</div><div class="sub">с Windows</div></div><div class="sw"><i></i></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- друзья -->
+    <div class="col">
+      <p class="cap">Окно «Друзья»</p>
+      <div class="glass">
+        <div class="wh">
+          <div class="av a">H<span class="dot on"></span></div>
+          <div><div class="nick">horr1zzon <span class="bd g">★</span></div><div class="st">В сети</div></div>
+          <div class="wbtns"><i></i><i class="x"></i></div>
+        </div>
+        <div class="search">Поиск друга или код группы</div>
+        <div class="flist">
+          <div class="fr raid">
+            <div class="av b">U1<span class="dot raid"></span></div>
+            <div class="meta"><div class="nick">user_1 <span class="bd b">B</span></div><div class="st">в твоём рейде · ХП 82%</div></div>
+          </div>
+          <div class="fr">
+            <div class="av f">U2<span class="dot on"></span></div>
+            <div class="meta"><div class="nick">user_2</div><div class="st">в рейде · p5141-78z96</div></div>
+          </div>
+          <div class="fr">
+            <div class="av c">U3<span class="dot on"></span></div>
+            <div class="meta"><div class="nick">user_3</div><div class="st">в Сперанце</div></div>
+          </div>
+          <div class="fr">
+            <div class="av d">U4<span class="dot dnd"></span></div>
+            <div class="meta"><div class="nick">user_4</div><div class="st">не беспокоить</div></div>
+          </div>
+          <div class="fr">
+            <div class="av e">U5<span class="dot off"></span></div>
+            <div class="meta"><div class="nick">user_5</div><div class="st">не в сети · 2 ч назад</div></div>
+          </div>
+        </div>
+        <div class="frbtns">
+          <div class="btn ghost">По коду</div>
+          <div class="btn acc">Создать группу</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- чат -->
+    <div class="col">
+      <p class="cap">Личный чат</p>
+      <div class="glass">
+        <div class="wh">
+          <div class="av b">U1<span class="dot raid"></span></div>
+          <div><div class="nick">user_1</div><div class="st">в твоём рейде</div></div>
+          <div class="wbtns"><i></i><i></i><i class="x"></i></div>
+        </div>
+        <div class="msgs">
+          <div class="b in">залетаешь? код p5141-452tc-fmsvx<div class="t">21:14</div></div>
+          <div class="b out">да, через 47 сек стартую<div class="t">21:14 <span class="chk">✓✓</span></div></div>
+          <div class="b in">ок, я у ворот, жду<div class="t">21:15</div></div>
+          <div class="b out">вижу тебя на оверлее, ХП 82<div class="t">21:15 <span class="chk">✓✓</span></div></div>
+        </div>
+        <div class="inp"><span class="ph">Сообщение…</span><div class="send"><svg viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    Переключай тумблер сверху, чтобы сравнить. <span class="jbm-tag">JetBrains Mono — тот самый моноширинный шрифт HUD игры (где и код лобби): ровная ширина символов, код и цифры таймера читаются «технологично», но буквы интерфейса шире и занимают больше места.</span><span class="cur-tag">Текущий шрифт — обычный пропорциональный (приближён Inter): компактнее, привычнее для длинного текста.</span>
+    <br>Код <code>p5141-452tc-fmsvx</code> и число таймера специально оставлены моноширинными в обоих режимах, они и так рисуются JetBrains Mono. Ники, статусы и подписи — вот что меняется.
+  </div>
+
+<script>
+  var seg=document.getElementById('seg'), body=document.body, root=document.documentElement;
+  seg.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b)return;
+    [].forEach.call(seg.children,function(x){x.classList.remove('on')}); b.classList.add('on');
+    var f=b.dataset.f;
+    root.style.setProperty('--ui', f==='jbm' ? 'var(--jbm)' : 'var(--cur)');
+    body.classList.toggle('is-jbm', f==='jbm');
+    body.classList.toggle('is-cur', f!=='jbm');
+  });
+</script>
+</body>
+</html>
