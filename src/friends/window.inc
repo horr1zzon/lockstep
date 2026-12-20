@@ -10,7 +10,7 @@ static void shimmerSetup(LinearGradientBrush& br, BYTE a) {
     REAL pos[7] = {0.f, .17f, .34f, .5f, .67f, .84f, 1.f};
     br.SetInterpolationColors(cs, pos, 7);
     br.SetWrapMode(WrapModeTile);
-    Matrix m; double t = (double)(GetTickCount64() % 4500) / 4500.0; m.Translate((REAL)(t * FS(160)), 0);
+    Matrix m; double t = (double)(GetTickCount64() % 2200) / 2200.0; m.Translate((REAL)(t * FS(160)), 0);
     br.SetTransform(&m);
 }
 // переливающаяся полоса (rad=0 - прямоугольник, иначе скруглённая)
@@ -2299,6 +2299,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOVE: wxFollow(w); break;
     case WM_TIMER:
         if (wp == 7) { KillTimer(w, 7); adSearchNow(); return 0; }
+        if (wp == 9) { if (g_frHotAct == FA_BADGE) frRepaint(); else KillTimer(w, 9); return 0; }  // перелив подсказки значка
         if (wp == 8) {  // плавный доезд прокрутки списка к цели (экспоненциальное сглаживание по времени - ровно при любом fps)
             int maxS = max(0, (int)(g_frContentH - g_frViewH));  // предел мог измениться (список обновился)
             if (g_frScrollTo > maxS) g_frScrollTo = (float)maxS;
@@ -2370,7 +2371,10 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         int ha = h >= 0 ? g_frHits[h].act : 0;
         std::wstring hs = h >= 0 ? g_frHits[h].arg : L"";
         g_frHot = h;
-        if (ha != g_frHotAct || hs != g_frHotArg) { g_frHotAct = ha; g_frHotArg = hs; frRepaint(); }
+        if (ha != g_frHotAct || hs != g_frHotArg) {
+            g_frHotAct = ha; g_frHotArg = hs; frRepaint();
+            if (ha == FA_BADGE) SetTimer(w, 9, 33, nullptr); else KillTimer(w, 9);  // перелив подсказки значка - плавно по таймеру
+        }
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, w, 0};
         TrackMouseEvent(&t);
         int e = frEdgesAt(POINT{(LONG)x, (LONG)y});
@@ -2378,7 +2382,7 @@ static LRESULT CALLBACK frProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSELEAVE:
-        if (g_frHotAct && !g_frSizing && g_frDragId.empty()) { g_frHot = -1; g_frHotAct = 0; g_frHotArg.clear(); frRepaint(); }
+        if (g_frHotAct && !g_frSizing && g_frDragId.empty()) { g_frHot = -1; g_frHotAct = 0; g_frHotArg.clear(); KillTimer(w, 9); frRepaint(); }
         return 0;
     case WM_SETCURSOR:
         if ((HWND)wp == w && LOWORD(lp) == HTCLIENT) return TRUE;  // курсор ставим сами в WM_MOUSEMOVE (в поле ввода - свой)
