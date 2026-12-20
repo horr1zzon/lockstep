@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Подсказка значка: обводка</title>
+<style>
+  :root{--gtop:#2a3040;--gmid:#242a38;--gbot:#1c2129;--descbg:#161a22;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;color:#cdd3df;
+    background:
+      radial-gradient(900px 500px at 15% -10%,rgba(60,90,160,.14),transparent),
+      repeating-linear-gradient(45deg,#0e1014 0 14px,#121520 14px 28px);
+    min-height:100vh;padding:40px}
+  h1{font-size:18px;font-weight:600;margin:0 0 4px;color:#e8eaf0}
+  .sub{color:#7a8290;font-size:13px;margin:0 0 30px}
+  .row{display:flex;gap:60px;flex-wrap:wrap;align-items:flex-start}
+  .col{display:flex;flex-direction:column;align-items:center;gap:14px}
+  .cap{font-size:13px;color:#9aa0ac}
+  .cap b{color:#dfe4ec}
+  .tag{font-size:11px;padding:2px 9px;border-radius:6px;font-weight:600}
+  .bad{background:rgba(229,87,78,.16);color:#f08b82;border:1px solid rgba(229,87,78,.3)}
+  .good{background:rgba(70,208,124,.14);color:#6fe0a0;border:1px solid rgba(70,208,124,.3)}
+
+  @keyframes slide{to{background-position:300% 0}}
+  .shim{background:linear-gradient(90deg,#39d0ff,#5b8cff,#a06bff,#ff6bd0,#ffb24a,#49e0a6,#39d0ff);
+    background-size:300% 100%;animation:slide 2.2s linear infinite}
+
+  /* ===== сейчас: сплошная рамка + переливающаяся полоса на шве ===== */
+  .now{width:230px;border-radius:9px;border:1px solid #2a3140;overflow:hidden;
+    filter:drop-shadow(0 8px 18px rgba(0,0,0,.45))}
+  .now .ttl{padding:7px 14px;font-weight:600;color:#e8eaf0;font-size:14px;
+    background:linear-gradient(180deg,var(--gtop),var(--gmid))}
+  .now .bar{height:4px}
+  .now .desc{padding:6px 14px 8px;color:#9aa0ac;font-size:12px;background:var(--descbg)}
+
+  /* ===== предложение: переливающаяся обводка + мягкий шов ===== */
+  .prop{width:230px;border-radius:11px;padding:2px;
+    filter:drop-shadow(0 8px 20px rgba(0,0,0,.5))}
+  .prop .inner{border-radius:9px;overflow:hidden;
+    /* единая заливка во всю высоту: верх названия -> низ названия -> шов -> фон описания,
+       мягкий переход закрывает дырку у обводки */
+    background:linear-gradient(180deg,
+      var(--gtop) 0,
+      var(--gmid) 30px,     /* низ блока названия */
+      var(--descbg) 42px,   /* к этому моменту уже фон описания - мягкий шов 30..42 */
+      var(--descbg) 100%)}
+  .prop .ttl{padding:7px 14px 5px;font-weight:600;color:#e8eaf0;font-size:14px}
+  .prop .desc{padding:3px 14px 8px;color:#9aa0ac;font-size:12px}
+  /* блик сверху названия */
+  .prop .inner::before{content:"";position:absolute}
+  .wrap{position:relative}
+  .gloss{position:absolute;left:2px;right:2px;top:2px;height:16px;border-radius:9px 9px 0 0;
+    background:linear-gradient(180deg,rgba(255,255,255,.07),transparent);pointer-events:none}
+</style></head>
+<body>
+  <h1>Подсказка значка: переливающаяся обводка вместо полосы</h1>
+  <p class="sub">Цикл 2,2 с (как в сборке). Фон в полоску, чтобы видеть, просвечивает шов или нет.</p>
+
+  <div class="row">
+    <div class="col">
+      <span class="cap"><b>Сейчас</b> в тесте: полоса на шве</span>
+      <div class="now">
+        <div class="ttl">Пчёлка</div>
+        <div class="bar shim"></div>
+        <div class="desc">Особый значок Lockstep</div>
+      </div>
+      <span class="tag bad">перелив полосой поперёк</span>
+    </div>
+
+    <div class="col">
+      <span class="cap"><b>Предложение:</b> обводка + мягкий шов</span>
+      <div class="wrap">
+        <div class="prop shim">
+          <div class="inner">
+            <div class="ttl">Пчёлка</div>
+            <div class="desc">Особый значок Lockstep</div>
+          </div>
+        </div>
+        <div class="gloss"></div>
+      </div>
+      <span class="tag good">перелив по контуру, шов закрыт цветом</span>
+    </div>
+
+    <div class="col">
+      <span class="cap">Без описания (один блок)</span>
+      <div class="wrap">
+        <div class="prop shim" style="width:150px">
+          <div class="inner" style="background:linear-gradient(180deg,var(--gtop),var(--gbot))">
+            <div class="ttl" style="padding:7px 14px">Пчёлка</div>
+          </div>
+        </div>
+        <div class="gloss" style="right:auto;width:146px"></div>
+      </div>
+    </div>
+  </div>
+</body></html>

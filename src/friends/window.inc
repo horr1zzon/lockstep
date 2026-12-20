@@ -227,7 +227,7 @@ static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring
     if (y < FS(4)) y = FS(4);
     GraphicsState gs0 = g.Save(); g.ResetClip();  // подсказка - поверх всего: не режем её по области списка/баннера (сброс только на время подсказки)
     Color descBg(A, 0x16, 0x1a, 0x22), descTx(255, 0x9a, 0xa0, 0xac), titleTx(255, 0xe8, 0xea, 0xf0);
-    Color border(A, 0x2a, 0x31, 0x40), gTop(A, 0x2a, 0x30, 0x40), gBot(A, 0x1c, 0x21, 0x29);
+    Color gTop(A, 0x2a, 0x30, 0x40), gBot(A, 0x1c, 0x21, 0x29);
     { GraphicsPath sp; roundPath(sp, x, y + FS(3), tw, th, rad); SolidBrush sb(Color(90, 0, 0, 0)); g.FillPath(&sb, &sp); }  // мягкая тень
     // блок названия: градиент + блик сверху (клип по скруглённому пути)
     REAL tbH = hasD ? tH : th;
@@ -240,11 +240,12 @@ static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring
     g.FillRectangle(&sh, x, y, tw, tbH * 0.45f);
     g.Restore(st);
     if (hasD) { GraphicsPath dp; roundPathTB(dp, x, y + tH, tw, dH, rad, false, true); SolidBrush db(descBg); g.FillPath(&db, &dp); }  // описание
-    if (hasD) {  // переливающаяся полоса на стыке название/описание (закрывает прежний прозрачный шов)
-        REAL bh = FS(4);
-        shimmerBand(g, x + FS(1), y + tH - bh / 2, tw - FS(2), bh, 0, A);
+    if (hasD) {  // мягкий переход название->описание вместо полосы (шов закрыт цветом, дырки у обводки нет)
+        REAL sy = y + tH - FS(5), sh2 = FS(10);
+        LinearGradientBrush seam(PointF(x, sy - 0.5f), PointF(x, sy + sh2 + 0.5f), gBot, descBg);
+        g.FillRectangle(&seam, x + FS(1), sy, tw - FS(2), sh2);
     }
-    GraphicsPath bo; roundPath(bo, x + 0.5f, y + 0.5f, tw - 1, th - 1, rad); Pen pen(border, FS(1)); g.DrawPath(&pen, &bo);  // рамка
+    shimmerStroke(g, RectF(x + FS(1), y + FS(1), tw - FS(2), th - FS(2)), rad, FS(2), A);  // переливающаяся обводка
     drawTextFit(g, title.c_str(), &ft, titleTx, RectF(x + padX, y, tw - padX * 2, tbH), 0);
     if (hasD) drawTextFit(g, desc.c_str(), &fdd, descTx, RectF(x + padX, y + tH, tw - padX * 2, dH), 0);
     g.Restore(gs0);  // вернуть клип, который был до подсказки
