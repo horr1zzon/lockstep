@@ -160,6 +160,15 @@ static HINTERNET g_httpSes = nullptr;
 static CRITICAL_SECTION g_httpCs;
 static std::map<std::wstring, HINTERNET> g_httpCon;  // host:port -> соединение (WinHttpConnect, живёт всю программу)
 static volatile LONG g_httpProto = -1;               // последний протокол ответа: 0 - HTTP/1.1, 1 - HTTP/2, 2 - HTTP/3
+static volatile LONG g_netNoH3 = 0;                  // HTTP/3 отключён автоматически (нестабилен на этой сети - VPN и т.п.)
+static volatile LONG g_h3Fail = 0;                   // подряд тайм-аутов на HTTP/3
+static void httpSetProtocols(HINTERNET ses, bool h3) {  // HTTP/3 есть только в Windows 11; нет - откат на HTTP/2
+    DWORD v = WINHTTP_PROTOCOL_FLAG_HTTP2 | (h3 ? WINHTTP_PROTOCOL_FLAG_HTTP3 : 0);
+    if (!WinHttpSetOption(ses, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &v, sizeof(v))) {
+        v = WINHTTP_PROTOCOL_FLAG_HTTP2;
+        WinHttpSetOption(ses, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &v, sizeof(v));
+    }
+}
 static BOOL CALLBACK httpInitOnce(PINIT_ONCE, PVOID, PVOID*) {
     InitializeCriticalSection(&g_httpCs);
     HINTERNET ses = WinHttpOpen(L"Lockstep", 4 /* WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY */, nullptr, nullptr, 0);
@@ -170,13 +179,22 @@ static BOOL CALLBACK httpInitOnce(PINIT_ONCE, PVOID, PVOID*) {
     WinHttpSetOption(ses, WINHTTP_OPTION_MAX_CONNS_PER_SERVER, &v, sizeof(v));  // HTTP/1.1: не 2 соединения, а до 8 (сигнал не ждёт снимки)
     bool h3 = GetPrivateProfileIntW(L"net", L"h3", 1, g_cfgPath) != 0, gz = GetPrivateProfileIntW(L"net", L"gz", 1, g_cfgPath) != 0;
     if (gz) { v = WINHTTP_DECOMPRESSION_FLAG_ALL; if (!WinHttpSetOption(ses, WINHTTP_OPTION_DECOMPRESSION, &v, sizeof(v))) logLine(L"сеть: сжатие ответов недоступно"); }
-    v = WINHTTP_PROTOCOL_FLAG_HTTP2 | (h3 ? WINHTTP_PROTOCOL_FLAG_HTTP3 : 0);
-    if (!WinHttpSetOption(ses, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &v, sizeof(v))) {  // HTTP/3 есть только в Windows 11
-        v = WINHTTP_PROTOCOL_FLAG_HTTP2;
-        WinHttpSetOption(ses, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &v, sizeof(v));
-    }
+    httpSetProtocols(ses, h3);
     g_httpSes = ses;
     return TRUE;
+}
+// HTTP/3 (QUIC поверх UDP) нестабилен на некоторых сетях (VPN часто рвёт/глушит UDP): после нескольких тайм-аутов подряд
+// программа сама уходит на HTTP/2 (TCP) на эту сессию, без правки конфига. Сессию не пересоздаём (её держат другие потоки):
+// меняем протоколы на лету и сбрасываем соединения, чтобы новые запросы поднялись по HTTP/2.
+static void httpDowngradeH3() {
+    if (InterlockedExchange(&g_netNoH3, 1)) return;  // уже перешли
+    EnterCriticalSection(&g_httpCs);
+    if (g_httpSes) httpSetProtocols(g_httpSes, false);
+    for (auto& kv : g_httpCon) if (kv.second) WinHttpCloseHandle(kv.second);
+    g_httpCon.clear();
+    LeaveCriticalSection(&g_httpCs);
+    InterlockedExchange(&g_httpProto, -1);
+    logLine(L"сеть: HTTP/3 нестабилен, переход на HTTP/2");
 }
 static HINTERNET httpCon(const wchar_t* host, INTERNET_PORT port) {
     InitOnceExecuteOnce(&g_httpOnce, httpInitOnce, nullptr, nullptr);
@@ -260,6 +278,11 @@ static int apiCall(const wchar_t* method, const wchar_t* path, const std::string
         if (out) out->clear();
         code = httpDo(con, method, fullPath.c_str(), uc.nScheme == INTERNET_SCHEME_HTTPS, hdr, post ? &body : nullptr, out, 256 * 1024, sendFailed);
         if (code || !sendFailed) break;
+    }
+    // автоподстройка: HTTP/3 стабилен - счётчик обнуляется; тайм-ауты подряд на HTTP/3 - уходим на HTTP/2
+    if (code) InterlockedExchange(&g_h3Fail, 0);
+    else if (!g_netNoH3 && g_httpProto == 2 && g_apiErr == 12002 /* ERROR_WINHTTP_TIMEOUT */) {
+        if (InterlockedIncrement(&g_h3Fail) >= 3) httpDowngradeH3();
     }
     return code;
 }
@@ -449,11 +472,11 @@ static void bellCloseLocked() {
 }
 static DWORD WINAPI bellPingThread(LPVOID) {
     for (;;) {
-        Sleep(10000);
+        Sleep(8000);
         EnterCriticalSection(&g_bellCs);
         if (g_bellWs) {
-            if (!accLoggedIn() || GetTickCount64() - g_bellRx > 25000) {
-                logLine(!accLoggedIn() ? L"звонок: выход из аккаунта - закрыто" : L"звонок: нет ответа 25 с - переподключение");
+            if (!accLoggedIn() || GetTickCount64() - g_bellRx > 18000) {
+                logLine(!accLoggedIn() ? L"звонок: выход из аккаунта - закрыто" : L"звонок: нет ответа 18 с - переподключение");
                 bellCloseLocked();
             } else WinHttpWebSocketSend(g_bellWs, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (void*)"p", 1);
         }
