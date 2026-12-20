@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep · подсказка значка</title>
+<style>
+  :root{
+    --title:#e8eaf0; --desc:#9aa0ac;
+    --gtop:#2a3040; --gbot:#1c2129; --descbg:#161a22; --border:#2a3140;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;min-height:100vh;font-family:'Segoe UI',system-ui,sans-serif;color:#cfd3db;
+    /* фон с текстурой - чтобы было видно, просвечивает шов или нет */
+    background:
+      repeating-linear-gradient(45deg, rgba(255,255,255,.015) 0 14px, rgba(0,0,0,.02) 14px 28px),
+      radial-gradient(1000px 700px at 20% -10%, #141826 0%, transparent 60%),
+      radial-gradient(800px 900px at 110% 50%, #15131f 0%, transparent 55%),
+      #0d0e11;
+    display:flex;flex-direction:column;align-items:center;gap:40px;padding:60px 20px;
+  }
+  h1{font-size:15px;font-weight:600;color:#8a909c;letter-spacing:.4px;margin:0}
+  .row{display:flex;gap:70px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
+  .case{display:flex;flex-direction:column;align-items:center;gap:14px}
+  .cap{font-size:12px;color:#6b7180;letter-spacing:.5px}
+  .cap b{color:#aeb4c0}
+
+  /* ===== подсказка значка ===== */
+  .tip{position:relative;border-radius:9px;min-width:190px;filter:drop-shadow(0 8px 18px rgba(0,0,0,.45))}
+  .tip .card{
+    border-radius:9px;border:1px solid var(--border);overflow:hidden;
+    background:linear-gradient(180deg,var(--gtop),var(--gbot)); /* сплошной фон на всю высоту - шва нет */
+  }
+  .tip .ttl{
+    position:relative;padding:7px 14px 6px;font-size:14px;font-weight:600;color:var(--title);line-height:1.15;
+    background:linear-gradient(180deg,var(--gtop),#242a38);
+  }
+  .tip .ttl::before{ /* блик сверху, как в коде */
+    content:"";position:absolute;left:0;right:0;top:0;height:45%;
+    background:linear-gradient(180deg,rgba(255,255,255,.07),transparent);pointer-events:none;
+  }
+  .tip .desc{padding:6px 14px 7px;font-size:12px;color:var(--desc);line-height:1.2;background:var(--descbg)}
+
+  /* переливающийся градиент на месте шва */
+  .seam{height:3px;background:linear-gradient(90deg,
+      #39d0ff,#5b8cff,#a06bff,#ff6bd0,#ffb24a,#49e0a6,#39d0ff);
+    background-size:300% 100%;animation:slide 4.5s linear infinite;
+    box-shadow:0 0 8px rgba(120,150,255,.45)}
+  @keyframes slide{from{background-position:0% 0}to{background-position:300% 0}}
+
+  /* вариант «тонкая линия по центру тёмной полосы» */
+  .seam2{height:7px;background:var(--descbg);position:relative}
+  .seam2::after{content:"";position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);height:2px;
+    background:linear-gradient(90deg,#39d0ff,#5b8cff,#a06bff,#ff6bd0,#ffb24a,#49e0a6,#39d0ff);
+    background-size:300% 100%;animation:slide 4.5s linear infinite;box-shadow:0 0 7px rgba(140,160,255,.5)}
+
+  /* БАГ сейчас: прозрачный шов */
+  .buggy .card{background:none}
+  .buggy .ttl{background:linear-gradient(180deg,var(--gtop),#242a38);border-radius:9px 9px 0 0}
+  .buggy .gap{height:4px;background:transparent}
+  .buggy .desc{background:var(--descbg);border-radius:0 0 9px 9px}
+
+  .tag{font-size:11px;padding:2px 8px;border-radius:6px;font-weight:600}
+  .bad{background:rgba(229,87,78,.16);color:#f08b82;border:1px solid rgba(229,87,78,.3)}
+  .good{background:rgba(70,208,124,.14);color:#6fe0a0;border:1px solid rgba(70,208,124,.3)}
+</style>
+</head>
+<body>
+  <h1>Подсказка значка · как было и как стало</h1>
+
+  <div class="row">
+    <div class="case">
+      <span class="tag bad">было: прозрачный шов</span>
+      <div class="tip buggy">
+        <div class="ttl">Cadenta Studio</div>
+        <div class="gap"></div>
+        <div class="desc">Разработчик Lockstep</div>
+      </div>
+      <div class="cap">между блоками просвечивает фон</div>
+    </div>
+
+    <div class="case">
+      <span class="tag good">стало: переливающийся градиент</span>
+      <div class="tip">
+        <div class="card">
+          <div class="ttl">Cadenta Studio</div>
+          <div class="seam"></div>
+          <div class="desc">Разработчик Lockstep</div>
+        </div>
+      </div>
+      <div class="cap"><b>яркая полоса</b> на всю ширину</div>
+    </div>
+
+    <div class="case">
+      <span class="tag good">вариант: тонкая линия</span>
+      <div class="tip">
+        <div class="card">
+          <div class="ttl">Cadenta Studio</div>
+          <div class="seam2"></div>
+          <div class="desc">Разработчик Lockstep</div>
+        </div>
+      </div>
+      <div class="cap">спокойнее, линия по центру</div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:10px">
+    <div class="case">
+      <span class="cap">на других значках:</span>
+      <div class="tip">
+        <div class="card">
+          <div class="ttl">Крылатая призма Lockstep</div>
+          <div class="seam"></div>
+          <div class="desc">Уникальный значок от Основателя Cadenta Studio</div>
+        </div>
+      </div>
+    </div>
+    <div class="case">
+      <span class="cap">&nbsp;</span>
+      <div class="tip">
+        <div class="card">
+          <div class="ttl">Создатель контента</div>
+          <div class="seam"></div>
+          <div class="desc">За вклад в развитие проекта</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
