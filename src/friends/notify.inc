@@ -94,8 +94,14 @@ static void ntPaint(NToast* t, Graphics& g) {
         pg.SetCenterColor(c0); pg.SetSurroundColors(&c1, &n); g.FillPath(&pg, &gp);
     }
     if (t->hot == 0) { SolidBrush hb(Color(14, 255, 255, 255)); g.FillRectangle(&hb, 0.0f, 0.0f, W, H); }
-    Pen bp(Color(90, acc.GetR(), acc.GetG(), acc.GetB()), 1.0f); g.DrawRectangle(&bp, 0.5f, 0.5f, W - 1, H - 1);
-    { SolidBrush sb(acc); g.FillRectangle(&sb, 0.0f, 0.0f, 3.5f * k, H); }
+    if (t->kind == NT_AWARD) {  // новая награда - переливающаяся рамка (единый фирменный перелив)
+        REAL bw = 2.0f * k;
+        shimmerBand(g, 0, 0, W, bw, 0); shimmerBand(g, 0, H - bw, W, bw, 0);
+        shimmerBand(g, 0, 0, bw, H, 0); shimmerBand(g, W - bw, 0, bw, H, 0);
+    } else {
+        Pen bp(Color(90, acc.GetR(), acc.GetG(), acc.GetB()), 1.0f); g.DrawRectangle(&bp, 0.5f, 0.5f, W - 1, H - 1);
+        SolidBrush sb(acc); g.FillRectangle(&sb, 0.0f, 0.0f, 3.5f * k, H);
+    }
     RectF av(18 * k, 18 * k, 40 * k, 40 * k);
     if (t->kind == NT_AWARD) {  // значок (если есть картинка) или логотип
         RectF ar(14 * k, 14 * k, 48 * k, 48 * k);
@@ -340,7 +346,8 @@ static void ntTick() {
     for (auto* t : g_nt) if (t->w && ((bar && t->kind == NT_INVITE) || (t == g_nt.back() && t->qShown != qn))) { t->qShown = qn; InvalidateRect(t->w, nullptr, FALSE); }
     // один общий таймер: 15 мс пока что-то движется, иначе 250 мс; карточек нет - не нужен (очередь проверяет таймер кадров)
     static UINT_PTR tid = 0; static UINT cur = 0;
-    UINT want = g_nt.empty() ? 0 : anim ? 15 : 250;
+    bool shimmer = false; for (auto* t : g_nt) if (t->kind == NT_AWARD) shimmer = true;  // плавный перелив рамки награды
+    UINT want = g_nt.empty() ? 0 : anim ? 15 : shimmer ? 33 : 250;
     if (want != cur) {
         if (tid) { KillTimer(nullptr, tid); tid = 0; }
         if (want) tid = SetTimer(nullptr, 0, want, [](HWND, UINT, UINT_PTR, DWORD) { ntTick(); });

@@ -842,8 +842,10 @@ static void pfIcoBtn(Graphics* g, const RectF& r, int kind, int act, const std::
 }
 static void pfBadgeLoad(int openSlot);
 static bool g_pfFrMore = false;  // в блоке «Друзья» есть «и ещё N» - справа может выехать список друзей
+static bool g_pfShimmer = false;  // в кадре виден редкий значок с переливающимся кольцом - держим кадровый таймер
 static void pfLayout(Graphics* g) {
     const Pal& P = pal();
+    g_pfShimmer = false;
     g_pfFrMore = false;
     g_frSearchBot = 0;  // в профиле нет поля поиска над значком - подсказка не уводится вниз
     struct Swap {
@@ -1182,6 +1184,11 @@ static void pfLayout(Graphics* g) {
                 if (!g) continue;
                 bdShadow(*g, ib);
                 bdDraw(*g, d.badges[i].k, ib);
+                if (bdRare(d.badges[i].k)) {  // редкий значок - переливающееся кольцо (фирменный перелив)
+                    RectF rr(ib.X - FS(4), ib.Y - FS(4), ib.Width + FS(8), ib.Height + FS(8));
+                    shimmerStroke(*g, rr, FS(12), FS(2));
+                    g_pfShimmer = true;
+                }
             }
         }
     }
@@ -1523,7 +1530,7 @@ static void pfLayout(Graphics* g) {
     y = cell(1, 65, 36, 69).GetBottom() + gap;
     if (d.loaded && !d.err.empty() && g) drawTextWrap(*g, d.err.c_str(), &fb, P.bad, RectF(GX, y, GW, FS(40)));
     if (g && g_pfWnd) {
-        if (animating || g_pfNagAnim || g_pfUpAt || (g_nn > 0 && pfBellRinging())) SetTimer(g_pfWnd, 3, 16, nullptr);
+        if (animating || g_pfNagAnim || g_pfUpAt || g_pfShimmer || (g_nn > 0 && pfBellRinging())) SetTimer(g_pfWnd, 3, 16, nullptr);
         else KillTimer(g_pfWnd, 3);
     }
     g_pfContentH = (int)(y + FS(12) - so);

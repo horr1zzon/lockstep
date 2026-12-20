@@ -418,18 +418,10 @@ static void awwPaint(HDC hdc, HWND w) {
     auto card = [&](const AwwIt& it, int idx, REAL x, REAL yy) {
         RectF r(x, yy, cardW, cardH);
         g_awwHits.push_back({r, 100 + idx});
-        if (it.nw) {  // бегущая рамка: градиент синий - фиолетовый - золотой поворачивается по кругу
-            float ang = (float)((now % 2600) / 2600.0 * 360.0);
-            for (int k = 3; k >= 1; --k) strokeRound(g, Color((BYTE)(14 * k), 120, 140, 255), FS(2) + FS(3) * k, r, FS(14));
-            LinearGradientBrush lg(RectF(r.X - 2, r.Y - 2, r.Width + 4, r.Height + 4), Color(255, 59, 130, 246), Color(255, 245, 197, 66), ang, FALSE);
-            Color cs[4] = {Color(255, 59, 130, 246), Color(255, 167, 139, 250), Color(255, 245, 197, 66), Color(255, 59, 130, 246)};
-            REAL ps[4] = {0, 0.35f, 0.7f, 1};
-            lg.SetInterpolationColors(cs, ps, 4);
-            GraphicsPath gp; REAL d = FS(28);
-            gp.AddArc(r.X, r.Y, d, d, 180, 90); gp.AddArc(r.GetRight() - d, r.Y, d, d, 270, 90);
-            gp.AddArc(r.GetRight() - d, r.GetBottom() - d, d, d, 0, 90); gp.AddArc(r.X, r.GetBottom() - d, d, d, 90, 90); gp.CloseFigure();
-            g.FillPath(&lg, &gp);
-            fillRound(g, Color(255, 23, 25, 31), RectF(r.X + FS(2), r.Y + FS(2), r.Width - FS(4), r.Height - FS(4)), FS(12));
+        if (it.nw) {  // новая награда - переливающийся контур (единый фирменный перелив)
+            for (int k = 3; k >= 1; --k) strokeRound(g, Color((BYTE)(14 * k), 120, 140, 255), FS(2) + FS(3) * k, r, FS(14));  // мягкое свечение
+            fillRound(g, Color(255, 23, 25, 31), r, FS(14));  // фон карточки
+            shimmerStroke(g, r, FS(14), FS(2));               // переливающаяся обводка
         } else {
             fillRound(g, Color(255, 23, 25, 31), r, FS(14));
             strokeRound(g, g_awwHot == 100 + idx ? Color(255, 69, 74, 85) : Color(255, 43, 46, 53), 1.0f, r, FS(14));
@@ -439,12 +431,11 @@ static void awwPaint(HDC hdc, HWND w) {
         awDrawImg(g, it.t, it.k, it.t == L"bd" ? RectF(ib.X, ib.Y + FS(4), ib.Width, ib.Height - FS(8)) : it.t == L"fm" ? RectF(ib.X, ib.Y + FS(2), ib.Width, ib.Height - FS(4)) : ib, FS(8));
         REAL ty = ib.GetBottom() + FS(6);
         drawTextIn(g, awKindName(it.t), &fk, mu, RectF(r.X + FS(10), ty, r.Width - FS(20), FS(16)), 0);
-        if (it.nw) {  // «НОВОЕ»
+        if (it.nw) {  // «НОВОЕ» - переливающаяся плашка (тот же фирменный перелив)
             std::wstring s = T(L"НОВОЕ");
             REAL sw = frMeasure(s, &ftag) + FS(12);
-            float k = 0.55f + 0.45f * (0.5f + 0.5f * sinf((now % 1600) / 1600.0f * 6.2832f));
             RectF tg(r.GetRight() - FS(10) - sw, ty, sw, FS(17));
-            fillRound(g, Color((BYTE)(255 * k), 245, 197, 66), tg, FS(5));
+            shimmerBand(g, tg.X, tg.Y, tg.Width, tg.Height, FS(5));
             drawTextIn(g, s.c_str(), &ftag, Color(255, 12, 13, 16), tg, 1);
         }
         drawTextFit(g, awName(it.t, it.k, it.n).c_str(), &fname, tx, RectF(r.X + FS(10), ty + FS(20), r.Width - FS(20), FS(20)), 0);

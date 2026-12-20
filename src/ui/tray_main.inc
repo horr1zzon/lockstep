@@ -68,12 +68,10 @@ static void doAction(int a) {
         layout();  // подсказка и шестеренка появляются только в режиме перемещения
         break;
     case A_HIDE:
+        // общий гейт показа/скрытия всех оверлеев. Индивидуально скрытые (таймер g_timerHidden,
+        // рейд g_rsHidden, друзья) остаются скрытыми при «показать всё»: их возвращает свой бинд
+        // или «Сбросить расположение оверлеев». Раньше «показать всё» принудительно возвращало таймер.
         g_hidden = !g_hidden;
-        if (!g_hidden && g_timerHidden) {  // "показать все" возвращает и таймер
-            g_timerHidden = false;
-            WritePrivateProfileStringW(L"overlay", L"timerhidden", L"0", g_cfgPath);
-            panelTimerHidden(false);
-        }
         updateVisibility(GetTickCount64());
         break;
     case A_HIDETIMER:

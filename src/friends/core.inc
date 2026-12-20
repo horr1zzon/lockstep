@@ -671,6 +671,10 @@ static void bdShadow(Graphics& g, const RectF& r, bool onBanner = false) {
     if (onBanner) bdSoftEllipse(g, cx, r.Y + r.Height * 0.52f, r.Width * 0.6f, r.Height * 0.6f, 70);
     bdSoftEllipse(g, cx, r.GetBottom() - r.Height * 0.04f, r.Width * 0.42f, r.Height * 0.12f, 120);
 }
+// редкий/уникальный значок - под него идёт переливающееся кольцо (фирменный перелив)
+static bool bdRare(const std::wstring& k) {
+    return k == L"wprism" || k == L"dev" || k == L"creator";
+}
 static void bdDraw(Graphics& g, const std::wstring& k, const RectF& r, BYTE alpha = 255) {
     if (!bdKnown(k)) return;
     Bitmap* b = bdBmp(bdIdx(k), (int)(r.Width + 0.5f));
