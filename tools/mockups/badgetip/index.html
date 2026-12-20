@@ -61,6 +61,19 @@
   .buggy .gap{height:4px;background:transparent}
   .buggy .desc{background:var(--descbg);border-radius:0 0 9px 9px}
 
+  /* общий переливающийся градиент для «где ещё» */
+  .grad{background:linear-gradient(90deg,#39d0ff,#5b8cff,#a06bff,#ff6bd0,#ffb24a,#49e0a6,#39d0ff);background-size:300% 100%;animation:slide 4.5s linear infinite}
+  .sh-border{padding:2px;border-radius:13px;background:linear-gradient(90deg,#39d0ff,#5b8cff,#a06bff,#ff6bd0,#ffb24a,#49e0a6,#39d0ff);background-size:300% 100%;animation:slide 4.5s linear infinite;box-shadow:0 8px 20px rgba(0,0,0,.4)}
+  .sh-border > .inner{border-radius:11px;background:linear-gradient(180deg,#20242e,#161a22)}
+  .ring{width:72px;height:72px;border-radius:50%;padding:3px;background:linear-gradient(90deg,#39d0ff,#5b8cff,#a06bff,#ff6bd0,#ffb24a,#49e0a6,#39d0ff);background-size:300% 100%;animation:slide 4.5s linear infinite}
+  .ring.sm{width:42px;height:42px;padding:2px}
+  .ring > .bi{width:100%;height:100%;border-radius:50%;background:#1c2129;display:grid;place-items:center;color:#cdd3df;font-size:22px}
+  .ring.sm > .bi{font-size:16px}
+  .badge-plain{width:72px;height:72px;border-radius:50%;border:1px solid #2a3140;background:#1c2129;display:grid;place-items:center}
+  .badge-plain .bi{color:#8a909c;font-size:22px}
+  .pill-new{font-size:11px;font-weight:700;letter-spacing:1px;color:#0d0e11;padding:3px 12px;border-radius:7px;
+    background:linear-gradient(90deg,#39d0ff,#5b8cff,#a06bff,#ff6bd0,#ffb24a,#49e0a6,#39d0ff);background-size:300% 100%;animation:slide 4.5s linear infinite}
+  .seambar{background:linear-gradient(90deg,#39d0ff,#5b8cff,#a06bff,#ff6bd0,#ffb24a,#49e0a6,#39d0ff);background-size:300% 100%;animation:slide 4.5s linear infinite;box-shadow:0 0 8px rgba(120,150,255,.45)}
   .tag{font-size:11px;padding:2px 8px;border-radius:6px;font-weight:600}
   .bad{background:rgba(229,87,78,.16);color:#f08b82;border:1px solid rgba(229,87,78,.3)}
   .good{background:rgba(70,208,124,.14);color:#6fe0a0;border:1px solid rgba(70,208,124,.3)}
@@ -125,6 +138,43 @@
           <div class="desc">За вклад в развитие проекта</div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <h1 style="margin-top:30px">Где ещё тот же перелив смотрится к месту</h1>
+  <div class="row">
+    <!-- 1. обводка карточки новой награды -->
+    <div class="case">
+      <span class="cap"><b>обводка</b> карточки новой награды</span>
+      <div class="sh-border" style="width:270px">
+        <div class="inner" style="display:flex;align-items:center;gap:12px;padding:12px 14px">
+          <div class="ring sm"><div class="bi">★</div></div>
+          <div>
+            <div style="font-size:11px;color:#8a909c;letter-spacing:.5px">НОВАЯ НАГРАДА</div>
+            <div style="font-size:14px;font-weight:600;color:#e8eaf0">Cadenta Studio</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. кольцо вокруг редкого значка -->
+    <div class="case">
+      <span class="cap"><b>кольцо</b> вокруг редкого значка</span>
+      <div style="display:flex;gap:18px;align-items:center">
+        <div class="ring"><div class="bi">◆</div></div>
+        <div class="badge-plain"><div class="bi">●</div></div>
+      </div>
+      <div class="cap">слева редкий, справа обычный</div>
+    </div>
+
+    <!-- 3. плашка НОВОЕ -->
+    <div class="case">
+      <span class="cap"><b>линия/плашка</b> «НОВОЕ»</span>
+      <div style="display:flex;flex-direction:column;gap:12px;align-items:center">
+        <span class="pill-new">НОВОЕ</span>
+        <div style="width:200px;height:3px;border-radius:2px" class="seambar"></div>
+      </div>
+      <div class="cap">метка и разделитель</div>
     </div>
   </div>
 </body>

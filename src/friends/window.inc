@@ -1,6 +1,34 @@
 // ---------- окно "Друзья" ----------
 static int g_frDpi = 96;
 static REAL FS(REAL v) { return v * g_frDpi / 96.0f; }
+
+// Переливающийся градиент - единый «фирменный» перелив для особых/новых элементов (полоса и обводка).
+// Цвета бегут по горизонтали со временем; нужна перерисовка по таймеру (подсказки/оверлеи так и делают).
+static void shimmerSetup(LinearGradientBrush& br, BYTE a) {
+    Color cs[7] = { Color(a, 0x39, 0xd0, 0xff), Color(a, 0x5b, 0x8c, 0xff), Color(a, 0xa0, 0x6b, 0xff),
+                    Color(a, 0xff, 0x6b, 0xd0), Color(a, 0xff, 0xb2, 0x4a), Color(a, 0x49, 0xe0, 0xa6), Color(a, 0x39, 0xd0, 0xff) };
+    REAL pos[7] = {0.f, .17f, .34f, .5f, .67f, .84f, 1.f};
+    br.SetInterpolationColors(cs, pos, 7);
+    br.SetWrapMode(WrapModeTile);
+    Matrix m; double t = (double)(GetTickCount64() % 4500) / 4500.0; m.Translate((REAL)(t * FS(160)), 0);
+    br.SetTransform(&m);
+}
+// переливающаяся полоса (rad=0 - прямоугольник, иначе скруглённая)
+static void shimmerBand(Graphics& g, REAL x, REAL y, REAL w, REAL h, REAL rad, BYTE a = 255) {
+    Color c0(a, 0x39, 0xd0, 0xff);
+    LinearGradientBrush br(PointF(x, y), PointF(x + FS(160), y), c0, c0);
+    shimmerSetup(br, a);
+    if (rad > 0) { GraphicsPath p; roundPath(p, x, y, w, h, rad); g.FillPath(&br, &p); }
+    else g.FillRectangle(&br, x, y, w, h);
+}
+// переливающаяся обводка скруглённого прямоугольника
+static void shimmerStroke(Graphics& g, const RectF& r, REAL rad, REAL wdt, BYTE a = 255) {
+    Color c0(a, 0x39, 0xd0, 0xff);
+    LinearGradientBrush br(PointF(r.X, r.Y), PointF(r.X + FS(160), r.Y), c0, c0);
+    shimmerSetup(br, a);
+    GraphicsPath p; roundPath(p, r.X, r.Y, r.Width, r.Height, rad);
+    Pen pen(&br, wdt); g.DrawPath(&pen, &p);
+}
 static int FR_W = 460, FR_H = 660;  // размер окна друзей (в точках при 96 dpi), меняется мышью
 static const int FR_MINW = 400, FR_MINH = 600;
 static bool g_frMax = false;  // развернуто на весь экран (по высоте рабочей области)
@@ -212,6 +240,10 @@ static void bdTipDraw(Graphics& g, const std::wstring& title, const std::wstring
     g.FillRectangle(&sh, x, y, tw, tbH * 0.45f);
     g.Restore(st);
     if (hasD) { GraphicsPath dp; roundPathTB(dp, x, y + tH, tw, dH, rad, false, true); SolidBrush db(descBg); g.FillPath(&db, &dp); }  // описание
+    if (hasD) {  // переливающаяся полоса на стыке название/описание (закрывает прежний прозрачный шов)
+        REAL bh = FS(4);
+        shimmerBand(g, x + FS(1), y + tH - bh / 2, tw - FS(2), bh, 0, A);
+    }
     GraphicsPath bo; roundPath(bo, x + 0.5f, y + 0.5f, tw - 1, th - 1, rad); Pen pen(border, FS(1)); g.DrawPath(&pen, &bo);  // рамка
     drawTextFit(g, title.c_str(), &ft, titleTx, RectF(x + padX, y, tw - padX * 2, tbH), 0);
     if (hasD) drawTextFit(g, desc.c_str(), &fdd, descTx, RectF(x + padX, y + tH, tw - padX * 2, dH), 0);
