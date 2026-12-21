@@ -76,6 +76,20 @@ static Color mixC(const Color& a, const Color& b, REAL t) {
 // листаемая вкладка (12.12, «Внешний вид»): содержимое сдвинуто на g_uiDy, ниже g_uiClipB (нижняя панель кнопок) не нажимается
 static REAL g_uiDy = 0, g_uiClipB = 0, g_uiClipT = 0;
 static const int SRCH = 50;  // глобальный поиск - полоса на y=64 во всю ширину контента; содержимое всех вкладок сдвинуто на SRCH ниже неё
+// временная подсветка настройки после перехода из поиска - чтобы сразу видеть, куда перекинуло
+static ULONGLONG g_srchFlashAt = 0; static int g_srchFlashPg = -1, g_srchFlashBlk = -2;
+static const ULONGLONG SRCH_FLASH_MS = 1600;
+static bool srchFlashLive() { if (!g_srchFlashAt) return false; if (GetTickCount64() - g_srchFlashAt >= SRCH_FLASH_MS) { g_srchFlashAt = 0; return false; } return true; }
+static void srchFlashRect(Graphics& g, const RectF& r, REAL rad) {
+    if (!g_srchFlashAt) return;
+    ULONGLONG el = GetTickCount64() - g_srchFlashAt;
+    if (el >= SRCH_FLASH_MS) return;
+    float t = el / (float)SRCH_FLASH_MS, p = 1.0f - t;
+    float pulse = 0.5f + 0.5f * fabsf(sinf(t * 3.14159265f * 3));
+    const Pal& P = spal();
+    fillRound(g, withA(P.accent, (BYTE)(70 * p * pulse)), r, rad);
+    strokeRound(g, withA(P.accent, (BYTE)(200 * p)), SF(2), r, rad);
+}
 static REAL g_lookScroll = 0;  // насколько пролистана вкладка «Внешний вид» (пиксели)
 static SmoothScroll g_lookSS, g_timerSS;  // плавный скролл страниц настроек
 static const int LOOK_TOP = 94, LOOK_SHIFT = 34, LOOK_CARD_H = 676, LOOK_NY_Y = 64 + 676 + 12, LOOK_BOTTOM = 64 + 676 + 12 + 80 + 34 + 14;  // карточки ниже переключателя темы; низ содержимого (DIP)
@@ -843,6 +857,7 @@ static void pageTimer(UI& u) {
             else if (anim && u.mode == UI_PAINT) drawTimerBody(u, b, cFull);  // анимация - только рисуем, обрезая по высоте
             if (u.mode == UI_PAINT) g.Restore(st);
         }
+        if (u.mode == UI_PAINT && g_srchFlashPg == PG_TIMER && g_srchFlashBlk == b) srchFlashRect(g, cAnim, SF(12));
         y += h + SF(8);
     }
     g_timerContentH = y + SF(10);

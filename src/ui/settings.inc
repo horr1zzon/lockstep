@@ -330,6 +330,10 @@ static void settingsUI(UI& u, int cw, int ch) {
     }
     if (!scrollPage) { if (u.mode == UI_PAINT) g.Restore(cst); g_uiDy = 0; }
     if (pa < 1) g.ResetTransform();  // новая вкладка въезжает снизу (без заливки - под ней фон-аврора)
+    if (u.mode == UI_PAINT && g_srchFlashAt && g_srchFlashPg == g_page && g_page != PG_TIMER && !searchActive) {  // подсветка всей области вкладки (у «Оверлея» - по блоку выше)
+        REAL top = (g_page == PG_LOOK ? SF(LOOK_TOP) : SF(64)) + SF(SRCH);
+        srchFlashRect(g, RectF(SF(CX), top, SF(CWID), SF(SET_H - 62) - top), SF(14));
+    }
 
     // канал в Telegram - под обратной связью: тихая карточка с голубым оттенком Telegram (не кнопка, не кричит),
     // значок - круг с градиентом и самолётиком, две строки; при наведении оттенок и рамка ярче, самолётик чуть взлетает
@@ -993,6 +997,8 @@ static void settingsClick(HWND w, int id, POINT pt) {
             setPage(e.pg);
             if (e.pg == PG_TIMER && e.blk >= 0 && e.blk < 4 && !g_tOpen[e.blk]) tToggle(e.blk);
             if (e.pg == PG_KEYS && e.blk >= 0 && e.blk < 5 && !g_kOpenB[e.blk]) kToggle(e.blk);
+            g_srchFlashAt = GetTickCount64(); g_srchFlashPg = e.pg; g_srchFlashBlk = e.blk;  // временно подсветить, куда перешли
+            animKick();  // таймер кадров держит подсветку живой
             InvalidateRect(w, nullptr, FALSE);
         }
         return;
@@ -1450,7 +1456,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (wp == 3) {  // кадр анимации
-            if (!animStep(g_page) && g_tut < 0) KillTimer(w, 3);  // в обучении рамка пульсирует
+            if (!animStep(g_page) && g_tut < 0 && !srchFlashLive()) KillTimer(w, 3);  // в обучении рамка пульсирует; подсветка перехода тоже держит таймер
             InvalidateRect(w, nullptr, FALSE);
             return 0;
         }
