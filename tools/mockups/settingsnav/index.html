@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: навигация настроек, варианты</title>
+<style>
+  :root{
+    --bg:#0d0e10; --win:#121318; --tile:#16181c; --tile2:#1b1e23;
+    --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.13);
+    --txt:#e7e9ee; --mut:#8a909b; --mut2:#5f646d;
+    --acc:#3b82f6; --acc2:#2a5fc4;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:
+      radial-gradient(900px 500px at 12% -5%, #11131a 0%, transparent 60%),
+      var(--bg); color:var(--txt);
+    font:13.5px/1.45 "Segoe UI",system-ui,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1080px;margin:0 auto;padding:22px 18px 60px}
+  h1{font-size:18px;font-weight:650;margin:0 0 3px}
+  .sub{color:var(--mut);font-size:13px;margin:0 0 18px}
+
+  /* variant switcher */
+  .seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+  .seg button{background:var(--tile);border:1px solid var(--line);color:var(--mut);
+    padding:9px 14px;border-radius:11px;cursor:pointer;font:inherit;font-weight:550;transition:.15s}
+  .seg button:hover{color:var(--txt);border-color:var(--line2)}
+  .seg button.on{background:linear-gradient(180deg,var(--acc),var(--acc2));color:#fff;border-color:transparent}
+
+  .note{color:var(--mut);font-size:12.5px;margin:0 0 14px;min-height:34px}
+  .note b{color:var(--txt);font-weight:600}
+
+  /* window chrome */
+  .win{background:linear-gradient(180deg,#14161b,#101217);border:1px solid var(--line2);
+    border-radius:16px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.5);height:560px;display:flex;flex-direction:column}
+  .titlebar{height:46px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line);
+    background:rgba(255,255,255,.015)}
+  .logo{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#2b3550,#1a2033);
+    display:grid;place-items:center;font-size:11px}
+  .titlebar .nm{font-weight:650;letter-spacing:.3px}
+  .titlebar .pt{color:var(--mut);font-size:12.5px;margin-left:4px}
+  .titlebar .win-x{margin-left:auto;display:flex;gap:14px;color:var(--mut2)}
+  .body{flex:1;display:flex;min-height:0}
+
+  /* left sidebar */
+  .side{width:188px;flex:0 0 auto;border-right:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;gap:3px}
+  .nav{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;color:var(--mut);cursor:pointer;font-weight:550;transition:.12s}
+  .nav:hover{background:var(--tile);color:var(--txt)}
+  .nav.on{background:linear-gradient(180deg,rgba(59,130,246,.18),rgba(42,95,196,.10));color:#eaf0ff;border:1px solid rgba(59,130,246,.45)}
+  .nav .i{width:17px;text-align:center;opacity:.9}
+  .side .sp{flex:1}
+  .side .foot{color:var(--mut2);font-size:11px;padding:6px 8px}
+
+  /* sub items (two-level) */
+  .subitem{display:flex;align-items:center;gap:8px;padding:7px 11px 7px 34px;border-radius:9px;color:var(--mut);cursor:pointer;font-size:12.5px;transition:.12s}
+  .subitem:hover{background:var(--tile);color:var(--txt)}
+  .subitem.on{color:#eaf0ff;background:rgba(59,130,246,.12)}
+  .subitem .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.5}
+
+  /* content */
+  .content{flex:1;min-width:0;padding:16px 18px;overflow:auto}
+  .content::-webkit-scrollbar{width:8px}.content::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:4px}
+  .ptitle{font-size:15px;font-weight:650;margin:0 0 14px}
+  .card{background:linear-gradient(180deg,rgba(26,29,34,.7),rgba(18,20,24,.7));border:1px solid var(--line);
+    border-radius:13px;padding:13px 15px;margin-bottom:12px}
+  .card h3{font-size:10.5px;letter-spacing:1.3px;color:var(--mut2);text-transform:uppercase;margin:0 0 11px;font-weight:600}
+  .row{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:13px}
+  .row .lab{flex:1;color:#d7dbe3}
+  .sw{width:38px;height:22px;border-radius:14px;background:#2a2e35;border:1px solid var(--line);position:relative;flex:0 0 auto}
+  .sw.on{background:linear-gradient(180deg,var(--acc),var(--acc2));border-color:transparent}
+  .sw i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#cfd3db;transition:.15s}
+  .sw.on i{left:18px;background:#fff}
+  .pill{height:26px;border-radius:8px;border:1px solid var(--line);background:var(--tile);min-width:56px;display:grid;place-items:center;color:var(--mut);font-size:12px}
+
+  /* accordion header */
+  .acc{border:1px solid var(--line);border-radius:12px;margin-bottom:9px;overflow:hidden;background:rgba(22,24,29,.5)}
+  .acch{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;user-select:none}
+  .acch .t{font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;font-weight:600;color:#cfd4dd}
+  .acch .ch{margin-left:auto;color:var(--mut);transition:.2s}
+  .acc.open .acch .ch{transform:rotate(180deg)}
+  .accb{display:none;padding:2px 14px 12px}
+  .acc.open .accb{display:block}
+
+  /* global search */
+  .search{display:flex;align-items:center;gap:9px;background:var(--tile);border:1px solid var(--line2);
+    border-radius:11px;padding:9px 13px;margin-bottom:14px}
+  .search input{flex:1;background:none;border:0;outline:0;color:var(--txt);font:inherit}
+  .search input::placeholder{color:var(--mut2)}
+  .sresult{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;cursor:pointer}
+  .sresult:hover{background:var(--tile)}
+  .sresult .where{margin-left:auto;color:var(--mut2);font-size:11.5px}
+  .sresult mark{background:rgba(59,130,246,.35);color:#eaf0ff;border-radius:3px;padding:0 1px}
+  .shint{color:var(--mut2);font-size:12px;padding:4px 2px}
+
+  /* one page + TOC */
+  .toc{width:170px;flex:0 0 auto;border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:2px}
+  .toc a{padding:7px 10px;border-radius:8px;color:var(--mut);text-decoration:none;font-size:12.5px;cursor:pointer}
+  .toc a:hover{color:var(--txt);background:var(--tile)}
+  .toc a.on{color:#eaf0ff;background:rgba(59,130,246,.14);font-weight:600}
+  .sec{scroll-margin-top:8px;margin-bottom:8px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Навигация настроек: варианты</h1>
+  <p class="sub">Один и тот же набор настроек в четырёх схемах. Покрути каждую, выбери что удобнее.</p>
+
+  <div class="seg" id="seg"></div>
+  <p class="note" id="note"></p>
+  <div class="win" id="win"></div>
+</div>
+
+<script>
+const SECTIONS = [
+  {ic:"⌨", nm:"Управление", blocks:[
+    {t:"Оверлей", rows:["Свободное перемещение","Скрыть / показать все","Скрыть / показать таймер"]},
+    {t:"Размер и прозрачность", rows:["Размер больше","Размер меньше","Прозрачность -","Прозрачность +"]},
+    {t:"Друзья и группа", rows:["Показать друзей","Открыть список друзей","Не беспокоить"]},
+  ]},
+  {ic:"⏱", nm:"Оверлей", blocks:[
+    {t:"Таймер/обратный отсчёт и звук", rows:["Секунда старта","Звуковой отсчёт 3-2-1","Громкость"]},
+    {t:"Размер и отображение", rows:["Размер","Видимость","Компактный режим"]},
+    {t:"Совмещённое закрепление", rows:["Включить","Таймер","Друзья","Кто в рейде"]},
+    {t:"Отображение оверлеев", rows:["Список друзей","Только онлайн","Оверлей «Играет с тобой»"]},
+  ]},
+  {ic:"🎨", nm:"Внешний вид", blocks:[
+    {t:"Тема", rows:["Тема окон","Применить к оверлеям"]},
+    {t:"Элементы оверлея", rows:["Текст и шрифт","Цвет","Готовые стили"]},
+    {t:"Новогоднее оформление", rows:["Окна","Оверлеи"]},
+  ]},
+  {ic:"⚙", nm:"Общие", blocks:[
+    {t:"Система", rows:["Автозапуск","Язык интерфейса","Заставка"]},
+    {t:"Поведение", rows:["Прятать поверх игры","Быстрые позиции"]},
+  ]},
+  {ic:"👤", nm:"Мой аккаунт", blocks:[{t:"Аккаунт", rows:["Имя","Никнейм","Привязки"]}]},
+  {ic:"🔊", nm:"Звуки", blocks:[{t:"Громкость", rows:["Нок друга","Новое сообщение","Приглашение","Награда"]}]},
+];
+
+const VARIANTS = [
+  {id:"cur", name:"Текущий", note:"<b>Вкладки слева + карточки.</b> То, что сейчас. Привычно, но на вкладке «Оверлей» карточки и аккордеон соседствуют."},
+  {id:"search", name:"С глобальным поиском", note:"<b>Вкладки + поиск сверху.</b> Печатаешь «громкость» или «отсчёт», видишь все совпадения из любых вкладок. Самый практичный апгрейд."},
+  {id:"two", name:"Двухуровневое меню", note:"<b>Категория слева раскрывает подпункты.</b> Справа только контент выбранного подпункта, без аккордеона. Чисто при большом числе настроек."},
+  {id:"page", name:"Одна страница + оглавление", note:"<b>Всё на одном полотне.</b> Слева оглавление, активный раздел подсвечивается при прокрутке. Легко листать глазами."},
+];
+
+let cur = "cur";
+const seg = document.getElementById('seg'), note = document.getElementById('note'), win = document.getElementById('win');
+VARIANTS.forEach(v=>{ const b=document.createElement('button'); b.textContent=v.name; b.onclick=()=>{cur=v.id;render();};
+  b.dataset.id=v.id; seg.appendChild(b); });
+
+function sw(on){return `<span class="sw ${on?'on':''}"><i></i></span>`;}
+function rowHTML(lab, i){ const ctrl = /Размер|Видимость|Громкость/.test(lab) ? '<span class="pill">75%</span>' :
+    /Язык|Тема окон/.test(lab) ? '<span class="pill" style="min-width:90px">Выбрать</span>' :
+    /Имя|Никнейм|Привязки|Готовые|Текст|Цвет|стил/.test(lab) ? '<span class="pill" style="min-width:90px">Открыть</span>' :
+    sw(i%3!==1); return `<div class="row"><span class="lab">${lab}</span>${ctrl}</div>`; }
+
+function chrome(inner, pageTitle){
+  return `<div class="titlebar"><div class="logo">◆</div><span class="nm">LOCKSTEP</span>
+      <span class="pt">· ${pageTitle}</span><div class="win-x"><span>—</span><span>✕</span></div></div>
+    <div class="body">${inner}</div>`;
+}
+function sidebar(active, two){
+  return `<div class="side">${SECTIONS.map((s,i)=>{
+    let h = `<div class="nav ${i===active?'on':''}" onclick="pick(${i})"><span class="i">${s.ic}</span>${s.nm}</div>`;
+    if(two && i===active) h += s.blocks.map((b,j)=>`<div class="subitem ${j===subsel?'on':''}" onclick="picksub(${j})"><span class="dot"></span>${b.t}</div>`).join('');
+    return h;
+  }).join('')}<div class="sp"></div><div class="foot">v2.9.18</div></div>`;
+}
+
+let active = 1, subsel = 2, openAcc = {0:true,1:true,2:true,3:true};
+function pick(i){ active=i; subsel=0; render(); }
+function picksub(j){ subsel=j; render(); }
+function toggleAcc(j){ openAcc[j]=!openAcc[j]; render(); }
+
+function render(){
+  [...seg.children].forEach(b=>b.classList.toggle('on', b.dataset.id===cur));
+  note.innerHTML = VARIANTS.find(v=>v.id===cur).note;
+  const S = SECTIONS[active];
+
+  if(cur==="cur"){
+    const cards = S.blocks.map(b=>`<div class="card"><h3>${b.t}</h3>${b.rows.map((r,i)=>rowHTML(r,i)).join('')}</div>`).join('');
+    win.innerHTML = chrome(sidebar(active,false)+`<div class="content"><div class="ptitle">${S.nm}</div>${cards}</div>`, S.nm);
+  }
+  else if(cur==="search"){
+    const cards = S.blocks.map(b=>`<div class="card"><h3>${b.t}</h3>${b.rows.map((r,i)=>rowHTML(r,i)).join('')}</div>`).join('');
+    const inner = sidebar(active,false)+`<div class="content">
+        <div class="search">🔎<input id="q" placeholder="Найти настройку по всем вкладкам"></div>
+        <div id="sres"><div class="ptitle">${S.nm}</div>${cards}</div></div>`;
+    win.innerHTML = chrome(inner, S.nm);
+    const q=document.getElementById('q'), sres=document.getElementById('sres');
+    q.oninput=()=>{ const t=q.value.trim().toLowerCase();
+      if(!t){ sres.innerHTML=`<div class="ptitle">${S.nm}</div>${cards}`; return; }
+      let hits=[]; SECTIONS.forEach(s=>s.blocks.forEach(b=>b.rows.forEach(r=>{
+        if(r.toLowerCase().includes(t)||b.t.toLowerCase().includes(t)) hits.push({r,where:s.nm+" · "+b.t}); })));
+      sres.innerHTML = `<div class="card"><h3>Найдено: ${hits.length}</h3>`+
+        (hits.length?hits.map(h=>`<div class="sresult"><span class="lab">${h.r.replace(new RegExp('('+t+')','ig'),'<mark>$1</mark>')}</span><span class="where">${h.where}</span></div>`).join('')
+          :`<div class="shint">Ничего не найдено</div>`)+`</div>`;
+    };
+    setTimeout(()=>q.focus(),30);
+  }
+  else if(cur==="two"){
+    const b = S.blocks[Math.min(subsel,S.blocks.length-1)];
+    const content = `<div class="content"><div class="ptitle">${S.nm} · ${b.t}</div><div class="card"><h3>${b.t}</h3>${b.rows.map((r,i)=>rowHTML(r,i)).join('')}</div></div>`;
+    win.innerHTML = chrome(sidebar(active,true)+content, S.nm);
+  }
+  else { // one page + TOC
+    const secs = S.blocks.map((b,j)=>`<div class="sec" id="sec${j}"><div class="card"><h3>${b.t}</h3>${b.rows.map((r,i)=>rowHTML(r,i)).join('')}</div></div>`).join('');
+    const toc = `<div class="toc">${S.blocks.map((b,j)=>`<a data-j="${j}" class="${j===0?'on':''}" onclick="jumpSec(${j})">${b.t}</a>`).join('')}</div>`;
+    win.innerHTML = chrome(sidebar(active,false).replace('width:188px','width:150px')+toc+`<div class="content" id="pgscroll"><div class="ptitle">${S.nm}</div>${secs}</div>`, S.nm);
+    const sc=document.getElementById('pgscroll');
+    sc.onscroll=()=>{ let best=0,bd=1e9; S.blocks.forEach((b,j)=>{const el=document.getElementById('sec'+j);const d=Math.abs(el.offsetTop-sc.scrollTop-10);if(d<bd){bd=d;best=j;}});
+      document.querySelectorAll('.toc a').forEach(a=>a.classList.toggle('on', +a.dataset.j===best)); };
+  }
+}
+function jumpSec(j){ const el=document.getElementById('sec'+j),sc=document.getElementById('pgscroll'); if(el&&sc) sc.scrollTo({top:el.offsetTop-6,behavior:'smooth'}); }
+render();
+</script>
+</body>
+</html>
