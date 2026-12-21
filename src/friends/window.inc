@@ -1730,6 +1730,10 @@ static void edxPaint(HWND w) {
     ReleaseDC(w, dc);
 }
 static LRESULT CALLBACK edxProc(HWND w, UINT m, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+    if (m == WM_KEYDOWN && wp == 'F' && GetKeyState(VK_CONTROL) < 0 && g_set && GetParent(w) == g_set && g_tut < 0) {
+        searchFocus();  // Ctrl+F в любом поле окна настроек - встать в глобальный поиск
+        return 0;
+    }
     switch (m) {
     case WM_NCCALCSIZE: {
         LRESULT r = DefSubclassProc(w, m, wp, lp);

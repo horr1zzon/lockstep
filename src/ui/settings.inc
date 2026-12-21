@@ -1370,6 +1370,14 @@ static void captureKey(UINT vk) {
     endCapture();
 }
 
+// Ctrl+F - встать в поле глобального поиска по настройкам (откуда бы ни был фокус в окне)
+static void searchFocus() {
+    if (!g_set || g_tut >= 0 || !g_edSearch) return;
+    if (g_cap >= 0) endCapture();
+    SetFocus(g_edSearch);
+    SendMessageW(g_edSearch, EM_SETSEL, 0, -1);  // всё выделено - можно сразу печатать поверх
+}
+
 static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_MOUSEWHEEL) {  // колесико, пока открыт список шрифтов/категорий - листаем его, где бы ни был фокус
         if (g_fontDrop.list) return SendMessageW(g_fontDrop.list, msg, wp, lp);
@@ -1730,6 +1738,10 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == VK_ESCAPE) tutEnd();
             else if (wp == VK_RIGHT || wp == VK_RETURN || wp == VK_SPACE) settingsClick(w, W_TUTNEXT, POINT{0, 0});
             else if (wp == VK_LEFT && g_tut > 0) tutGo(g_tut - 1);
+            return 0;
+        }
+        if (msg == WM_KEYDOWN && wp == 'F' && GetKeyState(VK_CONTROL) < 0 && g_tut < 0) {
+            searchFocus();
             return 0;
         }
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {
