@@ -966,7 +966,7 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
     }
     if (mOn && mSeam) mergeSeam(g, (REAL)w, k);  // тонкая линия-шов по верхнему краю
     ovIce(g, (REAL)w, 14 * k, k, 13);  // новогоднее оформление: льдинки по верхнему краю
-    if (!raidOnly && g_pnFlash > 0.01f) {  // вспышка после прикрепления: рамка и легкая заливка акцентом
+    if (!raidOnly && !mOn && g_pnFlash > 0.01f) {  // вспышка после прикрепления: рамка и заливка акцентом; в единой панели не рисуем (скруглённая рамка ломает форму блока)
         fillRound(g, withA(P.accent, (BYTE)(46 * g_pnFlash)), card, 14 * k);
         strokeRound(g, withA(P.accent, (BYTE)(255 * g_pnFlash)), 2.2f * k, RectF(card.X + k, card.Y + k, card.Width - 2 * k, card.Height - 2 * k), 13 * k);
     }
@@ -1770,9 +1770,12 @@ static void mergeLayout() {
         markIn(seg[i].which, !sa, !sb, sa);
     }
 
-    // верх каждой секции в стопке (сверху вниз), затем относительно верха якоря
+    // верх каждой секции в стопке (сверху вниз), затем относительно верха якоря.
+    // На шве секции ПЕРЕКРЫВАЮТСЯ на 1px (SEAM_OV): два отдельных слоёных окна иначе дают субпиксельную щель
+    // на стыке - на фоне незаметно, но на яркой боковой линии читается как зазубрина. Перекрытие их сводит в одну линию.
+    const int SEAM_OV = 1;
     std::vector<int> topY(n);
-    { int y = 0; for (int i = 0; i < n; ++i) { topY[i] = y; y += Hs[seg[i].which] + (i + 1 < n ? (seam[i] ? 0 : GAP) : 0); } }
+    { int y = 0; for (int i = 0; i < n; ++i) { topY[i] = y; y += Hs[seg[i].which] + (i + 1 < n ? (seam[i] ? -SEAM_OV : GAP) : 0); } }
     int anchorRel = topY[anchorIdx];
     int dyTgt[3] = {0, 0, 0};
     for (int i = 0; i < n; ++i) dyTgt[seg[i].which] = topY[i] - anchorRel;  // у якоря dy=0
