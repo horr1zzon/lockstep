@@ -562,7 +562,7 @@ static void layoutControls() {
     bool searching = !gq2.empty() && g_tut < 0;  // активен глобальный поиск - поля страницы прячем
     bool look = g_page == PG_LOOK && g_tut < 0 && !searching;  // в обучении нативные поля прячем под затемнение
     bool textEl = look && isTextEl(g_selEl);
-    bool hasText = textEl && ELEM[g_selEl].defText;
+    bool hasText = textEl && ELEM[g_selEl].defText && g_selEl != E_HINT;  // подсказку оверлея не редактируем
     RectF tb = rcTextBox(), fb = rcFontBox(), hb = rcHexBox();
     {   // вкладка листается: поля - вместе с содержимым; ушли за нижнюю панель или под заголовок - прячем
         REAL dy = lookDy() + SF(SRCH);
@@ -589,7 +589,7 @@ static void refreshControls() {
     if (!g_set) return;
     g_ctlLock = true;
     int e = g_selEl;
-    if (isTextEl(e) && ELEM[e].defText) SetWindowTextW(g_edText, lookText(e));
+    if (isTextEl(e) && ELEM[e].defText && e != E_HINT) SetWindowTextW(g_edText, lookText(e));
     int idx = 0;
     if (g_look[e].font[0])
         for (int i = 0; i < g_fontCount; ++i)
@@ -1020,7 +1020,8 @@ static void settingsClick(HWND w, int id, POINT pt) {
     if (id >= W_MERGEON0 && id < W_MERGEON0 + 3) {  // галочка «какой оверлей входит в совмещённую панель»
         int* f[3] = {&cfg.mergeTimer, &cfg.mergeFriends, &cfg.mergeRaid}; int ov = id - W_MERGEON0;
         *f[ov] = !*f[ov]; writeInt(ov == 0 ? L"mergetimer" : ov == 1 ? L"mergefriends" : L"mergeraid", *f[ov]);
-        applyMergeDock(); InvalidateRect(w, nullptr, FALSE); return;
+        if (cfg.mergeDock) applyMergeDock();  // при выключенном мастере прикрепление не трогаем (иначе оверлеи отцепятся)
+        InvalidateRect(w, nullptr, FALSE); return;
     }
     if (id >= W_MERGEON0 + 100 && id < W_MERGEON0 + 103) return;  // строка-ручка: захват в WM_LBUTTONDOWN, клик сам по себе ничего не делает
     if (sliderSlot(id) >= 0) g_slKey = sliderSlot(id);  // стрелки дальше двигают этот ползунок

@@ -846,18 +846,18 @@ static void pageGeneral(UI& u) {
         uiLabel(u, lab, r);
         if (helpId) uiHelp(u, helpId, r.X + textW(g, T(lab), sBody) + SF(8), r.Y + r.Height / 2, help);  // по центру строки
     };
-    RectF c1(SF(CX), SF(64), SF(CWID), SF(232));
+    RectF c1(SF(CX), SF(64), SF(CWID), SF(220));
     uiCard(u, c1, L"СИСТЕМА", 0, nullptr);
-    RectF al(c1.X + SF(20), c1.Y + SF(42), SF(320), SF(32));
+    RectF al(c1.X + SF(20), c1.Y + SF(40), SF(320), SF(32));
     rowLabel(L"Запускать вместе с Windows", al, W_HELPAUTO, HELP_AUTO);
     uiToggle(u, W_AUTO, RectF(c1.GetRight() - SF(20) - SF(44), al.Y + SF(5), SF(44), SF(22)), g_pend.autostart != 0);
-    RectF ll(c1.X + SF(20), c1.Y + SF(78), SF(320), SF(32));
+    RectF ll(c1.X + SF(20), c1.Y + SF(74), SF(320), SF(32));
     rowLabel(L"Язык", ll, W_HELPLANG, L"Язык интерфейса программы. Меняется сразу, сохраняется кнопкой \"Сохранить\" или \"Применить\".");
     uiLangField(u, W_LANG0, RectF(c1.GetRight() - SF(20) - SF(230), ll.Y, SF(230), SF(32)), g_pend.lang);
-    RectF sl(c1.X + SF(20), c1.Y + SF(114), SF(320), SF(32));
+    RectF sl(c1.X + SF(20), c1.Y + SF(108), SF(320), SF(32));
     rowLabel(L"Заставка при запуске", sl, W_HELPSPLASH, L"Короткая заставка на 5-6 секунд при старте программы, пока сверяется время и проверяются обновления.");
     uiToggle(u, W_SPLASH, RectF(c1.GetRight() - SF(20) - SF(44), sl.Y + SF(5), SF(44), SF(22)), g_pend.splash != 0);
-    RectF pl(c1.X + SF(20), c1.Y + SF(150), SF(380), SF(32));
+    RectF pl(c1.X + SF(20), c1.Y + SF(142), SF(380), SF(32));
     rowLabel(L"Имя и никнейм", pl, W_HELPPROF, L"При входе через Steam никнейм подставляется сам, здесь его можно сменить на свой. Имя - по желанию.");
     if (u.mode == UI_PAINT) {
         wchar_t pv[96];
@@ -873,7 +873,7 @@ static void pageGeneral(UI& u) {
     uiLabel(u, L"Папка с настройками и логом", dl);
     uiButton(u, W_OPENDIR, RectF(c1.GetRight() - SF(20) - SF(120), dl.Y, SF(120), SF(32)), L"Открыть", 0);
 
-    RectF cb(SF(CX), SF(308), SF(CWID), SF(160));
+    RectF cb(SF(CX), SF(292), SF(CWID), SF(150));
     uiCard(u, cb, L"ПОВЕДЕНИЕ", 0, nullptr);
     struct Row { const wchar_t* label; int id, help; const wchar_t* text; int val; };
     Row rows[3] = {
@@ -887,18 +887,18 @@ static void pageGeneral(UI& u) {
          L"того монитора, где он сейчас находится.", g_pend.quickPos},
     };
     for (int k = 0; k < 3; ++k) {
-        RectF rl(cb.X + SF(20), cb.Y + SF(42) + k * SF(36), SF(420), SF(32));
+        RectF rl(cb.X + SF(20), cb.Y + SF(38) + k * SF(34), SF(420), SF(32));
         rowLabel(rows[k].label, rl, rows[k].help, rows[k].text);
         uiToggle(u, rows[k].id, RectF(cb.GetRight() - SF(20) - SF(44), rl.Y + SF(5), SF(44), SF(22)), rows[k].val != 0);
     }
 
-    RectF c2(SF(CX), SF(480), SF(CWID), SF(164));
+    RectF c2(SF(CX), SF(450), SF(CWID), SF(152));
     uiCard(u, c2, L"СИНХРОНИЗАЦИЯ И ПОМОЩЬ", W_HELPSYNC,
            L"Точность - насколько время может отличаться от эталонного: половина задержки ответа сервера. "
            L"До 50 мс - отлично, у друзей с такой же точностью секунда меняется одновременно. Время сверяется каждые 5 минут.\n\n"
            L"Обновления проверяются при каждом запуске программы. \"Обновить\" скачивает новую версию, ставит ее поверх "
            L"с сохранением настроек и перезапускает Lockstep.");
-    RectF yl(c2.X + SF(20), c2.Y + SF(42), SF(400), SF(32));
+    RectF yl(c2.X + SF(20), c2.Y + SF(40), SF(400), SF(32));
     if (u.mode == UI_PAINT) {
         wchar_t d[160];
         syncDetail(d, 160);
@@ -910,7 +910,7 @@ static void pageGeneral(UI& u) {
     }
     uiButton(u, W_RESYNCBTN, RectF(c2.GetRight() - SF(20) - SF(170), yl.Y, SF(170), SF(32)), L"Синхронизировать", 0, 0xE72C);
     // обновления
-    RectF ul(c2.X + SF(20), c2.Y + SF(78), SF(400), SF(32));
+    RectF ul(c2.X + SF(20), c2.Y + SF(74), SF(400), SF(32));
     if (u.mode == UI_PAINT) {
         wchar_t us[160];
         updStatusText(us, 160);
@@ -922,7 +922,7 @@ static void pageGeneral(UI& u) {
         const wchar_t* lab = g_updState == UPD_DOWNLOADING ? L"Загрузка..." : (avail ? L"Обновить" : L"Проверить");
         uiButton(u, W_UPDBTN, RectF(c2.GetRight() - SF(20) - SF(150), ul.Y, SF(150), SF(32)), lab, avail ? 1 : 0);
     }
-    RectF tl(c2.X + SF(20), c2.Y + SF(114), SF(400), SF(32));
+    RectF tl(c2.X + SF(20), c2.Y + SF(108), SF(400), SF(32));
     rowLabel(L"Обучение по программе", tl, W_HELPTUT, L"Пошаговая экскурсия по всем настройкам с объяснениями. Занимает около минуты.");
     uiButton(u, W_TUTSTART, RectF(c2.GetRight() - SF(20) - SF(150), tl.Y, SF(150), SF(32)), L"Пройти", 1);
 }

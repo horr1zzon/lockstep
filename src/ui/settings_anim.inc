@@ -1020,11 +1020,12 @@ static void pageLook(UI& u) {
     // ТЕКСТ: надпись, шрифт с жирным/курсивом, размер
     secCap(isTextEl(e) ? L"ТЕКСТ" : L"ОПИСАНИЕ", SF(118));
     if (isTextEl(e)) {
-        if (ELEM[e].defText) {
+        if (ELEM[e].defText && e != E_HINT) {  // подсказка оверлея не редактируется - только её оформление
             uiLabel(u, L"Надпись", RectF(x0 + SF(16), SF(140), SF(68), SF(30)), true);
             uiFieldBox(u, rcTextBox(), g_edText);
         } else if (u.mode == UI_PAINT) {
-            drawTextIn(g, L"Текст у этого элемента живой - меняется только вид", sSmall, P.muted,
+            drawTextIn(g, e == E_HINT ? L"Текст подсказки системный - меняется только оформление"
+                                      : L"Текст у этого элемента живой - меняется только вид", sSmall, P.muted,
                        RectF(x0 + SF(16), SF(140), SF(376), SF(30)));
         }
         uiLabel(u, L"Шрифт", RectF(x0 + SF(16), SF(178), SF(68), SF(30)), true);
