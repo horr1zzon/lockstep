@@ -75,16 +75,17 @@ static Color mixC(const Color& a, const Color& b, REAL t) {
 
 // листаемая вкладка (12.12, «Внешний вид»): содержимое сдвинуто на g_uiDy, ниже g_uiClipB (нижняя панель кнопок) не нажимается
 static REAL g_uiDy = 0, g_uiClipB = 0, g_uiClipT = 0;
+static const int SRCH = 50;  // глобальный поиск - полоса на y=64 во всю ширину контента; содержимое всех вкладок сдвинуто на SRCH ниже неё
 static REAL g_lookScroll = 0;  // насколько пролистана вкладка «Внешний вид» (пиксели)
 static SmoothScroll g_lookSS, g_timerSS;  // плавный скролл страниц настроек
 static const int LOOK_TOP = 94, LOOK_SHIFT = 34, LOOK_CARD_H = 676, LOOK_NY_Y = 64 + 676 + 12, LOOK_BOTTOM = 64 + 676 + 12 + 80 + 34 + 14;  // карточки ниже переключателя темы; низ содержимого (DIP)
-static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) - SF(SET_H - 62)); }
+static REAL lookMaxScroll() { return max(0.0f, SF(LOOK_BOTTOM) + SF(SRCH) - SF(SET_H - 62)); }
 static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
 // вкладка «Таймер и оверлей» тоже листается колесом, если содержимое не влезает
 static REAL g_timerScroll = 0;
 static const int TIMER_TOP = 58, TIMER_BOTTOM = 700 + 248 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
 static REAL g_timerContentH = 0;  // фактическая высота контента вкладки «Оверлей» (блоки раскрываются - высота меняется)
-static REAL timerMaxScroll() { return max(0.0f, (g_timerContentH > 0 ? g_timerContentH : SF(TIMER_BOTTOM)) - SF(SET_H - 62)); }
+static REAL timerMaxScroll() { return max(0.0f, (g_timerContentH > 0 ? g_timerContentH : SF(TIMER_BOTTOM)) + SF(SRCH) - SF(SET_H - 62)); }
 // полоса прокрутки «Внешнего вида»: место запоминается при рисовании, тянется левой кнопкой (13.12)
 static REAL g_lsbX = 0, g_lsbTop = 0, g_lsbH = 0, g_lsbVis = 0, g_lsbGrab = -1;  // g_lsbGrab - где схватили бегунок (-1 - не тянем)
 static bool g_lsbHot = false;
@@ -469,32 +470,9 @@ static void keyRow(UI& u, int i, REAL x, REAL y, REAL w) {
 static void pageKeys(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
-    // поиск
-    RectF sb(SF(CX), SF(64), SF(CWID), SF(38));
-    if (u.mode == UI_PAINT) {
-        uiFieldBox(u, sb, g_edKeys);
-        drawIcon(g, 0xE721, L"", sIcon, sSemi, P.muted, RectF(sb.X + SF(12), sb.Y, SF(20), sb.Height));
-    }
-    std::wstring q;
-    if (g_edKeys) { wchar_t b[64] = L""; GetWindowTextW(g_edKeys, b, 64); q = lowerW(b); }
-    while (!q.empty() && q.back() == L' ') q.pop_back();
-    REAL y = sb.GetBottom() + SF(12);
+    REAL y = SF(64);  // свой поиск по биндам убран - теперь глобальный поиск сверху; группы сразу под полосой поиска
     const REAL X = SF(CX), W = SF(CWID);
-    if (!q.empty()) {  // найденные действия - одной карточкой
-        std::vector<int> hit;
-        for (int b = 0; b < 5; ++b)
-            for (int k = 0; KGRP[b][k] >= 0; ++k) {
-                int i = KGRP[b][k];
-                std::wstring l = lowerW(T(g_act[i].label)), gr = lowerW(T(KBLK[b]));
-                if (l.find(q) != std::wstring::npos || gr.find(q) != std::wstring::npos) hit.push_back(i);
-            }
-        REAL step = hit.size() > 13 ? SF(30) : SF(36);  // всё не влезает - строки плотнее
-        REAL h = SF(16) + max(1, (int)hit.size()) * step + SF(10);
-        RectF c(X, y, W, h);
-        if (u.mode == UI_PAINT) { if (P.dark) glassPane(g, c, SF(14)); else glassCard(g, P, c, SF(14)); }
-        if (hit.empty() && u.mode == UI_PAINT) drawTextIn(g, L"Ничего не найдено", sBody, P.muted, RectF(X + SF(20), y + SF(10), W - SF(40), SF(36)));
-        for (size_t n = 0; n < hit.size(); ++n) keyRow(u, hit[n], X + SF(8), y + SF(10) + n * step, W - SF(16));
-    } else {  // группы: заголовок, по нажатию раскрывается (одна за раз)
+    {   // группы: заголовок, по нажатию раскрывается (одна за раз)
         for (int b = 0; b < 5; ++b) {
             int n = 0; while (KGRP[b][n] >= 0) ++n;
             float op = kOpenP(b), raw = kRaw(b);
@@ -825,14 +803,14 @@ static void pageSearch(UI& u, const std::wstring& q) {
 static void pageTimer(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
-    REAL clipB = SF(SET_H - 62), clipT = SF(TIMER_TOP);  // листается: содержимое сдвигается, ниже футера не нажимается
+    REAL clipB = SF(SET_H - 62), clipT = SF(TIMER_TOP) + SF(SRCH);  // листается: содержимое сдвигается, ниже футера не нажимается; верх - под полосой поиска
     g_timerScroll = max(0.0f, min(g_timerScroll, timerMaxScroll()));
     GraphicsState gs0 = g.Save();
     if (u.mode == UI_PAINT) {
         g.SetClip(RectF(SF(CX - 20), clipT, SF(SET_W), clipB - clipT), CombineModeIntersect);
-        g.TranslateTransform(0, -g_timerScroll);
+        g.TranslateTransform(0, SF(SRCH) - g_timerScroll);
     }
-    g_uiClipB = clipB; g_uiClipT = clipT; g_uiDy = -g_timerScroll;
+    g_uiClipB = clipB; g_uiClipT = clipT; g_uiDy = SF(SRCH) - g_timerScroll;
     g_rcScale = g_rcOpac = g_rcVolume = RectF();  // блок мог быть свёрнут - тогда ползунок не рисуется и не ловит клики
     g_mergeRowH = 0;  // зоны перетаскивания действуют только когда блок «Совмещённое закрепление» раскрыт
     static const wchar_t* BT[4] = {L"ТАЙМЕР/ОБРАТНЫЙ ОТСЧЁТ И ЗВУК", L"РАЗМЕР И ОТОБРАЖЕНИЕ", L"СОВМЕЩЁННОЕ ЗАКРЕПЛЕНИЕ", L"ОТОБРАЖЕНИЕ ОВЕРЛЕЕВ"};
@@ -873,7 +851,7 @@ static void pageTimer(UI& u) {
     g.Restore(gs0);
     g_uiDy = 0; g_uiClipB = 0; g_uiClipT = 0;
     if (u.mode == UI_PAINT && timerMaxScroll() > 0) {  // тонкий индикатор прокрутки справа
-        REAL top = clipT, vis = clipB - clipT, full = g_timerContentH - SF(TIMER_TOP);
+        REAL top = clipT, vis = clipB - clipT, full = g_timerContentH + SF(SRCH) - SF(TIMER_TOP);
         REAL hh = max(SF(28), vis * vis / full), yy = top + (vis - hh) * g_timerScroll / timerMaxScroll();
         fillRound(g, withA(P.text, 40), RectF(SF(CX + CWID + 6), yy, SF(4), hh), SF(2));
     }
@@ -912,21 +890,21 @@ static void pageLook(UI& u) {
     // тема - справа от заголовка
     // тема окон - кнопка со списком из 16 тем (12.12, вместо тёмная/светлая)
     // вкладка листается колесиком: сверху тема и «Применить к оверлеям», ниже карточки, внизу «Новогоднее оформление»
-    REAL clipB = SF(SET_H - 62), clipT = SF(LOOK_TOP);
+    REAL clipB = SF(SET_H - 62), clipT = SF(LOOK_TOP) + SF(SRCH);  // верх прокрутки - под полосой поиска
     g_lookScroll = max(0.0f, min(g_lookScroll, lookMaxScroll()));
-    // тема и «Применить к оверлеям» - на месте, листаются только карточки ниже
+    // тема - в строке заголовка (над полосой поиска); «Применить к оверлеям» - закреплён под полосой поиска
     uiButton(u, W_THEME0, RectF(SF(CX + CWID - 300), SF(18), SF(210), SF(34)), THEMES[g_pend.theme >= 0 && g_pend.theme < THEME_N ? g_pend.theme : 0].name, 0, 0xE790);
     uiLabel(u, L"Тема", RectF(SF(CX + CWID - 380), SF(18), SF(50), SF(34)));
     uiHelp(u, W_HELPTHEME, SF(CX + CWID - 322), SF(35), HELP_THEME);
-    uiToggle(u, W_THEME3, RectF(SF(CX + CWID - 300), SF(64), SF(44), SF(22)), g_pend.themeOv != 0);
-    uiLabel(u, L"Применить к оверлеям", RectF(SF(CX + CWID - 246), SF(58), SF(250), SF(34)));
+    uiToggle(u, W_THEME3, RectF(SF(CX + CWID - 300), SF(110), SF(44), SF(22)), g_pend.themeOv != 0);
+    uiLabel(u, L"Применить к оверлеям", RectF(SF(CX + CWID - 246), SF(104), SF(250), SF(34)));
     GraphicsState gs0 = g.Save();
     if (u.mode == UI_PAINT) {
         g.SetClip(RectF(SF(CX - 20), clipT, SF(SET_W), clipB - clipT), CombineModeIntersect);
-        g.TranslateTransform(0, lookDy());
+        g.TranslateTransform(0, lookDy() + SF(SRCH));
     }
     g_uiClipB = clipB; g_uiClipT = clipT;
-    g_uiDy = lookDy();
+    g_uiDy = lookDy() + SF(SRCH);
     {   // блок «Новогоднее оформление» (на любой теме)
         RectF nc(SF(CX), SF(LOOK_NY_Y), SF(CWID), SF(80));
         uiCard(u, nc, L"НОВОГОДНЕЕ ОФОРМЛЕНИЕ", 0, nullptr);

@@ -95,7 +95,13 @@ static RectF tutTarget(int i) {
         return RectF(SF(CX), y, SF(CWID), SF(46) + kGrpCount(s.kgrp - 1) * SF(36) + SF(8));
     }
     if (s.w <= 0) return RectF(SF(SET_W / 2), SF(SET_H / 2), 0, 0);
-    return RectF(SF(s.x), SF(s.y), SF(s.w), SF(s.h));
+    RectF r(SF(s.x), SF(s.y), SF(s.w), SF(s.h));
+    // содержимое вкладок сдвинуто вниз на полосу поиска; шапку (тема, y<58), саму полосу поиска (тонкая на y=64) и футер не трогаем
+    if (s.x >= CX && s.y >= 58 && s.y < SET_H - 70 && !(s.h <= 40 && s.y <= 70)) {
+        r.Y += SF(SRCH);
+        if (r.GetBottom() > SF(SET_H - 66)) r.Height = SF(SET_H - 66) - r.Y;
+    }
+    return r;
 }
 
 static void tutGo(int i) {
@@ -296,9 +302,9 @@ static void settingsUI(UI& u, int cw, int ch) {
         drawTextIn(g, tabs[i], sel ? sSemi : sBody, tc, RectF(r.X + SF(42), r.Y, r.Width - SF(48), r.Height));
     }
 
-    {   // глобальный поиск по настройкам - в боковой панели над вкладками
-        RectF gsb(ix, SF(88), iw, SF(30));
-        if (u.mode == UI_PAINT) { uiFieldBox(u, gsb, g_edSearch); drawIcon(g, 0xE721, L"", sIcon, sSemi, P.muted, RectF(gsb.X + SF(8), gsb.Y, SF(18), gsb.Height)); }
+    {   // глобальный поиск по настройкам - полоса во всю ширину на всех вкладках (на месте бывшего поиска «Управления»)
+        RectF gsb(SF(CX), SF(64), SF(CWID), SF(38));
+        if (u.mode == UI_PAINT) { uiFieldBox(u, gsb, g_edSearch); drawIcon(g, 0xE721, L"", sIcon, sSemi, P.muted, RectF(gsb.X + SF(12), gsb.Y, SF(20), gsb.Height)); }
     }
     // заголовок вкладки
     static const wchar_t* titles[PG_COUNT] = {L"Управление", L"Таймер и оверлей", L"Внешний вид", L"Общие", L"Мой аккаунт", L"Звуки уведомлений"};
@@ -309,7 +315,11 @@ static void settingsUI(UI& u, int cw, int ch) {
     std::wstring gq;
     if (g_edSearch) { wchar_t qb[64] = L""; GetWindowTextW(g_edSearch, qb, 64); gq = lowerW(qb); }
     while (!gq.empty() && gq.back() == L' ') gq.pop_back();
-    if (!gq.empty() && g_tut < 0) pageSearch(u, gq);
+    bool searchActive = !gq.empty() && g_tut < 0;
+    bool scrollPage = !searchActive && (g_page == PG_TIMER || g_page == PG_LOOK);  // эти вкладки сами сдвигают содержимое под полосу поиска
+    GraphicsState cst = 0;
+    if (!scrollPage) { if (u.mode == UI_PAINT) { cst = g.Save(); g.TranslateTransform(0, SF(SRCH)); } g_uiDy = SF(SRCH); }  // остальные вкладки сдвигаем централизованно
+    if (searchActive) pageSearch(u, gq);
     else switch (g_page) {
     case PG_KEYS: pageKeys(u); break;
     case PG_TIMER: pageTimer(u); break;
@@ -318,6 +328,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     case PG_ACCOUNT: pageAccount(u); break;
     case PG_SOUND: pageSound(u); break;
     }
+    if (!scrollPage) { if (u.mode == UI_PAINT) g.Restore(cst); g_uiDy = 0; }
     if (pa < 1) g.ResetTransform();  // новая вкладка въезжает снизу (без заливки - под ней фон-аврора)
 
     // канал в Telegram - под обратной связью: тихая карточка с голубым оттенком Telegram (не кнопка, не кричит),
@@ -537,9 +548,9 @@ static void layoutControls() {
     bool hasText = textEl && ELEM[g_selEl].defText;
     RectF tb = rcTextBox(), fb = rcFontBox(), hb = rcHexBox();
     {   // вкладка листается: поля - вместе с содержимым; ушли за нижнюю панель или под заголовок - прячем
-        REAL dy = lookDy();
+        REAL dy = lookDy() + SF(SRCH);
         tb.Y += dy; fb.Y += dy; hb.Y += dy;
-        REAL top = SF(LOOK_TOP), bot = SF(SET_H - 62);
+        REAL top = SF(LOOK_TOP) + SF(SRCH), bot = SF(SET_H - 62);
         auto vis = [&](const RectF& r) { return r.Y >= top && r.GetBottom() <= bot; };
         if (!vis(tb)) hasText = false;
         if (!vis(fb)) textEl = false;
@@ -552,11 +563,9 @@ static void layoutControls() {
                  SWP_NOZORDER | SWP_NOACTIVATE | (look ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     SetWindowPos(g_cbFont, nullptr, (int)fb.X, (int)fb.Y, (int)fb.Width, (int)fb.Height,
                  SWP_NOZORDER | SWP_NOACTIVATE | (textEl ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-    bool keys = g_page == PG_KEYS && g_tut < 0 && !searching;  // поиск действий
-    SetWindowPos(g_edKeys, nullptr, (int)SF(CX + 40), (int)(SF(64) + (SF(38) - eh) / 2), (int)SF(CWID - 56), (int)eh,
-                 SWP_NOZORDER | SWP_NOACTIVATE | (keys ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-    SetWindowPos(g_edSearch, nullptr, (int)(SF(18) + SF(30)), (int)(SF(88) + (SF(30) - eh) / 2), (int)(SF(164) - SF(38)), (int)eh,
-                 SWP_NOZORDER | SWP_NOACTIVATE | (g_tut < 0 ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));  // глобальный поиск виден всегда (кроме обучения)
+    SetWindowPos(g_edKeys, nullptr, 0, 0, 10, 10, SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW);  // свой поиск «Управления» убран - поиск теперь глобальный
+    SetWindowPos(g_edSearch, nullptr, (int)SF(CX + 40), (int)(SF(64) + (SF(38) - eh) / 2), (int)SF(CWID - 56), (int)eh,
+                 SWP_NOZORDER | SWP_NOACTIVATE | (g_tut < 0 ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));  // глобальный поиск - полоса на y=64 во всю ширину, на всех вкладках
 }
 
 static void refreshControls() {
