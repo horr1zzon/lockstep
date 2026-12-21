@@ -1400,6 +1400,7 @@ static void openSettings() {
     memcpy(g_snapLook, g_look, sizeof(g_look));
     g_capErr[0] = 0;
     g_setMsg[0] = 0;
+    settingsCollapseAll();  // при каждом открытии настроек все раскрывающиеся списки свёрнуты
     syncHsvFrom(lookColor(g_selEl).GetValue());
 
     // системная шапка убрана (WM_NCCALCSIZE): окно целиком - наша клиентская область, кнопки окна рисуем сами,

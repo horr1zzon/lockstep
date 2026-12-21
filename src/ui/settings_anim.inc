@@ -591,6 +591,15 @@ static RectF g_mergeRowRC[3];       // зоны захвата строк в к�
 static REAL g_mergeRowH = 0, g_mergeRowsTop = 0;  // высота строки и верх первой строки (окно)
 static int g_mergeDragDY = 0;       // смещение курсора внутри строки при захвате
 
+// Все раскрывающиеся списки свёрнуты при открытии настроек (решение 21.12): состояние глобальное
+// и живёт между открытиями, поэтому его явно сбрасываем в openSettings. Сброс таймеров (g_kT/g_tT=0)
+// даёт мгновенно свёрнутый вид без анимации (kRaw=1 -> 1-kEase(1)=0).
+static void settingsCollapseAll() {
+    for (int i = 0; i < 5; ++i) { g_kOpenB[i] = false; g_kT[i] = 0; }
+    for (int i = 0; i < 4; ++i) { g_tOpen[i] = false; g_tT[i] = 0; }
+    g_mergeDrag = -1; g_mergeRowH = 0;
+}
+
 // Содержимое одного блока. card - прямоугольник блока во всю раскрытую высоту; контент считается от card.Y.
 static void drawTimerBody(UI& u, int b, const RectF& card) {
     const Pal& P = spal();
