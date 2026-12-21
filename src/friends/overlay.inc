@@ -1604,13 +1604,37 @@ static void raidCfgSave() {
 // Совмещённое закрепление (cfg.mergeDock): собираем выбранные оверлеи в одну стопку через уже существующее
 // прилипание. Таймер - якорь сверху; друзья и рейд прицепляются снизу (side 2) в порядке cfg.mergeOrder.
 // Невыбранный оверлей отцепляется (свободный). Всё под флагом - у тех, кто склейку не включал, без изменений.
+// снимок стандартного прикрепления перед включением единой панели (чтобы при выключении вернуть, а не раскидать)
+static void mergeSavePremerge() {
+    if (GetPrivateProfileIntW(L"friends", L"pmsaved", 0, g_cfgPath)) return;  // уже снято - не перезаписываем склейкой
+    wchar_t b[16];
+    swprintf(b, 16, L"%d", g_pnDock);               WritePrivateProfileStringW(L"friends", L"pmdock", b, g_cfgPath);
+    swprintf(b, 16, L"%d", (int)lround(g_pnDockOff * 10)); WritePrivateProfileStringW(L"friends", L"pmdockoff", b, g_cfgPath);
+    swprintf(b, 16, L"%d", g_rsDock);               WritePrivateProfileStringW(L"friends", L"pmrsdock", b, g_cfgPath);
+    swprintf(b, 16, L"%d", g_rsDockTo);             WritePrivateProfileStringW(L"friends", L"pmrsdockto", b, g_cfgPath);
+    swprintf(b, 16, L"%d", (int)lround(g_rsDockOff * 10)); WritePrivateProfileStringW(L"friends", L"pmrsdockoff", b, g_cfgPath);
+    WritePrivateProfileStringW(L"friends", L"pmsaved", L"1", g_cfgPath);
+}
+static void mergeRestorePremerge() {  // вернуть стандартное прикрепление, снятое перед включением единой панели
+    if (!GetPrivateProfileIntW(L"friends", L"pmsaved", 0, g_cfgPath)) { g_pnDock = 0; g_rsDock = 0; g_rsDockTo = 0; }
+    else {
+        wchar_t b[16] = L"";
+        g_pnDock = GetPrivateProfileIntW(L"friends", L"pmdock", 0, g_cfgPath); if (g_pnDock < 0 || g_pnDock > 4) g_pnDock = 0;
+        GetPrivateProfileStringW(L"friends", L"pmdockoff", L"0", b, 16, g_cfgPath); g_pnDockOff = _wtoi(b) / 10.0f;
+        g_rsDock = GetPrivateProfileIntW(L"friends", L"pmrsdock", 0, g_cfgPath); if (g_rsDock < 0 || g_rsDock > 4) g_rsDock = 0;
+        g_rsDockTo = GetPrivateProfileIntW(L"friends", L"pmrsdockto", 0, g_cfgPath) ? 1 : 0;
+        GetPrivateProfileStringW(L"friends", L"pmrsdockoff", L"0", b, 16, g_cfgPath); g_rsDockOff = _wtoi(b) / 10.0f;
+        WritePrivateProfileStringW(L"friends", L"pmsaved", L"0", g_cfgPath);  // снимок использован
+    }
+    panelCfgSaveDock(); raidCfgSave();
+}
 static void applyMergeDock() {
-    if (!cfg.mergeDock) {  // склейку выключили - расцепляем то, что она ставила
-        if (g_pnDock) { g_pnDock = 0; panelCfgSaveDock(); }
-        if (g_rsDock) { g_rsDock = 0; g_rsDockTo = 0; raidCfgSave(); }
+    if (!cfg.mergeDock) {  // склейку выключили - возвращаем стандартное прикрепление, снятое при включении
+        mergeRestorePremerge();
         g_stSig.clear(); g_rsSig.clear();
         return;
     }
+    mergeSavePremerge();  // перед первым прикреплением стопкой запоминаем, как было
     // При мастере стопки ВСЕ оверлеи прикреплены под таймером (ширина по таймеру, размер/перетаскивание секции отключены).
     // Тумблеры напротив оверлеев решают только шов/зазор - это считает mergeLayout() при отрисовке.
     int posF = -1, posR = -1;  // позиции друзей (код 1) и рейда (код 2) в порядке
