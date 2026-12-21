@@ -316,6 +316,7 @@ static void settingsUI(UI& u, int cw, int ch) {
     if (g_edSearch) { wchar_t qb[64] = L""; GetWindowTextW(g_edSearch, qb, 64); gq = lowerW(qb); }
     while (!gq.empty() && gq.back() == L' ') gq.pop_back();
     bool searchActive = !gq.empty() && g_tut < 0;
+    if (u.mode == UI_PAINT) g_srchFlashHit = false;  // ряд настройки ловится заново на каждом кадре в uiRegion
     bool scrollPage = !searchActive && (g_page == PG_TIMER || g_page == PG_LOOK);  // эти вкладки сами сдвигают содержимое под полосу поиска
     GraphicsState cst = 0;
     if (!scrollPage) { if (u.mode == UI_PAINT) { cst = g.Save(); g.TranslateTransform(0, SF(SRCH)); } g_uiDy = SF(SRCH); }  // остальные вкладки сдвигаем централизованно
@@ -330,9 +331,13 @@ static void settingsUI(UI& u, int cw, int ch) {
     }
     if (!scrollPage) { if (u.mode == UI_PAINT) g.Restore(cst); g_uiDy = 0; }
     if (pa < 1) g.ResetTransform();  // новая вкладка въезжает снизу (без заливки - под ней фон-аврора)
-    if (u.mode == UI_PAINT && g_srchFlashAt && g_srchFlashPg == g_page && g_page != PG_TIMER && !searchActive) {  // подсветка всей области вкладки (у «Оверлея» - по блоку выше)
-        REAL top = (g_page == PG_LOOK ? SF(LOOK_TOP) : SF(64)) + SF(SRCH);
-        srchFlashRect(g, RectF(SF(CX), top, SF(CWID), SF(SET_H - 62) - top), SF(14));
+    if (u.mode == UI_PAINT && g_srchFlashAt && !searchActive) {
+        if (g_srchFlashId) {                                  // точная подсветка ряда настройки (поймана в uiRegion)
+            if (g_srchFlashHit && g_srchFlashRC.GetBottom() > SF(60) && g_srchFlashRC.Y < SF(SET_H - 62)) srchFlashRect(g, g_srchFlashRC, SF(10));
+        } else if (g_srchFlashPg == g_page) {                 // нет точного контрола - подсветка области вкладки
+            REAL top = (g_page == PG_LOOK ? SF(LOOK_TOP) : SF(64)) + SF(SRCH);
+            srchFlashRect(g, RectF(SF(CX), top, SF(CWID), SF(SET_H - 62) - top), SF(14));
+        }
     }
 
     // канал в Telegram - под обратной связью: тихая карточка с голубым оттенком Telegram (не кнопка, не кричит),
@@ -997,7 +1002,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
             setPage(e.pg);
             if (e.pg == PG_TIMER && e.blk >= 0 && e.blk < 4 && !g_tOpen[e.blk]) tToggle(e.blk);
             if (e.pg == PG_KEYS && e.blk >= 0 && e.blk < 5 && !g_kOpenB[e.blk]) kToggle(e.blk);
-            g_srchFlashAt = GetTickCount64(); g_srchFlashPg = e.pg; g_srchFlashBlk = e.blk;  // временно подсветить, куда перешли
+            g_srchFlashAt = GetTickCount64(); g_srchFlashPg = e.pg; g_srchFlashBlk = e.blk; g_srchFlashId = e.rid;  // временно подсветить, куда перешли (точно по контролу, иначе область)
             animKick();  // таймер кадров держит подсветку живой
             InvalidateRect(w, nullptr, FALSE);
         }

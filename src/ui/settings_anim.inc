@@ -77,7 +77,8 @@ static Color mixC(const Color& a, const Color& b, REAL t) {
 static REAL g_uiDy = 0, g_uiClipB = 0, g_uiClipT = 0;
 static const int SRCH = 50;  // глобальный поиск - полоса на y=64 во всю ширину контента; содержимое всех вкладок сдвинуто на SRCH ниже неё
 // временная подсветка настройки после перехода из поиска - чтобы сразу видеть, куда перекинуло
-static ULONGLONG g_srchFlashAt = 0; static int g_srchFlashPg = -1, g_srchFlashBlk = -2;
+static ULONGLONG g_srchFlashAt = 0; static int g_srchFlashPg = -1, g_srchFlashBlk = -2, g_srchFlashId = 0;
+static bool g_srchFlashHit = false; static RectF g_srchFlashRC;  // точный ряд настройки (координаты окна), пойман в uiRegion
 static const ULONGLONG SRCH_FLASH_MS = 1600;
 static bool srchFlashLive() { if (!g_srchFlashAt) return false; if (GetTickCount64() - g_srchFlashAt >= SRCH_FLASH_MS) { g_srchFlashAt = 0; return false; } return true; }
 static void srchFlashRect(Graphics& g, const RectF& r, REAL rad) {
@@ -106,6 +107,11 @@ static bool g_lsbHot = false;
 static bool uiRegion(UI& u, int id, const RectF& r) {
     if (u.mode == UI_HIT && r.Contains((REAL)u.pt.x, (REAL)u.pt.y - g_uiDy) && (g_uiClipB <= 0 || (u.pt.y < g_uiClipB && u.pt.y >= g_uiClipT))) u.hit = id;
     if (u.mode == UI_PAINT) wxBtn(RectF(r.X, r.Y + g_uiDy, r.Width, r.Height));  // новогоднее оформление: с этого места при нажатии осыпается снег
+    if (u.mode == UI_PAINT && g_srchFlashId && id == g_srchFlashId && srchFlashLive()) {  // переход из поиска: поймали ряд этой настройки во всю ширину
+        REAL pad = SF(6);
+        g_srchFlashRC = RectF(SF(CX), r.Y + g_uiDy - pad, SF(CWID), r.Height + pad * 2);
+        g_srchFlashHit = true;
+    }
     return g_hover == id;
 }
 
@@ -759,27 +765,27 @@ static void drawTimerBody(UI& u, int b, const RectF& card) {
 
 // Глобальный поиск по настройкам: реестр {вкладка, блок аккордеона (-1 нет), название, ключевые слова}.
 // blk для «Оверлея» (PG_TIMER): 0 таймер/звук, 1 размер, 2 совмещённое, 3 отображение. Для прочих вкладок -1.
-struct GSearch { int pg; int blk; const wchar_t* label; const wchar_t* kw; };
+struct GSearch { int pg; int blk; const wchar_t* label; const wchar_t* kw; int rid; };  // rid - id контрола для точной подсветки (0 - подсветить область)
 static const GSearch GSEARCH[] = {
-    {PG_TIMER, 0, L"Секунда старта", L"старт таймер секунда"},
-    {PG_TIMER, 0, L"Звуковой отсчёт", L"звук бип сигнал отсчёт"},
-    {PG_TIMER, 0, L"Громкость", L"звук громкость"},
-    {PG_TIMER, 1, L"Размер оверлея", L"размер масштаб"},
-    {PG_TIMER, 1, L"Прозрачность", L"прозрачность видимость"},
-    {PG_TIMER, 1, L"Компактный режим", L"компактный"},
-    {PG_TIMER, 1, L"Секунды обратного отсчёта", L"обратный отсчёт секунды"},
-    {PG_TIMER, 2, L"Совмещённое закрепление", L"склейка панель вместе объединить"},
-    {PG_TIMER, 3, L"Отображать список друзей", L"друзья оверлей список"},
-    {PG_TIMER, 3, L"Только друзей онлайн", L"онлайн друзья"},
-    {PG_LOOK, -1, L"Тема", L"тема цвет оформление"},
-    {PG_LOOK, -1, L"Новогоднее оформление", L"снег новый год зима"},
-    {PG_LOOK, -1, L"Цвет и стиль текста", L"цвет шрифт стиль текст"},
-    {PG_KEYS, -1, L"Горячие клавиши", L"бинд клавиша сочетание управление"},
-    {PG_GENERAL, -1, L"Язык", L"язык language"},
-    {PG_GENERAL, -1, L"Автозапуск", L"автозапуск запуск windows"},
-    {PG_ACCOUNT, -1, L"Мой аккаунт", L"ник аккаунт профиль имя"},
-    {PG_ACCOUNT, -1, L"Привязка аккаунтов", L"steam discord привязка"},
-    {PG_SOUND, -1, L"Звуки уведомлений", L"звук громкость уведомление"},
+    {PG_TIMER, 0, L"Секунда старта", L"старт таймер секунда", W_STEPP},
+    {PG_TIMER, 0, L"Звуковой отсчёт", L"звук бип сигнал отсчёт", W_SOUND},
+    {PG_TIMER, 0, L"Громкость", L"звук громкость", W_VOLUME},
+    {PG_TIMER, 1, L"Размер оверлея", L"размер масштаб", W_SCALE},
+    {PG_TIMER, 1, L"Прозрачность", L"прозрачность видимость", W_OPAC},
+    {PG_TIMER, 1, L"Компактный режим", L"компактный", W_COMPACT},
+    {PG_TIMER, 1, L"Секунды обратного отсчёта", L"обратный отсчёт секунды", W_CDSEC_UP},
+    {PG_TIMER, 2, L"Совмещённое закрепление", L"склейка панель вместе объединить", W_MERGE},
+    {PG_TIMER, 3, L"Отображать список друзей", L"друзья оверлей список", W_FROVL},
+    {PG_TIMER, 3, L"Только друзей онлайн", L"онлайн друзья", W_OVLONLINE},
+    {PG_LOOK, -1, L"Тема", L"тема цвет оформление", W_THEME0},
+    {PG_LOOK, -1, L"Новогоднее оформление", L"снег новый год зима", W_THEME1},
+    {PG_LOOK, -1, L"Цвет и стиль текста", L"цвет шрифт стиль текст", 0},
+    {PG_KEYS, -1, L"Горячие клавиши", L"бинд клавиша сочетание управление", 0},
+    {PG_GENERAL, -1, L"Язык", L"язык language", W_LANG0},
+    {PG_GENERAL, -1, L"Автозапуск", L"автозапуск запуск windows", W_AUTO},
+    {PG_ACCOUNT, -1, L"Мой аккаунт", L"ник аккаунт профиль имя", W_ACC0 + 3},
+    {PG_ACCOUNT, -1, L"Привязка аккаунтов", L"steam discord привязка", W_ACC0 + 20},
+    {PG_SOUND, -1, L"Звуки уведомлений", L"звук громкость уведомление", W_NVOL0},
 };
 static const int GSEARCH_N = (int)(sizeof(GSEARCH) / sizeof(GSEARCH[0]));
 static std::vector<int> g_srHits;  // индексы найденных (для обработчика клика по строке)
@@ -857,7 +863,7 @@ static void pageTimer(UI& u) {
             else if (anim && u.mode == UI_PAINT) drawTimerBody(u, b, cFull);  // анимация - только рисуем, обрезая по высоте
             if (u.mode == UI_PAINT) g.Restore(st);
         }
-        if (u.mode == UI_PAINT && g_srchFlashPg == PG_TIMER && g_srchFlashBlk == b) srchFlashRect(g, cAnim, SF(12));
+        if (u.mode == UI_PAINT && !g_srchFlashId && g_srchFlashPg == PG_TIMER && g_srchFlashBlk == b) srchFlashRect(g, cAnim, SF(12));  // запас: по блоку, если точного контрола нет
         y += h + SF(8);
     }
     g_timerContentH = y + SF(10);
