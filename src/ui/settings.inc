@@ -339,6 +339,14 @@ static void settingsUI(UI& u, int cw, int ch) {
             srchFlashRect(g, RectF(SF(CX), top, SF(CWID), SF(SET_H - 62) - top), SF(14));
         }
     }
+    if (u.mode == UI_PAINT && g_srchScrollWant && g_srchFlashHit && g_srchScrollVC > 0) {  // прокрутить к найденной настройке: центр, либо край списка (кламп), плавно
+        REAL cc = g_srchFlashRC.Y + g_srchFlashRC.Height / 2, delta = cc - g_srchScrollVC;
+        if (fabsf(delta) > 1.0f) {
+            if (g_page == PG_TIMER) { g_timerSS.cur = g_timerScroll; g_timerSS.set(0.0f, timerMaxScroll(), g_timerScroll + delta); SetTimer(g_set, 9, 16, nullptr); }
+            else if (g_page == PG_LOOK) { g_lookSS.cur = g_lookScroll; g_lookSS.set(0.0f, lookMaxScroll(), g_lookScroll + delta); SetTimer(g_set, 9, 16, nullptr); }
+        }
+        g_srchScrollWant = false;
+    }
 
     // канал в Telegram - под обратной связью: тихая карточка с голубым оттенком Telegram (не кнопка, не кричит),
     // значок - круг с градиентом и самолётиком, две строки; при наведении оттенок и рамка ярче, самолётик чуть взлетает
@@ -1003,6 +1011,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
             if (e.pg == PG_TIMER && e.blk >= 0 && e.blk < 4 && !g_tOpen[e.blk]) tToggle(e.blk);
             if (e.pg == PG_KEYS && e.blk >= 0 && e.blk < 5 && !g_kOpenB[e.blk]) kToggle(e.blk);
             g_srchFlashAt = GetTickCount64(); g_srchFlashPg = e.pg; g_srchFlashBlk = e.blk; g_srchFlashId = e.rid;  // временно подсветить, куда перешли (точно по контролу, иначе область)
+            g_srchScrollWant = (e.rid != 0);  // прокрутить к найденной настройке (к центру, или край списка)
             animKick();  // таймер кадров держит подсветку живой
             InvalidateRect(w, nullptr, FALSE);
         }

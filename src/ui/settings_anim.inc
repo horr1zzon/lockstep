@@ -79,6 +79,7 @@ static const int SRCH = 50;  // глобальный поиск - полоса �
 // временная подсветка настройки после перехода из поиска - чтобы сразу видеть, куда перекинуло
 static ULONGLONG g_srchFlashAt = 0; static int g_srchFlashPg = -1, g_srchFlashBlk = -2, g_srchFlashId = 0;
 static bool g_srchFlashHit = false; static RectF g_srchFlashRC;  // точный ряд настройки (координаты окна), пойман в uiRegion
+static bool g_srchScrollWant = false; static REAL g_srchScrollVC = -1;  // прокрутить к найденной настройке: хотим прокрутку + центр видимой области листаемой вкладки
 static const ULONGLONG SRCH_FLASH_MS = 1600;
 static bool srchFlashLive() { if (!g_srchFlashAt) return false; if (GetTickCount64() - g_srchFlashAt >= SRCH_FLASH_MS) { g_srchFlashAt = 0; return false; } return true; }
 static void srchFlashRect(Graphics& g, const RectF& r, REAL rad) {
@@ -107,10 +108,11 @@ static bool g_lsbHot = false;
 static bool uiRegion(UI& u, int id, const RectF& r) {
     if (u.mode == UI_HIT && r.Contains((REAL)u.pt.x, (REAL)u.pt.y - g_uiDy) && (g_uiClipB <= 0 || (u.pt.y < g_uiClipB && u.pt.y >= g_uiClipT))) u.hit = id;
     if (u.mode == UI_PAINT) wxBtn(RectF(r.X, r.Y + g_uiDy, r.Width, r.Height));  // новогоднее оформление: с этого места при нажатии осыпается снег
-    if (u.mode == UI_PAINT && g_srchFlashId && id == g_srchFlashId && srchFlashLive()) {  // переход из поиска: поймали ряд этой настройки во всю ширину
-        REAL pad = SF(6);
-        g_srchFlashRC = RectF(SF(CX), r.Y + g_uiDy - pad, SF(CWID), r.Height + pad * 2);
+    if (u.mode == UI_PAINT && g_srchFlashId && id == g_srchFlashId && srchFlashLive()) {  // переход из поиска: поймали ряд этой настройки (по центру контрола, фикс. высота)
+        REAL cy = r.Y + r.Height / 2 + g_uiDy, rh = SF(36);
+        g_srchFlashRC = RectF(SF(CX) + SF(4), cy - rh / 2, SF(CWID) - SF(8), rh);
         g_srchFlashHit = true;
+        g_srchScrollVC = (g_uiClipB > 0) ? (g_uiClipT + g_uiClipB) / 2 : -1;  // центр видимой области (листаемая вкладка); нелистаемая - без прокрутки
     }
     return g_hover == id;
 }
@@ -773,7 +775,7 @@ static const GSearch GSEARCH[] = {
     {PG_TIMER, 1, L"Размер оверлея", L"размер масштаб", W_SCALE},
     {PG_TIMER, 1, L"Прозрачность", L"прозрачность видимость", W_OPAC},
     {PG_TIMER, 1, L"Компактный режим", L"компактный", W_COMPACT},
-    {PG_TIMER, 1, L"Секунды обратного отсчёта", L"обратный отсчёт секунды", W_CDSEC_UP},
+    {PG_TIMER, 1, L"Секунды обратного отсчёта", L"обратный отсчёт секунды", W_NUM0 + 10},
     {PG_TIMER, 2, L"Совмещённое закрепление", L"склейка панель вместе объединить", W_MERGE},
     {PG_TIMER, 3, L"Отображать список друзей", L"друзья оверлей список", W_FROVL},
     {PG_TIMER, 3, L"Только друзей онлайн", L"онлайн друзья", W_OVLONLINE},
