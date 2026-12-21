@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep — анимации перемещения секций</title>
+<style>
+  :root{ --bg:#0b0d12; --accent:#3b82f6; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:radial-gradient(1200px 700px at 70% -10%, #121726, #0b0d12 60%); color:#e7eaf0;
+        font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif; }
+  header{ padding:22px 26px 10px; }
+  h1{ font-size:19px; margin:0 0 4px; font-weight:700; }
+  .sub{ color:#9aa4b2; font-size:13px; line-height:1.5; }
+  .bar{ display:flex; align-items:center; gap:16px; padding:6px 26px 16px; flex-wrap:wrap; }
+  .bar label{ color:#9aa4b2; font-size:13px; }
+  input[type=range]{ accent-color:var(--accent); width:150px; vertical-align:middle; }
+  .btn{ background:#1b2130; border:1px solid #2a3344; color:#cdd5e2; border-radius:9px; padding:7px 12px;
+        font-size:13px; cursor:pointer; }
+  .btn:hover{ border-color:#3a475e; }
+  .grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:16px; padding:8px 26px 40px; }
+  .tile{ background:#11151e; border:1px solid #1e2634; border-radius:16px; padding:12px 12px 14px; }
+  .thead{ display:flex; align-items:baseline; gap:8px; margin:0 2px 10px; }
+  .num{ font-size:20px; font-weight:800; color:var(--accent); min-width:26px; }
+  .nm{ font-size:14px; font-weight:600; }
+  .desc{ color:#8b96a6; font-size:11.5px; margin:2px 2px 0; min-height:28px; line-height:1.35; }
+  .stage{ height:168px; display:flex; align-items:center; justify-content:center; }
+  /* block */
+  .block{ position:relative; width:196px; border-radius:15px; border:1px solid rgba(150,170,210,.22);
+          overflow:hidden; background:linear-gradient(#141a26,#0f131c);
+          box-shadow:0 10px 26px rgba(0,0,0,.45); }
+  .sec{ position:absolute; left:0; width:100%; will-change:transform,opacity,filter;
+        background:linear-gradient(#161d2b,#121825); }
+  .seam{ position:absolute; left:10px; right:10px; height:1px; background:linear-gradient(90deg,
+         rgba(150,170,210,0) 0%, rgba(150,170,210,.30) 18%, rgba(150,170,210,.30) 82%, rgba(150,170,210,0) 100%); }
+  .s-timer{ padding:9px 12px 8px; }
+  .s-timer .lk{ font-size:8px; letter-spacing:1px; color:#aab4c4; font-weight:700; }
+  .s-timer .big{ font-size:30px; font-weight:800; line-height:1; margin-top:1px; }
+  .s-timer .big small{ font-size:14px; color:#9aa6b6; font-weight:700; }
+  .s-timer .pbar{ height:4px; border-radius:3px; margin-top:7px;
+                  background:linear-gradient(90deg,var(--accent) 60%, #223049 60%); }
+  .s-raid{ padding:9px 12px; text-align:center; color:#9aa6b6; }
+  .s-raid .t{ font-size:11px; font-weight:600; color:#c6cedb; }
+  .s-raid .h{ font-size:9px; margin-top:3px; color:#7c879a; }
+  .s-fr{ padding:8px 12px; }
+  .row{ display:flex; align-items:center; gap:7px; margin:3px 0; }
+  .dot{ width:12px; height:12px; border-radius:4px; background:#2a3550; flex:0 0 auto; }
+  .ln{ height:6px; border-radius:4px; background:#273145; }
+  .pick{ width:100%; margin-top:10px; background:#15203a; border:1px solid #27405f; color:#bcd0f0;
+         border-radius:10px; padding:8px; font-size:13px; font-weight:600; cursor:pointer; }
+  .pick:hover{ background:#1a2a4c; }
+  .hint{ color:#7f8a9a; font-size:12px; padding:0 26px 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Единая панель оверлеев — 20 анимаций перемещения секций</h1>
+  <div class="sub">Каждая плитка бесконечно переставляет три секции (Таймер, Рейд, Друзья) в своём стиле движения.<br>
+  Тот же стиль применится и к присоединению/отсоединению секции. Напиши номер понравившейся — соберу её в программу.</div>
+</header>
+<div class="bar">
+  <label>Скорость <input id="spd" type="range" min="0.4" max="1.8" step="0.1" value="1"></label>
+  <button class="btn" id="replay">Перемешать все сейчас</button>
+  <span class="sub" id="chosen"></span>
+</div>
+<div class="grid" id="grid"></div>
+<div class="hint">Подсказка: контур блока здесь уже сплошной (скругление только у внешних углов, на стыках тонкий шов) — так будет и в программе.</div>
+
+<script>
+// ---------- easing ----------
+const E = {
+  outCubic:p=>1-Math.pow(1-p,3),
+  outQuint:p=>1-Math.pow(1-p,5),
+  outExpo:p=>p>=1?1:1-Math.pow(2,-10*p),
+  inOutCubic:p=>p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2,
+  inOutExpo:p=>p<=0?0:p>=1?1:p<.5?Math.pow(2,20*p-10)/2:(2-Math.pow(2,-20*p+10))/2,
+  outBack:(s=1.9)=>p=>1+(s+1)*Math.pow(p-1,3)+s*Math.pow(p-1,2),
+  outElastic:p=>{ if(p<=0)return 0; if(p>=1)return 1;
+      return Math.pow(2,-10*p)*Math.sin((p*10-0.75)*(2*Math.PI/3))+1; },
+};
+const pulse = p=>Math.sin(Math.PI*p);            // 0 at ends, 1 mid
+
+// ---------- 20 styles ----------
+// flight(p,i,n,dir) -> {ty,tx,scale,sx,sy,rot,op,blur,shadow,z}
+const ACC='59,130,246';
+const glow=a=>`0 0 ${12*a}px rgba(${ACC},${0.55*a}), 0 8px 20px rgba(0,0,0,.4)`;
+const STYLES=[
+ {nm:'Плавный сдвиг', d:'Спокойное скольжение на место.', ease:E.outCubic},
+ {nm:'Пружина', d:'Доезжает с лёгким перелётом и возвратом.', ease:E.outBack(2.3)},
+ {nm:'Эластик', d:'Пружинит несколько раз, как резинка.', ease:E.outElastic},
+ {nm:'Карта', d:'Секция приподнимается с тенью и ложится обратно.', ease:E.outCubic,
+   f:(p)=>({scale:1+0.06*pulse(p), shadow:pulse(p)>0.05?glow(pulse(p)*0.5):'', z:1})},
+ {nm:'Сжатие-растяжение', d:'Мягко сплющивается в движении.', ease:E.outCubic,
+   f:(p)=>({sy:1-0.14*pulse(p), sx:1+0.10*pulse(p)})},
+ {nm:'Дуга вбок', d:'Уходит дугой вбок и возвращается к краю.', ease:E.outCubic,
+   f:(p,i,n,dir)=>({tx:12*pulse(p)*(i%2?1:-1)})},
+ {nm:'Покачивание', d:'Чуть покачивается при перестановке.', ease:E.outCubic,
+   f:(p)=>({rot:7*Math.sin(2*Math.PI*p)*(1-p)})},
+ {nm:'Желе', d:'Дрожит упруго, будто из желе.', ease:E.outBack(1.4),
+   f:(p)=>({sy:1+0.09*Math.sin(3*Math.PI*p)*(1-p)})},
+ {nm:'Проявление', d:'Полупрозрачнеет в пути и снова чёткая.', ease:E.outCubic,
+   f:(p)=>({op:1-0.6*pulse(p)})},
+ {nm:'Размытие', d:'Смазывается на ходу, как в движении.', ease:E.outCubic,
+   f:(p)=>({blur:5*pulse(p), op:1-0.15*pulse(p)})},
+ {nm:'Молния', d:'Резкий рывок со вспышкой акцента.', ease:E.inOutExpo,
+   f:(p)=>({shadow:pulse(p)>0.1?glow(pulse(p)):'' , z:1})},
+ {nm:'Инерция', d:'Разгон и мягкое торможение.', ease:E.outQuint},
+ {nm:'Каскад', d:'Секции трогаются одна за другой, волной.', ease:E.outCubic, stagger:0.14},
+ {nm:'Подброс', d:'Подпрыгивает вверх и опускается на место.', ease:E.outBack(1.7),
+   f:(p)=>({ty:-13*pulse(p)})},
+ {nm:'Магнит', d:'Притягивается и слегка приминается в стыке.', ease:E.outCubic,
+   f:(p)=>({sy:1-0.1*Math.pow(p,2)*(1-p)*4})},
+ {nm:'Маятник', d:'Качается от верхнего края и замирает.', ease:E.outElastic,
+   f:(p)=>({rot:6*Math.sin(Math.PI*p)*(1-p), org:'top'})},
+ {nm:'Поп', d:'Чуть сжимается, затем выскакивает крупнее.', ease:E.outBack(2.1),
+   f:(p)=>({scale:0.95+0.1*pulse(p)})},
+ {nm:'Скольжение-возврат', d:'Выезжает вбок и заезжает на новое место.', ease:E.outCubic,
+   f:(p)=>({tx:13*Math.sin(Math.PI*p)})},
+ {nm:'Волна', d:'Секции колышутся с фазовым сдвигом.', ease:E.outCubic,
+   f:(p,i)=>({ty:7*Math.sin(Math.PI*p + i*0.9)*(1-p)})},
+ {nm:'Свечение-след', d:'Оставляет акцентный след свечения.', ease:E.outQuint,
+   f:(p)=>({shadow:pulse(p)>0.05?glow(pulse(p)*0.7):'', z:1})},
+];
+
+// ---------- block model ----------
+const H=[64,46,50];               // высоты: таймер, рейд, друзья
+const TOTAL=H.reduce((a,b)=>a+b,0);
+const PERMS=[[0,1,2],[2,0,1],[1,2,0]];  // ротация порядка
+function layout(order){ let y=0,pos={}; order.forEach(id=>{pos[id]=y; y+=H[id];}); return pos; }
+
+function secHTML(id){
+  if(id===0) return `<div class="lk">LOCKSTEP</div><div class="big">28<small>.6</small></div><div class="pbar"></div>`;
+  if(id===1) return `<div class="t">Оверлей рейда</div><div class="h">здесь появятся те, кто с тобой в рейде</div>`;
+  return `<div class="row"><div class="dot"></div><div class="ln" style="width:70%"></div></div>`+
+         `<div class="row"><div class="dot"></div><div class="ln" style="width:52%"></div></div>`;
+}
+
+const grid=document.getElementById('grid');
+const tiles=[];
+STYLES.forEach((st,si)=>{
+  const tile=document.createElement('div'); tile.className='tile';
+  tile.innerHTML=`<div class="thead"><div class="num">${si+1}</div><div class="nm">${st.nm}</div></div>`+
+    `<div class="desc">${st.d}</div>`+
+    `<div class="stage"><div class="block" style="height:${TOTAL}px"></div></div>`+
+    `<button class="pick" data-n="${si+1}" data-nm="${st.nm}">Выбрать № ${si+1}</button>`;
+  grid.appendChild(tile);
+  const block=tile.querySelector('.block');
+  const secs=[0,1,2].map(id=>{
+    const el=document.createElement('div');
+    el.className='sec '+(id===0?'s-timer':id===1?'s-raid':'s-fr');
+    el.style.height=H[id]+'px';
+    el.innerHTML=secHTML(id);
+    block.appendChild(el); return el;
+  });
+  // seam lines (3, show between adjacent)
+  const seams=[0,1].map(()=>{ const s=document.createElement('div'); s.className='seam'; block.appendChild(s); return s; });
+  tiles.push({st,si,secs,seams, order:[0,1,2].slice(), cur:layout([0,1,2]), anim:null, pi:0});
+});
+
+function startAnim(t){
+  t.pi=(t.pi+1)%PERMS.length;
+  const order=PERMS[t.pi];
+  const to=layout(order);
+  const from=Object.assign({},t.cur);
+  const idx={}; order.forEach((id,i)=>idx[id]=i);
+  t.anim={from,to,idx,n:3,t0:performance.now(),dur:820/SPEED};
+  t.cur=to; t.order=order;
+}
+let SPEED=1;
+document.getElementById('spd').oninput=e=>{ SPEED=+e.target.value; };
+document.getElementById('replay').onclick=()=>tiles.forEach(startAnim);
+
+function frame(now){
+  for(const t of tiles){
+    const a=t.anim; if(!a){continue;}
+    let raw=(now-a.t0)/a.dur; if(raw>=1) raw=1;
+    const st=t.st;
+    t.secs.forEach((el,id)=>{
+      const i=a.idx[id];
+      let p=raw;
+      if(st.stagger){ const d=st.stagger; p=Math.max(0,Math.min(1,(raw-i*d)/(1-2*d))); }
+      const e=st.ease(p);
+      const y=a.from[id]+(a.to[id]-a.from[id])*e;
+      const f=st.f?st.f(p,i,3,Math.sign((a.to[id]-a.from[id])||1)):{};
+      let tr=`translate(${f.tx||0}px,${(y+(f.ty||0)).toFixed(2)}px)`;
+      if(f.scale) tr+=` scale(${f.scale})`;
+      if(f.sx||f.sy) tr+=` scale(${f.sx||1},${f.sy||1})`;
+      if(f.rot) tr+=` rotate(${f.rot}deg)`;
+      el.style.transformOrigin=f.org==='top'?'center top':'center';
+      el.style.transform=tr;
+      el.style.opacity=(f.op!=null?f.op:1);
+      el.style.filter=f.blur?`blur(${f.blur}px)`:'';
+      el.style.boxShadow=f.shadow||'';
+      el.style.zIndex=f.z?5:1;
+    });
+    // seams between neighbours (at current order positions)
+    t.seams.forEach((s,k)=>{
+      const topId=t.order[k];
+      const yb=a.from[topId]+(a.to[topId]-a.from[topId])*st.ease(raw)+H[topId];
+      s.style.top=yb.toFixed(1)+'px';
+      s.style.opacity=(raw>0.2&&raw<0.98)?0.5:1;
+    });
+    if(raw>=1) t.anim=null;
+  }
+  requestAnimationFrame(frame);
+}
+// initial place
+tiles.forEach(t=>{ t.secs.forEach((el,id)=>el.style.transform=`translate(0,${t.cur[id]}px)`);
+  t.seams.forEach((s,k)=>{ const topId=t.order[k]; s.style.top=(t.cur[topId]+H[topId])+'px'; }); });
+requestAnimationFrame(frame);
+
+// stagger each tile's cycle so the wall isn't in lockstep
+tiles.forEach((t,i)=>{ setTimeout(()=>{ startAnim(t); setInterval(()=>startAnim(t), 2600); }, 300+i*120); });
+
+document.getElementById('grid').addEventListener('click',e=>{
+  const b=e.target.closest('.pick'); if(!b) return;
+  document.getElementById('chosen').textContent='Выбрано: № '+b.dataset.n+' — '+b.dataset.nm+'. Напиши это в чат.';
+});
+</script>
+</body>
+</html>
