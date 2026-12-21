@@ -872,6 +872,8 @@ enum {
     W_KGRP0 = 680,
     W_TBLK0 = 690,  // раскрывающиеся блоки вкладки «Оверлей» (4)
     W_MERGE = 790, W_MERGEON0 = 791, W_MERGEUP0 = 794, W_MERGEDN0 = 797,  // совмещённое прикрепление: мастер, 3 галочки, 3 «вверх», 3 «вниз»
+    W_GSEARCH = 808,  // поле глобального поиска по настройкам
+    W_SRES0 = 810,    // строки результатов глобального поиска (до 40)
     W_NUM0 = 600,  // число у ползунка: нажатие - ввести своё (8 штук)  // группы на вкладке «Управление» (5)  // звуки уведомлений: 4 ползунка и 4 кнопки «Послушать»
     W_EL0 = 400,
     W_BOLD = 450, W_ITALIC, W_ELSIZE, W_ELRESET, W_CCOPY, W_CPASTE, W_EYE, W_WHEEL, W_VAL, W_ALPHA,
@@ -881,7 +883,7 @@ enum {
     W_ACC0 = 700,  // вкладка "Аккаунт" (friends.inc): 700..759
 };
 
-enum { IDC_EDTEXT = 2001, IDC_EDHEX, IDC_CBFONT, IDC_EDKEYS, IDC_EDNUM };
+enum { IDC_EDTEXT = 2001, IDC_EDHEX, IDC_CBFONT, IDC_EDKEYS, IDC_EDNUM, IDC_EDSEARCH };
 
 struct Pending {
     UINT mods[A_COUNT], vk[A_COUNT];
@@ -916,7 +918,7 @@ static wchar_t g_capErr[200];
 static wchar_t g_setMsg[160];
 static bool g_setMsgBad = false;
 static ULONGLONG g_setMsgUntil = 0;
-static HWND g_setTip, g_edText, g_edHex, g_cbFont, g_edKeys, g_edNum;  // g_edNum - ввод числа у ползунка
+static HWND g_setTip, g_edText, g_edHex, g_cbFont, g_edKeys, g_edNum, g_edSearch;  // g_edNum - ввод числа у ползунка; g_edSearch - глобальный поиск по настройкам
 static int g_numSlot = -1;  // какой ползунок сейчас правится числом (-1 - никакой)  // g_edKeys - поиск на вкладке «Управление»
 // выпадающий список в стиле приложения (реализация - ниже, у окна обратной связи)
 struct DropCtl {

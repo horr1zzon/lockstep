@@ -296,13 +296,21 @@ static void settingsUI(UI& u, int cw, int ch) {
         drawTextIn(g, tabs[i], sel ? sSemi : sBody, tc, RectF(r.X + SF(42), r.Y, r.Width - SF(48), r.Height));
     }
 
+    {   // глобальный поиск по настройкам - в боковой панели над вкладками
+        RectF gsb(ix, SF(88), iw, SF(30));
+        if (u.mode == UI_PAINT) { uiFieldBox(u, gsb, g_edSearch); drawIcon(g, 0xE721, L"", sIcon, sSemi, P.muted, RectF(gsb.X + SF(8), gsb.Y, SF(18), gsb.Height)); }
+    }
     // заголовок вкладки
     static const wchar_t* titles[PG_COUNT] = {L"Управление", L"Таймер и оверлей", L"Внешний вид", L"Общие", L"Мой аккаунт", L"Звуки уведомлений"};
     REAL pa = u.mode == UI_PAINT ? pageAnim() : 1;
     if (pa < 1) g.TranslateTransform(0, SF(10) * (1 - pa));
     if (u.mode == UI_PAINT) drawTextIn(g, titles[g_page], sH1, P.text, RectF(SF(CX), SF(18), SF(300), SF(34)));
 
-    switch (g_page) {
+    std::wstring gq;
+    if (g_edSearch) { wchar_t qb[64] = L""; GetWindowTextW(g_edSearch, qb, 64); gq = lowerW(qb); }
+    while (!gq.empty() && gq.back() == L' ') gq.pop_back();
+    if (!gq.empty() && g_tut < 0) pageSearch(u, gq);
+    else switch (g_page) {
     case PG_KEYS: pageKeys(u); break;
     case PG_TIMER: pageTimer(u); break;
     case PG_LOOK: pageLook(u); break;
@@ -522,7 +530,9 @@ static void updateHexEdit() {
 
 static void layoutControls() {
     if (!g_set) return;
-    bool look = g_page == PG_LOOK && g_tut < 0;  // в обучении нативные поля прячем под затемнение
+    std::wstring gq2; if (g_edSearch) { wchar_t gb[64] = L""; GetWindowTextW(g_edSearch, gb, 64); gq2 = gb; }
+    bool searching = !gq2.empty() && g_tut < 0;  // активен глобальный поиск - поля страницы прячем
+    bool look = g_page == PG_LOOK && g_tut < 0 && !searching;  // в обучении нативные поля прячем под затемнение
     bool textEl = look && isTextEl(g_selEl);
     bool hasText = textEl && ELEM[g_selEl].defText;
     RectF tb = rcTextBox(), fb = rcFontBox(), hb = rcHexBox();
@@ -542,9 +552,11 @@ static void layoutControls() {
                  SWP_NOZORDER | SWP_NOACTIVATE | (look ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     SetWindowPos(g_cbFont, nullptr, (int)fb.X, (int)fb.Y, (int)fb.Width, (int)fb.Height,
                  SWP_NOZORDER | SWP_NOACTIVATE | (textEl ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-    bool keys = g_page == PG_KEYS && g_tut < 0;  // поиск действий
+    bool keys = g_page == PG_KEYS && g_tut < 0 && !searching;  // поиск действий
     SetWindowPos(g_edKeys, nullptr, (int)SF(CX + 40), (int)(SF(64) + (SF(38) - eh) / 2), (int)SF(CWID - 56), (int)eh,
                  SWP_NOZORDER | SWP_NOACTIVATE | (keys ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    SetWindowPos(g_edSearch, nullptr, (int)(SF(18) + SF(30)), (int)(SF(88) + (SF(30) - eh) / 2), (int)(SF(164) - SF(38)), (int)eh,
+                 SWP_NOZORDER | SWP_NOACTIVATE | (g_tut < 0 ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));  // глобальный поиск виден всегда (кроме обучения)
 }
 
 static void refreshControls() {
@@ -964,6 +976,18 @@ static void settingsClick(HWND w, int id, POINT pt) {
     if (g_numSlot >= 0) numEnd(true);
     if (id >= W_KGRP0 && id < W_KGRP0 + 5) { kToggle(id - W_KGRP0); InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
     if (id >= W_TBLK0 && id < W_TBLK0 + 4) { tToggle(id - W_TBLK0); InvalidateRect(w, nullptr, FALSE); return; }  // раскрытие блока вкладки «Оверлей»
+    if (id >= W_SRES0 && id < W_SRES0 + 40) {  // клик по строке результата глобального поиска: перейти на вкладку и раскрыть блок
+        int n = id - W_SRES0;
+        if (n < (int)g_srHits.size()) {
+            const GSearch& e = GSEARCH[g_srHits[n]];
+            if (g_edSearch) SetWindowTextW(g_edSearch, L"");  // поиск закрывается
+            setPage(e.pg);
+            if (e.pg == PG_TIMER && e.blk >= 0 && e.blk < 4 && !g_tOpen[e.blk]) tToggle(e.blk);
+            if (e.pg == PG_KEYS && e.blk >= 0 && e.blk < 5 && !g_kOpenB[e.blk]) kToggle(e.blk);
+            InvalidateRect(w, nullptr, FALSE);
+        }
+        return;
+    }
     if (id >= W_MERGEON0 && id < W_MERGEON0 + 3) {  // галочка «какой оверлей входит в совмещённую панель»
         int* f[3] = {&cfg.mergeTimer, &cfg.mergeFriends, &cfg.mergeRaid}; int ov = id - W_MERGEON0;
         *f[ov] = !*f[ov]; writeInt(ov == 0 ? L"mergetimer" : ov == 1 ? L"mergefriends" : L"mergeraid", *f[ov]);
@@ -1477,6 +1501,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (src == g_edKeys && code == EN_CHANGE) { if (g_cap >= 0) endCapture(); InvalidateRect(w, nullptr, FALSE); return 0; }  // поиск действий
+        if (src == g_edSearch && code == EN_CHANGE) { if (g_cap >= 0) endCapture(); layoutControls(); InvalidateRect(w, nullptr, FALSE); return 0; }  // глобальный поиск
         if (src == g_edHex && code == EN_CHANGE) {
             wchar_t t[32];
             GetWindowTextW(g_edHex, t, 32);
@@ -1487,7 +1512,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
-        if ((src == g_edText || src == g_edHex || src == g_edKeys) && (code == EN_SETFOCUS || code == EN_KILLFOCUS)) {
+        if ((src == g_edText || src == g_edHex || src == g_edKeys || src == g_edSearch) && (code == EN_SETFOCUS || code == EN_KILLFOCUS)) {
             InvalidateRect(w, nullptr, FALSE);  // подсветка рамки поля
             return 0;
         }
@@ -1725,7 +1750,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(w, 3);
         KillTimer(w, 4);
         g_set = nullptr;
-        g_edText = g_edHex = g_cbFont = g_edKeys = g_edNum = nullptr;
+        g_edText = g_edHex = g_cbFont = g_edKeys = g_edNum = g_edSearch = nullptr;
         g_numSlot = -1;
         snPreviewStop();  // закрыли настройки - «Послушать» замолкает
         g_fontDrop.field = g_fontDrop.list = nullptr;

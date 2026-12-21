@@ -1432,6 +1432,13 @@ static void openSettings() {
     SendMessageW(g_edKeys, WM_SETFONT, (WPARAM)g_ctlFont, TRUE);
     SendMessageW(g_edKeys, EM_LIMITTEXT, 40, 0);
     SendMessageW(g_edKeys, EM_SETCUEBANNER, TRUE, (LPARAM)T(L"Найти действие"));
+    g_edSearch = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, g_set,
+                                 (HMENU)(INT_PTR)IDC_EDSEARCH, g_inst, nullptr);
+    edMenu(g_edSearch);
+    SendMessageW(g_edSearch, WM_SETFONT, (WPARAM)g_ctlFont, TRUE);
+    SendMessageW(g_edSearch, EM_LIMITTEXT, 40, 0);
+    SendMessageW(g_edSearch, EM_SETCUEBANNER, TRUE, (LPARAM)T(L"Поиск по настройкам"));
+    SetWindowTextW(g_edSearch, L"");  // при каждом открытии поиск пуст
     edMenu(g_edText);
     edMenu(g_edHex);
     SendMessageW(g_edText, WM_SETFONT, (WPARAM)g_ctlFont, TRUE);

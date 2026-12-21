@@ -765,6 +765,63 @@ static void drawTimerBody(UI& u, int b, const RectF& card) {
     }
 }
 
+// Глобальный поиск по настройкам: реестр {вкладка, блок аккордеона (-1 нет), название, ключевые слова}.
+// blk для «Оверлея» (PG_TIMER): 0 таймер/звук, 1 размер, 2 совмещённое, 3 отображение. Для прочих вкладок -1.
+struct GSearch { int pg; int blk; const wchar_t* label; const wchar_t* kw; };
+static const GSearch GSEARCH[] = {
+    {PG_TIMER, 0, L"Секунда старта", L"старт таймер секунда"},
+    {PG_TIMER, 0, L"Звуковой отсчёт", L"звук бип сигнал отсчёт"},
+    {PG_TIMER, 0, L"Громкость", L"звук громкость"},
+    {PG_TIMER, 1, L"Размер оверлея", L"размер масштаб"},
+    {PG_TIMER, 1, L"Прозрачность", L"прозрачность видимость"},
+    {PG_TIMER, 1, L"Компактный режим", L"компактный"},
+    {PG_TIMER, 1, L"Секунды обратного отсчёта", L"обратный отсчёт секунды"},
+    {PG_TIMER, 2, L"Совмещённое закрепление", L"склейка панель вместе объединить"},
+    {PG_TIMER, 3, L"Отображать список друзей", L"друзья оверлей список"},
+    {PG_TIMER, 3, L"Только друзей онлайн", L"онлайн друзья"},
+    {PG_LOOK, -1, L"Тема", L"тема цвет оформление"},
+    {PG_LOOK, -1, L"Новогоднее оформление", L"снег новый год зима"},
+    {PG_LOOK, -1, L"Цвет и стиль текста", L"цвет шрифт стиль текст"},
+    {PG_KEYS, -1, L"Горячие клавиши", L"бинд клавиша сочетание управление"},
+    {PG_GENERAL, -1, L"Язык", L"язык language"},
+    {PG_GENERAL, -1, L"Автозапуск", L"автозапуск запуск windows"},
+    {PG_ACCOUNT, -1, L"Мой аккаунт", L"ник аккаунт профиль имя"},
+    {PG_ACCOUNT, -1, L"Привязка аккаунтов", L"steam discord привязка"},
+    {PG_SOUND, -1, L"Звуки уведомлений", L"звук громкость уведомление"},
+};
+static const int GSEARCH_N = (int)(sizeof(GSEARCH) / sizeof(GSEARCH[0]));
+static std::vector<int> g_srHits;  // индексы найденных (для обработчика клика по строке)
+
+static void pageSearch(UI& u, const std::wstring& q) {
+    const Pal& P = spal();
+    Graphics& g = *u.g;
+    static const wchar_t* TABN[6] = {L"Управление", L"Оверлей", L"Внешний вид", L"Общие", L"Мой аккаунт", L"Звуки"};
+    g_srHits.clear();
+    for (int i = 0; i < GSEARCH_N; ++i) {
+        std::wstring l = lowerW(T(GSEARCH[i].label)), k = lowerW(GSEARCH[i].kw);
+        if (l.find(q) != std::wstring::npos || k.find(q) != std::wstring::npos) g_srHits.push_back(i);
+    }
+    const REAL X = SF(CX), W = SF(CWID);
+    REAL y = SF(64), step = SF(44);
+    REAL h = SF(14) + max(1, (int)g_srHits.size()) * step + SF(10);
+    RectF c(X, y, W, h);
+    if (u.mode == UI_PAINT) { if (P.dark) glassPane(g, c, SF(14)); else glassCard(g, P, c, SF(14)); }
+    if (g_srHits.empty()) {
+        if (u.mode == UI_PAINT) drawTextIn(g, T(L"Ничего не найдено"), sBody, P.muted, RectF(X + SF(20), y + SF(12), W - SF(40), SF(34)));
+        return;
+    }
+    for (size_t n = 0; n < g_srHits.size(); ++n) {
+        const GSearch& e = GSEARCH[g_srHits[n]];
+        RectF r(X + SF(8), y + SF(10) + n * step, W - SF(16), SF(38));
+        bool hot = uiRegion(u, W_SRES0 + (int)n, r);
+        if (u.mode != UI_PAINT) continue;
+        if (hot) hoverFill(g, W_SRES0 + (int)n, r, SF(9), P.hover);
+        drawIcon(g, 0xE713, L"•", sIcon, sSemi, withA(P.muted, 230), RectF(r.X + SF(10), r.Y, SF(20), r.Height));
+        drawTextIn(g, T(e.label), sBody, P.text, RectF(r.X + SF(40), r.Y, r.Width - SF(190), r.Height));
+        drawTextIn(g, TABN[e.pg], sSmall, P.muted, RectF(r.GetRight() - SF(156), r.Y, SF(146), r.Height), 2);
+    }
+}
+
 static void pageTimer(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
