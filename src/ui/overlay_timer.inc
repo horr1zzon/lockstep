@@ -86,6 +86,59 @@ static void drawFriendsIcon(Graphics& g, REAL cx, REAL cy, REAL r, Color c) {
 static bool g_shotBase = false;  // снимок фона для сайта: без цифр и заполнения полосы
 #endif
 
+// Единая панель: вертикальный смаз слоёного окна (стиль «Размытие») - бегущее среднее по колонкам в PARGB.
+// Применяется к готовому кадру перед UpdateLayeredWindow, только для движущейся секции во время анимации.
+static void mergeVBlur(void* bitsV, int w, int h, int r) {
+    if (r < 1 || w <= 0 || h <= 0) return;
+    uint32_t* px = (uint32_t*)bitsV;
+    std::vector<uint32_t> src(px, px + (size_t)w * h);
+    int win = 2 * r + 1;
+    for (int x = 0; x < w; ++x) {
+        int sa = 0, sr = 0, sg = 0, sb = 0;
+        for (int yy = -r; yy <= r; ++yy) {            // окно для y=0 (клип по краям)
+            int cy = yy < 0 ? 0 : (yy >= h ? h - 1 : yy);
+            uint32_t p = src[(size_t)cy * w + x];
+            sa += (p >> 24) & 255; sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255;
+        }
+        for (int y = 0; y < h; ++y) {
+            px[(size_t)y * w + x] = ((uint32_t)(sa / win) << 24) | ((uint32_t)(sr / win) << 16) |
+                                    ((uint32_t)(sg / win) << 8) | (uint32_t)(sb / win);
+            int yo = y - r, yi = y + r + 1;            // сдвиг окна вниз
+            int co = yo < 0 ? 0 : (yo >= h ? h - 1 : yo);
+            int ci = yi < 0 ? 0 : (yi >= h ? h - 1 : yi);
+            uint32_t po = src[(size_t)co * w + x], pi = src[(size_t)ci * w + x];
+            sa += (int)((pi >> 24) & 255) - (int)((po >> 24) & 255);
+            sr += (int)((pi >> 16) & 255) - (int)((po >> 16) & 255);
+            sg += (int)((pi >> 8) & 255) - (int)((po >> 8) & 255);
+            sb += (int)(pi & 255) - (int)(po & 255);
+        }
+    }
+}
+
+// Единая панель: рамка всего блока одним контуром. По бокам сплошные вертикали во всю высоту секции,
+// скругление только у внешних углов (roundTop/roundBot); на шве рамки нет (её заменяет тонкая mergeSeam).
+static void drawMergeBorder(Graphics& g, const Pen& pen, REAL w, REAL h, REAL rad, bool roundTop, bool roundBot) {
+    REAL l = 0.5f, r = w - 0.5f, t = 0.5f, b = h - 0.5f, d = rad * 2;
+    REAL ytop = roundTop ? t + rad : 0.0f;
+    REAL ybot = roundBot ? b - rad : h;
+    g.DrawLine(&pen, l, ytop, l, ybot);   // левая вертикаль
+    g.DrawLine(&pen, r, ytop, r, ybot);   // правая вертикаль
+    if (roundTop) {
+        GraphicsPath tp;
+        tp.AddArc(l, t, d, d, 180, 90);
+        tp.AddLine(l + rad, t, r - rad, t);
+        tp.AddArc(r - d, t, d, d, 270, 90);
+        g.DrawPath(&pen, &tp);
+    }
+    if (roundBot) {
+        GraphicsPath bp;
+        bp.AddArc(r - d, b - d, d, d, 0, 90);
+        bp.AddLine(r - rad, b, l + rad, b);
+        bp.AddArc(l, b - d, d, d, 90, 90);
+        g.DrawPath(&pen, &bp);
+    }
+}
+
 // Единая панель: тонкая стилизованная линия-шов по верхнему краю секции (не разделитель, а визуальная полоска).
 // Цвет под тему при «Тема и на оверлеях», иначе нейтральный светлый. Края затухают.
 static void mergeSeam(Graphics& g, REAL w, REAL k) {
@@ -149,10 +202,12 @@ static void paintOverlay(Graphics& g) {
         Color bot = custom ? withA(b, (BYTE)(b.GetA() / 3)) : (P.dark ? Color(16, 255, 255, 255) : Color(20, 0, 0, 0));
         LinearGradientBrush lb(PointF(0, 0), PointF(0, (REAL)H + 1), top, bot);
         Pen pen(&lb, 1.0f);
-        g.DrawPath(&pen, &card);
+        if (cfg.mergeDock && g_merge.tIn) drawMergeBorder(g, pen, (REAL)W, (REAL)H, rad, g_merge.tRoundTop, g_merge.tRoundBot);
+        else g.DrawPath(&pen, &card);
     } else {  // открепленный - рамка толще, чтобы видно режим; свой цвет рамки действует и здесь
         Pen pen(lookOwn(E_BORDER) ? lookColor(E_BORDER) : P.accent, max(1.5f, X(1.5f)));
-        g.DrawPath(&pen, &card);
+        if (cfg.mergeDock && g_merge.tIn) drawMergeBorder(g, pen, (REAL)W, (REAL)H, rad, g_merge.tRoundTop, g_merge.tRoundBot);
+        else g.DrawPath(&pen, &card);
     }
     if (cfg.mergeDock && g_merge.tIn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении
         strokeRound(g, withA(P.accent, 70), max(1.0f, X(1.0f)), RectF(1.0f, 1.0f, W - 2.0f, H - 2.0f), rad);
@@ -591,10 +646,12 @@ static void renderOverlay() {
         Graphics g(&bmp);
         paintOverlay(g);
     }
+    float mblur = cfg.mergeDock ? g_merge.tBlur : 0;  // единая панель: смаз таймера при его перестановке
+    if (mblur > 0.01f) mergeVBlur(g_ovBits, W, H, (int)lround(7.0f * mblur));
     if (g_cdFadeK == 0) g_animActive = true;  // переход еще идет - следующий кадр
     POINT src = {0, 0};
     SIZE sz = {W, H};
-    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade * g_cdFadeK), AC_SRC_ALPHA};
+    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade * g_cdFadeK * (1.0f - 0.15f * mblur)), AC_SRC_ALPHA};
     UpdateLayeredWindow(g_hwnd, sdc, nullptr, &sz, g_ovDC, &src, 0, &bf, ULW_ALPHA);
     SelectObject(g_ovDC, old);
     ReleaseDC(nullptr, sdc);

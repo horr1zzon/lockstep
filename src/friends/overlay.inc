@@ -955,10 +955,13 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         LinearGradientBrush fb(PointF(0, -1), PointF(0, (REAL)h + 1), P.dark ? Color(80, 255, 255, 255) : Color(60, 0, 0, 0),
                                P.dark ? Color(14, 255, 255, 255) : Color(20, 0, 0, 0));
         Pen bp(&fb, 1.0f);
-        GraphicsPath cp2;
-        if (mOn) roundPathTB(cp2, card.X, card.Y, card.Width, card.Height, 14 * k, mRT, mRB);
-        else roundPath(cp2, card.X, card.Y, card.Width, card.Height, 14 * k);
-        g.DrawPath(&bp, &cp2);
+        if (mOn) {
+            drawMergeBorder(g, bp, (REAL)w, (REAL)h, 14 * k, mRT, mRB);  // единый контур блока, без грани на шве
+        } else {
+            GraphicsPath cp2;
+            roundPath(cp2, card.X, card.Y, card.Width, card.Height, 14 * k);
+            g.DrawPath(&bp, &cp2);
+        }
     }
     if (mOn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении
         const Pal& PP = pal();
@@ -1474,10 +1477,12 @@ static void stripTick(ULONGLONG now) {
                 Graphics gg(&bmp);
                 panelPaint(gg, rows, total, w, h, k, !cfg.locked, false, g_fpGrp, GRP_Y0);
             }
+            float mblur = cfg.mergeDock ? g_merge.fBlur : 0;  // единая панель: смаз друзей при перестановке
+            if (mblur > 0.01f) mergeVBlur(g_stBits, w, h, (int)lround(7.0f * mblur));
             POINT src = {0, 0}, dst = {x, y};
             if ((g_pnDragging && !g_pnEdges) || g_timerDragging) { RECT cr; GetWindowRect(g_frStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система/WM_MOVING
             SIZE sz = {w, h};
-            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_pnAlpha / 255.0), AC_SRC_ALPHA};
+            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_pnAlpha / 255.0 * (1.0f - 0.15f * mblur)), AC_SRC_ALPHA};
             UpdateLayeredWindow(g_frStrip, sdc, &dst, &sz, g_stDC, &src, 0, &bf, ULW_ALPHA);
             SelectObject(g_stDC, old);
         }
@@ -1703,90 +1708,144 @@ static RECT raidDockRect() {
     return r;
 }
 
-// Единая панель: считает стопку и двигает окна друзей/рейда под таймер. Отмеченные стягиваются вместе (шов, зазор 0),
-// снятые остаются прикреплёнными с зазором. Флаги скругления/шва - в g_ms (их читает отрисовка).
+// Анимация перестановки/присоединения секций единой панели (стиль «Размытие»).
+// Смещения dy считаются ОТНОСИТЕЛЬНО верха якоря (таймера) - так блок мгновенно едет за таймером при перетаскивании,
+// а перестройка состава/порядка проигрывается плавно со смазом.
+static int  g_mergeDyCommit[3] = {0, 0, 0};   // зафиксированные целевые dy по which (0 таймер,1 друзья,2 рейд)
+static bool g_mergeHasCommit = false;
+static int  g_mergeVisCommit = 0;              // битовая маска участников стопки
+struct MergeAnim { bool active = false; ULONGLONG t0 = 0; int dur = 760; int fromDy[3]; int toDy[3]; bool moving[3]; };
+static MergeAnim g_mergeAnim;
+static double mergeEaseOutCubic(double p) { return 1.0 - pow(1.0 - p, 3); }
+
+// Единая панель: считает стопку по полному порядку (таймер может быть где угодно) и двигает окна.
+// Якорь - таймер (его место держит ОС/перетаскивание); секции встают относительно него. Отмеченные стягиваются
+// (шов, зазор 0), снятые падают вниз отдельными панельками с зазором. Перестройка проигрывается анимацией со смазом.
 static void mergeLayout() {
     g_merge.on = false; g_merge.tIn = g_merge.fIn = g_merge.rIn = false;
     g_merge.tRoundTop = g_merge.tRoundBot = g_merge.fRoundTop = g_merge.fRoundBot = g_merge.rRoundTop = g_merge.rRoundBot = true;
     g_merge.tSeamTop = g_merge.fSeamTop = g_merge.rSeamTop = false;
-    if (!cfg.mergeDock) return;
+    g_merge.tBlur = g_merge.fBlur = g_merge.rBlur = 0;
+    if (!cfg.mergeDock) { g_mergeHasCommit = false; g_mergeAnim.active = false; return; }
 
-    struct Seg { int which; HWND wnd; bool checked; int pos; };  // which: 0 таймер, 1 друзья, 2 рейд
-    bool tVis = g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden;
-    bool fVis = g_frStrip && IsWindowVisible(g_frStrip);
-    bool rVis = g_rsStrip && IsWindowVisible(g_rsStrip) && !g_rsHidden;
-    int posOf[3] = {0, 0, 0};  // позиция оверлея в cfg.mergeOrder (код 0/1/2)
-    for (int i = 0; i < 3; ++i) posOf[cfg.mergeOrder[i]] = i;
+    struct Seg { int which; HWND wnd; };  // which: 0 таймер, 1 друзья, 2 рейд
+    HWND wndOf[3] = {g_hwnd, g_frStrip, g_rsStrip};
+    bool visOf[3] = {g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden,
+                     g_frStrip && IsWindowVisible(g_frStrip),
+                     g_rsStrip && IsWindowVisible(g_rsStrip) && !g_rsHidden};
+    bool chk[3] = {cfg.mergeTimer != 0, cfg.mergeFriends != 0, cfg.mergeRaid != 0};
 
+    // порядок стопки целиком по mergeOrder: сначала отмеченные, затем снятые (падают вниз), внутри - по mergeOrder
     std::vector<Seg> seg;
-    if (tVis) seg.push_back({0, g_hwnd, cfg.mergeTimer != 0, posOf[0]});  // таймер всегда сверху (якорь)
-    std::vector<Seg> fr;
-    if (fVis) fr.push_back({1, g_frStrip, cfg.mergeFriends != 0, posOf[1]});
-    if (rVis) fr.push_back({2, g_rsStrip, cfg.mergeRaid != 0, posOf[2]});
-    // отмеченные - первыми (стягиваются к таймеру), затем снятые; внутри каждой группы по порядку mergeOrder
-    std::sort(fr.begin(), fr.end(), [](const Seg& a, const Seg& b) {
-        if (a.checked != b.checked) return a.checked;
-        return a.pos < b.pos;
-    });
-    for (auto& s : fr) seg.push_back(s);
-
+    std::vector<bool> segChk;
+    for (int pass = 0; pass < 2; ++pass)
+        for (int oi = 0; oi < 3; ++oi) {
+            int id = cfg.mergeOrder[oi];
+            if (id < 0 || id > 2 || !visOf[id]) continue;
+            if ((pass == 0) != chk[id]) continue;  // pass0 - отмеченные, pass1 - снятые
+            seg.push_back({id, wndOf[id]}); segChk.push_back(chk[id]);
+        }
     int n = (int)seg.size();
+    if (n == 0) { g_mergeHasCommit = false; g_mergeAnim.active = false; return; }
+
+    // якорь - таймер, если он в стопке; иначе первая секция
+    int anchorIdx = 0;
+    for (int i = 0; i < n; ++i) if (seg[i].which == 0) { anchorIdx = i; break; }
+    RECT ar; if (!GetWindowRect(seg[anchorIdx].wnd, &ar)) return;
+    int anchorLeft = ar.left, anchorTop = ar.top;
+    REAL kd = max(0.3f, (ar.right - ar.left) / 280.0f);
+    int GAP = (int)(8 * kd);
+
+    int Hs[3] = {0, 0, 0};
+    for (auto& s : seg) { RECT c; if (GetWindowRect(s.wnd, &c)) Hs[s.which] = c.bottom - c.top; }
+
+    std::vector<bool> seam(n > 1 ? n - 1 : 0, false);  // шов между соседями - оба отмечены
+    for (int i = 0; i + 1 < n; ++i) seam[i] = segChk[i] && segChk[i + 1];
+    for (int i = 0; i + 1 < n; ++i) if (seam[i]) g_merge.on = true;
+
     auto markIn = [&](int which, bool rt, bool rb, bool st) {
         if (which == 0) { g_merge.tIn = true; g_merge.tRoundTop = rt; g_merge.tRoundBot = rb; g_merge.tSeamTop = st; }
         else if (which == 1) { g_merge.fIn = true; g_merge.fRoundTop = rt; g_merge.fRoundBot = rb; g_merge.fSeamTop = st; }
         else { g_merge.rIn = true; g_merge.rRoundTop = rt; g_merge.rRoundBot = rb; g_merge.rSeamTop = st; }
     };
-    bool hov = false;
-    if (n == 1) markIn(seg[0].which, true, true, false);  // один оверлей - отдельная панель
-    if (n >= 2) {
-        std::vector<bool> seam(n - 1, false);  // шов между seg[i] и seg[i+1] - оба отмечены
-        for (int i = 0; i < n - 1; ++i) seam[i] = seg[i].checked && seg[i + 1].checked;
-        for (int i = 0; i < n - 1; ++i) if (seam[i]) g_merge.on = true;
+    for (int i = 0; i < n; ++i) {
+        bool sa = (i > 0 && seam[i - 1]), sb = (i + 1 < n && seam[i]);
+        markIn(seg[i].which, !sa, !sb, sa);
+    }
 
+    // верх каждой секции в стопке (сверху вниз), затем относительно верха якоря
+    std::vector<int> topY(n);
+    { int y = 0; for (int i = 0; i < n; ++i) { topY[i] = y; y += Hs[seg[i].which] + (i + 1 < n ? (seam[i] ? 0 : GAP) : 0); } }
+    int anchorRel = topY[anchorIdx];
+    int dyTgt[3] = {0, 0, 0};
+    for (int i = 0; i < n; ++i) dyTgt[seg[i].which] = topY[i] - anchorRel;  // у якоря dy=0
+
+    // смена состава/порядка - запустить анимацию (первый раз - без анимации, snap)
+    int visBits = 0; for (auto& s : seg) visBits |= (1 << s.which);
+    bool changed = !g_mergeHasCommit;
+    if (g_mergeHasCommit) {
+        if (visBits != g_mergeVisCommit) changed = true;
+        else for (auto& s : seg) if (g_mergeDyCommit[s.which] != dyTgt[s.which]) changed = true;
+    }
+    ULONGLONG now = GetTickCount64();
+    if (changed) {
         for (int i = 0; i < n; ++i) {
-            bool sa = (i > 0 && seam[i - 1]);      // шов сверху
-            bool sb = (i < n - 1 && seam[i]);      // шов снизу
-            markIn(seg[i].which, !sa, !sb, sa);    // внешние углы скруглены, внутренние (у шва) - прямые
+            int wch = seg[i].which;
+            RECT c; int curTop = anchorTop; if (GetWindowRect(seg[i].wnd, &c)) curTop = c.top;
+            g_mergeAnim.fromDy[wch] = curTop - anchorTop;
+            g_mergeAnim.toDy[wch] = dyTgt[wch];
+            g_mergeAnim.moving[wch] = (g_mergeAnim.fromDy[wch] != dyTgt[wch]);
         }
+        g_mergeAnim.t0 = now; g_mergeAnim.dur = 760;
+        g_mergeAnim.active = g_mergeHasCommit;  // первый расчёт - без анимации
+    }
+    g_mergeHasCommit = true; g_mergeVisCommit = visBits;
+    for (auto& s : seg) g_mergeDyCommit[s.which] = dyTgt[s.which];
 
-        // позиции: якорь (seg[0]) стоит на своём месте, остальные под предыдущим (зазор 0 у шва, иначе 8*kd)
-        RECT base;
-        if (GetWindowRect(seg[0].wnd, &base)) {
-            REAL kd = max(0.3f, (base.right - base.left) / 280.0f);
-            int GAP = (int)(8 * kd);
-            int y = base.bottom;
-            for (int i = 1; i < n; ++i) {
-                int gap = seam[i - 1] ? 0 : GAP;
-                RECT cur; if (!GetWindowRect(seg[i].wnd, &cur)) continue;
-                int h = cur.bottom - cur.top;
-                int top = y + gap;
-                if (cur.left != base.left || cur.top != top)
-                    SetWindowPos(seg[i].wnd, nullptr, base.left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                y = top + h;
-            }
-            // наведение на любую секцию - подсветить весь блок (общая рамка акцентом)
-            if (g_merge.on) {
-                POINT cp; GetCursorPos(&cp);
-                RECT uni = base;
-                for (int i = 1; i < n; ++i) { RECT r; if (GetWindowRect(seg[i].wnd, &r)) UnionRect(&uni, &uni, &r); }
-                hov = PtInRect(&uni, cp) != 0;
-            }
-        }
+    // интерполяция + смаз
+    double e = 1.0; bool anim = g_mergeAnim.active; bool animAtEntry = anim;
+    if (anim) {
+        double p = (double)(now - g_mergeAnim.t0) / g_mergeAnim.dur;
+        if (p >= 1.0) { p = 1.0; g_mergeAnim.active = false; anim = false; }
+        e = mergeEaseOutCubic(p);
+        float blur = (float)sin(3.14159265 * p);  // 0 на концах, 1 в середине
+        if (g_merge.tIn && g_mergeAnim.moving[0]) g_merge.tBlur = blur;
+        if (g_merge.fIn && g_mergeAnim.moving[1]) g_merge.fBlur = blur;
+        if (g_merge.rIn && g_mergeAnim.moving[2]) g_merge.rBlur = blur;
+    }
+
+    // позиции окон (якорь не двигаем - его держит ОС/перетаскивание)
+    for (int i = 0; i < n; ++i) {
+        if (i == anchorIdx) continue;
+        int wch = seg[i].which;
+        int dy = anim ? (int)lround(g_mergeAnim.fromDy[wch] + (g_mergeAnim.toDy[wch] - g_mergeAnim.fromDy[wch]) * e) : dyTgt[wch];
+        int top = anchorTop + dy;
+        RECT c; if (!GetWindowRect(seg[i].wnd, &c)) continue;
+        if (c.left != anchorLeft || c.top != top)
+            SetWindowPos(seg[i].wnd, nullptr, anchorLeft, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    // наведение на любую секцию блока - подсветить весь блок
+    bool hov = false;
+    if (g_merge.on) {
+        POINT cp; GetCursorPos(&cp);
+        RECT uni; bool haveU = false;
+        for (int i = 0; i < n; ++i) { RECT r; if (GetWindowRect(seg[i].wnd, &r)) { if (!haveU) { uni = r; haveU = true; } else UnionRect(&uni, &uni, &r); } }
+        hov = haveU && PtInRect(&uni, cp) != 0;
     }
     g_merge.hover = hov;
 
-    // любое изменение вида склейки (состав блока, швы, скругления, наведение) - перерисовать все секции,
-    // иначе окна встают вплотную, но слоёные картинки держат старое полное скругление без шва
+    // перерисовать все секции при смене вида склейки/наведения, и каждый кадр пока идёт анимация (меняется смаз)
     unsigned vis = (g_merge.on ? 1u : 0) | (g_merge.tIn ? 2u : 0) | (g_merge.fIn ? 4u : 0) | (g_merge.rIn ? 8u : 0)
                  | (g_merge.tRoundTop ? 16u : 0) | (g_merge.tRoundBot ? 32u : 0) | (g_merge.tSeamTop ? 64u : 0)
                  | (g_merge.fRoundTop ? 128u : 0) | (g_merge.fRoundBot ? 256u : 0) | (g_merge.fSeamTop ? 512u : 0)
                  | (g_merge.rRoundTop ? 1024u : 0) | (g_merge.rRoundBot ? 2048u : 0) | (g_merge.rSeamTop ? 4096u : 0)
                  | (hov ? 8192u : 0);
     static unsigned prevVis = 0xFFFFFFFFu;
-    if (vis != prevVis) {
+    if (vis != prevVis || animAtEntry) {
         prevVis = vis;
         g_pnForce = true; g_stSig.clear(); g_rsSig.clear();
-        g_dirty = true;  // таймер (g_hwnd) рисуется по тику, не по WM_PAINT - будим перерисовку его скругления/шва
+        g_dirty = true;  // таймер рисуется по тику, не по WM_PAINT
     }
 }
 
@@ -2228,10 +2287,12 @@ static void raidTick(ULONGLONG now) {
                 Graphics gg(&bmp);
                 panelPaint(gg, rows, (int)rows.size(), w, h, k, !cfg.locked, true, g_rsGrp, RS_TOP, unpinBtn);
             }
+            float mblur = cfg.mergeDock ? g_merge.rBlur : 0;  // единая панель: смаз рейда при перестановке
+            if (mblur > 0.01f) mergeVBlur(g_rsBits, w, h, (int)lround(7.0f * mblur));
             POINT src = {0, 0}, dst = {x, y};
             if (g_rsDragging || g_timerDragging) { RECT cr; GetWindowRect(g_rsStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система/WM_MOVING
             SIZE sz = {w, h};
-            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55), AC_SRC_ALPHA};
+            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * (1.0f - 0.15f * mblur)), AC_SRC_ALPHA};
             UpdateLayeredWindow(g_rsStrip, sdc, &dst, &sz, g_rsDC, &src, 0, &bf, ULW_ALPHA);
             SelectObject(g_rsDC, old);
         }
