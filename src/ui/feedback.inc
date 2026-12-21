@@ -1351,7 +1351,7 @@ static void showFeedbackDialog(HWND owner) {
 }
 
 static void openSettings() {
-    if (g_set) { bringFront(g_set); return; }
+    if (g_set) { settingsCollapseAll(); InvalidateRect(g_set, nullptr, FALSE); bringFront(g_set); return; }  // окно свёрнуто/живо - тоже сворачиваем списки при каждом открытии
     static bool registered = false;
     if (!registered) {
         WNDCLASSEXW wc = {};
