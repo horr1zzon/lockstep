@@ -991,7 +991,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     if (id >= W_MERGEON0 && id < W_MERGEON0 + 3) {  // галочка «какой оверлей входит в совмещённую панель»
         int* f[3] = {&cfg.mergeTimer, &cfg.mergeFriends, &cfg.mergeRaid}; int ov = id - W_MERGEON0;
         *f[ov] = !*f[ov]; writeInt(ov == 0 ? L"mergetimer" : ov == 1 ? L"mergefriends" : L"mergeraid", *f[ov]);
-        InvalidateRect(w, nullptr, FALSE); return;
+        applyMergeDock(); InvalidateRect(w, nullptr, FALSE); return;
     }
     if (id >= W_MERGEON0 + 100 && id < W_MERGEON0 + 103) return;  // строка-ручка: захват в WM_LBUTTONDOWN, клик сам по себе ничего не делает
     if (sliderSlot(id) >= 0) g_slKey = sliderSlot(id);  // стрелки дальше двигают этот ползунок
@@ -1042,7 +1042,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_CDSEC_UP: cfg.cdSec = min(600, cfg.cdSec + 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // секунды отсчёта
     case W_CDSEC_DN: cfg.cdSec = max(1, cfg.cdSec - 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;
     case W_OVBTNS: cfg.ovBtns = !cfg.ovBtns; writeInt(L"ovbtns", cfg.ovBtns); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // значки на оверлее
-    case W_MERGE: cfg.mergeDock = !cfg.mergeDock; writeInt(L"mergedock", cfg.mergeDock); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // совмещённое прикрепление (мастер; живая склейка подключается отдельно)
+    case W_MERGE: cfg.mergeDock = !cfg.mergeDock; writeInt(L"mergedock", cfg.mergeDock); applyMergeDock(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // совмещённое прикрепление: мастер + раскладка стопкой
     case W_GOCOLOR_RST:  // сброс цвета анимации GO на дефолт
         if ((cfg.goColor & 0xFFFFFF) != 0x3a9dcf) { cfg.goColor = 0x3a9dcf; writeInt(L"gocolor", cfg.goColor); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); }
         break;
@@ -1630,7 +1630,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             g_mergeDrag = -1; ReleaseCapture();
             wchar_t mo[32]; swprintf(mo, 32, L"%d,%d,%d", cfg.mergeOrder[0], cfg.mergeOrder[1], cfg.mergeOrder[2]);
             WritePrivateProfileStringW(L"overlay", L"mergeorder", mo, g_cfgPath);
-            InvalidateRect(w, nullptr, FALSE); return 0;
+            applyMergeDock(); InvalidateRect(w, nullptr, FALSE); return 0;
         }
         if (g_lsbGrab >= 0) { g_lsbGrab = -1; ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); return 0; }
         if (g_stepHold) {

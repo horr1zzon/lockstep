@@ -920,6 +920,7 @@ static bool g_setMsgBad = false;
 static ULONGLONG g_setMsgUntil = 0;
 static HWND g_setTip, g_edText, g_edHex, g_cbFont, g_edKeys, g_edNum, g_edSearch;  // g_edNum - ввод числа у ползунка; g_edSearch - глобальный поиск по настройкам
 static int g_numSlot = -1;  // какой ползунок сейчас правится числом (-1 - никакой)  // g_edKeys - поиск на вкладке «Управление»
+static void applyMergeDock();  // совмещённое закрепление: раскладывает оверлеи стопкой (определена в overlay.inc)
 // выпадающий список в стиле приложения (реализация - ниже, у окна обратной связи)
 struct DropCtl {
     HWND field, list;

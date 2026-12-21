@@ -1270,7 +1270,7 @@ static void ovlFilterChanged() {  // число/фильтры списка в �
 static void stripTick(ULONGLONG now) {
     static ULONGLONG last = 0;
     static bool offLoaded = false;
-    if (!offLoaded) { offLoaded = true; panelLoadDockOff(); }
+    if (!offLoaded) { offLoaded = true; panelLoadDockOff(); if (cfg.mergeDock) applyMergeDock(); }
     // анимация или вспышка - рисуем каждый кадр
     g_pnFlash = g_pnFlashT0 && now - g_pnFlashT0 < 700 ? 1.0f - (float)(now - g_pnFlashT0) / 700.0f : 0.0f;
     if ((g_pnAnim.on || g_pnFlash > 0) && !g_pnDragging) g_pnForce = true;
@@ -1575,6 +1575,28 @@ static void raidCfgSave() {
     WritePrivateProfileStringW(L"friends", L"rsdockoff", d, g_cfgPath);
     swprintf(d, 16, L"%d", g_rsScale);
     WritePrivateProfileStringW(L"friends", L"rsscale", d, g_cfgPath);
+}
+// Совмещённое закрепление (cfg.mergeDock): собираем выбранные оверлеи в одну стопку через уже существующее
+// прилипание. Таймер - якорь сверху; друзья и рейд прицепляются снизу (side 2) в порядке cfg.mergeOrder.
+// Невыбранный оверлей отцепляется (свободный). Всё под флагом - у тех, кто склейку не включал, без изменений.
+static void applyMergeDock() {
+    if (!cfg.mergeDock) {  // склейку выключили - расцепляем то, что она ставила
+        if (g_pnDock) { g_pnDock = 0; panelCfgSaveDock(); }
+        if (g_rsDock) { g_rsDock = 0; g_rsDockTo = 0; raidCfgSave(); }
+        g_stSig.clear(); g_rsSig.clear();
+        return;
+    }
+    int posF = -1, posR = -1;  // позиции друзей (код 1) и рейда (код 2) в порядке
+    for (int i = 0; i < 3; ++i) { if (cfg.mergeOrder[i] == 1) posF = i; else if (cfg.mergeOrder[i] == 2) posR = i; }
+    bool frBeforeRaid = (posF >= 0 && posR >= 0) ? posF < posR : true;
+    if (cfg.mergeFriends) { g_pnDock = 2; g_pnDockOff = 0; }   // друзья под таймером
+    else if (g_pnDock) g_pnDock = 0;
+    if (cfg.mergeRaid) {                                        // рейд под друзьями (если друзья выше) либо под таймером
+        g_rsDock = 2; g_rsDockOff = 0;
+        g_rsDockTo = (cfg.mergeFriends && frBeforeRaid) ? 1 : 0;
+    } else if (g_rsDock) { g_rsDock = 0; g_rsDockTo = 0; }
+    panelCfgSaveDock(); raidCfgSave();
+    g_stSig.clear(); g_rsSig.clear();
 }
 static void raidPosLoad() {  // место может быть отрицательным (несколько мониторов) - читаем строкой
     wchar_t b[32] = L"";
