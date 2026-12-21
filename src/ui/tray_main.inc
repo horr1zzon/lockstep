@@ -122,6 +122,14 @@ static void doAction(int a) {
     case A_CDSTART: cdStartStop(); break;
     case A_DND: dndSet(!g_dnd); return;
     case A_FRWIN: showFriends(); return;
+    case A_MERGE:
+        cfg.mergeDock = !cfg.mergeDock;
+        writeInt(L"mergedock", cfg.mergeDock);
+        g_mergeKick = true;  // переключение проигрывается анимацией, не снапом
+        applyMergeDock();
+        flash(cfg.mergeDock ? L"единая панель вкл" : L"единая панель выкл");
+        if (g_set) InvalidateRect(g_set, nullptr, FALSE);
+        break;
     case A_SETTINGS:
         openSettings();
         return;
