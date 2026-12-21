@@ -165,8 +165,10 @@ static void paintOverlay(Graphics& g) {
     // карточка "Стекло": градиент сверху вниз (чуть светлее сверху), мягкое свечение акцента у верхнего края
     REAL rad = X(cfg.compact ? 16 : 18);
     GraphicsPath card;
-    if (cfg.mergeDock && g_merge.tIn) roundPathTB(card, 0.5f, 0.5f, W - 1.0f, H - 1.0f, rad, g_merge.tRoundTop, g_merge.tRoundBot);
-    else roundPath(card, 0.5f, 0.5f, W - 1.0f, H - 1.0f, rad);
+    if (cfg.mergeDock && g_merge.tIn) {  // на шве заливка до самого края окна - блок литой, без прозрачной полоски
+        REAL ft = g_merge.tRoundTop ? 0.5f : 0.0f, fb = g_merge.tRoundBot ? H - 0.5f : (REAL)H;
+        roundPathTB(card, 0.5f, ft, W - 1.0f, fb - ft, rad, g_merge.tRoundTop, g_merge.tRoundBot);
+    } else roundPath(card, 0.5f, 0.5f, W - 1.0f, H - 1.0f, rad);
     {
         Color bc = lookColor(E_BG);
         auto mix = [](const Color& c, int d, BYTE a) {

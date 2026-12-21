@@ -920,8 +920,10 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
     // "Стекло", как у таймера: градиент сверху вниз, свечение акцента у верхнего края, рамка-подсветка
     {
         GraphicsPath cp;
-        if (mOn) roundPathTB(cp, card.X, card.Y, card.Width, card.Height, 14 * k, mRT, mRB);
-        else roundPath(cp, card.X, card.Y, card.Width, card.Height, 14 * k);
+        if (mOn) {  // на шве заливка до самого края окна - блок литой, без прозрачной полоски
+            REAL ft = mRT ? 0.5f : 0.0f, fb = mRB ? (REAL)h - 0.5f : (REAL)h;
+            roundPathTB(cp, 0.5f, ft, (REAL)w - 1.0f, fb - ft, 14 * k, mRT, mRB);
+        } else roundPath(cp, card.X, card.Y, card.Width, card.Height, 14 * k);
         Color bc = P.bg;
         auto mix = [](const Color& c, int d, BYTE a) {
             return Color(a, (BYTE)max(0, min(255, c.GetR() + d)), (BYTE)max(0, min(255, c.GetG() + d)), (BYTE)max(0, min(255, c.GetB() + d)));
