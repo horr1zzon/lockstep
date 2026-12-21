@@ -85,6 +85,22 @@ static void drawFriendsIcon(Graphics& g, REAL cx, REAL cy, REAL r, Color c) {
 #ifdef SITE_SHOTS
 static bool g_shotBase = false;  // снимок фона для сайта: без цифр и заполнения полосы
 #endif
+
+// Единая панель: тонкая стилизованная линия-шов по верхнему краю секции (не разделитель, а визуальная полоска).
+// Цвет под тему при «Тема и на оверлеях», иначе нейтральный светлый. Края затухают.
+static void mergeSeam(Graphics& g, REAL w, REAL k) {
+    const Pal& P = pal();
+    Color c = cfg.themeOv ? withA(P.accent, 150) : (P.dark ? Color(150, 255, 255, 255) : Color(90, 0, 0, 0));
+    Color ed = withA(c, 0);
+    REAL y = 0.5f * k, x0 = 14 * k, x1 = w - 14 * k;
+    if (x1 <= x0) return;
+    RectF line(x0, y, x1 - x0, max(1.0f, 1.0f * k));
+    LinearGradientBrush lg(PointF(x0 - 1, 0), PointF(x1 + 1, 0), c, c);
+    Color cols[4] = {ed, c, c, ed};
+    REAL pos[4] = {0.0f, 0.18f, 0.82f, 1.0f};
+    lg.SetInterpolationColors(cols, pos, 4);
+    g.FillRectangle(&lg, line);
+}
 static void paintOverlay(Graphics& g) {
     OvPal ovp;
     const Pal& P = pal();
@@ -96,7 +112,8 @@ static void paintOverlay(Graphics& g) {
     // карточка "Стекло": градиент сверху вниз (чуть светлее сверху), мягкое свечение акцента у верхнего края
     REAL rad = X(cfg.compact ? 16 : 18);
     GraphicsPath card;
-    roundPath(card, 0.5f, 0.5f, W - 1.0f, H - 1.0f, rad);
+    if (cfg.mergeDock && g_merge.tIn) roundPathTB(card, 0.5f, 0.5f, W - 1.0f, H - 1.0f, rad, g_merge.tRoundTop, g_merge.tRoundBot);
+    else roundPath(card, 0.5f, 0.5f, W - 1.0f, H - 1.0f, rad);
     {
         Color bc = lookColor(E_BG);
         auto mix = [](const Color& c, int d, BYTE a) {
@@ -137,6 +154,10 @@ static void paintOverlay(Graphics& g) {
         Pen pen(lookOwn(E_BORDER) ? lookColor(E_BORDER) : P.accent, max(1.5f, X(1.5f)));
         g.DrawPath(&pen, &card);
     }
+    if (cfg.mergeDock && g_merge.tIn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении
+        strokeRound(g, withA(P.accent, 70), max(1.0f, X(1.0f)), RectF(1.0f, 1.0f, W - 2.0f, H - 2.0f), rad);
+    }
+    if (cfg.mergeDock && g_merge.tIn && g_merge.tSeamTop) mergeSeam(g, (REAL)W, X(1));  // шов (если таймер не сверху стопки)
     ovIce(g, (REAL)W, rad, X(1), 7);  // новогоднее оформление: льдинки по верхнему краю
 
     if (cfg.compact && g_cdShow) {  // компактный вид, экран обратного отсчёта

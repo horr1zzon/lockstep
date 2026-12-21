@@ -715,10 +715,10 @@ static void drawTimerBody(UI& u, int b, const RectF& card) {
         }
     } else if (b == 2) {  // СОВМЕЩЁННОЕ ЗАКРЕПЛЕНИЕ
         REAL y0 = card.Y + SF(44);
-        uiLabel(u, L"Включить совмещённое прикрепление", RectF(card.X + SF(20), y0, SF(380), SF(28)));
+        uiLabel(u, L"Объединить оверлеи в одну панель", RectF(card.X + SF(20), y0, SF(380), SF(28)));
         uiToggle(u, W_MERGE, RectF(card.GetRight() - SF(20) - SF(44), y0 + SF(3), SF(44), SF(22)), cfg.mergeDock != 0);
         if (u.mode == UI_PAINT)
-            drawTextWrap(g, L"Отмеченные оверлеи встают одной панелью без щелей. Потяни строку за точки слева, чтобы поменять порядок.",
+            drawTextWrap(g, L"Отмеченные оверлеи сливаются в один блок без зазоров, швы помечены тонкой линией. Потяни строку за точки слева, чтобы поменять порядок.",
                          sSmall, P.muted, RectF(card.X + SF(20), y0 + SF(30), card.Width - SF(40), SF(34)));
         static const wchar_t* onm[3] = {L"Таймер", L"Друзья", L"Кто в рейде"};
         int* onflag[3] = {&cfg.mergeTimer, &cfg.mergeFriends, &cfg.mergeRaid};
@@ -776,7 +776,7 @@ static const GSearch GSEARCH[] = {
     {PG_TIMER, 1, L"Прозрачность", L"прозрачность видимость", W_OPAC},
     {PG_TIMER, 1, L"Компактный режим", L"компактный", W_COMPACT},
     {PG_TIMER, 1, L"Секунды обратного отсчёта", L"обратный отсчёт секунды", W_NUM0 + 10},
-    {PG_TIMER, 2, L"Совмещённое закрепление", L"склейка панель вместе объединить", W_MERGE},
+    {PG_TIMER, 2, L"Единая панель оверлеев", L"склейка совместить объединить блок панель шов", W_MERGE},
     {PG_TIMER, 3, L"Отображать список друзей", L"друзья оверлей список", W_FROVL},
     {PG_TIMER, 3, L"Только друзей онлайн", L"онлайн друзья", W_OVLONLINE},
     {PG_LOOK, -1, L"Тема", L"тема цвет оформление", W_THEME0},
@@ -835,7 +835,7 @@ static void pageTimer(UI& u) {
     g_uiClipB = clipB; g_uiClipT = clipT; g_uiDy = SF(SRCH) - g_timerScroll;
     g_rcScale = g_rcOpac = g_rcVolume = RectF();  // блок мог быть свёрнут - тогда ползунок не рисуется и не ловит клики
     g_mergeRowH = 0;  // зоны перетаскивания действуют только когда блок «Совмещённое закрепление» раскрыт
-    static const wchar_t* BT[4] = {L"ТАЙМЕР/ОБРАТНЫЙ ОТСЧЁТ И ЗВУК", L"РАЗМЕР И ОТОБРАЖЕНИЕ", L"СОВМЕЩЁННОЕ ЗАКРЕПЛЕНИЕ", L"ОТОБРАЖЕНИЕ ОВЕРЛЕЕВ"};
+    static const wchar_t* BT[4] = {L"ТАЙМЕР/ОБРАТНЫЙ ОТСЧЁТ И ЗВУК", L"РАЗМЕР И ОТОБРАЖЕНИЕ", L"ЕДИНАЯ ПАНЕЛЬ ОВЕРЛЕЕВ", L"ОТОБРАЖЕНИЕ ОВЕРЛЕЕВ"};
     static const wchar_t BIC[4] = {0xE916, 0xE8A3, 0xE71B, 0xE890};
     const REAL X = SF(CX), W = SF(CWID), HEAD = SF(T_HEAD);
     REAL y = SF(64);

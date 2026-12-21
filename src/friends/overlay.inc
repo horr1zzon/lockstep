@@ -113,6 +113,7 @@ static float panelSideOff(const RECT& t, int panelTop) {
     float lo = -(rowsH - 16), hi = (t.bottom - t.top) / kd - 16;
     return max(lo, min(hi, off));
 }
+static void mergeLayout();  // единая панель: раскладка стопки (определена ниже)
 static REAL raidPushPx(const RECT& timer);  // насколько сдвинуть панель друзей вниз, если рейд вставлен между таймером и друзьями
 static void raidReparentToFriends(int frSide);  // рейд переподключить под друзей, когда друзей вставили на ту же сторону
 static int raidChainGap(const RECT& timer, int sideF);  // рейд прицеплен к друзьям со стороны таймера - друзья отходят, чтобы рейд встал между
@@ -911,10 +912,16 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     g.Clear(Color(0, 0, 0, 0));
     RectF card(0.5f, 0.5f, (REAL)w - 1, (REAL)h - 1);
+    // единая панель: скругление только внешних углов + шов (друзья или рейд - по флагам g_ms)
+    bool mOn = cfg.mergeDock && (raidOnly ? g_merge.rIn : g_merge.fIn);
+    bool mRT = raidOnly ? g_merge.rRoundTop : g_merge.fRoundTop;
+    bool mRB = raidOnly ? g_merge.rRoundBot : g_merge.fRoundBot;
+    bool mSeam = raidOnly ? g_merge.rSeamTop : g_merge.fSeamTop;
     // "Стекло", как у таймера: градиент сверху вниз, свечение акцента у верхнего края, рамка-подсветка
     {
         GraphicsPath cp;
-        roundPath(cp, card.X, card.Y, card.Width, card.Height, 14 * k);
+        if (mOn) roundPathTB(cp, card.X, card.Y, card.Width, card.Height, 14 * k, mRT, mRB);
+        else roundPath(cp, card.X, card.Y, card.Width, card.Height, 14 * k);
         Color bc = P.bg;
         auto mix = [](const Color& c, int d, BYTE a) {
             return Color(a, (BYTE)max(0, min(255, c.GetR() + d)), (BYTE)max(0, min(255, c.GetG() + d)), (BYTE)max(0, min(255, c.GetB() + d)));
@@ -949,9 +956,15 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
                                P.dark ? Color(14, 255, 255, 255) : Color(20, 0, 0, 0));
         Pen bp(&fb, 1.0f);
         GraphicsPath cp2;
-        roundPath(cp2, card.X, card.Y, card.Width, card.Height, 14 * k);
+        if (mOn) roundPathTB(cp2, card.X, card.Y, card.Width, card.Height, 14 * k, mRT, mRB);
+        else roundPath(cp2, card.X, card.Y, card.Width, card.Height, 14 * k);
         g.DrawPath(&bp, &cp2);
     }
+    if (mOn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении
+        const Pal& PP = pal();
+        strokeRound(g, withA(PP.accent, 70), max(1.0f, k), RectF(1.0f, 1.0f, (REAL)w - 2, (REAL)h - 2), 14 * k);
+    }
+    if (mOn && mSeam) mergeSeam(g, (REAL)w, k);  // тонкая линия-шов по верхнему краю
     ovIce(g, (REAL)w, 14 * k, k, 13);  // новогоднее оформление: льдинки по верхнему краю
     if (!raidOnly && g_pnFlash > 0.01f) {  // вспышка после прикрепления: рамка и легкая заливка акцентом
         fillRound(g, withA(P.accent, (BYTE)(46 * g_pnFlash)), card, 14 * k);
@@ -1127,7 +1140,11 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (abs(c.x - g_pnPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_pnPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
                 g_pnPress = false;
                 ReleaseCapture();
-                SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+                // единая панель: тянем за друзей - двигается весь блок (тащим таймер, стопка едет следом)
+                if (cfg.mergeDock && g_merge.fIn && g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && !cfg.locked)
+                    SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+                else
+                    SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
             }
             return 0;
         }
@@ -1280,8 +1297,10 @@ static void stripTick(ULONGLONG now) {
         bool snowOnly = !g_rowFxBusy && winterOvOn() && g_frStrip && IsWindowVisible(g_frStrip);
         if ((g_rowFxBusy && !g_pnDragging && now - fxLast >= 33) || (snowOnly && !g_pnEdges && now - fxLast >= 50)) { fxLast = now; g_pnForce = true; }  // и снег (новогоднее оформление)
     }
+    // единая панель: стопку держит mergeLayout (стягивание + швы), а не обычное прилипание с зазором
+    if (cfg.mergeDock && !g_pnAnim.on && !g_pnDragging && !g_timerDragging) mergeLayout();
     // прикреплено: сразу следуем за таймером (его тащат или меняют размер), без ожидания 250 мс
-    if (g_pnDock && !g_pnAnim.on && !g_pnDragging && !g_timerDragging && g_frStrip && IsWindowVisible(g_frStrip)) {
+    else if (g_pnDock && !g_pnAnim.on && !g_pnDragging && !g_timerDragging && g_frStrip && IsWindowVisible(g_frStrip)) {
         RECT want = panelDockRect(g_pnDock), cur;
         GetWindowRect(g_frStrip, &cur);
         if (want.right - want.left != g_stW || want.bottom - want.top != g_stH) g_pnForce = true;
@@ -1383,6 +1402,12 @@ static void stripTick(ULONGLONG now) {
             if (g_pnAnim.kind == 1) g_pnFlashT0 = now;  // встали на место - вспышка рамки
             else { g_pnX = to.left; g_pnY = to.top; panelCfgSave(); }
         }
+    } else if (cfg.mergeDock && g_merge.fIn && g_hwnd && IsWindowVisible(g_hwnd)) {  // единая панель: ширина от таймера, позицию держит mergeLayout
+        RECT tr; GetWindowRect(g_hwnd, &tr);
+        w = tr.right - tr.left;
+        RECT cr; GetWindowRect(g_frStrip, &cr);
+        ax = cr.left; ay = cr.top;
+        placed = true;
     } else if (g_pnDock) {
         RECT dr = panelDockRect(g_pnDock);
         ax = dr.left;
@@ -1586,15 +1611,14 @@ static void applyMergeDock() {
         g_stSig.clear(); g_rsSig.clear();
         return;
     }
+    // При мастере стопки ВСЕ оверлеи прикреплены под таймером (ширина по таймеру, размер/перетаскивание секции отключены).
+    // Тумблеры напротив оверлеев решают только шов/зазор - это считает mergeLayout() при отрисовке.
     int posF = -1, posR = -1;  // позиции друзей (код 1) и рейда (код 2) в порядке
     for (int i = 0; i < 3; ++i) { if (cfg.mergeOrder[i] == 1) posF = i; else if (cfg.mergeOrder[i] == 2) posR = i; }
     bool frBeforeRaid = (posF >= 0 && posR >= 0) ? posF < posR : true;
-    if (cfg.mergeFriends) { g_pnDock = 2; g_pnDockOff = 0; }   // друзья под таймером
-    else if (g_pnDock) g_pnDock = 0;
-    if (cfg.mergeRaid) {                                        // рейд под друзьями (если друзья выше) либо под таймером
-        g_rsDock = 2; g_rsDockOff = 0;
-        g_rsDockTo = (cfg.mergeFriends && frBeforeRaid) ? 1 : 0;
-    } else if (g_rsDock) { g_rsDock = 0; g_rsDockTo = 0; }
+    g_pnDock = 2; g_pnDockOff = 0;                             // друзья под таймером
+    g_rsDock = 2; g_rsDockOff = 0;                             // рейд в стопке
+    g_rsDockTo = frBeforeRaid ? 1 : 0;                         // под друзьями (друзья выше) либо под таймером
     panelCfgSaveDock(); raidCfgSave();
     g_stSig.clear(); g_rsSig.clear();
 }
@@ -1654,8 +1678,84 @@ static RECT raidDockRect() {
     return r;
 }
 
+// Единая панель: считает стопку и двигает окна друзей/рейда под таймер. Отмеченные стягиваются вместе (шов, зазор 0),
+// снятые остаются прикреплёнными с зазором. Флаги скругления/шва - в g_ms (их читает отрисовка).
+static void mergeLayout() {
+    g_merge.on = false; g_merge.tIn = g_merge.fIn = g_merge.rIn = false;
+    g_merge.tRoundTop = g_merge.tRoundBot = g_merge.fRoundTop = g_merge.fRoundBot = g_merge.rRoundTop = g_merge.rRoundBot = true;
+    g_merge.tSeamTop = g_merge.fSeamTop = g_merge.rSeamTop = false;
+    if (!cfg.mergeDock) return;
+
+    struct Seg { int which; HWND wnd; bool checked; int pos; };  // which: 0 таймер, 1 друзья, 2 рейд
+    bool tVis = g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden;
+    bool fVis = g_frStrip && IsWindowVisible(g_frStrip);
+    bool rVis = g_rsStrip && IsWindowVisible(g_rsStrip) && !g_rsHidden;
+    int posOf[3] = {0, 0, 0};  // позиция оверлея в cfg.mergeOrder (код 0/1/2)
+    for (int i = 0; i < 3; ++i) posOf[cfg.mergeOrder[i]] = i;
+
+    std::vector<Seg> seg;
+    if (tVis) seg.push_back({0, g_hwnd, cfg.mergeTimer != 0, posOf[0]});  // таймер всегда сверху (якорь)
+    std::vector<Seg> fr;
+    if (fVis) fr.push_back({1, g_frStrip, cfg.mergeFriends != 0, posOf[1]});
+    if (rVis) fr.push_back({2, g_rsStrip, cfg.mergeRaid != 0, posOf[2]});
+    // отмеченные - первыми (стягиваются к таймеру), затем снятые; внутри каждой группы по порядку mergeOrder
+    std::sort(fr.begin(), fr.end(), [](const Seg& a, const Seg& b) {
+        if (a.checked != b.checked) return a.checked;
+        return a.pos < b.pos;
+    });
+    for (auto& s : fr) seg.push_back(s);
+
+    int n = (int)seg.size();
+    auto markIn = [&](int which, bool rt, bool rb, bool st) {
+        if (which == 0) { g_merge.tIn = true; g_merge.tRoundTop = rt; g_merge.tRoundBot = rb; g_merge.tSeamTop = st; }
+        else if (which == 1) { g_merge.fIn = true; g_merge.fRoundTop = rt; g_merge.fRoundBot = rb; g_merge.fSeamTop = st; }
+        else { g_merge.rIn = true; g_merge.rRoundTop = rt; g_merge.rRoundBot = rb; g_merge.rSeamTop = st; }
+    };
+    if (n <= 1) { if (n == 1) markIn(seg[0].which, true, true, false); return; }  // один оверлей - отдельная панель
+
+    std::vector<bool> seam(n - 1, false);  // шов между seg[i] и seg[i+1] - оба отмечены
+    for (int i = 0; i < n - 1; ++i) seam[i] = seg[i].checked && seg[i + 1].checked;
+    for (int i = 0; i < n - 1; ++i) if (seam[i]) g_merge.on = true;
+
+    for (int i = 0; i < n; ++i) {
+        bool sa = (i > 0 && seam[i - 1]);      // шов сверху
+        bool sb = (i < n - 1 && seam[i]);      // шов снизу
+        markIn(seg[i].which, !sa, !sb, sa);    // внешние углы скруглены, внутренние (у шва) - прямые
+    }
+
+    // позиции: якорь (seg[0]) стоит на своём месте, остальные под предыдущим (зазор 0 у шва, иначе 8*kd)
+    RECT base; if (!GetWindowRect(seg[0].wnd, &base)) return;
+    REAL kd = max(0.3f, (base.right - base.left) / 280.0f);
+    int GAP = (int)(8 * kd);
+    int y = base.bottom;
+    for (int i = 1; i < n; ++i) {
+        int gap = seam[i - 1] ? 0 : GAP;
+        RECT cur; if (!GetWindowRect(seg[i].wnd, &cur)) continue;
+        int h = cur.bottom - cur.top;
+        int top = y + gap;
+        if (cur.left != base.left || cur.top != top)
+            SetWindowPos(seg[i].wnd, nullptr, base.left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        y = top + h;
+    }
+
+    // наведение на любую секцию - подсветить весь блок (общая рамка акцентом)
+    bool hov = false;
+    if (g_merge.on) {
+        POINT cp; GetCursorPos(&cp);
+        RECT uni = base;
+        for (int i = 1; i < n; ++i) { RECT r; if (GetWindowRect(seg[i].wnd, &r)) UnionRect(&uni, &uni, &r); }
+        hov = PtInRect(&uni, cp) != 0;
+    }
+    if (hov != g_merge.hover) {  // смена наведения - перерисовать все секции
+        g_merge.hover = hov;
+        g_pnForce = true; g_stSig.clear(); g_rsSig.clear();
+        if (g_hwnd) InvalidateRect(g_hwnd, nullptr, FALSE);
+    }
+}
+
 // таймер тащат - прикреплённые друзья и рейд едут синхронно от его нового места (единое целое, без отцепления)
 static void dockFollowTimer(const RECT& t) {
+    if (cfg.mergeDock) { mergeLayout(); return; }  // единая панель: раскладку держит mergeLayout
     RECT frRect = {}; bool haveFr = false;
     if (g_pnDock && g_frStrip && IsWindowVisible(g_frStrip) && !g_pnAnim.on && !g_pnDragging) {
         RECT want = panelDockRectFrom(t, g_pnDock, g_pnDockOff);
@@ -1883,7 +1983,11 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (abs(c.x - g_rsPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_rsPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
                 g_rsPress = false;
                 ReleaseCapture();
-                SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+                // единая панель: тянем за рейд - двигается весь блок (тащим таймер, стопка едет следом)
+                if (cfg.mergeDock && g_merge.rIn && g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && !cfg.locked)
+                    SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+                else
+                    SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
             }
             return 0;
         }
@@ -2025,7 +2129,13 @@ static void raidTick(ULONGLONG now) {
 
     bool docked = g_rsDock && raidAnchorOk(g_rsDockTo) && !g_rsDragging;  // прикреплён и якорь на экране
     int w, h, x, y;
-    if (docked) {  // место и размер - от якоря (таймер или панель друзей), следуем за ним каждый кадр
+    if (cfg.mergeDock && g_merge.rIn && g_hwnd && IsWindowVisible(g_hwnd)) {  // единая панель: ширина от таймера, позицию держит mergeLayout
+        RECT tr; GetWindowRect(g_hwnd, &tr);
+        w = max(60, (int)(tr.right - tr.left));
+        k = w / 280.0f;
+        h = max(20, (int)((RS_TOP + g_rsRowsU * 22 + 6) * k));
+        RECT cr; GetWindowRect(g_rsStrip, &cr); x = cr.left; y = cr.top;
+    } else if (docked) {  // место и размер - от якоря (таймер или панель друзей), следуем за ним каждый кадр
         RECT dr = raidDockRect();
         x = dr.left; y = dr.top;
         w = max(60, (int)(dr.right - dr.left));

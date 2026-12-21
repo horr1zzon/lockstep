@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep — единый блок оверлеев</title>
+<style>
+  :root{
+    --bg:#0c0d10; --panel:#16181d; --panel2:#1b1e24;
+    --stroke:#2a2e37; --text:#e7e9ee; --muted:#8b909b;
+    --accent:#3b82f6; --accent2:#2a5fc4;
+    --raid:#e0b64a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:
+      radial-gradient(900px 600px at 18% 0%, #12151c 0%, transparent 60%),
+      radial-gradient(700px 900px at 100% 100%, #0f1118 0%, transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+    display:flex; min-height:100%;
+  }
+  .wrap{display:flex;gap:28px;padding:28px;width:100%;align-items:flex-start;flex-wrap:wrap}
+
+  /* ---- панель настроек ---- */
+  .settings{
+    width:430px;flex:0 0 430px;background:linear-gradient(180deg,#15171d,#121318);
+    border:1px solid var(--stroke);border-radius:16px;padding:18px 18px 20px;
+  }
+  .settings h2{font-size:12px;letter-spacing:.12em;color:var(--muted);
+    font-weight:600;margin:0 0 4px;display:flex;align-items:center;gap:8px;text-transform:uppercase}
+  .hint{color:#6c717c;font-size:12.5px;line-height:1.45;margin:8px 0 16px}
+  .row{display:flex;align-items:center;gap:12px;padding:11px 10px;border-radius:12px}
+  .row+.row{margin-top:4px}
+  .row.master{background:#1a1d24;border:1px solid var(--stroke);margin-bottom:8px}
+  .row .dots{color:#4a4f5a;font-size:16px;letter-spacing:2px;cursor:grab;user-select:none}
+  .row .lbl{flex:1;font-size:14.5px}
+  .row.master .lbl{font-weight:600}
+  .sub{opacity:1;transition:opacity .2s}
+  .sub.off{opacity:.45}
+
+  /* ---- тумблер ---- */
+  .sw{width:44px;height:25px;border-radius:14px;background:#343a45;position:relative;
+    cursor:pointer;flex:0 0 auto;transition:background .18s}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;
+    background:#fff;transition:left .18s}
+  .sw.on{background:linear-gradient(180deg,#4b8bf7,#2a5fc4)}
+  .sw.on::after{left:22px}
+
+  /* ---- превью ---- */
+  .stage{flex:1;min-width:360px;min-height:620px;align-self:stretch;
+    background:
+      repeating-linear-gradient(135deg,#101217 0 22px,#0d0f14 22px 44px);
+    border-radius:16px;border:1px solid #20242c;position:relative;overflow:hidden;
+    display:flex;align-items:flex-start;justify-content:center;padding:34px}
+  .stage .tag{position:absolute;top:12px;left:16px;color:#4b505b;font-size:12px}
+  .col{display:flex;flex-direction:column;gap:14px;align-items:center}
+
+  /* отдельная панель оверлея */
+  .ov{
+    width:230px;background:linear-gradient(180deg,rgba(24,27,33,.96),rgba(18,20,25,.96));
+    border:1px solid #333944;border-radius:16px;padding:0;
+    box-shadow:0 10px 26px rgba(0,0,0,.45);overflow:hidden;
+  }
+  .ov .body{padding:16px 16px}
+
+  /* единый блок */
+  .block{
+    width:230px;background:linear-gradient(180deg,rgba(24,27,33,.96),rgba(17,19,24,.96));
+    border:1px solid #333944;border-radius:18px;overflow:hidden;
+    box-shadow:0 14px 34px rgba(0,0,0,.5);
+  }
+  .block .seg{padding:16px 16px;position:relative}
+  /* тонкая стилизованная полоса-шов */
+  .block .seg + .seg::before{
+    content:"";position:absolute;top:0;left:14px;right:14px;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.16) 18%,rgba(255,255,255,.22) 50%,rgba(255,255,255,.16) 82%,transparent);
+  }
+
+  /* содержимое секций */
+  .timer{text-align:center}
+  .timer .big{font-size:52px;font-weight:700;letter-spacing:1px;line-height:1;color:#fff;
+    font-variant-numeric:tabular-nums}
+  .timer .cap{color:var(--muted);font-size:12px;margin-top:6px;letter-spacing:.08em}
+  .sect-h{font-size:11px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;margin:0 0 10px}
+  .fr{display:flex;align-items:center;gap:9px;padding:4px 0}
+  .fr .av{width:22px;height:22px;border-radius:50%;flex:0 0 auto}
+  .fr .nm{font-size:13.5px}
+  .fr .st{margin-left:auto;width:8px;height:8px;border-radius:50%;background:#45c26a}
+  .fr.raid .st{background:var(--raid)}
+  .a1{background:#5b6b86}.a2{background:#7d5b86}.a3{background:#86785b}.a4{background:#5b8681}
+
+  .note{color:#6c717c;font-size:12.5px;margin-top:10px;max-width:430px;line-height:1.5}
+  .names{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .names button{background:#1a1d24;border:1px solid var(--stroke);color:var(--text);
+    border-radius:10px;padding:8px 12px;font-size:13px;cursor:pointer}
+  .names button:hover{border-color:var(--accent)}
+  .state{position:absolute;bottom:12px;left:16px;color:#5b616c;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="settings">
+    <h2>🔗 <span id="headName">Единая панель оверлеев</span></h2>
+    <div class="row master">
+      <span class="lbl" id="masterName">Объединить оверлеи в одну панель</span>
+      <div class="sw on" id="sw-master"></div>
+    </div>
+    <div class="hint">Отмеченные оверлеи сливаются в один блок без зазоров. Секции разделяет только тонкая линия. Нужны минимум два отмеченных.</div>
+
+    <div class="row sub" data-k="timer">
+      <span class="dots">⠿</span><span class="lbl">Таймер</span>
+      <div class="sw on" id="sw-timer"></div>
+    </div>
+    <div class="row sub" data-k="friends">
+      <span class="dots">⠿</span><span class="lbl">Друзья</span>
+      <div class="sw on" id="sw-friends"></div>
+    </div>
+    <div class="row sub" data-k="raid">
+      <span class="dots">⠿</span><span class="lbl">Кто в рейде</span>
+      <div class="sw on" id="sw-raid"></div>
+    </div>
+
+    <div class="note" id="explain"></div>
+
+    <div class="names">
+      <span style="color:#6c717c;font-size:12.5px;align-self:center">Варианты названия:</span>
+      <button data-h="Единая панель оверлеев" data-m="Объединить оверлеи в одну панель">Единая панель</button>
+      <button data-h="Объединённая панель" data-m="Объединить оверлеи">Объединённая панель</button>
+      <button data-h="Слияние оверлеев" data-m="Сливать оверлеи в один блок">Слияние оверлеев</button>
+      <button data-h="Совмещённый блок" data-m="Включить совмещённый блок">Совмещённый блок</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="tag">предпросмотр оверлеев на экране игры</div>
+    <div class="col" id="preview"></div>
+    <div class="state" id="stateLine"></div>
+  </div>
+
+</div>
+
+<script>
+  const st={master:true,timer:true,friends:true,raid:true};
+  const order=["timer","friends","raid"];
+
+  function seg(k){
+    if(k==="timer")
+      return `<div class="timer"><div class="big">42</div><div class="cap">ДО СТАРТА</div></div>`;
+    if(k==="friends")
+      return `<div><div class="sect-h">Друзья</div>
+        <div class="fr"><div class="av a1"></div><div class="nm">user_1</div><div class="st"></div></div>
+        <div class="fr"><div class="av a2"></div><div class="nm">user_2</div><div class="st"></div></div></div>`;
+    return `<div><div class="sect-h">Кто в рейде</div>
+        <div class="fr raid"><div class="av a3"></div><div class="nm">user_3</div><div class="st"></div></div>
+        <div class="fr raid"><div class="av a4"></div><div class="nm">user_4</div><div class="st"></div></div></div>`;
+  }
+
+  function render(){
+    // тумблеры
+    for(const k of ["master",...order]){
+      document.getElementById("sw-"+k).classList.toggle("on",st[k]);
+    }
+    document.querySelectorAll(".row.sub").forEach(r=>{
+      r.classList.toggle("off",!st.master);
+    });
+
+    const active=order.filter(k=>st[k]);
+    const merge = st.master && active.length>=2;
+    const prev=document.getElementById("preview");
+
+    if(merge){
+      let inner=active.map(k=>`<div class="seg">${seg(k)}</div>`).join("");
+      prev.innerHTML=`<div class="block">${inner}</div>`;
+    }else{
+      prev.innerHTML=active.map(k=>`<div class="ov"><div class="body">${seg(k)}</div></div>`).join("");
+    }
+
+    // пояснение
+    const exp=document.getElementById("explain");
+    const sl=document.getElementById("stateLine");
+    if(!st.master){
+      exp.textContent="Мастер выключен — оверлеи стоят по отдельности, как в текущей системе прикрепления.";
+      sl.textContent="режим: отдельные панели (мастер выкл)";
+    }else if(active.length<2){
+      exp.textContent="Отмечен только один оверлей — совмещать нечего, стоит отдельной панелью.";
+      sl.textContent="режим: отдельная панель (отмечен один)";
+    }else{
+      exp.textContent="Отмеченные оверлеи — единый блок с общей рамкой, швы помечены тонкой линией.";
+      sl.textContent="режим: единый блок ("+active.length+" секции)";
+    }
+  }
+
+  for(const k of ["master",...order]){
+    document.getElementById("sw-"+k).addEventListener("click",()=>{
+      if(k!=="master" && !st.master) return; // нижние неактивны при выключенном мастере
+      st[k]=!st[k]; render();
+    });
+  }
+  document.querySelectorAll(".names button").forEach(b=>{
+    b.addEventListener("click",()=>{
+      document.getElementById("headName").textContent=b.dataset.h;
+      document.getElementById("masterName").textContent=b.dataset.m;
+    });
+  });
+  render();
+</script>
+</body>
+</html>

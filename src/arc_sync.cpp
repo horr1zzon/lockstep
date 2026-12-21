@@ -55,7 +55,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.18";
-static const int APP_BUILD = 11;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 12;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -351,6 +351,18 @@ static const Pal& pal() { return g_ovPal ? ovPal() : palWin(); }  // светл�
 
 static HINSTANCE g_inst;
 static HWND g_hwnd, g_set, g_ovTip;
+
+// Единая панель оверлеев (cfg.mergeDock): отмеченные склеиваются в один бесшовный блок.
+// Раскладку считает mergeLayout() в overlay.inc; эти флаги читает отрисовка (paintOverlay/panelPaint).
+struct MergeState {
+    bool on = false;         // мастер включён и склеено >=2 видимых оверлея
+    bool tIn = false, fIn = false, rIn = false;              // оверлей входит в стопку (виден при mergeDock)
+    bool tRoundTop = true, tRoundBot = true, tSeamTop = false;  // таймер: скругление внешних углов + шов сверху
+    bool fRoundTop = true, fRoundBot = true, fSeamTop = false;  // друзья
+    bool rRoundTop = true, rRoundBot = true, rSeamTop = false;  // кто в рейде
+    bool hover = false;      // курсор над любой секцией блока - подсветить весь блок
+};
+static MergeState g_merge;
 static bool g_popMenuOpen = false;  // открыто контекстное меню (ПКМ) - оверлеи не переустанавливают topmost, чтобы не перекрыть меню
 static HICON g_iconBig, g_iconSmall;
 static ULONG_PTR g_gdipToken;
