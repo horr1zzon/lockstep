@@ -585,6 +585,11 @@ static float tOpenP(int b) { float r = tRaw(b); return g_tOpen[b] ? kEase(r) : 1
 static void tToggle(int b) { g_tT[b] = GetTickCount64(); g_tOpen[b] = !g_tOpen[b]; g_kAnimAt = GetTickCount64(); animKick(); }
 static const REAL T_HEAD = 44;  // высота заголовка блока (DIP, до SF)
 static REAL tBodyFull(int b) { const REAL fh[4] = {326, 286, 252, 248}; return SF(fh[b] - T_HEAD); }
+// Перетаскивание строк блока «Совмещённое закрепление» (порядок секций)
+static int g_mergeDrag = -1;        // индекс перетаскиваемой строки (слот 0..2), -1 нет
+static RectF g_mergeRowRC[3];       // зоны захвата строк в координатах окна
+static REAL g_mergeRowH = 0, g_mergeRowsTop = 0;  // высота строки и верх первой строки (окно)
+static int g_mergeDragDY = 0;       // смещение курсора внутри строки при захвате
 
 // Содержимое одного блока. card - прямоугольник блока во всю раскрытую высоту; контент считается от card.Y.
 static void drawTimerBody(UI& u, int b, const RectF& card) {
@@ -704,20 +709,30 @@ static void drawTimerBody(UI& u, int b, const RectF& card) {
         uiLabel(u, L"Включить совмещённое прикрепление", RectF(card.X + SF(20), y0, SF(380), SF(28)));
         uiToggle(u, W_MERGE, RectF(card.GetRight() - SF(20) - SF(44), y0 + SF(3), SF(44), SF(22)), cfg.mergeDock != 0);
         if (u.mode == UI_PAINT)
-            drawTextWrap(g, L"Отмеченные оверлеи встают одной панелью без щелей. Стрелками меняется порядок сверху вниз.",
+            drawTextWrap(g, L"Отмеченные оверлеи встают одной панелью без щелей. Потяни строку за точки слева, чтобы поменять порядок.",
                          sSmall, P.muted, RectF(card.X + SF(20), y0 + SF(30), card.Width - SF(40), SF(34)));
         static const wchar_t* onm[3] = {L"Таймер", L"Друзья", L"Кто в рейде"};
         int* onflag[3] = {&cfg.mergeTimer, &cfg.mergeFriends, &cfg.mergeRaid};
-        REAL ry = y0 + SF(74);
+        REAL ry = y0 + SF(74), togX = card.GetRight() - SF(20) - SF(44);
         for (int r = 0; r < 3; ++r) {
             int ov = cfg.mergeOrder[r];
             REAL y = ry + r * SF(40);
-            RectF up(card.X + SF(20), y, SF(30), SF(32)), dn(up.GetRight() + SF(6), y, SF(30), SF(32));
-            if (r > 0) uiButton(u, W_MERGEUP0 + r, up, L"", 0, 0xE70E, false);
-            if (r < 2) uiButton(u, W_MERGEDN0 + r, dn, L"", 0, 0xE70D, false);
-            uiLabel(u, onm[ov], RectF(dn.GetRight() + SF(16), y + SF(4), SF(240), SF(26)));
-            uiToggle(u, W_MERGEON0 + ov, RectF(card.GetRight() - SF(20) - SF(44), y + SF(5), SF(44), SF(22)), *onflag[ov] != 0);
+            RectF row(card.X + SF(14), y - SF(3), togX - SF(12) - (card.X + SF(14)), SF(34));  // зона захвата (без тумблера)
+            g_mergeRowRC[r] = row;  // в координаты окна - после цикла блоков (+= g_uiDy)
+            bool drag = g_mergeDrag == r;
+            if (u.mode == UI_PAINT) {
+                if (drag) { fillRound(g, withA(P.accent, 44), row, SF(9)); strokeRound(g, withA(P.accent, 170), 1.3f, row, SF(9)); }
+                else if (g_hover == W_MERGEON0 + 100 + r) fillRound(g, withA(P.text, 14), row, SF(9));
+                SolidBrush gb(withA(P.text, drag ? 225 : 120));  // ручка: шесть точек
+                REAL gx = row.X + SF(8), gy = y + SF(13);
+                for (int c = 0; c < 2; ++c) for (int d = 0; d < 3; ++d)
+                    g.FillEllipse(&gb, gx + c * SF(5), gy + d * SF(5), SF(3), SF(3));
+            }
+            uiRegion(u, W_MERGEON0 + 100 + r, row);  // только для подсветки наведения; захват - в setProc по g_mergeRowRC
+            uiLabel(u, onm[ov], RectF(row.X + SF(30), y + SF(4), SF(200), SF(26)));
+            uiToggle(u, W_MERGEON0 + ov, RectF(togX, y + SF(5), SF(44), SF(22)), *onflag[ov] != 0);
         }
+        g_mergeRowH = SF(40); g_mergeRowsTop = ry - SF(3);  // в координаты окна - после цикла блоков
     } else {  // ОТОБРАЖЕНИЕ ОВЕРЛЕЕВ
         REAL togX = card.GetRight() - SF(20) - SF(44);
         REAL rowY = card.Y + SF(46), rowH = SF(40);
@@ -753,6 +768,7 @@ static void pageTimer(UI& u) {
     }
     g_uiClipB = clipB; g_uiClipT = clipT; g_uiDy = -g_timerScroll;
     g_rcScale = g_rcOpac = g_rcVolume = RectF();  // блок мог быть свёрнут - тогда ползунок не рисуется и не ловит клики
+    g_mergeRowH = 0;  // зоны перетаскивания действуют только когда блок «Совмещённое закрепление» раскрыт
     static const wchar_t* BT[4] = {L"ТАЙМЕР/ОБРАТНЫЙ ОТСЧЁТ И ЗВУК", L"РАЗМЕР И ОТОБРАЖЕНИЕ", L"СОВМЕЩЁННОЕ ЗАКРЕПЛЕНИЕ", L"ОТОБРАЖЕНИЕ ОВЕРЛЕЕВ"};
     static const wchar_t BIC[4] = {0xE916, 0xE8A3, 0xE71B, 0xE890};
     const REAL X = SF(CX), W = SF(CWID), HEAD = SF(T_HEAD);
@@ -787,6 +803,7 @@ static void pageTimer(UI& u) {
     }
     g_timerContentH = y + SF(10);
     g_rcScale.Y += g_uiDy; g_rcOpac.Y += g_uiDy; g_rcVolume.Y += g_uiDy;  // прямоугольники ползунков - в координаты окна
+    if (g_mergeRowH > 0) { for (int r = 0; r < 3; ++r) g_mergeRowRC[r].Y += g_uiDy; g_mergeRowsTop += g_uiDy; }  // зоны перетаскивания - в координаты окна
     g.Restore(gs0);
     g_uiDy = 0; g_uiClipB = 0; g_uiClipT = 0;
     if (u.mode == UI_PAINT && timerMaxScroll() > 0) {  // тонкий индикатор прокрутки справа

@@ -969,16 +969,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
         *f[ov] = !*f[ov]; writeInt(ov == 0 ? L"mergetimer" : ov == 1 ? L"mergefriends" : L"mergeraid", *f[ov]);
         InvalidateRect(w, nullptr, FALSE); return;
     }
-    if ((id >= W_MERGEUP0 && id < W_MERGEUP0 + 3) || (id >= W_MERGEDN0 && id < W_MERGEDN0 + 3)) {  // порядок секций вверх/вниз
-        int r = id >= W_MERGEDN0 ? id - W_MERGEDN0 : id - W_MERGEUP0;
-        int j = id >= W_MERGEDN0 ? r + 1 : r - 1;
-        if (j >= 0 && j < 3) {
-            int t = cfg.mergeOrder[r]; cfg.mergeOrder[r] = cfg.mergeOrder[j]; cfg.mergeOrder[j] = t;
-            wchar_t mo[32]; swprintf(mo, 32, L"%d,%d,%d", cfg.mergeOrder[0], cfg.mergeOrder[1], cfg.mergeOrder[2]);
-            WritePrivateProfileStringW(L"overlay", L"mergeorder", mo, g_cfgPath);
-        }
-        InvalidateRect(w, nullptr, FALSE); return;
-    }
+    if (id >= W_MERGEON0 + 100 && id < W_MERGEON0 + 103) return;  // строка-ручка: захват в WM_LBUTTONDOWN, клик сам по себе ничего не делает
     if (sliderSlot(id) >= 0) g_slKey = sliderSlot(id);  // стрелки дальше двигают этот ползунок
     if (id >= W_NVOL0 && id < W_NVOL0 + 5) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
     if (id >= W_NPLAY0 && id < W_NPLAY0 + 5) { snPreview(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать»: один звук за раз, с начала (и в «Не беспокоить»)
@@ -1504,6 +1495,19 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEMOVE: {
         POINT pt = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        if (g_mergeDrag >= 0) {  // перетаскивание строки порядка в «Совмещённом закреплении»
+            int rel = pt.y - g_mergeDragDY;  // верх перетаскиваемой строки
+            int tgt = g_mergeRowH > 0 ? (int)(((REAL)rel + g_mergeRowH / 2 - g_mergeRowsTop) / g_mergeRowH) : g_mergeDrag;
+            if (tgt < 0) tgt = 0; if (tgt > 2) tgt = 2;
+            if (tgt != g_mergeDrag) {
+                int v = cfg.mergeOrder[g_mergeDrag];
+                if (tgt > g_mergeDrag) for (int i = g_mergeDrag; i < tgt; ++i) cfg.mergeOrder[i] = cfg.mergeOrder[i + 1];
+                else for (int i = g_mergeDrag; i > tgt; --i) cfg.mergeOrder[i] = cfg.mergeOrder[i - 1];
+                cfg.mergeOrder[tgt] = v; g_mergeDrag = tgt;
+            }
+            InvalidateRect(w, nullptr, FALSE);
+            return 0;
+        }
         if (g_lsbGrab >= 0) {  // тянем полосу прокрутки «Внешнего вида»
             REAL mx = lookMaxScroll(), span = g_lsbH - g_lsbVis;
             if (mx > 0 && span > 0) {
@@ -1546,6 +1550,13 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_LBUTTONDOWN: {
         POINT pt = {(short)LOWORD(lp), (short)HIWORD(lp)};
+        if (g_page == PG_TIMER && g_tut < 0 && g_mergeRowH > 0 && g_tOpen[2]) {  // захват строки порядка в «Совмещённом закреплении»
+            for (int r = 0; r < 3; ++r)
+                if (g_mergeRowRC[r].Contains((REAL)pt.x, (REAL)pt.y)) {
+                    g_mergeDrag = r; g_mergeDragDY = pt.y - (int)g_mergeRowRC[r].Y;
+                    SetFocus(w); SetCapture(w); InvalidateRect(w, nullptr, FALSE); return 0;
+                }
+        }
         if (g_page == PG_LOOK && g_tut < 0 && lookMaxScroll() > 0 && g_lsbH > 0 && fabsf((REAL)pt.x - g_lsbX) <= SF(9) && pt.y >= g_lsbTop && pt.y <= g_lsbTop + g_lsbH) {
             // полоса прокрутки: за бегунок - тянем с места захвата, мимо бегунка - бегунок встаёт серединой под курсор
             REAL mx = lookMaxScroll(), span = g_lsbH - g_lsbVis;
@@ -1590,6 +1601,12 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONUP:
+        if (g_mergeDrag >= 0) {  // отпустили строку порядка - сохраняем
+            g_mergeDrag = -1; ReleaseCapture();
+            wchar_t mo[32]; swprintf(mo, 32, L"%d,%d,%d", cfg.mergeOrder[0], cfg.mergeOrder[1], cfg.mergeOrder[2]);
+            WritePrivateProfileStringW(L"overlay", L"mergeorder", mo, g_cfgPath);
+            InvalidateRect(w, nullptr, FALSE); return 0;
+        }
         if (g_lsbGrab >= 0) { g_lsbGrab = -1; ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); return 0; }
         if (g_stepHold) {
             g_stepHold = 0;
@@ -1621,6 +1638,7 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CAPTURECHANGED:
         g_drag = W_NONE;
         g_lsbGrab = -1;
+        g_mergeDrag = -1;
         if (g_stepHold) {
             g_stepHold = 0;
             KillTimer(w, 4);
@@ -1630,6 +1648,11 @@ static LRESULT CALLBACK setProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_drag == W_EYE) {
             SetCursor(LoadCursorW(nullptr, IDC_CROSS));
             return TRUE;
+        }
+        if (g_mergeDrag >= 0) { SetCursor(LoadCursorW(nullptr, IDC_SIZEALL)); return TRUE; }
+        if (LOWORD(lp) == HTCLIENT && (HWND)wp == w && g_page == PG_TIMER && g_mergeRowH > 0 && g_tOpen[2]) {
+            POINT cp; GetCursorPos(&cp); ScreenToClient(w, &cp);
+            for (int r = 0; r < 3; ++r) if (g_mergeRowRC[r].Contains((REAL)cp.x, (REAL)cp.y)) { SetCursor(LoadCursorW(nullptr, IDC_SIZEALL)); return TRUE; }
         }
         if (LOWORD(lp) == HTCLIENT && (HWND)wp == w) {
             POINT pt;
