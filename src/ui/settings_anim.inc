@@ -83,7 +83,8 @@ static REAL lookDy() { return SF(LOOK_SHIFT) - g_lookScroll; }
 // вкладка «Таймер и оверлей» тоже листается колесом, если содержимое не влезает
 static REAL g_timerScroll = 0;
 static const int TIMER_TOP = 58, TIMER_BOTTOM = 700 + 248 + 16;  // верх контента (под заголовком) и низ последней карточки + отступ (DIP)
-static REAL timerMaxScroll() { return max(0.0f, SF(TIMER_BOTTOM) - SF(SET_H - 62)); }
+static REAL g_timerContentH = 0;  // фактическая высота контента вкладки «Оверлей» (блоки раскрываются - высота меняется)
+static REAL timerMaxScroll() { return max(0.0f, (g_timerContentH > 0 ? g_timerContentH : SF(TIMER_BOTTOM)) - SF(SET_H - 62)); }
 // полоса прокрутки «Внешнего вида»: место запоминается при рисовании, тянется левой кнопкой (13.12)
 static REAL g_lsbX = 0, g_lsbTop = 0, g_lsbH = 0, g_lsbVis = 0, g_lsbGrab = -1;  // g_lsbGrab - где схватили бегунок (-1 - не тянем)
 static bool g_lsbHot = false;
@@ -425,19 +426,18 @@ static void uiNumBox(UI& u, int slot, const RectF& r, const wchar_t* text, const
 }
 // Вкладка «Управление»: поиск сверху, группы раскрываются по одной (как аккордеон).
 // Пока в поиске есть текст - все подходящие действия одной карточкой.
-static int g_kOpen = 0;  // открытая группа (-1 - все свёрнуты)
+static bool g_kOpenB[5] = {true, false, false, false, false};  // раскрытые группы «Управления»: можно держать открытыми несколько (без автозакрытия)
 // раскрытие (вариант 08): высота за 0,38 с с торможением, строки выезжают справа по очереди с проявлением
 static ULONGLONG g_kT[5] = {};  // начало анимации группы
 static const float K_DUR = 380.0f;
 static ULONGLONG g_kNowFix = 0;  // только для снимков: остановленное время
 static float kRaw(int b) { return g_kT[b] ? min(1.0f, (float)((g_kNowFix ? g_kNowFix : GetTickCount64()) - g_kT[b]) / K_DUR) : 1.0f; }
 static float kEase(float t) { return 1 - powf(1 - t, 3); }
-static float kOpenP(int b) { float r = kRaw(b); return g_kOpen == b ? kEase(r) : 1 - kEase(r); }  // 0 - свёрнута, 1 - раскрыта
-static void kToggle(int b) {
+static float kOpenP(int b) { float r = kRaw(b); return g_kOpenB[b] ? kEase(r) : 1 - kEase(r); }  // 0 - свёрнута, 1 - раскрыта
+static void kToggle(int b) {  // раскрывает/сворачивает группу, не трогая остальные (можно открыть все сразу)
     ULONGLONG now = GetTickCount64();
-    if (g_kOpen >= 0) g_kT[g_kOpen] = now;  // прежняя сворачивается
-    g_kOpen = g_kOpen == b ? -1 : b;
-    if (g_kOpen >= 0) g_kT[g_kOpen] = now;
+    g_kT[b] = now;
+    g_kOpenB[b] = !g_kOpenB[b];
     g_kAnimAt = now;
     animKick();
 }
@@ -498,7 +498,7 @@ static void pageKeys(UI& u) {
         for (int b = 0; b < 5; ++b) {
             int n = 0; while (KGRP[b][n] >= 0) ++n;
             float op = kOpenP(b), raw = kRaw(b);
-            bool open = g_kOpen == b, shown = op > 0.001f;
+            bool open = g_kOpenB[b], shown = op > 0.001f;
             REAL full = n * SF(36) + SF(8);
             REAL h = SF(46) + full * op;
             RectF c(X, y, W, h), hr(X, y, W, SF(46));
@@ -534,7 +534,7 @@ static void pageKeys(UI& u) {
                         lg.SetSmoothingMode(SmoothingModeAntiAlias); lg.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
                         lg.TranslateTransform(-(X + SF(8)), -(y + SF(44) + k * SF(36)));
                         UI lu = u; lu.g = &lg;
-                        keyRow(lu, KGRP[g_kOpen == b || !open ? b : b][k], X + SF(8), y + SF(44) + k * SF(36), W - SF(16));
+                        keyRow(lu, KGRP[b][k], X + SF(8), y + SF(44) + k * SF(36), W - SF(16));
                         ColorMatrix cm = {{{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,q,0},{0,0,0,0,1}}};
                         ImageAttributes ia; ia.SetColorMatrix(&cm);
                         g.DrawImage(&lay, RectF(X + SF(8) + dx, y + SF(44) + k * SF(36), W, SF(36)), 0, 0, W, SF(36), UnitPixel, &ia);
@@ -577,6 +577,170 @@ static void uiStepper(UI& u, int slot, int idDn, int idUp, const RectF& nb, int 
     }
 }
 
+// ---- Вкладка «Оверлей»: блоки раскрываются (можно держать открытыми несколько сразу) ----
+static bool g_tOpen[4] = {true, true, true, true};  // по умолчанию все открыты; автозакрытия нет
+static ULONGLONG g_tT[4] = {};
+static float tRaw(int b) { return g_tT[b] ? min(1.0f, (float)((g_kNowFix ? g_kNowFix : GetTickCount64()) - g_tT[b]) / K_DUR) : 1.0f; }
+static float tOpenP(int b) { float r = tRaw(b); return g_tOpen[b] ? kEase(r) : 1 - kEase(r); }
+static void tToggle(int b) { g_tT[b] = GetTickCount64(); g_tOpen[b] = !g_tOpen[b]; g_kAnimAt = GetTickCount64(); animKick(); }
+static const REAL T_HEAD = 44;  // высота заголовка блока (DIP, до SF)
+static REAL tBodyFull(int b) { const REAL fh[4] = {326, 286, 252, 248}; return SF(fh[b] - T_HEAD); }
+
+// Содержимое одного блока. card - прямоугольник блока во всю раскрытую высоту; контент считается от card.Y.
+static void drawTimerBody(UI& u, int b, const RectF& card) {
+    const Pal& P = spal();
+    Graphics& g = *u.g;
+    if (b == 0) {  // ТАЙМЕР/ОБРАТНЫЙ ОТСЧЁТ И ЗВУК
+        RectF lab(card.X + SF(20), card.Y + SF(42), SF(260), SF(24));
+        uiLabel(u, L"Секунда старта", lab);
+        uiHelp(u, W_HELPTARGET, lab.X + textW(g, L"Секунда старта", sBody) + SF(8), lab.Y + SF(12), HELP_TARGET);
+        static const wchar_t* segs[4] = {L":00", L":15", L":30", L":45"};
+        int sel = g_pend.target % 15 == 0 ? g_pend.target / 15 : -1;
+        uiSegmented(u, W_SEG0, RectF(card.X + SF(20), card.Y + SF(72), SF(240), SF(34)), segs, 4, sel);
+        RectF sm(card.X + SF(276), card.Y + SF(72), SF(34), SF(34));
+        RectF sv(sm.GetRight(), sm.Y, SF(50), SF(34));
+        RectF sp(sv.GetRight(), sm.Y, SF(34), SF(34));
+        bool hm = uiRegion(u, W_STEPM, sm), hp = uiRegion(u, W_STEPP, sp);
+        if (u.mode == UI_PAINT) {
+            RectF box(sm.X, sm.Y, sp.GetRight() - sm.X, sm.Height);
+            fillRound(g, P.bg, box, SF(8));
+            strokeRound(g, P.border, 1.0f, box, SF(8));
+            hoverFill(g, W_STEPM, pressed(W_STEPM, RectF(sm.X + SF(3), sm.Y + SF(3), sm.Width - SF(4), sm.Height - SF(6))), SF(6), P.hover);
+            hoverFill(g, W_STEPP, pressed(W_STEPP, RectF(sp.X + SF(1), sp.Y + SF(3), sp.Width - SF(4), sp.Height - SF(6))), SF(6), P.hover);
+            drawIcon(g, 0xE738, L"-", sIcon, sSemi, hm ? P.text : P.muted, sm);
+            drawIcon(g, 0xE710, L"+", sIcon, sSemi, hp ? P.text : P.muted, sp);
+            wchar_t v[8];
+            swprintf(v, 8, L":%02d", g_pend.target);
+            drawTextIn(g, v, sSemi, sel < 0 ? P.accent : P.text, sv, 1);
+        }
+        {   // тумблер «старт на таймере»
+            REAL cy = card.Y + SF(72) + SF(17);
+            REAL tgX = card.GetRight() - SF(20) - SF(44);
+            const wchar_t* tsLab = L"Старт на таймере";
+            REAL lx = sp.GetRight() + SF(16);
+            uiLabel(u, tsLab, RectF(lx, cy - SF(13), tgX - SF(24) - lx, SF(26)));
+            uiHelp(u, W_HELPTIMERSTART, lx + textW(g, tsLab, sBody) + SF(8), cy - SF(1),
+                   L"Метка секунды старта, предстартовая подсветка цифр и вспышка «GO» на оверлее таймера. "
+                   L"Выключи, если не играешь и оверлей просто висит в фоне, чтобы анимация не отвлекала. На обратный отсчёт не влияет.");
+            uiToggle(u, W_TIMERSTART, RectF(tgX, cy - SF(11), SF(44), SF(22)), g_pend.timerStart != 0);
+        }
+        RectF sl(card.X + SF(20), card.Y + SF(122), SF(300), SF(30));
+        uiLabel(u, L"Звуковой отсчет 3-2-1", sl);
+        uiHelp(u, W_HELPSOUND, sl.X + textW(g, L"Звуковой отсчет 3-2-1", sBody) + SF(8), sl.Y + SF(15), HELP_SOUND);
+        uiToggle(u, W_SOUND, RectF(card.GetRight() - SF(20) - SF(44), sl.Y + SF(4), SF(44), SF(22)), g_pend.sound != 0);
+        {
+            RectF ls(card.X + SF(20), card.Y + SF(162), SF(140), SF(34));
+            uiLabel(u, L"Звук", ls);
+            uiHelp(u, W_HELPSNDSTYLE, ls.X + textW(g, L"Звук", sBody) + SF(8), ls.Y + SF(17),
+                   L"Тембр сигналов отсчета. Короткий сигнал звучит на трех последних секундах, длинный - на секунде старта. "
+                   L"Нажмите на плитку, чтобы услышать звук старта, или \"Проверить\" - весь отсчет 3-2-1.");
+            REAL gx = card.X + SF(180), gw = card.Width - SF(180) - SF(20), gap = SF(6);
+            REAL tw = (gw - 2 * gap) / 3, th = SF(30);
+            for (int i = 0; i < snd::STYLE_COUNT; ++i) {
+                RectF tr(gx + (i % 3) * (tw + gap), ls.Y + (i / 3) * (th + gap), tw, th);
+                uiButton(u, W_SNDSTYLE0 + i, tr, snd::STYLE_NAMES[i], 3, 0, g_pend.soundStyle == i, sSmallSemi);
+            }
+            RectF lv(card.X + SF(20), card.Y + SF(274), SF(140), SF(34));
+            uiLabel(u, L"Громкость", lv);
+            uiSlider(u, W_VOLUME, RectF(card.X + SF(180), lv.Y, card.Width - SF(180) - SF(200), SF(34)), g_pend.volume, 0, 100, &g_rcVolume);
+            {
+                wchar_t v[16];
+                swprintf(v, 16, L"%d%%", g_pend.volume);
+                uiNumBox(u, 0, RectF(card.GetRight() - SF(20) - SF(170), lv.Y, SF(50), SF(34)), v, P.text);
+            }
+            uiButton(u, W_TESTSND, RectF(card.GetRight() - SF(20) - SF(110), lv.Y, SF(110), SF(34)), L"Проверить", 0);
+        }
+    } else if (b == 1) {  // РАЗМЕР И ОТОБРАЖЕНИЕ
+        const wchar_t* names[2] = {L"Размер", L"Видимость"};
+        for (int k = 0; k < 2; ++k) {
+            REAL y = card.Y + SF(44) + k * SF(40);
+            uiLabel(u, names[k], RectF(card.X + SF(20), y, SF(150), SF(32)));
+            RectF sr(card.X + SF(180), y, card.Width - SF(180) - SF(90), SF(32));
+            int val = k == 0 ? g_pend.scale : g_pend.opacity;
+            if (k == 0) uiSlider(u, W_SCALE, sr, val, 60, 400, &g_rcScale);
+            else uiSlider(u, W_OPAC, sr, val, 30, 100, &g_rcOpac);
+            {
+                wchar_t v[16];
+                swprintf(v, 16, L"%d%%", val);
+                uiNumBox(u, 1 + k, RectF(card.GetRight() - SF(20) - SF(60), y, SF(60), SF(32)), v, P.text);
+            }
+        }
+        RectF cl(card.X + SF(20), card.Y + SF(124), SF(300), SF(30));
+        uiLabel(u, L"Компактный режим", cl);
+        uiHelp(u, W_HELPCOMPACT, cl.X + textW(g, L"Компактный режим", sBody) + SF(8), cl.Y + SF(15),
+               L"Маленький оверлей: только секунды, полоса минуты и точка статуса синхронизации. Меньше закрывает игру. "
+               L"Настройки в этом режиме открываются через Ctrl+Alt+O или меню значка в трее.");
+        uiToggle(u, W_COMPACT, RectF(card.GetRight() - SF(20) - SF(44), cl.Y + SF(4), SF(44), SF(22)), g_pend.compact != 0);
+        {
+            REAL y = card.Y + SF(164);
+            uiLabel(u, L"Секунды обратного отсчёта", RectF(card.X + SF(20), y, SF(320), SF(28)));
+            uiHelp(u, W_HELPCDSEC, card.X + SF(20) + textW(g, L"Секунды обратного отсчёта", sBody) + SF(8), y + SF(14),
+                   L"С какой секунды идёт обратный отсчёт. Если вы лидер группы, это же значение подставляется всем участникам.");
+            uiStepper(u, 10, W_CDSEC_DN, W_CDSEC_UP, RectF(card.GetRight() - SF(20) - SF(74), y, SF(74), SF(28)), cfg.cdSec);
+        }
+        {
+            REAL y = card.Y + SF(204);
+            uiLabel(u, L"Отображать значки вне режима перемещения", RectF(card.X + SF(20), y, SF(360), SF(28)));
+            uiToggle(u, W_OVBTNS, RectF(card.GetRight() - SF(20) - SF(44), y + SF(3), SF(44), SF(22)), cfg.ovBtns != 0);
+        }
+        {
+            REAL y = card.Y + SF(244);
+            uiLabel(u, L"Цвет анимации GO", RectF(card.X + SF(20), y, SF(320), SF(28)));
+            RectF sw(card.GetRight() - SF(20) - SF(54), y, SF(54), SF(26));
+            bool hot = uiRegion(u, W_GOCOLOR, sw);
+            RectF rst(sw.X - SF(8) - SF(26), y, SF(26), SF(26));
+            bool rhot = uiRegion(u, W_GOCOLOR_RST, rst);
+            bool isDef = (cfg.goColor & 0xFFFFFF) == 0x3a9dcf;
+            if (u.mode == UI_PAINT) {
+                Color gc((BYTE)((cfg.goColor >> 16) & 255), (BYTE)((cfg.goColor >> 8) & 255), (BYTE)(cfg.goColor & 255));
+                fillRound(g, gc, sw, SF(7));
+                strokeRound(g, hot ? P.text : withA(P.text, 90), hot ? 1.5f : 1.0f, sw, SF(7));
+                if (rhot && !isDef) fillRound(g, withA(P.text, 28), rst, SF(7));
+                if (g_ffIcon) { Font fi(g_ffIcon, SF(15), FontStyleRegular, UnitPixel); wchar_t gi[2] = {0xE72C, 0}; drawTextIn(g, gi, &fi, withA(P.text, isDef ? 70 : (rhot ? 255 : 150)), rst, 1); }
+            }
+        }
+    } else if (b == 2) {  // СОВМЕЩЁННОЕ ЗАКРЕПЛЕНИЕ
+        REAL y0 = card.Y + SF(44);
+        uiLabel(u, L"Включить совмещённое прикрепление", RectF(card.X + SF(20), y0, SF(380), SF(28)));
+        uiToggle(u, W_MERGE, RectF(card.GetRight() - SF(20) - SF(44), y0 + SF(3), SF(44), SF(22)), cfg.mergeDock != 0);
+        if (u.mode == UI_PAINT)
+            drawTextWrap(g, L"Отмеченные оверлеи встают одной панелью без щелей. Стрелками меняется порядок сверху вниз.",
+                         sSmall, P.muted, RectF(card.X + SF(20), y0 + SF(30), card.Width - SF(40), SF(34)));
+        static const wchar_t* onm[3] = {L"Таймер", L"Друзья", L"Кто в рейде"};
+        int* onflag[3] = {&cfg.mergeTimer, &cfg.mergeFriends, &cfg.mergeRaid};
+        REAL ry = y0 + SF(74);
+        for (int r = 0; r < 3; ++r) {
+            int ov = cfg.mergeOrder[r];
+            REAL y = ry + r * SF(40);
+            RectF up(card.X + SF(20), y, SF(30), SF(32)), dn(up.GetRight() + SF(6), y, SF(30), SF(32));
+            if (r > 0) uiButton(u, W_MERGEUP0 + r, up, L"", 0, 0xE70E, false);
+            if (r < 2) uiButton(u, W_MERGEDN0 + r, dn, L"", 0, 0xE70D, false);
+            uiLabel(u, onm[ov], RectF(dn.GetRight() + SF(16), y + SF(4), SF(240), SF(26)));
+            uiToggle(u, W_MERGEON0 + ov, RectF(card.GetRight() - SF(20) - SF(44), y + SF(5), SF(44), SF(22)), *onflag[ov] != 0);
+        }
+    } else {  // ОТОБРАЖЕНИЕ ОВЕРЛЕЕВ
+        REAL togX = card.GetRight() - SF(20) - SF(44);
+        REAL rowY = card.Y + SF(46), rowH = SF(40);
+        uiLabel(u, L"Отображать список друзей", RectF(card.X + SF(20), rowY, SF(220), SF(28)));
+        uiButton(u, W_OVLPICK, RectF(togX - SF(14) - SF(150), rowY, SF(150), SF(28)), L"Настроить список", 0);
+        uiToggle(u, W_FROVL, RectF(togX, rowY + SF(3), SF(44), SF(22)), friendsOverlayOn());
+        rowY += rowH;
+        uiLabel(u, L"Отображать только друзей онлайн", RectF(card.X + SF(20), rowY, SF(320), SF(28)));
+        uiToggle(u, W_OVLONLINE, RectF(togX, rowY + SF(3), SF(44), SF(22)), cfg.ovlOnline != 0);
+        rowY += rowH;
+        uiLabel(u, L"Отображать которых нет на месте", RectF(card.X + SF(20), rowY, SF(320), SF(28)));
+        uiToggle(u, W_OVLAWAY, RectF(togX, rowY + SF(3), SF(44), SF(22)), cfg.ovlAway != 0);
+        rowY += rowH;
+        const wchar_t* rsLab = L"Отображать оверлей «Играет с тобой» (если активно перемещение)";
+        uiLabel(u, rsLab, RectF(card.X + SF(20), rowY, togX - card.X - SF(52), SF(28)));
+        uiHelp(u, W_HELPRSMOVE, card.X + SF(20) + textW(g, rsLab, sBody) + SF(8), rowY + SF(14),
+               L"Пустой оверлей с теми, кто с тобой в рейде, будет виден при включённом свободном перемещении (Ctrl+Alt+L), "
+               L"чтобы заранее поставить ему место. В обычном режиме он появляется, только когда в рейде есть хотя бы один человек.");
+        uiToggle(u, W_RSMOVE, RectF(togX, rowY + SF(3), SF(44), SF(22)), g_pend.rsMoveShow != 0);
+        uiButton(u, W_RSRESET, RectF(card.GetRight() - SF(20) - SF(264), card.GetBottom() - SF(16) - SF(30), SF(264), SF(30)), L"Сбросить расположение оверлеев", 0);
+    }
+}
+
 static void pageTimer(UI& u) {
     const Pal& P = spal();
     Graphics& g = *u.g;
@@ -588,153 +752,47 @@ static void pageTimer(UI& u) {
         g.TranslateTransform(0, -g_timerScroll);
     }
     g_uiClipB = clipB; g_uiClipT = clipT; g_uiDy = -g_timerScroll;
-    RectF tc(SF(CX), SF(64), SF(CWID), SF(326));
-    uiCard(u, tc, L"ТАЙМЕР И ЗВУК", 0, nullptr);
-    RectF lab(tc.X + SF(20), tc.Y + SF(42), SF(260), SF(24));
-    uiLabel(u, L"Секунда старта", lab);
-    uiHelp(u, W_HELPTARGET, lab.X + textW(g, L"Секунда старта", sBody) + SF(8), lab.Y + SF(12), HELP_TARGET);
-    static const wchar_t* segs[4] = {L":00", L":15", L":30", L":45"};
-    int sel = g_pend.target % 15 == 0 ? g_pend.target / 15 : -1;
-    uiSegmented(u, W_SEG0, RectF(tc.X + SF(20), tc.Y + SF(72), SF(240), SF(34)), segs, 4, sel);
-    RectF sm(tc.X + SF(276), tc.Y + SF(72), SF(34), SF(34));
-    RectF sv(sm.GetRight(), sm.Y, SF(50), SF(34));
-    RectF sp(sv.GetRight(), sm.Y, SF(34), SF(34));
-    bool hm = uiRegion(u, W_STEPM, sm), hp = uiRegion(u, W_STEPP, sp);
-    if (u.mode == UI_PAINT) {
-        RectF box(sm.X, sm.Y, sp.GetRight() - sm.X, sm.Height);
-        fillRound(g, P.bg, box, SF(8));
-        strokeRound(g, P.border, 1.0f, box, SF(8));
-        hoverFill(g, W_STEPM, pressed(W_STEPM, RectF(sm.X + SF(3), sm.Y + SF(3), sm.Width - SF(4), sm.Height - SF(6))), SF(6), P.hover);
-        hoverFill(g, W_STEPP, pressed(W_STEPP, RectF(sp.X + SF(1), sp.Y + SF(3), sp.Width - SF(4), sp.Height - SF(6))), SF(6), P.hover);
-        drawIcon(g, 0xE738, L"-", sIcon, sSemi, hm ? P.text : P.muted, sm);
-        drawIcon(g, 0xE710, L"+", sIcon, sSemi, hp ? P.text : P.muted, sp);
-        wchar_t v[8];
-        swprintf(v, 8, L":%02d", g_pend.target);
-        drawTextIn(g, v, sSemi, sel < 0 ? P.accent : P.text, sv, 1);
-    }
-    {   // тумблер «секунда старта на таймере»: метка, предстартовая подсветка и вспышка GO только на оверлее ТАЙМЕРА (не отсчёта)
-        REAL ty = tc.Y + SF(72), cy = ty + SF(17);
-        REAL tgX = tc.GetRight() - SF(20) - SF(44);
-        const wchar_t* tsLab = L"Старт на таймере";
-        REAL lx = sp.GetRight() + SF(16);
-        uiLabel(u, tsLab, RectF(lx, cy - SF(13), tgX - SF(24) - lx, SF(26)));
-        uiHelp(u, W_HELPTIMERSTART, lx + textW(g, tsLab, sBody) + SF(8), cy - SF(1),
-               L"Метка секунды старта, предстартовая подсветка цифр и вспышка «GO» на оверлее таймера. "
-               L"Выключи, если не играешь и оверлей просто висит в фоне, чтобы анимация не отвлекала. На обратный отсчёт не влияет.");
-        uiToggle(u, W_TIMERSTART, RectF(tgX, cy - SF(11), SF(44), SF(22)), g_pend.timerStart != 0);
-    }
-    RectF sl(tc.X + SF(20), tc.Y + SF(122), SF(300), SF(30));
-    uiLabel(u, L"Звуковой отсчет 3-2-1", sl);
-    uiHelp(u, W_HELPSOUND, sl.X + textW(g, L"Звуковой отсчет 3-2-1", sBody) + SF(8), sl.Y + SF(15), HELP_SOUND);
-    uiToggle(u, W_SOUND, RectF(tc.GetRight() - SF(20) - SF(44), sl.Y + SF(4), SF(44), SF(22)), g_pend.sound != 0);
-    {
-        RectF ls(tc.X + SF(20), tc.Y + SF(162), SF(140), SF(34));
-        uiLabel(u, L"Звук", ls);
-        uiHelp(u, W_HELPSNDSTYLE, ls.X + textW(g, L"Звук", sBody) + SF(8), ls.Y + SF(17),
-               L"Тембр сигналов отсчета. Короткий сигнал звучит на трех последних секундах, длинный - на секунде старта. "
-               L"Нажмите на плитку, чтобы услышать звук старта, или \"Проверить\" - весь отсчет 3-2-1.");
-        // сетка 3x3: клик выбирает стиль и сразу проигрывает сигнал старта
-        REAL gx = tc.X + SF(180), gw = tc.Width - SF(180) - SF(20), gap = SF(6);
-        REAL tw = (gw - 2 * gap) / 3, th = SF(30);
-        for (int i = 0; i < snd::STYLE_COUNT; ++i) {
-            RectF tr(gx + (i % 3) * (tw + gap), ls.Y + (i / 3) * (th + gap), tw, th);
-            uiButton(u, W_SNDSTYLE0 + i, tr, snd::STYLE_NAMES[i], 3, 0, g_pend.soundStyle == i, sSmallSemi);
-        }
-        RectF lv(tc.X + SF(20), tc.Y + SF(274), SF(140), SF(34));
-        uiLabel(u, L"Громкость", lv);
-        uiSlider(u, W_VOLUME, RectF(tc.X + SF(180), lv.Y, tc.Width - SF(180) - SF(200), SF(34)), g_pend.volume, 0, 100, &g_rcVolume);
-        {
-            wchar_t v[16];
-            swprintf(v, 16, L"%d%%", g_pend.volume);
-            uiNumBox(u, 0, RectF(tc.GetRight() - SF(20) - SF(170), lv.Y, SF(50), SF(34)), v, P.text);
-        }
-        uiButton(u, W_TESTSND, RectF(tc.GetRight() - SF(20) - SF(110), lv.Y, SF(110), SF(34)), L"Проверить", 0);
-    }
-
-    RectF oc(SF(CX), SF(404), SF(CWID), SF(286));
-    uiCard(u, oc, L"ОВЕРЛЕЙ", W_HELPOVERLAY, HELP_OVERLAY);
-    const wchar_t* names[2] = {L"Размер", L"Видимость"};
-    for (int k = 0; k < 2; ++k) {
-        REAL y = oc.Y + SF(44) + k * SF(40);
-        uiLabel(u, names[k], RectF(oc.X + SF(20), y, SF(150), SF(32)));
-        RectF sr(oc.X + SF(180), y, oc.Width - SF(180) - SF(90), SF(32));
-        int val = k == 0 ? g_pend.scale : g_pend.opacity;
-        if (k == 0) uiSlider(u, W_SCALE, sr, val, 60, 400, &g_rcScale);
-        else uiSlider(u, W_OPAC, sr, val, 30, 100, &g_rcOpac);
-        {
-            wchar_t v[16];
-            swprintf(v, 16, L"%d%%", val);
-            uiNumBox(u, 1 + k, RectF(oc.GetRight() - SF(20) - SF(60), y, SF(60), SF(32)), v, P.text);
-        }
-    }
-    RectF cl(oc.X + SF(20), oc.Y + SF(124), SF(300), SF(30));
-    uiLabel(u, L"Компактный режим", cl);
-    uiHelp(u, W_HELPCOMPACT, cl.X + textW(g, L"Компактный режим", sBody) + SF(8), cl.Y + SF(15),
-           L"Маленький оверлей: только секунды, полоса минуты и точка статуса синхронизации. Меньше закрывает игру. "
-           L"Настройки в этом режиме открываются через Ctrl+Alt+O или меню значка в трее.");
-    uiToggle(u, W_COMPACT, RectF(oc.GetRight() - SF(20) - SF(44), cl.Y + SF(4), SF(44), SF(22)), g_pend.compact != 0);
-    {   // секунды обратного отсчёта (у лидера подставляются и в группу)
-        REAL y = oc.Y + SF(164);
-        uiLabel(u, L"Секунды обратного отсчёта", RectF(oc.X + SF(20), y, SF(320), SF(28)));
-        uiHelp(u, W_HELPCDSEC, oc.X + SF(20) + textW(g, L"Секунды обратного отсчёта", sBody) + SF(8), y + SF(14),
-               L"С какой секунды идёт обратный отсчёт. Если вы лидер группы, это же значение подставляется всем участникам.");
-        uiStepper(u, 10, W_CDSEC_DN, W_CDSEC_UP, RectF(oc.GetRight() - SF(20) - SF(74), y, SF(74), SF(28)), cfg.cdSec);
-    }
-    {   // показывать значки (таймер/отсчёт, друзья, шестерёнка) на активном оверлее
-        REAL y = oc.Y + SF(204);
-        uiLabel(u, L"Отображать значки вне режима перемещения", RectF(oc.X + SF(20), y, SF(360), SF(28)));
-        uiToggle(u, W_OVBTNS, RectF(oc.GetRight() - SF(20) - SF(44), y + SF(3), SF(44), SF(22)), cfg.ovBtns != 0);
-    }
-    {   // цвет анимации «GO» - образец цвета, клик открывает палитру
-        REAL y = oc.Y + SF(244);
-        uiLabel(u, L"Цвет анимации GO", RectF(oc.X + SF(20), y, SF(320), SF(28)));
-        RectF sw(oc.GetRight() - SF(20) - SF(54), y, SF(54), SF(26));
-        bool hot = uiRegion(u, W_GOCOLOR, sw);
-        RectF rst(sw.X - SF(8) - SF(26), y, SF(26), SF(26));  // иконка сброса слева от образца - вернуть дефолтный цвет
-        bool rhot = uiRegion(u, W_GOCOLOR_RST, rst);
-        bool isDef = (cfg.goColor & 0xFFFFFF) == 0x3a9dcf;  // уже дефолт - иконка приглушена
+    g_rcScale = g_rcOpac = g_rcVolume = RectF();  // блок мог быть свёрнут - тогда ползунок не рисуется и не ловит клики
+    static const wchar_t* BT[4] = {L"ТАЙМЕР/ОБРАТНЫЙ ОТСЧЁТ И ЗВУК", L"РАЗМЕР И ОТОБРАЖЕНИЕ", L"СОВМЕЩЁННОЕ ЗАКРЕПЛЕНИЕ", L"ОТОБРАЖЕНИЕ ОВЕРЛЕЕВ"};
+    static const wchar_t BIC[4] = {0xE916, 0xE8A3, 0xE71B, 0xE890};
+    const REAL X = SF(CX), W = SF(CWID), HEAD = SF(T_HEAD);
+    REAL y = SF(64);
+    for (int b = 0; b < 4; ++b) {
+        float op = tOpenP(b), raw = tRaw(b);
+        bool open = g_tOpen[b], anim = raw < 1.0f, shown = op > 0.001f;
+        REAL body = tBodyFull(b);
+        REAL h = HEAD + body * op;
+        RectF cAnim(X, y, W, h), hr(X, y, W, HEAD), cFull(X, y, W, HEAD + body);
+        bool hot = uiRegion(u, W_TBLK0 + b, hr);
         if (u.mode == UI_PAINT) {
-            Color gc((BYTE)((cfg.goColor >> 16) & 255), (BYTE)((cfg.goColor >> 8) & 255), (BYTE)(cfg.goColor & 255));
-            fillRound(g, gc, sw, SF(7));
-            strokeRound(g, hot ? P.text : withA(P.text, 90), hot ? 1.5f : 1.0f, sw, SF(7));
-            if (rhot && !isDef) fillRound(g, withA(P.text, 28), rst, SF(7));
-            if (g_ffIcon) { Font fi(g_ffIcon, SF(15), FontStyleRegular, UnitPixel); wchar_t gi[2] = {0xE72C, 0}; drawTextIn(g, gi, &fi, withA(P.text, isDef ? 70 : (rhot ? 255 : 150)), rst, 1); }
+            if (P.dark) glassPane(g, cAnim, SF(12), (BYTE)(shown ? GLASS_FILL + 3 : max(0, GLASS_FILL - 2)), hot && !open);
+            else glassCard(g, P, cAnim, SF(12));
+            drawIcon(g, BIC[b], L"•", sIconL, sSemi, P.accent, RectF(X + SF(16), y, SF(22), HEAD));
+            drawTextIn(g, BT[b], sSemi, P.text, RectF(X + SF(48), y, W - SF(96), HEAD));
+            GraphicsState st2 = g.Save();
+            g.TranslateTransform(X + W - SF(28), y + HEAD / 2);
+            g.RotateTransform(180.0f * op);
+            Pen cp(hot ? P.text : P.muted, SF(1.6f)); cp.SetStartCap(LineCapRound); cp.SetEndCap(LineCapRound);
+            g.DrawLine(&cp, -SF(4.5f), -SF(2), 0.0f, SF(2.5f)); g.DrawLine(&cp, 0.0f, SF(2.5f), SF(4.5f), -SF(2));
+            g.Restore(st2);
         }
+        if (shown) {
+            GraphicsState st = u.mode == UI_PAINT ? g.Save() : (GraphicsState)0;
+            if (u.mode == UI_PAINT) g.SetClip(RectF(X, y + HEAD, W, h - HEAD), CombineModeIntersect);
+            if (open && !anim) drawTimerBody(u, b, cFull);                   // раскрыт - рисуем и ловим нажатия
+            else if (anim && u.mode == UI_PAINT) drawTimerBody(u, b, cFull);  // анимация - только рисуем, обрезая по высоте
+            if (u.mode == UI_PAINT) g.Restore(st);
+        }
+        y += h + SF(8);
     }
-
-    RectF mc(SF(CX), SF(700), SF(CWID), SF(248));
-    uiCard(u, mc, L"УПРАВЛЕНИЕ ОВЕРЛЕЯМИ", 0, nullptr);
-    REAL togX = mc.GetRight() - SF(20) - SF(44);  // тумблеры по правому краю, одинаково
-    REAL rowY = mc.Y + SF(46), rowH = SF(40);
-    // список друзей + «Настроить список» (высота оверлея растёт сама по числу друзей, до 30)
-    uiLabel(u, L"Отображать список друзей", RectF(mc.X + SF(20), rowY, SF(220), SF(28)));
-    uiButton(u, W_OVLPICK, RectF(togX - SF(14) - SF(150), rowY, SF(150), SF(28)), L"Настроить список", 0);
-    uiToggle(u, W_FROVL, RectF(togX, rowY + SF(3), SF(44), SF(22)), friendsOverlayOn());
-    // фильтры
-    rowY += rowH;
-    uiLabel(u, L"Отображать только друзей онлайн", RectF(mc.X + SF(20), rowY, SF(320), SF(28)));
-    uiToggle(u, W_OVLONLINE, RectF(togX, rowY + SF(3), SF(44), SF(22)), cfg.ovlOnline != 0);
-    rowY += rowH;
-    uiLabel(u, L"Отображать которых нет на месте", RectF(mc.X + SF(20), rowY, SF(320), SF(28)));
-    uiToggle(u, W_OVLAWAY, RectF(togX, rowY + SF(3), SF(44), SF(22)), cfg.ovlAway != 0);
-    // оверлей «Играет с тобой»
-    rowY += rowH;
-    const wchar_t* rsLab = L"Отображать оверлей «Играет с тобой» (если активно перемещение)";
-    uiLabel(u, rsLab, RectF(mc.X + SF(20), rowY, togX - mc.X - SF(52), SF(28)));
-    uiHelp(u, W_HELPRSMOVE, mc.X + SF(20) + textW(g, rsLab, sBody) + SF(8), rowY + SF(14),
-           L"Пустой оверлей с теми, кто с тобой в рейде, будет виден при включённом свободном перемещении (Ctrl+Alt+L), "
-           L"чтобы заранее поставить ему место. В обычном режиме он появляется, только когда в рейде есть хотя бы один человек.");
-    uiToggle(u, W_RSMOVE, RectF(togX, rowY + SF(3), SF(44), SF(22)), g_pend.rsMoveShow != 0);
-    // всегда внизу блока: «Сбросить расположение оверлеев» (новые пункты добавляются выше)
-    uiButton(u, W_RSRESET, RectF(mc.GetRight() - SF(20) - SF(264), mc.GetBottom() - SF(16) - SF(30), SF(264), SF(30)), L"Сбросить расположение оверлеев", 0);
-
-    g_rcScale.Y += g_uiDy; g_rcOpac.Y += g_uiDy; g_rcVolume.Y += g_uiDy;  // прямоугольники ползунков - в координаты окна (для перетаскивания)
+    g_timerContentH = y + SF(10);
+    g_rcScale.Y += g_uiDy; g_rcOpac.Y += g_uiDy; g_rcVolume.Y += g_uiDy;  // прямоугольники ползунков - в координаты окна
     g.Restore(gs0);
     g_uiDy = 0; g_uiClipB = 0; g_uiClipT = 0;
     if (u.mode == UI_PAINT && timerMaxScroll() > 0) {  // тонкий индикатор прокрутки справа
-        REAL top = clipT, vis = clipB - clipT, full = SF(TIMER_BOTTOM) - SF(TIMER_TOP);
-        REAL h = max(SF(28), vis * vis / full), y = top + (vis - h) * g_timerScroll / timerMaxScroll();
-        fillRound(g, withA(P.text, 40), RectF(SF(CX + CWID + 6), y, SF(4), h), SF(2));
+        REAL top = clipT, vis = clipB - clipT, full = g_timerContentH - SF(TIMER_TOP);
+        REAL hh = max(SF(28), vis * vis / full), yy = top + (vis - hh) * g_timerScroll / timerMaxScroll();
+        fillRound(g, withA(P.text, 40), RectF(SF(CX + CWID + 6), yy, SF(4), hh), SF(2));
     }
 }
 

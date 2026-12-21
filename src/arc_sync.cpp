@@ -54,7 +54,7 @@ using namespace Gdiplus;
 static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×192 BGRA, premultiplied alpha
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
-static const wchar_t* APP_VERSION = L"v2.9.17";
+static const wchar_t* APP_VERSION = L"v2.9.18";
 static const int APP_BUILD = 1;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
@@ -318,6 +318,9 @@ struct Config {
     int splash = 1;     // заставка при запуске
     int tutDone = 0;    // обучение пройдено/пропущено
     int hintRuns = 0;   // сколько запусков подсказка уже показывалась
+    int mergeDock = 0;  // совмещённое прикрепление оверлеев: мастер-переключатель (пока только настройка, склейка подключается отдельно)
+    int mergeTimer = 1, mergeFriends = 1, mergeRaid = 0;  // какие оверлеи входят в совмещённую панель (таймер/друзья/кто в рейде)
+    int mergeOrder[3] = {0, 1, 2};  // порядок секций сверху вниз: 0 таймер, 1 друзья, 2 кто в рейде
 } cfg;
 static bool g_hintIntro = false;  // первые запуски: подсказку показываем и закрепленному
 static wchar_t g_profName[40], g_profNick[40];  // имя и никнейм - по желанию пользователя
@@ -663,6 +666,16 @@ static void cfgLoad() {
     cfg.winter = readInt(L"overlay", L"winter", 1) ? 1 : 0;
     cfg.winterOv = readInt(L"overlay", L"winterov", 1) ? 1 : 0;
     cfg.themeOv = readInt(L"overlay", L"themeov", 0) ? 1 : 0;
+    cfg.mergeDock = readInt(L"overlay", L"mergedock", 0) ? 1 : 0;
+    cfg.mergeTimer = readInt(L"overlay", L"mergetimer", 1) ? 1 : 0;
+    cfg.mergeFriends = readInt(L"overlay", L"mergefriends", 1) ? 1 : 0;
+    cfg.mergeRaid = readInt(L"overlay", L"mergeraid", 0) ? 1 : 0;
+    {   // порядок секций совмещённой панели - строкой "0,1,2"; принимаем только перестановку {0,1,2}
+        wchar_t mo[32]; GetPrivateProfileStringW(L"overlay", L"mergeorder", L"0,1,2", mo, 32, g_cfgPath);
+        int a = 0, b = 1, c = 2;
+        if (swscanf(mo, L"%d,%d,%d", &a, &b, &c) == 3 && a >= 0 && a < 3 && b >= 0 && b < 3 && c >= 0 && c < 3 &&
+            ((1 << a) | (1 << b) | (1 << c)) == 7) { cfg.mergeOrder[0] = a; cfg.mergeOrder[1] = b; cfg.mergeOrder[2] = c; }
+    }
     g_timerHidden = readInt(L"overlay", L"timerhidden", 0) != 0;  // скрытый таймер остаётся скрытым после перезапуска и обновления (12.12)
     cfg.quickPos = readInt(L"overlay", L"quickPos", 0) ? 1 : 0;
     {
@@ -706,6 +719,12 @@ static void cfgSave() {
     writeInt(L"target", cfg.target);
     writeInt(L"cd", cfg.cdSec);
     writeInt(L"ovbtns", cfg.ovBtns);
+    writeInt(L"mergedock", cfg.mergeDock);
+    writeInt(L"mergetimer", cfg.mergeTimer);
+    writeInt(L"mergefriends", cfg.mergeFriends);
+    writeInt(L"mergeraid", cfg.mergeRaid);
+    {   wchar_t mo[32]; swprintf(mo, 32, L"%d,%d,%d", cfg.mergeOrder[0], cfg.mergeOrder[1], cfg.mergeOrder[2]);
+        WritePrivateProfileStringW(L"overlay", L"mergeorder", mo, g_cfgPath); }
     writeInt(L"gocolor", cfg.goColor);
     writeInt(L"ovlmax", cfg.ovlMax);
     writeInt(L"ovlonline", cfg.ovlOnline);

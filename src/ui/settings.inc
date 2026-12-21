@@ -107,8 +107,8 @@ static void tutGo(int i) {
     if (TUT[i].page == PG_LOOK) { g_lookScroll = TUT[i].scroll ? lookMaxScroll() : 0; layoutControls(); g_lookSS.sync(g_lookScroll); }
     if (TUT[i].page == PG_KEYS) {
         int want = TUT[i].kgrp > 0 ? TUT[i].kgrp - 1 : -1;
-        if (want >= 0 && g_kOpen != want) kToggle(want);
-        if (want < 0 && TUT[i].w > 0 && g_kOpen != 0) kToggle(0);  // страница целиком - как при открытии: первая группа раскрыта
+        if (want >= 0 && !g_kOpenB[want]) kToggle(want);
+        if (want < 0 && TUT[i].w > 0 && !g_kOpenB[0]) kToggle(0);  // страница целиком - как при открытии: первая группа раскрыта
     }
     animKick();
     if (g_set) InvalidateRect(g_set, nullptr, FALSE);
@@ -963,6 +963,22 @@ static void settingsClick(HWND w, int id, POINT pt) {
     if (id >= W_NUM0 && id < W_NUM0 + 11) { numStart(id - W_NUM0); return; }  // своё число у ползунка или степпера
     if (g_numSlot >= 0) numEnd(true);
     if (id >= W_KGRP0 && id < W_KGRP0 + 5) { kToggle(id - W_KGRP0); InvalidateRect(w, nullptr, FALSE); return; }  // группа «Управления»
+    if (id >= W_TBLK0 && id < W_TBLK0 + 4) { tToggle(id - W_TBLK0); InvalidateRect(w, nullptr, FALSE); return; }  // раскрытие блока вкладки «Оверлей»
+    if (id >= W_MERGEON0 && id < W_MERGEON0 + 3) {  // галочка «какой оверлей входит в совмещённую панель»
+        int* f[3] = {&cfg.mergeTimer, &cfg.mergeFriends, &cfg.mergeRaid}; int ov = id - W_MERGEON0;
+        *f[ov] = !*f[ov]; writeInt(ov == 0 ? L"mergetimer" : ov == 1 ? L"mergefriends" : L"mergeraid", *f[ov]);
+        InvalidateRect(w, nullptr, FALSE); return;
+    }
+    if ((id >= W_MERGEUP0 && id < W_MERGEUP0 + 3) || (id >= W_MERGEDN0 && id < W_MERGEDN0 + 3)) {  // порядок секций вверх/вниз
+        int r = id >= W_MERGEDN0 ? id - W_MERGEDN0 : id - W_MERGEUP0;
+        int j = id >= W_MERGEDN0 ? r + 1 : r - 1;
+        if (j >= 0 && j < 3) {
+            int t = cfg.mergeOrder[r]; cfg.mergeOrder[r] = cfg.mergeOrder[j]; cfg.mergeOrder[j] = t;
+            wchar_t mo[32]; swprintf(mo, 32, L"%d,%d,%d", cfg.mergeOrder[0], cfg.mergeOrder[1], cfg.mergeOrder[2]);
+            WritePrivateProfileStringW(L"overlay", L"mergeorder", mo, g_cfgPath);
+        }
+        InvalidateRect(w, nullptr, FALSE); return;
+    }
     if (sliderSlot(id) >= 0) g_slKey = sliderSlot(id);  // стрелки дальше двигают этот ползунок
     if (id >= W_NVOL0 && id < W_NVOL0 + 5) { g_drag = id; SetCapture(w); dragUpdate(pt); return; }  // ползунок громкости уведомления
     if (id >= W_NPLAY0 && id < W_NPLAY0 + 5) { snPreview(id - W_NPLAY0, g_pend.nvol[id - W_NPLAY0]); return; }  // «Послушать»: один звук за раз, с начала (и в «Не беспокоить»)
@@ -1011,6 +1027,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_CDSEC_UP: cfg.cdSec = min(600, cfg.cdSec + 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // секунды отсчёта
     case W_CDSEC_DN: cfg.cdSec = max(1, cfg.cdSec - 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;
     case W_OVBTNS: cfg.ovBtns = !cfg.ovBtns; writeInt(L"ovbtns", cfg.ovBtns); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // значки на оверлее
+    case W_MERGE: cfg.mergeDock = !cfg.mergeDock; writeInt(L"mergedock", cfg.mergeDock); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // совмещённое прикрепление (мастер; живая склейка подключается отдельно)
     case W_GOCOLOR_RST:  // сброс цвета анимации GO на дефолт
         if ((cfg.goColor & 0xFFFFFF) != 0x3a9dcf) { cfg.goColor = 0x3a9dcf; writeInt(L"gocolor", cfg.goColor); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); }
         break;

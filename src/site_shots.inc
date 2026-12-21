@@ -400,9 +400,9 @@ static void shotSet() {
                 SendMessageW(g_set, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(x, y1));
                 SendMessageW(g_set, WM_LBUTTONUP, 0, MAKELPARAM(x, y1)); shotPump(300); shotWnd(g_set, L"set_look_drag_top");
             } }
-        setPage(PG_KEYS); g_kOpen = 2; InvalidateRect(g_set, nullptr, FALSE); shotPump(500); shotWnd(g_set, L"set_keys_open");
+        setPage(PG_KEYS); for (int _i = 0; _i < 5; _i++) g_kOpenB[_i] = (_i == 2); InvalidateRect(g_set, nullptr, FALSE); shotPump(500); shotWnd(g_set, L"set_keys_open");
         SetWindowTextW(g_edKeys, l ? L"hide" : L"скрыть"); shotPump(500); shotWnd(g_set, L"set_keys_search");
-        SetWindowTextW(g_edKeys, L""); g_kOpen = 0;
+        SetWindowTextW(g_edKeys, L""); for (int _i = 0; _i < 5; _i++) g_kOpenB[_i] = (_i == 0);
         setPage(PG_SOUND); shotPump(700); numStart(5); SetWindowTextW(g_edNum, L"175"); shotPump(400); shotWnd(g_set, L"set_sound_num"); numEnd(true); shotPump(400); shotWnd(g_set, L"set_sound_num2");
         DestroyWindow(g_set); shotPump(200);
     }
@@ -427,7 +427,7 @@ static void shotLook() {  // 2.8.4: стекло во всех окнах, кр�
         InvalidateRect(g_set, nullptr, FALSE); shotPump(400); shotWnd(g_set, L"look_tip");
         SetCursorPos(2500, 1550); SendMessageW(g_set, WM_MOUSEMOVE, 0, MAKELPARAM(5, 700)); shotPump(400);
     }
-    g_kOpen = 0; kToggle(1);
+    for (int _i = 0; _i < 5; _i++) g_kOpenB[_i] = (_i == 0); kToggle(1);
     const int at[4] = {60, 140, 230, 420};
     for (int i = 0; i < 4; i++) { g_kNowFix = g_kT[1] + at[i]; g_kT[0] = g_kT[1]; InvalidateRect(g_set, nullptr, FALSE); UpdateWindow(g_set);
         wchar_t n[32]; swprintf(n, 32, L"look_acc_%d", at[i]); shotWnd(g_set, n); }
