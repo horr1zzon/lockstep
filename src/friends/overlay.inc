@@ -1449,6 +1449,7 @@ static void stripTick(ULONGLONG now) {
     sig += std::to_wstring(total) + L"/" + std::to_wstring(w) + L"x" + std::to_wstring(h) + L"@" + std::to_wstring(cfg.theme) + (cfg.themeOv ? L"t" : L"") + (cfg.winterOv ? L"w" : L"") + L"/" +
            std::to_wstring(cfg.opacity) + (cfg.locked ? L"L" : L"U") + std::to_wstring(x) + L"," + std::to_wstring(y) + L"d" + std::to_wstring(g_pnDock) +
            L"f" + std::to_wstring((int)(g_pnFlash * 40)) + L"a" + std::to_wstring(g_pnAlpha);
+    if (cfg.mergeDock) sig += L"mg" + std::to_wstring((g_merge.fIn ? 1 : 0) | (g_merge.fRoundTop ? 2 : 0) | (g_merge.fRoundBot ? 4 : 0) | (g_merge.fSeamTop ? 8 : 0) | (g_merge.hover && g_merge.on ? 16 : 0));
     if (sig != g_stSig) {
         g_stSig = sig;
         HDC sdc = GetDC(nullptr);
@@ -1735,45 +1736,57 @@ static void mergeLayout() {
         else if (which == 1) { g_merge.fIn = true; g_merge.fRoundTop = rt; g_merge.fRoundBot = rb; g_merge.fSeamTop = st; }
         else { g_merge.rIn = true; g_merge.rRoundTop = rt; g_merge.rRoundBot = rb; g_merge.rSeamTop = st; }
     };
-    if (n <= 1) { if (n == 1) markIn(seg[0].which, true, true, false); return; }  // один оверлей - отдельная панель
-
-    std::vector<bool> seam(n - 1, false);  // шов между seg[i] и seg[i+1] - оба отмечены
-    for (int i = 0; i < n - 1; ++i) seam[i] = seg[i].checked && seg[i + 1].checked;
-    for (int i = 0; i < n - 1; ++i) if (seam[i]) g_merge.on = true;
-
-    for (int i = 0; i < n; ++i) {
-        bool sa = (i > 0 && seam[i - 1]);      // шов сверху
-        bool sb = (i < n - 1 && seam[i]);      // шов снизу
-        markIn(seg[i].which, !sa, !sb, sa);    // внешние углы скруглены, внутренние (у шва) - прямые
-    }
-
-    // позиции: якорь (seg[0]) стоит на своём месте, остальные под предыдущим (зазор 0 у шва, иначе 8*kd)
-    RECT base; if (!GetWindowRect(seg[0].wnd, &base)) return;
-    REAL kd = max(0.3f, (base.right - base.left) / 280.0f);
-    int GAP = (int)(8 * kd);
-    int y = base.bottom;
-    for (int i = 1; i < n; ++i) {
-        int gap = seam[i - 1] ? 0 : GAP;
-        RECT cur; if (!GetWindowRect(seg[i].wnd, &cur)) continue;
-        int h = cur.bottom - cur.top;
-        int top = y + gap;
-        if (cur.left != base.left || cur.top != top)
-            SetWindowPos(seg[i].wnd, nullptr, base.left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        y = top + h;
-    }
-
-    // наведение на любую секцию - подсветить весь блок (общая рамка акцентом)
     bool hov = false;
-    if (g_merge.on) {
-        POINT cp; GetCursorPos(&cp);
-        RECT uni = base;
-        for (int i = 1; i < n; ++i) { RECT r; if (GetWindowRect(seg[i].wnd, &r)) UnionRect(&uni, &uni, &r); }
-        hov = PtInRect(&uni, cp) != 0;
+    if (n == 1) markIn(seg[0].which, true, true, false);  // один оверлей - отдельная панель
+    if (n >= 2) {
+        std::vector<bool> seam(n - 1, false);  // шов между seg[i] и seg[i+1] - оба отмечены
+        for (int i = 0; i < n - 1; ++i) seam[i] = seg[i].checked && seg[i + 1].checked;
+        for (int i = 0; i < n - 1; ++i) if (seam[i]) g_merge.on = true;
+
+        for (int i = 0; i < n; ++i) {
+            bool sa = (i > 0 && seam[i - 1]);      // шов сверху
+            bool sb = (i < n - 1 && seam[i]);      // шов снизу
+            markIn(seg[i].which, !sa, !sb, sa);    // внешние углы скруглены, внутренние (у шва) - прямые
+        }
+
+        // позиции: якорь (seg[0]) стоит на своём месте, остальные под предыдущим (зазор 0 у шва, иначе 8*kd)
+        RECT base;
+        if (GetWindowRect(seg[0].wnd, &base)) {
+            REAL kd = max(0.3f, (base.right - base.left) / 280.0f);
+            int GAP = (int)(8 * kd);
+            int y = base.bottom;
+            for (int i = 1; i < n; ++i) {
+                int gap = seam[i - 1] ? 0 : GAP;
+                RECT cur; if (!GetWindowRect(seg[i].wnd, &cur)) continue;
+                int h = cur.bottom - cur.top;
+                int top = y + gap;
+                if (cur.left != base.left || cur.top != top)
+                    SetWindowPos(seg[i].wnd, nullptr, base.left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                y = top + h;
+            }
+            // наведение на любую секцию - подсветить весь блок (общая рамка акцентом)
+            if (g_merge.on) {
+                POINT cp; GetCursorPos(&cp);
+                RECT uni = base;
+                for (int i = 1; i < n; ++i) { RECT r; if (GetWindowRect(seg[i].wnd, &r)) UnionRect(&uni, &uni, &r); }
+                hov = PtInRect(&uni, cp) != 0;
+            }
+        }
     }
-    if (hov != g_merge.hover) {  // смена наведения - перерисовать все секции
-        g_merge.hover = hov;
+    g_merge.hover = hov;
+
+    // любое изменение вида склейки (состав блока, швы, скругления, наведение) - перерисовать все секции,
+    // иначе окна встают вплотную, но слоёные картинки держат старое полное скругление без шва
+    unsigned vis = (g_merge.on ? 1u : 0) | (g_merge.tIn ? 2u : 0) | (g_merge.fIn ? 4u : 0) | (g_merge.rIn ? 8u : 0)
+                 | (g_merge.tRoundTop ? 16u : 0) | (g_merge.tRoundBot ? 32u : 0) | (g_merge.tSeamTop ? 64u : 0)
+                 | (g_merge.fRoundTop ? 128u : 0) | (g_merge.fRoundBot ? 256u : 0) | (g_merge.fSeamTop ? 512u : 0)
+                 | (g_merge.rRoundTop ? 1024u : 0) | (g_merge.rRoundBot ? 2048u : 0) | (g_merge.rSeamTop ? 4096u : 0)
+                 | (hov ? 8192u : 0);
+    static unsigned prevVis = 0xFFFFFFFFu;
+    if (vis != prevVis) {
+        prevVis = vis;
         g_pnForce = true; g_stSig.clear(); g_rsSig.clear();
-        if (g_hwnd) InvalidateRect(g_hwnd, nullptr, FALSE);
+        g_dirty = true;  // таймер (g_hwnd) рисуется по тику, не по WM_PAINT - будим перерисовку его скругления/шва
     }
 }
 
@@ -2190,6 +2203,7 @@ static void raidTick(ULONGLONG now) {
     for (auto& r : rows) sig += r.nick + L"|" + frStText(r) + (r.same && r.down ? L"!" : L"") + L"/" + std::to_wstring(r.hp) + L"." + std::to_wstring(r.ar) + L"." + std::to_wstring(r.an) + L";";
     sig += L"lk" + std::to_wstring(g_lookGen) + L"/" + std::to_wstring(w) + L"x" + std::to_wstring(h) + L"@" + std::to_wstring(cfg.theme) + (cfg.themeOv ? L"t" : L"") + (cfg.winterOv ? L"w" : L"") +
            L"/" + std::to_wstring(cfg.opacity) + (cfg.locked ? L"L" : L"U") + std::to_wstring(x) + L"," + std::to_wstring(y);
+    if (cfg.mergeDock) sig += L"mg" + std::to_wstring((g_merge.rIn ? 1 : 0) | (g_merge.rRoundTop ? 2 : 0) | (g_merge.rRoundBot ? 4 : 0) | (g_merge.rSeamTop ? 8 : 0) | (g_merge.hover && g_merge.on ? 16 : 0));
     if (sig != g_rsSig) {
         g_rsSig = sig;
         HDC sdc = GetDC(nullptr);
