@@ -119,8 +119,9 @@ static void mergeVBlur(void* bitsV, int w, int h, int r) {
 // скругление только у внешних углов (roundTop/roundBot); на шве рамки нет (её заменяет тонкая mergeSeam).
 static void drawMergeBorder(Graphics& g, const Pen& pen, REAL w, REAL h, REAL rad, bool roundTop, bool roundBot) {
     REAL l = 0.5f, r = w - 0.5f, t = 0.5f, b = h - 0.5f, d = rad * 2;
-    REAL ytop = roundTop ? t + rad : 0.0f;
-    REAL ybot = roundBot ? b - rad : h;
+    // на шве (не скруглён) вертикаль заходит за край окна - вертикали соседних секций стыкуются в одну сплошную линию без разрыва
+    REAL ytop = roundTop ? t + rad : -2.0f;
+    REAL ybot = roundBot ? b - rad : h + 2.0f;
     g.DrawLine(&pen, l, ytop, l, ybot);   // левая вертикаль
     g.DrawLine(&pen, r, ytop, r, ybot);   // правая вертикаль
     if (roundTop) {
@@ -202,18 +203,18 @@ static void paintOverlay(Graphics& g) {
         bool custom = lookOwn(E_BORDER);
         Color top = custom ? b : (P.dark ? Color(90, 255, 255, 255) : Color(60, 0, 0, 0));
         Color bot = custom ? withA(b, (BYTE)(b.GetA() / 3)) : (P.dark ? Color(16, 255, 255, 255) : Color(20, 0, 0, 0));
-        LinearGradientBrush lb(PointF(0, 0), PointF(0, (REAL)H + 1), top, bot);
-        Pen pen(&lb, 1.0f);
-        if (cfg.mergeDock && g_merge.tIn) drawMergeBorder(g, pen, (REAL)W, (REAL)H, rad, g_merge.tRoundTop, g_merge.tRoundBot);
-        else g.DrawPath(&pen, &card);
+        if (cfg.mergeDock && g_merge.tIn) {  // единая панель: боковой контур однотонный (без затухания в секции), чтобы линия вдоль всего блока была сплошной
+            Pen pen(custom ? b : (P.dark ? Color(72, 255, 255, 255) : Color(48, 0, 0, 0)), 1.0f);
+            drawMergeBorder(g, pen, (REAL)W, (REAL)H, rad, g_merge.tRoundTop, g_merge.tRoundBot);
+        } else {
+            LinearGradientBrush lb(PointF(0, 0), PointF(0, (REAL)H + 1), top, bot);
+            Pen pen(&lb, 1.0f);
+            g.DrawPath(&pen, &card);
+        }
     } else {  // открепленный - рамка толще, чтобы видно режим; свой цвет рамки действует и здесь
         Pen pen(lookOwn(E_BORDER) ? lookColor(E_BORDER) : P.accent, max(1.5f, X(1.5f)));
         if (cfg.mergeDock && g_merge.tIn) drawMergeBorder(g, pen, (REAL)W, (REAL)H, rad, g_merge.tRoundTop, g_merge.tRoundBot);
         else g.DrawPath(&pen, &card);
-    }
-    if (cfg.mergeDock && g_merge.tIn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении (единый контур, без вырезов на шве)
-        Pen hp(withA(P.accent, 70), max(1.0f, X(1.0f)));
-        drawMergeBorder(g, hp, (REAL)W, (REAL)H, rad, g_merge.tRoundTop, g_merge.tRoundBot);
     }
     if (cfg.mergeDock && g_merge.tIn && g_merge.tSeamTop) mergeSeam(g, (REAL)W, X(1));  // шов (если таймер не сверху стопки)
     ovIce(g, (REAL)W, rad, X(1), 7);  // новогоднее оформление: льдинки по верхнему краю

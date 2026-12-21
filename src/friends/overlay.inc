@@ -953,22 +953,16 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
     if (unlocked) strokeRound(g, P.accent, 1.5f * k, card, 14 * k, true);  // пунктир: можно двигать
     else if (lookOwn(E_FR_BORDER)) {  // своя рамка панели
         if (Color(g_look[E_FR_BORDER].color).GetA()) strokeRound(g, Color(g_look[E_FR_BORDER].color), 1.0f, card, 14 * k);
+    } else if (mOn) {  // единая панель: боковой контур однотонный (без затухания в секции), линия вдоль всего блока сплошная
+        Pen bp(P.dark ? Color(72, 255, 255, 255) : Color(48, 0, 0, 0), 1.0f);
+        drawMergeBorder(g, bp, (REAL)w, (REAL)h, 14 * k, mRT, mRB);
     } else {
         LinearGradientBrush fb(PointF(0, -1), PointF(0, (REAL)h + 1), P.dark ? Color(80, 255, 255, 255) : Color(60, 0, 0, 0),
                                P.dark ? Color(14, 255, 255, 255) : Color(20, 0, 0, 0));
         Pen bp(&fb, 1.0f);
-        if (mOn) {
-            drawMergeBorder(g, bp, (REAL)w, (REAL)h, 14 * k, mRT, mRB);  // единый контур блока, без грани на шве
-        } else {
-            GraphicsPath cp2;
-            roundPath(cp2, card.X, card.Y, card.Width, card.Height, 14 * k);
-            g.DrawPath(&bp, &cp2);
-        }
-    }
-    if (mOn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении (единый контур, без вырезов на шве)
-        const Pal& PP = pal();
-        Pen hp(withA(PP.accent, 70), max(1.0f, k));
-        drawMergeBorder(g, hp, (REAL)w, (REAL)h, 14 * k, mRT, mRB);
+        GraphicsPath cp2;
+        roundPath(cp2, card.X, card.Y, card.Width, card.Height, 14 * k);
+        g.DrawPath(&bp, &cp2);
     }
     if (mOn && mSeam) mergeSeam(g, (REAL)w, k);  // тонкая линия-шов по верхнему краю
     ovIce(g, (REAL)w, 14 * k, k, 13);  // новогоднее оформление: льдинки по верхнему краю
