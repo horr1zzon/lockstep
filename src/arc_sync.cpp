@@ -55,7 +55,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.18";
-static const int APP_BUILD = 16;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 17;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -364,6 +364,7 @@ struct MergeState {
     float tBlur = 0, fBlur = 0, rBlur = 0;  // смаз при перестановке/присоединении (стиль «Размытие»), 0..1
 };
 static MergeState g_merge;
+static bool g_mergeKick = false;  // переключили мастер единой панели - следующую раскладку проиграть анимацией (не снапом)
 static bool g_popMenuOpen = false;  // открыто контекстное меню (ПКМ) - оверлеи не переустанавливают topmost, чтобы не перекрыть меню
 static HICON g_iconBig, g_iconSmall;
 static ULONG_PTR g_gdipToken;

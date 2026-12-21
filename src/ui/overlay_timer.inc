@@ -209,8 +209,9 @@ static void paintOverlay(Graphics& g) {
         if (cfg.mergeDock && g_merge.tIn) drawMergeBorder(g, pen, (REAL)W, (REAL)H, rad, g_merge.tRoundTop, g_merge.tRoundBot);
         else g.DrawPath(&pen, &card);
     }
-    if (cfg.mergeDock && g_merge.tIn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении
-        strokeRound(g, withA(P.accent, 70), max(1.0f, X(1.0f)), RectF(1.0f, 1.0f, W - 2.0f, H - 2.0f), rad);
+    if (cfg.mergeDock && g_merge.tIn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении (единый контур, без вырезов на шве)
+        Pen hp(withA(P.accent, 70), max(1.0f, X(1.0f)));
+        drawMergeBorder(g, hp, (REAL)W, (REAL)H, rad, g_merge.tRoundTop, g_merge.tRoundBot);
     }
     if (cfg.mergeDock && g_merge.tIn && g_merge.tSeamTop) mergeSeam(g, (REAL)W, X(1));  // шов (если таймер не сверху стопки)
     ovIce(g, (REAL)W, rad, X(1), 7);  // новогоднее оформление: льдинки по верхнему краю
@@ -647,11 +648,11 @@ static void renderOverlay() {
         paintOverlay(g);
     }
     float mblur = cfg.mergeDock ? g_merge.tBlur : 0;  // единая панель: смаз таймера при его перестановке
-    if (mblur > 0.01f) mergeVBlur(g_ovBits, W, H, (int)lround(7.0f * mblur));
+    if (mblur > 0.01f) mergeVBlur(g_ovBits, W, H, (int)lround(2.5f * mblur));
     if (g_cdFadeK == 0) g_animActive = true;  // переход еще идет - следующий кадр
     POINT src = {0, 0};
     SIZE sz = {W, H};
-    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade * g_cdFadeK * (1.0f - 0.15f * mblur)), AC_SRC_ALPHA};
+    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade * g_cdFadeK * (1.0f - 0.10f * mblur)), AC_SRC_ALPHA};
     UpdateLayeredWindow(g_hwnd, sdc, nullptr, &sz, g_ovDC, &src, 0, &bf, ULW_ALPHA);
     SelectObject(g_ovDC, old);
     ReleaseDC(nullptr, sdc);

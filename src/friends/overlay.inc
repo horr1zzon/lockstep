@@ -963,9 +963,10 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
             g.DrawPath(&bp, &cp2);
         }
     }
-    if (mOn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении
+    if (mOn && g_merge.hover) {  // единая панель: подсветка всего блока при наведении (единый контур, без вырезов на шве)
         const Pal& PP = pal();
-        strokeRound(g, withA(PP.accent, 70), max(1.0f, k), RectF(1.0f, 1.0f, (REAL)w - 2, (REAL)h - 2), 14 * k);
+        Pen hp(withA(PP.accent, 70), max(1.0f, k));
+        drawMergeBorder(g, hp, (REAL)w, (REAL)h, 14 * k, mRT, mRB);
     }
     if (mOn && mSeam) mergeSeam(g, (REAL)w, k);  // тонкая линия-шов по верхнему краю
     ovIce(g, (REAL)w, 14 * k, k, 13);  // новогоднее оформление: льдинки по верхнему краю
@@ -1478,11 +1479,11 @@ static void stripTick(ULONGLONG now) {
                 panelPaint(gg, rows, total, w, h, k, !cfg.locked, false, g_fpGrp, GRP_Y0);
             }
             float mblur = cfg.mergeDock ? g_merge.fBlur : 0;  // единая панель: смаз друзей при перестановке
-            if (mblur > 0.01f) mergeVBlur(g_stBits, w, h, (int)lround(7.0f * mblur));
+            if (mblur > 0.01f) mergeVBlur(g_stBits, w, h, (int)lround(2.5f * mblur));
             POINT src = {0, 0}, dst = {x, y};
             if ((g_pnDragging && !g_pnEdges) || g_timerDragging) { RECT cr; GetWindowRect(g_frStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система/WM_MOVING
             SIZE sz = {w, h};
-            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_pnAlpha / 255.0 * (1.0f - 0.15f * mblur)), AC_SRC_ALPHA};
+            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_pnAlpha / 255.0 * (1.0f - 0.10f * mblur)), AC_SRC_ALPHA};
             UpdateLayeredWindow(g_frStrip, sdc, &dst, &sz, g_stDC, &src, 0, &bf, ULW_ALPHA);
             SelectObject(g_stDC, old);
         }
@@ -1797,7 +1798,8 @@ static void mergeLayout() {
             g_mergeAnim.moving[wch] = (g_mergeAnim.fromDy[wch] != dyTgt[wch]);
         }
         g_mergeAnim.t0 = now; g_mergeAnim.dur = 760;
-        g_mergeAnim.active = g_mergeHasCommit;  // первый расчёт - без анимации
+        g_mergeAnim.active = g_mergeHasCommit || g_mergeKick;  // первый расчёт - без анимации; но переключение мастера - анимируем
+        g_mergeKick = false;
     }
     g_mergeHasCommit = true; g_mergeVisCommit = visBits;
     for (auto& s : seg) g_mergeDyCommit[s.which] = dyTgt[s.which];
@@ -1808,10 +1810,14 @@ static void mergeLayout() {
         double p = (double)(now - g_mergeAnim.t0) / g_mergeAnim.dur;
         if (p >= 1.0) { p = 1.0; g_mergeAnim.active = false; anim = false; }
         e = mergeEaseOutCubic(p);
-        float blur = (float)sin(3.14159265 * p);  // 0 на концах, 1 в середине
-        if (g_merge.tIn && g_mergeAnim.moving[0]) g_merge.tBlur = blur;
-        if (g_merge.fIn && g_mergeAnim.moving[1]) g_merge.fBlur = blur;
-        if (g_merge.rIn && g_mergeAnim.moving[2]) g_merge.rBlur = blur;
+        float env = (float)sin(3.14159265 * p);  // огибающая смаза: 0 на концах, 1 в середине
+        auto amp = [](int wch) {  // мелкий сдвиг почти не мылим, длинный перелёт - полный смаз
+            float d = (float)fabs((double)(g_mergeAnim.toDy[wch] - g_mergeAnim.fromDy[wch]));
+            return d < 2.f ? 0.f : (d > 90.f ? 1.f : d / 90.f);
+        };
+        if (g_merge.tIn && g_mergeAnim.moving[0]) g_merge.tBlur = env * amp(0);
+        if (g_merge.fIn && g_mergeAnim.moving[1]) g_merge.fBlur = env * amp(1);
+        if (g_merge.rIn && g_mergeAnim.moving[2]) g_merge.rBlur = env * amp(2);
     }
 
     // позиции окон (якорь не двигаем - его держит ОС/перетаскивание)
@@ -2288,11 +2294,11 @@ static void raidTick(ULONGLONG now) {
                 panelPaint(gg, rows, (int)rows.size(), w, h, k, !cfg.locked, true, g_rsGrp, RS_TOP, unpinBtn);
             }
             float mblur = cfg.mergeDock ? g_merge.rBlur : 0;  // единая панель: смаз рейда при перестановке
-            if (mblur > 0.01f) mergeVBlur(g_rsBits, w, h, (int)lround(7.0f * mblur));
+            if (mblur > 0.01f) mergeVBlur(g_rsBits, w, h, (int)lround(2.5f * mblur));
             POINT src = {0, 0}, dst = {x, y};
             if (g_rsDragging || g_timerDragging) { RECT cr; GetWindowRect(g_rsStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система/WM_MOVING
             SIZE sz = {w, h};
-            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * (1.0f - 0.15f * mblur)), AC_SRC_ALPHA};
+            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * (1.0f - 0.10f * mblur)), AC_SRC_ALPHA};
             UpdateLayeredWindow(g_rsStrip, sdc, &dst, &sz, g_rsDC, &src, 0, &bf, ULW_ALPHA);
             SelectObject(g_rsDC, old);
         }
