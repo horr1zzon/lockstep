@@ -114,6 +114,7 @@ static float panelSideOff(const RECT& t, int panelTop) {
     return max(lo, min(hi, off));
 }
 static void mergeLayout();  // единая панель: раскладка стопки (определена ниже)
+static HWND mergeAnchorWnd();  // единая панель: окно-якорь стопки (таймер, иначе первая видимая секция)
 static REAL raidPushPx(const RECT& timer);  // насколько сдвинуть панель друзей вниз, если рейд вставлен между таймером и друзьями
 static void raidReparentToFriends(int frSide);  // рейд переподключить под друзей, когда друзей вставили на ту же сторону
 static int raidChainGap(const RECT& timer, int sideF);  // рейд прицеплен к друзьям со стороны таймера - друзья отходят, чтобы рейд встал между
@@ -1110,7 +1111,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (LOWORD(lp) != HTCLIENT) break;
         POINT sp;
         GetCursorPos(&sp);
-        int e = g_pnEdges ? g_pnEdges : panelHitEdges(w, sp);
+        int e = (cfg.mergeDock && g_merge.fIn) ? 0 : (g_pnEdges ? g_pnEdges : panelHitEdges(w, sp));
         LPCWSTR c = IDC_SIZEALL;
         if (e == (EDGE_L | EDGE_T) || e == (EDGE_R | EDGE_B)) c = IDC_SIZENWSE;
         else if (e == (EDGE_R | EDGE_T) || e == (EDGE_L | EDGE_B)) c = IDC_SIZENESW;
@@ -1125,6 +1126,7 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         GetCursorPos(&sp);
         // прикреплённую панель тоже тащим системой - при сдвиге она отцепится (WM_ENTERSIZEMOVE), как у рейда
         g_pnEdges = panelHitEdges(w, sp);
+        if (cfg.mergeDock && g_merge.fIn) g_pnEdges = 0;  // в единой панели секция не меняет размер отдельно - только весь блок
         if (!g_pnEdges) { g_pnPress = true; g_pnPressPt = sp; SetCapture(w); return 0; }  // перемещение - после сдвига мыши
         g_pnStartPt = sp;
         GetWindowRect(w, &g_pnStartRc);
@@ -1140,11 +1142,9 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (abs(c.x - g_pnPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_pnPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
                 g_pnPress = false;
                 ReleaseCapture();
-                // единая панель: тянем за друзей - двигается весь блок (тащим таймер, стопка едет следом)
-                if (cfg.mergeDock && g_merge.fIn && g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && !cfg.locked)
-                    SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
-                else
-                    SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+                // единая панель: тянем за друзей - двигается весь блок (тащим якорь стопки, остальные едут следом)
+                HWND anc = (cfg.mergeDock && g_merge.fIn && !cfg.locked) ? mergeAnchorWnd() : nullptr;
+                SendMessageW(anc ? anc : w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
             }
             return 0;
         }
@@ -1479,11 +1479,14 @@ static void stripTick(ULONGLONG now) {
             POINT src = {0, 0}, dst = {x, y};
             if ((g_pnDragging && !g_pnEdges) || g_timerDragging) { RECT cr; GetWindowRect(g_frStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система/WM_MOVING
             SIZE sz = {w, h};
-            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_pnAlpha / 255.0 * (1.0f - 0.10f * mblur)), AC_SRC_ALPHA};
+            BYTE a = (BYTE)lround(cfg.opacity * 2.55 * g_pnAlpha / 255.0 * (1.0f - 0.10f * mblur));
+            if (mergeHideSection(1)) a = 2;  // единая панель: друзей рисует окно-поверхность; само окно невидимо, но ловит ввод
+            BLENDFUNCTION bf = {AC_SRC_OVER, 0, a, AC_SRC_ALPHA};
             UpdateLayeredWindow(g_frStrip, sdc, &dst, &sz, g_stDC, &src, 0, &bf, ULW_ALPHA);
             SelectObject(g_stDC, old);
         }
         ReleaseDC(nullptr, sdc);
+        mergeCompose();  // единая панель: пересобрать общий кадр после обновления друзей (наведение, анимации)
     }
     {   // поверх всех - раз в секунду (а не на каждом кадре снега/анимации: лишняя работа Windows и мигание чужих окон «поверх всех»)
         static ULONGLONG topAt = 0;
@@ -1854,6 +1857,26 @@ static void mergeLayout() {
     }
 }
 
+// единая панель: окно-якорь стопки. Таймер, если он в merge и виден; иначе первая видимая секция по mergeOrder.
+// Перетаскивание любой секции блока адресуется якорю (его место держит ОС), остальные едут за ним через mergeLayout.
+static HWND mergeAnchorWnd() {
+    if (!cfg.mergeDock) return nullptr;
+    bool vis[3] = {g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden,
+                   g_frStrip && IsWindowVisible(g_frStrip),
+                   g_rsStrip && IsWindowVisible(g_rsStrip) && !g_rsHidden};
+    bool chk[3] = {cfg.mergeTimer != 0, cfg.mergeFriends != 0, cfg.mergeRaid != 0};
+    HWND wnd[3] = {g_hwnd, g_frStrip, g_rsStrip};
+    if (vis[0] && chk[0]) return g_hwnd;  // таймер - якорь стопки
+    for (int pass = 0; pass < 2; ++pass)
+        for (int oi = 0; oi < 3; ++oi) {
+            int id = cfg.mergeOrder[oi];
+            if (id < 0 || id > 2 || !vis[id]) continue;
+            if ((pass == 0) != chk[id]) continue;
+            return wnd[id];
+        }
+    return nullptr;
+}
+
 // таймер тащат - прикреплённые друзья и рейд едут синхронно от его нового места (единое целое, без отцепления)
 static void dockFollowTimer(const RECT& t) {
     if (cfg.mergeDock) { mergeLayout(); return; }  // единая панель: раскладку держит mergeLayout
@@ -2035,7 +2058,7 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETCURSOR: {
         if (LOWORD(lp) != HTCLIENT || cfg.locked) break;
         POINT sp; GetCursorPos(&sp);
-        int e = g_rsEdges ? g_rsEdges : raidHitEdges(w, sp);
+        int e = (cfg.mergeDock && g_merge.rIn) ? 0 : (g_rsEdges ? g_rsEdges : raidHitEdges(w, sp));
         LPCWSTR c = IDC_SIZEALL;
         if (e == (EDGE_L | EDGE_T) || e == (EDGE_R | EDGE_B)) c = IDC_SIZENWSE;
         else if (e == (EDGE_R | EDGE_T) || e == (EDGE_L | EDGE_B)) c = IDC_SIZENESW;
@@ -2048,6 +2071,7 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (cfg.locked) return 0;
         POINT c; GetCursorPos(&c);
         g_rsEdges = raidHitEdges(w, c);
+        if (cfg.mergeDock && g_merge.rIn) g_rsEdges = 0;  // в единой панели секция не меняет размер отдельно - только весь блок
         if (g_rsEdges) {  // потянули за край - меняем размер (масштаб)
             g_rsStartPt = c; GetWindowRect(w, &g_rsStartRc); g_rsStartScale = raidScale();
             SetCapture(w);
@@ -2084,11 +2108,9 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (abs(c.x - g_rsPressPt.x) > GetSystemMetrics(SM_CXDRAG) || abs(c.y - g_rsPressPt.y) > GetSystemMetrics(SM_CYDRAG)) {
                 g_rsPress = false;
                 ReleaseCapture();
-                // единая панель: тянем за рейд - двигается весь блок (тащим таймер, стопка едет следом)
-                if (cfg.mergeDock && g_merge.rIn && g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && !cfg.locked)
-                    SendMessageW(g_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
-                else
-                    SendMessageW(w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
+                // единая панель: тянем за рейд - двигается весь блок (тащим якорь стопки, остальные едут следом)
+                HWND anc = (cfg.mergeDock && g_merge.rIn && !cfg.locked) ? mergeAnchorWnd() : nullptr;
+                SendMessageW(anc ? anc : w, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(c.x, c.y));
             }
             return 0;
         }
@@ -2297,11 +2319,14 @@ static void raidTick(ULONGLONG now) {
             POINT src = {0, 0}, dst = {x, y};
             if (g_rsDragging || g_timerDragging) { RECT cr; GetWindowRect(g_rsStrip, &cr); dst = {cr.left, cr.top}; }  // тащат - место держит система/WM_MOVING
             SIZE sz = {w, h};
-            BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * (1.0f - 0.10f * mblur)), AC_SRC_ALPHA};
+            BYTE a = (BYTE)lround(cfg.opacity * 2.55 * (1.0f - 0.10f * mblur));
+            if (mergeHideSection(2)) a = 2;  // единая панель: рейд рисует окно-поверхность; само окно невидимо, но ловит ввод
+            BLENDFUNCTION bf = {AC_SRC_OVER, 0, a, AC_SRC_ALPHA};
             UpdateLayeredWindow(g_rsStrip, sdc, &dst, &sz, g_rsDC, &src, 0, &bf, ULW_ALPHA);
             SelectObject(g_rsDC, old);
         }
         ReleaseDC(nullptr, sdc);
+        mergeCompose();  // единая панель: пересобрать общий кадр после обновления рейда
     }
     {
         static ULONGLONG topAt = 0;

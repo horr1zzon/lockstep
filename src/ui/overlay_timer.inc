@@ -8,6 +8,8 @@ static volatile LONG g_updAvail = 0, g_updOverlay = 0;  // есть новая �
 static wchar_t g_updAvailVer[32];  // чат с друзьями: всего непрочитанных и пропущенных приглашений в группу
 static ULONGLONG g_notifT0 = 0;
 enum { WM_FR_NOTIFY = WM_APP + 41, WM_UPD_HB = WM_APP + 44 };
+static void mergeCompose();         // единая панель: собрать таймер+друзей+рейд в одно слоёное окно-поверхность (mergewin.inc)
+static bool mergeHideSection(int which);  // true, когда секция (0 таймер/1 друзья/2 рейд) входит в единый блок и выводится невидимо (её рисует окно-поверхность)
 static void drawNotifBadge(Graphics& g, const Pal& P, REAL cx, REAL cy, REAL gr) {
     LONG n = g_notifN;
     if (n <= 0) return;
@@ -671,11 +673,14 @@ static void renderOverlay() {
     if (g_cdFadeK == 0) g_animActive = true;  // переход еще идет - следующий кадр
     POINT src = {0, 0};
     SIZE sz = {W, H};
-    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade * g_cdFadeK * (1.0f - 0.10f * mblur)), AC_SRC_ALPHA};
+    BYTE a = (BYTE)lround(cfg.opacity * 2.55 * g_fade * g_cdFadeK * (1.0f - 0.10f * mblur));
+    if (mergeHideSection(0)) a = 2;  // единая панель: таймер рисует окно-поверхность; само окно невидимо, но ловит ввод
+    BLENDFUNCTION bf = {AC_SRC_OVER, 0, a, AC_SRC_ALPHA};
     UpdateLayeredWindow(g_hwnd, sdc, nullptr, &sz, g_ovDC, &src, 0, &bf, ULW_ALPHA);
     SelectObject(g_ovDC, old);
     ReleaseDC(nullptr, sdc);
     g_dirty = false;
+    mergeCompose();  // единая панель: пересобрать общий кадр (сам прячет поверхность, когда склейки нет)
 }
 
 // Звуки отсчета синтезируются в памяти (WAV 16 бит, 44,1 кГц) и играются асинхронно.

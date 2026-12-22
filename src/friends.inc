@@ -10,5 +10,6 @@
 #include "friends/usermenu.inc"
 #include "friends/ytwin.inc"
 #include "friends/overlay.inc"
+#include "friends/mergewin.inc"
 #include "friends/ovlpick.inc"
 #include "friends/account.inc"
