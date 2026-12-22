@@ -26,7 +26,7 @@ static void resetOverlaysLayout() {
     if (g_timerHidden) {
         g_timerHidden = false;
         WritePrivateProfileStringW(L"overlay", L"timerhidden", L"0", g_cfgPath);
-        panelTimerHidden(false);
+        if (!cfg.mergeDock) panelTimerHidden(false);  // в единой панели раскладку держит mergeLayout
     }
     friendsOverlaySet(true);  // оверлей друзей показан
     g_rsHidden = false;        // оверлей рейда показан
@@ -79,7 +79,7 @@ static void doAction(int a) {
         WritePrivateProfileStringW(L"overlay", L"timerhidden", g_timerHidden ? L"1" : L"0", g_cfgPath);
         if (!g_timerHidden) g_hidden = false;
         updateVisibility(GetTickCount64());
-        panelTimerHidden(g_timerHidden);  // прикрепленные друзья: открепить на время / вернуть
+        if (!cfg.mergeDock) panelTimerHidden(g_timerHidden);  // в единой панели раскладку держит mergeLayout, без отдельного открепления/анимации
         break;
     case A_SOUND:
         cfg.sound = !cfg.sound;

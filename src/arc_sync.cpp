@@ -55,7 +55,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.18";
-static const int APP_BUILD = 23;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 24;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -322,7 +322,7 @@ struct Config {
     int tutDone = 0;    // обучение пройдено/пропущено
     int hintRuns = 0;   // сколько запусков подсказка уже показывалась
     int mergeDock = 0;  // совмещённое прикрепление оверлеев: мастер-переключатель (пока только настройка, склейка подключается отдельно)
-    int mergeTimer = 1, mergeFriends = 1, mergeRaid = 0;  // какие оверлеи входят в совмещённую панель (таймер/друзья/кто в рейде)
+    int mergeTimer = 0, mergeFriends = 0, mergeRaid = 0;  // какие оверлеи входят в совмещённую панель (таймер/друзья/кто в рейде); по умолчанию выкл
     int mergeOrder[3] = {0, 1, 2};  // порядок секций сверху вниз: 0 таймер, 1 друзья, 2 кто в рейде
 } cfg;
 static bool g_hintIntro = false;  // первые запуски: подсказку показываем и закрепленному
@@ -684,8 +684,8 @@ static void cfgLoad() {
     cfg.winterOv = readInt(L"overlay", L"winterov", 1) ? 1 : 0;
     cfg.themeOv = readInt(L"overlay", L"themeov", 0) ? 1 : 0;
     cfg.mergeDock = readInt(L"overlay", L"mergedock", 0) ? 1 : 0;
-    cfg.mergeTimer = readInt(L"overlay", L"mergetimer", 1) ? 1 : 0;
-    cfg.mergeFriends = readInt(L"overlay", L"mergefriends", 1) ? 1 : 0;
+    cfg.mergeTimer = readInt(L"overlay", L"mergetimer", 0) ? 1 : 0;
+    cfg.mergeFriends = readInt(L"overlay", L"mergefriends", 0) ? 1 : 0;
     cfg.mergeRaid = readInt(L"overlay", L"mergeraid", 0) ? 1 : 0;
     {   // порядок секций совмещённой панели - строкой "0,1,2"; принимаем только перестановку {0,1,2}
         wchar_t mo[32]; GetPrivateProfileStringW(L"overlay", L"mergeorder", L"0,1,2", mo, 32, g_cfgPath);

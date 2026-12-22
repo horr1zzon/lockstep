@@ -1402,9 +1402,11 @@ static void stripTick(ULONGLONG now) {
             if (g_pnAnim.kind == 1) g_pnFlashT0 = now;  // встали на место - вспышка рамки
             else { g_pnX = to.left; g_pnY = to.top; panelCfgSave(); }
         }
-    } else if (cfg.mergeDock && g_merge.fIn && g_hwnd && IsWindowVisible(g_hwnd)) {  // единая панель: ширина от таймера, позицию держит mergeLayout
-        RECT tr; GetWindowRect(g_hwnd, &tr);
-        w = tr.right - tr.left;
+    } else if (cfg.mergeDock && g_merge.fIn) {  // единая панель: позицию держит mergeLayout
+        if (g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && cfg.mergeTimer)
+            { RECT tr; GetWindowRect(g_hwnd, &tr); w = tr.right - tr.left; }  // таймер в блоке - ширина от него
+        else
+            w = panelFreeW();  // таймер скрыт/не в блоке - друзья якорь, своя ширина (без скачка к ширине скрытого таймера)
         RECT cr; GetWindowRect(g_frStrip, &cr);
         ax = cr.left; ay = cr.top;
         placed = true;
