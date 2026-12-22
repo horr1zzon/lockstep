@@ -83,7 +83,7 @@ static const int PN_TOP = 52;       // верх панели: строка "я" 
 static REAL panelFreeK() { return panelScale() / 100.0f * panelDpi() / 96.0f; }
 // прикреплена - масштаб целиком от ширины таймера (текст, строки, высота), иначе - свой
 static REAL panelK() {
-    if (g_pnDock && g_hwnd) {
+    if (g_pnDock && g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden) {  // таймер скрыт - его окно отдаёт старый (широкий) rect, берём свой масштаб
         RECT t;
         GetWindowRect(g_hwnd, &t);
         return max(0.3f, (t.right - t.left) / 280.0f);
@@ -2254,9 +2254,13 @@ static void raidTick(ULONGLONG now) {
 
     bool docked = g_rsDock && raidAnchorOk(g_rsDockTo) && !g_rsDragging;  // прикреплён и якорь на экране
     int w, h, x, y;
-    if (cfg.mergeDock && g_merge.rIn && g_hwnd && IsWindowVisible(g_hwnd)) {  // единая панель: ширина от таймера, позицию держит mergeLayout
-        RECT tr; GetWindowRect(g_hwnd, &tr);
-        w = max(60, (int)(tr.right - tr.left));
+    if (cfg.mergeDock && g_merge.rIn) {  // единая панель: позицию держит mergeLayout
+        if (g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && cfg.mergeTimer) {
+            RECT tr; GetWindowRect(g_hwnd, &tr);
+            w = max(60, (int)(tr.right - tr.left));  // таймер в блоке - ширина от него
+        } else {
+            w = max(60, (int)(280 * raidFreeK()));  // таймер скрыт/не в блоке - своя ширина (без скачка к ширине скрытого таймера)
+        }
         k = w / 280.0f;
         h = max(20, (int)((RS_TOP + g_rsRowsU * 22 + 6) * k));
         RECT cr; GetWindowRect(g_rsStrip, &cr); x = cr.left; y = cr.top;
