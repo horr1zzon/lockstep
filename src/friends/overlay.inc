@@ -1879,6 +1879,52 @@ static HWND mergeAnchorWnd() {
     return nullptr;
 }
 
+// верхняя НЕтаймерная секция блока (друзья/рейд) по порядку - её место = место всего блока без таймера
+static HWND mergeBlockTopSection() {
+    bool vis[3] = {false,
+                   g_frStrip && IsWindowVisible(g_frStrip),
+                   g_rsStrip && IsWindowVisible(g_rsStrip) && !g_rsHidden};
+    bool chk[3] = {false, cfg.mergeFriends != 0, cfg.mergeRaid != 0};
+    HWND wnd[3] = {g_hwnd, g_frStrip, g_rsStrip};
+    for (int pass = 0; pass < 2; ++pass)
+        for (int oi = 0; oi < 3; ++oi) {
+            int id = cfg.mergeOrder[oi];
+            if (id < 1 || id > 2 || !vis[id]) continue;
+            if ((pass == 0) != chk[id]) continue;
+            return wnd[id];
+        }
+    return g_frStrip;
+}
+
+// Единая панель, таймер скрыли/показали биндом: блок уезжает на сохранённое свободное место (как отдельная панель друзей) и обратно.
+// Без этого mergeLayout оставлял блок висеть там, где был таймер, своим масштабом - виделось как скачок и уход «не туда».
+static void mergeTimerHidden(bool hidden) {
+    HWND top = mergeBlockTopSection();
+    if (!top) return;
+    if (hidden) {
+        panelHidePosLoad();
+        if (g_pnHideHave) {  // есть сохранённое место без таймера - ставим блок туда (верхнюю секцию, остальные сложит mergeLayout)
+            RECT r; GetWindowRect(top, &r);
+            int w = r.right - r.left, h = r.bottom - r.top;
+            RECT to = {g_pnHidePos.x, g_pnHidePos.y, g_pnHidePos.x + w, g_pnHidePos.y + h};
+            HMONITOR mon = MonitorFromRect(&to, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO mi = {sizeof(mi)};
+            if (GetMonitorInfoW(mon, &mi)) {  // не уезжаем за экран
+                RECT& wa = mi.rcWork;
+                int dx = to.right > wa.right ? wa.right - to.right : to.left < wa.left ? wa.left - to.left : 0;
+                int dy = to.bottom > wa.bottom ? wa.bottom - to.bottom : to.top < wa.top ? wa.top - to.top : 0;
+                OffsetRect(&to, dx, dy);
+            }
+            SetWindowPos(top, nullptr, to.left, to.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        flash(T(L"друзья откреплены: таймер скрыт"), 1500);
+    } else {
+        RECT r; if (GetWindowRect(top, &r)) panelHidePosSet(r.left, r.top);  // запоминаем, где стоял блок без таймера
+    }
+    g_pnForce = true; g_stSig.clear(); g_rsSig.clear();
+    mergeLayout();
+}
+
 // таймер тащат - прикреплённые друзья и рейд едут синхронно от его нового места (единое целое, без отцепления)
 static void dockFollowTimer(const RECT& t) {
     if (cfg.mergeDock) { mergeLayout(); return; }  // единая панель: раскладку держит mergeLayout

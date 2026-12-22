@@ -79,7 +79,8 @@ static void doAction(int a) {
         WritePrivateProfileStringW(L"overlay", L"timerhidden", g_timerHidden ? L"1" : L"0", g_cfgPath);
         if (!g_timerHidden) g_hidden = false;
         updateVisibility(GetTickCount64());
-        if (!cfg.mergeDock) panelTimerHidden(g_timerHidden);  // в единой панели раскладку держит mergeLayout, без отдельного открепления/анимации
+        if (cfg.mergeDock) mergeTimerHidden(g_timerHidden);  // единая панель: блок уезжает на сохранённое свободное место и обратно
+        else panelTimerHidden(g_timerHidden);
         break;
     case A_SOUND:
         cfg.sound = !cfg.sound;
