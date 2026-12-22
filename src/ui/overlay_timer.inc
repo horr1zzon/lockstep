@@ -119,11 +119,27 @@ static void mergeVBlur(void* bitsV, int w, int h, int r) {
 // скругление только у внешних углов (roundTop/roundBot); на шве рамки нет (её заменяет тонкая mergeSeam).
 static void drawMergeBorder(Graphics& g, const Pen& pen, REAL w, REAL h, REAL rad, bool roundTop, bool roundBot) {
     REAL l = 0.5f, r = w - 0.5f, t = 0.5f, b = h - 0.5f, d = rad * 2;
-    // на шве (не скруглён) вертикаль заходит за край окна - вертикали соседних секций стыкуются в одну сплошную линию без разрыва
+    // на шве (не скруглён) вертикаль заходит за край окна - секции соседних окон перекрываются по вертикали
     REAL ytop = roundTop ? t + rad : -2.0f;
     REAL ybot = roundBot ? b - rad : h + 2.0f;
-    g.DrawLine(&pen, l, ytop, l, ybot);   // левая вертикаль
-    g.DrawLine(&pen, r, ytop, r, ybot);   // правая вертикаль
+    // Боковой контур - РАСТУШЁВАННАЯ полоска (плотная у самого края, затухает внутрь), а не жёсткая линия 1px.
+    // Три отдельных слоёных окна не совпадают попиксельно по ширине/позиции; у жёсткой линии это читается как зазубрина
+    // на стыке, у мягкого края соседние окна сливаются и переход ровный.
+    Color pc; pen.GetColor(&pc);
+    REAL bw = max(2.2f, pen.GetWidth() * 2.0f);  // ширина растушёвки
+    Color edge = pc, fade = withA(pc, 0);
+    {
+        LinearGradientBrush lg(PointF(-0.5f, 0), PointF(bw, 0), edge, fade);  // левый край: плотно у x=0, прозрачно внутрь
+        Color cols[3] = {edge, edge, fade}; REAL pos[3] = {0.0f, 0.45f, 1.0f};
+        lg.SetInterpolationColors(cols, pos, 3);
+        g.FillRectangle(&lg, RectF(0.0f, ytop, bw, ybot - ytop));
+    }
+    {
+        LinearGradientBrush rg(PointF(w - bw, 0), PointF(w + 0.5f, 0), fade, edge);  // правый край
+        Color cols[3] = {fade, edge, edge}; REAL pos[3] = {0.0f, 0.55f, 1.0f};
+        rg.SetInterpolationColors(cols, pos, 3);
+        g.FillRectangle(&rg, RectF(w - bw, ytop, bw, ybot - ytop));
+    }
     if (roundTop) {
         GraphicsPath tp;
         tp.AddArc(l, t, d, d, 180, 90);
