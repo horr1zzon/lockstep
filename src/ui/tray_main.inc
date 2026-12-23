@@ -124,14 +124,7 @@ static void doAction(int a) {
     case A_DND: dndSet(!g_dnd); return;
     case A_FRWIN: showFriends(); return;
     case A_MERGE:
-        cfg.mergeDock = !cfg.mergeDock;
-        writeInt(L"mergedock", cfg.mergeDock);
-        g_mergeKick = true;  // переключение проигрывается анимацией, не снапом
-        g_mergeToggleT0 = GetTickCount64();  // короткий перелив яркости на момент переключения
-        applyMergeDock();
-        flash(cfg.mergeDock ? L"единая панель вкл" : L"единая панель выкл");
-        if (g_set) InvalidateRect(g_set, nullptr, FALSE);
-        break;
+        break;  // «Единая панель оверлеев» отключена - бинд ничего не делает (реализация склейки оставлена в исходниках под cfg.mergeDock)
     case A_SETTINGS:
         openSettings();
         return;

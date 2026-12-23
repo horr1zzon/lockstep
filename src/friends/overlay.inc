@@ -1287,7 +1287,13 @@ static void ovlFilterChanged() {  // число/фильтры списка в �
 static void stripTick(ULONGLONG now) {
     static ULONGLONG last = 0;
     static bool offLoaded = false;
-    if (!offLoaded) { offLoaded = true; panelLoadDockOff(); if (cfg.mergeDock) applyMergeDock(); }
+    if (!offLoaded) { offLoaded = true; panelLoadDockOff();
+        if (cfg.mergeDock) {  // «Единая панель» отключена - выключаем и возвращаем обычное прикрепление, снятое при включении
+            cfg.mergeDock = 0;
+            WritePrivateProfileStringW(L"overlay", L"mergedock", L"0", g_cfgPath);
+            applyMergeDock();  // mergeDock теперь 0 -> mergeRestorePremerge вернёт прежний док
+        }
+    }
     if (mergeToggleActive()) { g_pnForce = true; g_stSig.clear(); g_dirty = true; }  // перелив переключения: держим покадровую перерисовку (рейд - в raidTick)
     // анимация или вспышка - рисуем каждый кадр
     g_pnFlash = g_pnFlashT0 && now - g_pnFlashT0 < 700 ? 1.0f - (float)(now - g_pnFlashT0) / 700.0f : 0.0f;

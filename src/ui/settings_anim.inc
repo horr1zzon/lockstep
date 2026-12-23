@@ -466,7 +466,7 @@ static void kToggle(int b) {  // раскрывает/сворачивает г�
 }
 static const wchar_t* KBLK[] = {L"Оверлей", L"Размер и прозрачность", L"Таймер и обратный отсчёт", L"Друзья и группа", L"Программа"};
 static const wchar_t KBLK_IC[] = {0xE7C2, 0xE8A3, 0xE916, 0xE716, 0xE713};
-static const int KGRP[5][5] = {{A_LOCK, A_HIDE, A_HIDETIMER, A_MERGE, -1}, {A_BIGGER, A_SMALLER, A_FAINTER, A_STRONGER, -1},
+static const int KGRP[5][5] = {{A_LOCK, A_HIDE, A_HIDETIMER, -1, -1}, {A_BIGGER, A_SMALLER, A_FAINTER, A_STRONGER, -1},
                                {A_CDVIEW, A_CDSTART, A_SOUND, A_RESYNC, -1}, {A_FRIENDS, A_RAID, A_FRWIN, A_DND, -1}, {A_SETTINGS, A_QUIT, -1}};
 static int kGrpCount(int b) { int n = 0; while (b >= 0 && b < 5 && KGRP[b][n] >= 0) ++n; return n; }
 static wchar_t actIcon(int a) {
@@ -777,7 +777,6 @@ static const GSearch GSEARCH[] = {
     {PG_TIMER, 1, L"Прозрачность", L"прозрачность видимость", W_OPAC},
     {PG_TIMER, 1, L"Компактный режим", L"компактный", W_COMPACT},
     {PG_TIMER, 1, L"Секунды обратного отсчёта", L"обратный отсчёт секунды", W_NUM0 + 10},
-    {PG_TIMER, 2, L"Единая панель оверлеев", L"склейка совместить объединить блок панель шов", W_MERGE},
     {PG_TIMER, 3, L"Отображать список друзей", L"друзья оверлей список", W_FROVL},
     {PG_TIMER, 3, L"Только друзей онлайн", L"онлайн друзья", W_OVLONLINE},
     {PG_LOOK, -1, L"Тема", L"тема цвет оформление", W_THEME0},
@@ -841,6 +840,7 @@ static void pageTimer(UI& u) {
     const REAL X = SF(CX), W = SF(CWID), HEAD = SF(T_HEAD);
     REAL y = SF(64);
     for (int b = 0; b < 4; ++b) {
+        if (b == 2) continue;  // «Единая панель оверлеев» отключена (блок скрыт, функция выключена)
         float op = tOpenP(b), raw = tRaw(b);
         bool open = g_tOpen[b], anim = raw < 1.0f, shown = op > 0.001f;
         REAL body = tBodyFull(b);
