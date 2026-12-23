@@ -1351,6 +1351,11 @@ static void stripTick(ULONGLONG now) {
             panelHidePosLoad();
             if (g_pnHideHave) { g_pnX = g_pnHidePos.x; g_pnY = g_pnHidePos.y; }
         }
+        if (cfg.mergeDock) {  // единая панель: ставим на сохранённое свободное место (или под таймером), чтобы блок собрался там, а не в углу
+            int sx = g_pnX, sy = g_pnY;
+            if (sx == INT_MIN && g_hwnd) { RECT orc; GetWindowRect(g_hwnd, &orc); sx = orc.left; sy = orc.bottom + (int)(8 * panelFreeK()); g_pnX = sx; g_pnY = sy; }
+            if (sx != INT_MIN) SetWindowPos(g_frStrip, nullptr, sx, sy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
     }
     if (!want) {
         if (IsWindowVisible(g_frStrip)) ShowWindow(g_frStrip, SW_HIDE);
@@ -1402,11 +1407,8 @@ static void stripTick(ULONGLONG now) {
             if (g_pnAnim.kind == 1) g_pnFlashT0 = now;  // встали на место - вспышка рамки
             else { g_pnX = to.left; g_pnY = to.top; panelCfgSave(); }
         }
-    } else if (cfg.mergeDock && g_merge.fIn) {  // единая панель: позицию держит mergeLayout
-        if (g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && cfg.mergeTimer)
-            { RECT tr; GetWindowRect(g_hwnd, &tr); w = tr.right - tr.left; }  // таймер в блоке - ширина от него
-        else
-            w = panelFreeW();  // таймер скрыт/не в блоке - друзья якорь, своя ширина (без скачка к ширине скрытого таймера)
+    } else if (cfg.mergeDock && g_merge.fIn) {  // единая панель: позицию держит mergeLayout, ширина своя (не навязываем ширину таймера)
+        w = panelFreeW();
         RECT cr; GetWindowRect(g_frStrip, &cr);
         ax = cr.left; ay = cr.top;
         placed = true;
@@ -1609,50 +1611,24 @@ static void raidCfgSave() {
     swprintf(d, 16, L"%d", g_rsScale);
     WritePrivateProfileStringW(L"friends", L"rsscale", d, g_cfgPath);
 }
-// Совмещённое закрепление (cfg.mergeDock): собираем выбранные оверлеи в одну стопку через уже существующее
-// прилипание. Таймер - якорь сверху; друзья и рейд прицепляются снизу (side 2) в порядке cfg.mergeOrder.
-// Невыбранный оверлей отцепляется (свободный). Всё под флагом - у тех, кто склейку не включал, без изменений.
-// снимок стандартного прикрепления перед включением единой панели (чтобы при выключении вернуть, а не раскидать)
-static void mergeSavePremerge() {
-    if (GetPrivateProfileIntW(L"friends", L"pmsaved", 0, g_cfgPath)) return;  // уже снято - не перезаписываем склейкой
-    wchar_t b[16];
-    swprintf(b, 16, L"%d", g_pnDock);               WritePrivateProfileStringW(L"friends", L"pmdock", b, g_cfgPath);
-    swprintf(b, 16, L"%d", (int)lround(g_pnDockOff * 10)); WritePrivateProfileStringW(L"friends", L"pmdockoff", b, g_cfgPath);
-    swprintf(b, 16, L"%d", g_rsDock);               WritePrivateProfileStringW(L"friends", L"pmrsdock", b, g_cfgPath);
-    swprintf(b, 16, L"%d", g_rsDockTo);             WritePrivateProfileStringW(L"friends", L"pmrsdockto", b, g_cfgPath);
-    swprintf(b, 16, L"%d", (int)lround(g_rsDockOff * 10)); WritePrivateProfileStringW(L"friends", L"pmrsdockoff", b, g_cfgPath);
-    WritePrivateProfileStringW(L"friends", L"pmsaved", L"1", g_cfgPath);
-}
-static void mergeRestorePremerge() {  // вернуть стандартное прикрепление, снятое перед включением единой панели
-    if (!GetPrivateProfileIntW(L"friends", L"pmsaved", 0, g_cfgPath)) { g_pnDock = 0; g_rsDock = 0; g_rsDockTo = 0; }
-    else {
-        wchar_t b[16] = L"";
-        g_pnDock = GetPrivateProfileIntW(L"friends", L"pmdock", 0, g_cfgPath); if (g_pnDock < 0 || g_pnDock > 4) g_pnDock = 0;
-        GetPrivateProfileStringW(L"friends", L"pmdockoff", L"0", b, 16, g_cfgPath); g_pnDockOff = _wtoi(b) / 10.0f;
-        g_rsDock = GetPrivateProfileIntW(L"friends", L"pmrsdock", 0, g_cfgPath); if (g_rsDock < 0 || g_rsDock > 4) g_rsDock = 0;
-        g_rsDockTo = GetPrivateProfileIntW(L"friends", L"pmrsdockto", 0, g_cfgPath) ? 1 : 0;
-        GetPrivateProfileStringW(L"friends", L"pmrsdockoff", L"0", b, 16, g_cfgPath); g_rsDockOff = _wtoi(b) / 10.0f;
-        WritePrivateProfileStringW(L"friends", L"pmsaved", L"0", g_cfgPath);  // снимок использован
-    }
-    panelCfgSaveDock(); raidCfgSave();
-}
+// Единая панель (cfg.mergeDock): оболочка поверх текущего расположения. Секции блока едут за якорь жёстко,
+// швы ставятся там, где секции реально стоят вплотную. Всё под флагом - у тех, кто склейку не включал, без изменений.
+static int  g_mergeDxCommit[3] = {0, 0, 0};   // зафиксированные смещения секции от якоря по X (which 0 таймер,1 друзья,2 рейд)
+static int  g_mergeDyCommit[3] = {0, 0, 0};   // ... и по Y - захватываются по текущим позициям, блок едет за якорь жёстко
+static bool g_mergeHasCommit = false;
+static int  g_mergeVisCommit = 0;              // битовая маска участников блока
 static void applyMergeDock() {
-    if (!cfg.mergeDock) {  // склейку выключили - возвращаем стандартное прикрепление, снятое при включении
-        mergeRestorePremerge();
-        g_stSig.clear(); g_rsSig.clear();
-        return;
-    }
-    mergeSavePremerge();  // перед первым прикреплением стопкой запоминаем, как было
-    // При мастере стопки ВСЕ оверлеи прикреплены под таймером (ширина по таймеру, размер/перетаскивание секции отключены).
-    // Тумблеры напротив оверлеев решают только шов/зазор - это считает mergeLayout() при отрисовке.
-    int posF = -1, posR = -1;  // позиции друзей (код 1) и рейда (код 2) в порядке
-    for (int i = 0; i < 3; ++i) { if (cfg.mergeOrder[i] == 1) posF = i; else if (cfg.mergeOrder[i] == 2) posR = i; }
-    bool frBeforeRaid = (posF >= 0 && posR >= 0) ? posF < posR : true;
-    g_pnDock = 2; g_pnDockOff = 0;                             // друзья под таймером
-    g_rsDock = 2; g_rsDockOff = 0;                             // рейд в стопке
-    g_rsDockTo = frBeforeRaid ? 1 : 0;                         // под друзьями (друзья выше) либо под таймером
-    panelCfgSaveDock(); raidCfgSave();
-    g_stSig.clear(); g_rsSig.clear();
+    // Единая панель - оболочка ПОВЕРХ текущего расположения. Включение и выключение НЕ двигают оверлеи
+    // и не меняют их размер: каждая секция становится свободной ровно на своём текущем месте.
+    // Пока склейка включена, mergeLayout держит секции единым блоком (едут за якорь) и рисует швы
+    // там, где секции стоят вплотную. Стопку сам не собирает, ширину по таймеру не навязывает.
+    if (g_frStrip) { RECT r; if (GetWindowRect(g_frStrip, &r)) { g_pnX = r.left; g_pnY = r.top; } }
+    g_pnDock = 0; panelCfgSaveDock(); panelCfgSave();
+    if (g_rsStrip) { RECT r; if (GetWindowRect(g_rsStrip, &r)) { g_rsX = r.left; g_rsY = r.top; } }
+    g_rsDock = 0; g_rsDockTo = 0; raidCfgSave();
+    g_mergeHasCommit = false;  // mergeLayout заново захватит смещения секций от якоря по текущим позициям
+    g_mergeKick = false;
+    g_stSig.clear(); g_rsSig.clear(); g_dirty = true;
 }
 static void raidPosLoad() {  // место может быть отрицательным (несколько мониторов) - читаем строкой
     wchar_t b[32] = L"";
@@ -1710,19 +1686,14 @@ static RECT raidDockRect() {
     return r;
 }
 
-// Анимация перестановки/присоединения секций единой панели (стиль «Размытие»).
-// Смещения dy считаются ОТНОСИТЕЛЬНО верха якоря (таймера) - так блок мгновенно едет за таймером при перетаскивании,
-// а перестройка состава/порядка проигрывается плавно со смазом.
-static int  g_mergeDyCommit[3] = {0, 0, 0};   // зафиксированные целевые dy по which (0 таймер,1 друзья,2 рейд)
-static bool g_mergeHasCommit = false;
-static int  g_mergeVisCommit = 0;              // битовая маска участников стопки
 struct MergeAnim { bool active = false; ULONGLONG t0 = 0; int dur = 760; int fromDy[3]; int toDy[3]; bool moving[3]; };
 static MergeAnim g_mergeAnim;
 static double mergeEaseOutCubic(double p) { return 1.0 - pow(1.0 - p, 3); }
 
-// Единая панель: считает стопку по полному порядку (таймер может быть где угодно) и двигает окна.
-// Якорь - таймер (его место держит ОС/перетаскивание); секции встают относительно него. Отмеченные стягиваются
-// (шов, зазор 0), снятые падают вниз отдельными панельками с зазором. Перестройка проигрывается анимацией со смазом.
+// Единая панель - ПОВЕРХ текущего расположения, без снапа и ресайза.
+// Секции блока = отмеченные тумблерами и видимые. Их смещения от якоря захватываются ОДИН раз по ТЕКУЩИМ
+// позициям (включение/добавление секции ничего не двигает), дальше блок едет за якорь жёстко как единое целое.
+// Швы и скругления ставятся там, где секции реально стоят вплотную (по фактическим прямоугольникам).
 static void mergeLayout() {
     g_merge.on = false; g_merge.tIn = g_merge.fIn = g_merge.rIn = false;
     g_merge.tRoundTop = g_merge.tRoundBot = g_merge.fRoundTop = g_merge.fRoundBot = g_merge.rRoundTop = g_merge.rRoundBot = true;
@@ -1737,104 +1708,67 @@ static void mergeLayout() {
                      g_rsStrip && IsWindowVisible(g_rsStrip) && !g_rsHidden};
     bool chk[3] = {cfg.mergeTimer != 0, cfg.mergeFriends != 0, cfg.mergeRaid != 0};
 
-    // порядок стопки целиком по mergeOrder: сначала отмеченные, затем снятые (падают вниз), внутри - по mergeOrder
+    // в блоке = отмеченные и видимые; порядок для якоря - по mergeOrder (совпадает с mergeAnchorWnd)
     std::vector<Seg> seg;
-    std::vector<bool> segChk;
-    for (int pass = 0; pass < 2; ++pass)
-        for (int oi = 0; oi < 3; ++oi) {
-            int id = cfg.mergeOrder[oi];
-            if (id < 0 || id > 2 || !visOf[id]) continue;
-            if ((pass == 0) != chk[id]) continue;  // pass0 - отмеченные, pass1 - снятые
-            seg.push_back({id, wndOf[id]}); segChk.push_back(chk[id]);
-        }
+    for (int oi = 0; oi < 3; ++oi) {
+        int id = cfg.mergeOrder[oi];
+        if (id < 0 || id > 2 || !visOf[id] || !chk[id]) continue;
+        seg.push_back({id, wndOf[id]});
+    }
     int n = (int)seg.size();
     if (n == 0) { g_mergeHasCommit = false; g_mergeAnim.active = false; return; }
 
-    // якорь - таймер, если он в стопке; иначе первая секция
+    // якорь - таймер, если он в блоке; иначе первая секция по порядку (его место держит ОС/перетаскивание)
     int anchorIdx = 0;
     for (int i = 0; i < n; ++i) if (seg[i].which == 0) { anchorIdx = i; break; }
     RECT ar; if (!GetWindowRect(seg[anchorIdx].wnd, &ar)) return;
     int anchorLeft = ar.left, anchorTop = ar.top;
-    REAL kd = max(0.3f, (ar.right - ar.left) / 280.0f);
-    int GAP = (int)(8 * kd);
 
-    int Hs[3] = {0, 0, 0};
-    for (auto& s : seg) { RECT c; if (GetWindowRect(s.wnd, &c)) Hs[s.which] = c.bottom - c.top; }
+    // захват смещений: один раз при включении/смене состава, по ТЕКУЩИМ позициям (ничего не двигаем)
+    int visBits = 0; for (auto& s : seg) visBits |= (1 << s.which);
+    bool recapture = !g_mergeHasCommit || visBits != g_mergeVisCommit;
+    if (recapture) {
+        for (auto& s : seg) {
+            RECT c; if (GetWindowRect(s.wnd, &c)) { g_mergeDxCommit[s.which] = c.left - anchorLeft; g_mergeDyCommit[s.which] = c.top - anchorTop; }
+        }
+    }
+    g_mergeHasCommit = true; g_mergeVisCommit = visBits;
+    g_mergeAnim.active = false; g_mergeKick = false;
 
-    std::vector<bool> seam(n > 1 ? n - 1 : 0, false);  // шов между соседями - оба отмечены
-    for (int i = 0; i + 1 < n; ++i) seam[i] = segChk[i] && segChk[i + 1];
-    for (int i = 0; i + 1 < n; ++i) if (seam[i]) g_merge.on = true;
+    // держим блок единым: секции едут за якорь, сохраняя захваченные смещения (размер и ширину не трогаем)
+    for (int i = 0; i < n; ++i) {
+        if (i == anchorIdx) continue;
+        int wch = seg[i].which;
+        int left = anchorLeft + g_mergeDxCommit[wch];
+        int top  = anchorTop  + g_mergeDyCommit[wch];
+        RECT c; if (!GetWindowRect(seg[i].wnd, &c)) continue;
+        if (c.left != left || c.top != top)
+            SetWindowPos(seg[i].wnd, nullptr, left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 
+    // швы и скругления - по РЕАЛЬНОМУ соседству: секция под секцией, вплотную (гориз. перекрытие + малый зазор по Y)
+    RECT rc[3]; for (auto& s : seg) GetWindowRect(s.wnd, &rc[s.which]);
+    int ord[3]; for (int i = 0; i < n; ++i) ord[i] = i;        // порядок по текущему Y (n<=3 - простая сортировка)
+    for (int a = 0; a < n; ++a) for (int b = a + 1; b < n; ++b)
+        if (rc[seg[ord[b]].which].top < rc[seg[ord[a]].which].top) { int t = ord[a]; ord[a] = ord[b]; ord[b] = t; }
+    bool seamUp[3] = {false, false, false}, seamDn[3] = {false, false, false};  // по позиции в ord
+    const int SEAM_TOL = 6;
+    for (int k = 0; k + 1 < n; ++k) {
+        RECT& a = rc[seg[ord[k]].which];
+        RECT& b = rc[seg[ord[k + 1]].which];
+        int ov = min(a.right, b.right) - max(a.left, b.left);          // гориз. перекрытие
+        int mw = min(a.right - a.left, b.right - b.left);
+        int gap = b.top - a.bottom;                                    // зазор между нижним краем верхней и верхом нижней
+        if (ov * 2 >= mw && gap >= -(SEAM_TOL + 2) && gap <= SEAM_TOL) { seamDn[k] = true; seamUp[k + 1] = true; g_merge.on = true; }
+    }
     auto markIn = [&](int which, bool rt, bool rb, bool st) {
         if (which == 0) { g_merge.tIn = true; g_merge.tRoundTop = rt; g_merge.tRoundBot = rb; g_merge.tSeamTop = st; }
         else if (which == 1) { g_merge.fIn = true; g_merge.fRoundTop = rt; g_merge.fRoundBot = rb; g_merge.fSeamTop = st; }
         else { g_merge.rIn = true; g_merge.rRoundTop = rt; g_merge.rRoundBot = rb; g_merge.rSeamTop = st; }
     };
-    for (int i = 0; i < n; ++i) {
-        bool sa = (i > 0 && seam[i - 1]), sb = (i + 1 < n && seam[i]);
-        markIn(seg[i].which, !sa, !sb, sa);
-    }
+    for (int k = 0; k < n; ++k) markIn(seg[ord[k]].which, !seamUp[k], !seamDn[k], seamUp[k]);
 
-    // верх каждой секции в стопке (сверху вниз), затем относительно верха якоря.
-    // На шве секции ПЕРЕКРЫВАЮТСЯ на 1px (SEAM_OV): два отдельных слоёных окна иначе дают субпиксельную щель
-    // на стыке - на фоне незаметно, но на яркой боковой линии читается как зазубрина. Перекрытие их сводит в одну линию.
-    const int SEAM_OV = 1;
-    std::vector<int> topY(n);
-    { int y = 0; for (int i = 0; i < n; ++i) { topY[i] = y; y += Hs[seg[i].which] + (i + 1 < n ? (seam[i] ? -SEAM_OV : GAP) : 0); } }
-    int anchorRel = topY[anchorIdx];
-    int dyTgt[3] = {0, 0, 0};
-    for (int i = 0; i < n; ++i) dyTgt[seg[i].which] = topY[i] - anchorRel;  // у якоря dy=0
-
-    // смена состава/порядка - запустить анимацию (первый раз - без анимации, snap)
-    int visBits = 0; for (auto& s : seg) visBits |= (1 << s.which);
-    bool changed = !g_mergeHasCommit;
-    if (g_mergeHasCommit) {
-        if (visBits != g_mergeVisCommit) changed = true;
-        else for (auto& s : seg) if (g_mergeDyCommit[s.which] != dyTgt[s.which]) changed = true;
-    }
-    ULONGLONG now = GetTickCount64();
-    if (changed) {
-        for (int i = 0; i < n; ++i) {
-            int wch = seg[i].which;
-            RECT c; int curTop = anchorTop; if (GetWindowRect(seg[i].wnd, &c)) curTop = c.top;
-            g_mergeAnim.fromDy[wch] = curTop - anchorTop;
-            g_mergeAnim.toDy[wch] = dyTgt[wch];
-            g_mergeAnim.moving[wch] = (g_mergeAnim.fromDy[wch] != dyTgt[wch]);
-        }
-        g_mergeAnim.t0 = now; g_mergeAnim.dur = 760;
-        g_mergeAnim.active = g_mergeHasCommit || g_mergeKick;  // первый расчёт - без анимации; но переключение мастера - анимируем
-        g_mergeKick = false;
-    }
-    g_mergeHasCommit = true; g_mergeVisCommit = visBits;
-    for (auto& s : seg) g_mergeDyCommit[s.which] = dyTgt[s.which];
-
-    // интерполяция + смаз
-    double e = 1.0; bool anim = g_mergeAnim.active; bool animAtEntry = anim;
-    if (anim) {
-        double p = (double)(now - g_mergeAnim.t0) / g_mergeAnim.dur;
-        if (p >= 1.0) { p = 1.0; g_mergeAnim.active = false; anim = false; }
-        e = mergeEaseOutCubic(p);
-        float env = (float)sin(3.14159265 * p);  // огибающая смаза: 0 на концах, 1 в середине
-        auto amp = [](int wch) {  // мелкий сдвиг почти не мылим, длинный перелёт - полный смаз
-            float d = (float)fabs((double)(g_mergeAnim.toDy[wch] - g_mergeAnim.fromDy[wch]));
-            return d < 2.f ? 0.f : (d > 90.f ? 1.f : d / 90.f);
-        };
-        if (g_merge.tIn && g_mergeAnim.moving[0]) g_merge.tBlur = env * amp(0);
-        if (g_merge.fIn && g_mergeAnim.moving[1]) g_merge.fBlur = env * amp(1);
-        if (g_merge.rIn && g_mergeAnim.moving[2]) g_merge.rBlur = env * amp(2);
-    }
-
-    // позиции окон (якорь не двигаем - его держит ОС/перетаскивание)
-    for (int i = 0; i < n; ++i) {
-        if (i == anchorIdx) continue;
-        int wch = seg[i].which;
-        int dy = anim ? (int)lround(g_mergeAnim.fromDy[wch] + (g_mergeAnim.toDy[wch] - g_mergeAnim.fromDy[wch]) * e) : dyTgt[wch];
-        int top = anchorTop + dy;
-        RECT c; if (!GetWindowRect(seg[i].wnd, &c)) continue;
-        if (c.left != anchorLeft || c.top != top)
-            SetWindowPos(seg[i].wnd, nullptr, anchorLeft, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    }
-
+    bool animAtEntry = false;
     // наведение на любую секцию блока - подсветить весь блок
     bool hov = false;
     if (g_merge.on) {
@@ -2274,6 +2208,16 @@ static void raidTick(ULONGLONG now) {
         g_rsStrip = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"ArcSyncRaidPanel_horr1zzon", L"",
                                     WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, g_inst, nullptr);
         if (!g_rsStrip) return;
+        if (cfg.mergeDock) {  // единая панель: ставим на сохранённое свободное место (или под друзьями/таймером), чтобы блок собрался там
+            int sx = g_rsX, sy = g_rsY;
+            if (sx == INT_MIN) {
+                RECT fr;
+                if (g_frStrip && GetWindowRect(g_frStrip, &fr)) { sx = fr.left; sy = fr.bottom + (int)(8 * raidFreeK()); }
+                else if (g_hwnd) { RECT orc; GetWindowRect(g_hwnd, &orc); sx = orc.left; sy = orc.bottom + (int)(8 * raidFreeK()); }
+                g_rsX = sx; g_rsY = sy;
+            }
+            if (sx != INT_MIN) SetWindowPos(g_rsStrip, nullptr, sx, sy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
     }
     if (!want) {
         if (IsWindowVisible(g_rsStrip)) ShowWindow(g_rsStrip, SW_HIDE);
@@ -2300,13 +2244,8 @@ static void raidTick(ULONGLONG now) {
 
     bool docked = g_rsDock && raidAnchorOk(g_rsDockTo) && !g_rsDragging;  // прикреплён и якорь на экране
     int w, h, x, y;
-    if (cfg.mergeDock && g_merge.rIn) {  // единая панель: позицию держит mergeLayout
-        if (g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && cfg.mergeTimer) {
-            RECT tr; GetWindowRect(g_hwnd, &tr);
-            w = max(60, (int)(tr.right - tr.left));  // таймер в блоке - ширина от него
-        } else {
-            w = max(60, (int)(280 * raidFreeK()));  // таймер скрыт/не в блоке - своя ширина (без скачка к ширине скрытого таймера)
-        }
+    if (cfg.mergeDock && g_merge.rIn) {  // единая панель: позицию держит mergeLayout, ширина своя (не навязываем ширину таймера)
+        w = max(60, (int)(280 * raidFreeK()));
         k = w / 280.0f;
         h = max(20, (int)((RS_TOP + g_rsRowsU * 22 + 6) * k));
         RECT cr; GetWindowRect(g_rsStrip, &cr); x = cr.left; y = cr.top;
