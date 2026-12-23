@@ -1072,7 +1072,7 @@ static void settingsClick(HWND w, int id, POINT pt) {
     case W_CDSEC_UP: cfg.cdSec = min(600, cfg.cdSec + 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // секунды отсчёта
     case W_CDSEC_DN: cfg.cdSec = max(1, cfg.cdSec - 1); writeInt(L"cd", cfg.cdSec); cdApplySec(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;
     case W_OVBTNS: cfg.ovBtns = !cfg.ovBtns; writeInt(L"ovbtns", cfg.ovBtns); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // значки на оверлее
-    case W_MERGE: cfg.mergeDock = !cfg.mergeDock; writeInt(L"mergedock", cfg.mergeDock); g_mergeKick = true; applyMergeDock(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // совмещённое прикрепление: мастер + раскладка стопкой (с анимацией)
+    case W_MERGE: cfg.mergeDock = !cfg.mergeDock; writeInt(L"mergedock", cfg.mergeDock); g_mergeKick = true; g_mergeToggleT0 = GetTickCount64(); applyMergeDock(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); break;  // совмещённое прикрепление: мастер + раскладка стопкой (с анимацией)
     case W_GOCOLOR_RST:  // сброс цвета анимации GO на дефолт
         if ((cfg.goColor & 0xFFFFFF) != 0x3a9dcf) { cfg.goColor = 0x3a9dcf; writeInt(L"gocolor", cfg.goColor); renderOverlay(); if (g_set) InvalidateRect(g_set, nullptr, FALSE); }
         break;

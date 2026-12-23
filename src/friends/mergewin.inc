@@ -118,7 +118,7 @@ static void mergeCompose() {
 
     POINT pos = {blk.left, blk.top}, src0 = {0, 0};
     SIZE sz = {bw, bh};
-    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade), AC_SRC_ALPHA};
+    BLENDFUNCTION bf = {AC_SRC_OVER, 0, (BYTE)lround(cfg.opacity * 2.55 * g_fade * mergeToggleFade()), AC_SRC_ALPHA};  // перелив на момент переключения мастера
     HGDIOBJ old = SelectObject(g_mwDC, g_mwDib);
     UpdateLayeredWindow(g_mwWnd, sdc, &pos, &sz, g_mwDC, &src0, 0, &bf, ULW_ALPHA);
     SelectObject(g_mwDC, old);

@@ -1288,6 +1288,7 @@ static void stripTick(ULONGLONG now) {
     static ULONGLONG last = 0;
     static bool offLoaded = false;
     if (!offLoaded) { offLoaded = true; panelLoadDockOff(); if (cfg.mergeDock) applyMergeDock(); }
+    if (mergeToggleActive()) { g_pnForce = true; g_stSig.clear(); g_dirty = true; }  // перелив переключения: держим покадровую перерисовку (рейд - в raidTick)
     // анимация или вспышка - рисуем каждый кадр
     g_pnFlash = g_pnFlashT0 && now - g_pnFlashT0 < 700 ? 1.0f - (float)(now - g_pnFlashT0) / 700.0f : 0.0f;
     if ((g_pnAnim.on || g_pnFlash > 0) && !g_pnDragging) g_pnForce = true;
@@ -1483,6 +1484,7 @@ static void stripTick(ULONGLONG now) {
             SIZE sz = {w, h};
             BYTE a = (BYTE)lround(cfg.opacity * 2.55 * g_pnAlpha / 255.0 * (1.0f - 0.10f * mblur));
             if (mergeHideSection(1)) a = 2;  // единая панель: друзей рисует окно-поверхность; само окно невидимо, но ловит ввод
+            if (mergeToggleActive()) a = (BYTE)lround(a * mergeToggleFade());  // перелив на момент переключения мастера
             BLENDFUNCTION bf = {AC_SRC_OVER, 0, a, AC_SRC_ALPHA};
             UpdateLayeredWindow(g_frStrip, sdc, &dst, &sz, g_stDC, &src, 0, &bf, ULW_ALPHA);
             SelectObject(g_stDC, old);
@@ -2227,6 +2229,7 @@ static LRESULT CALLBACK raidProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 
 static void raidTick(ULONGLONG now) {
     if (!g_rsPosLoaded) { g_rsPosLoaded = true; raidPosLoad(); }
+    if (mergeToggleActive()) g_rsSig.clear();  // перелив переключения мастера: держим покадровую перерисовку рейда
     {   // плавная вставка: рейд между таймером и друзьями (друзья вниз, g_rsBetween) ИЛИ друзья между таймером и рейдом (рейд вниз, g_frBetween)
         bool shown = g_rsStrip && IsWindowVisible(g_rsStrip);
         bool frIns = friendsInsertingBelow();
@@ -2373,6 +2376,7 @@ static void raidTick(ULONGLONG now) {
             SIZE sz = {w, h};
             BYTE a = (BYTE)lround(cfg.opacity * 2.55 * (1.0f - 0.10f * mblur));
             if (mergeHideSection(2)) a = 2;  // единая панель: рейд рисует окно-поверхность; само окно невидимо, но ловит ввод
+            if (mergeToggleActive()) a = (BYTE)lround(a * mergeToggleFade());  // перелив на момент переключения мастера
             BLENDFUNCTION bf = {AC_SRC_OVER, 0, a, AC_SRC_ALPHA};
             UpdateLayeredWindow(g_rsStrip, sdc, &dst, &sz, g_rsDC, &src, 0, &bf, ULW_ALPHA);
             SelectObject(g_rsDC, old);

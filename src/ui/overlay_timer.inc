@@ -675,6 +675,7 @@ static void renderOverlay() {
     SIZE sz = {W, H};
     BYTE a = (BYTE)lround(cfg.opacity * 2.55 * g_fade * g_cdFadeK * (1.0f - 0.10f * mblur));
     if (mergeHideSection(0)) a = 2;  // единая панель: таймер рисует окно-поверхность; само окно невидимо, но ловит ввод
+    if (mergeToggleActive()) a = (BYTE)lround(a * mergeToggleFade());  // перелив на момент переключения мастера
     BLENDFUNCTION bf = {AC_SRC_OVER, 0, a, AC_SRC_ALPHA};
     UpdateLayeredWindow(g_hwnd, sdc, nullptr, &sz, g_ovDC, &src, 0, &bf, ULW_ALPHA);
     SelectObject(g_ovDC, old);

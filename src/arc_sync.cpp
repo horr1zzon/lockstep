@@ -55,7 +55,7 @@ static const int LOGO_SRC = 192;  // логотип в ресурсах: 192×19
 
 static const wchar_t* APP_TITLE = L"Lockstep | by horr1zzon";
 static const wchar_t* APP_VERSION = L"v2.9.18";
-static const int APP_BUILD = 28;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
+static const int APP_BUILD = 29;  // номер сборки внутри версии: тестовые перезаливы одной версии (2.8.3 сборка 1, 2...)
 // номер сборки показывается только тестерам (13.12): программа ставилась из тестового канала - config.ini [update] tb = версия.сборка
 static const wchar_t* appVer();  // v2.8.5 у всех, v2.8.5.3 у тестера на тестовой сборке
 static int g_updBuild = 0;      // номер сборки найденной версии (0 - не указан)
@@ -368,6 +368,19 @@ struct MergeState {
 };
 static MergeState g_merge;
 static bool g_mergeKick = false;  // переключили мастер единой панели - следующую раскладку проиграть анимацией (не снапом)
+// Переключение мастера единой панели: короткий кадровый перелив яркости (вкл и выкл одинаково).
+// Раскладку не трогает - только на миг приглушает и возвращает оверлеи, чтобы сборка/распад блока
+// не читались резким скачком размера/позиции (жалоба пользователя).
+static ULONGLONG g_mergeToggleT0 = 0;
+static const int MERGE_TOGGLE_MS = 300;
+static bool mergeToggleActive() { return g_mergeToggleT0 && GetTickCount64() - g_mergeToggleT0 < (ULONGLONG)MERGE_TOGGLE_MS; }
+static float mergeToggleFade() {  // 1 -> ~0.32 в середине -> 1: провал маскирует момент переключения
+    if (!g_mergeToggleT0) return 1.0f;
+    ULONGLONG d = GetTickCount64() - g_mergeToggleT0;
+    if (d >= (ULONGLONG)MERGE_TOGGLE_MS) return 1.0f;
+    double p = (double)d / MERGE_TOGGLE_MS;
+    return (float)(0.32 + 0.68 * fabs(cos(3.14159265 * p)));
+}
 static bool g_popMenuOpen = false;  // открыто контекстное меню (ПКМ) - оверлеи не переустанавливают topmost, чтобы не перекрыть меню
 static HICON g_iconBig, g_iconSmall;
 static ULONG_PTR g_gdipToken;

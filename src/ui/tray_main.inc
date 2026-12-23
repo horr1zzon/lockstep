@@ -127,6 +127,7 @@ static void doAction(int a) {
         cfg.mergeDock = !cfg.mergeDock;
         writeInt(L"mergedock", cfg.mergeDock);
         g_mergeKick = true;  // переключение проигрывается анимацией, не снапом
+        g_mergeToggleT0 = GetTickCount64();  // короткий перелив яркости на момент переключения
         applyMergeDock();
         flash(cfg.mergeDock ? L"единая панель вкл" : L"единая панель выкл");
         if (g_set) InvalidateRect(g_set, nullptr, FALSE);
