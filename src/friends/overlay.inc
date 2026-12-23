@@ -1765,6 +1765,9 @@ static void mergeLayout() {
 
     std::vector<bool> seam(n > 1 ? n - 1 : 0, false);  // шов между соседями - оба отмечены
     for (int i = 0; i + 1 < n; ++i) seam[i] = segChk[i] && segChk[i + 1];
+    // Таймер скрыт -> бесшовная поверхность не собирается (mergeSegs=0): секции рисуются обычными окнами с зазором, без шва.
+    bool timerOn = g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden;
+    if (!timerOn) for (int i = 0; i + 1 < n; ++i) seam[i] = false;
     for (int i = 0; i + 1 < n; ++i) if (seam[i]) g_merge.on = true;
 
     auto markIn = [&](int which, bool rt, bool rb, bool st) {
@@ -1774,7 +1777,7 @@ static void mergeLayout() {
     };
     for (int i = 0; i < n; ++i) {
         bool sa = (i > 0 && seam[i - 1]), sb = (i + 1 < n && seam[i]);
-        markIn(seg[i].which, !sa, !sb, sa);
+        if (timerOn) markIn(seg[i].which, !sa, !sb, sa);  // таймер скрыт - флаги "в блоке" не ставим, секции рисуются полноценными окнами (полное скругление, своя рамка)
     }
 
     // верх каждой секции в стопке (сверху вниз), затем относительно верха якоря.

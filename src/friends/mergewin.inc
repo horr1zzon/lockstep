@@ -26,6 +26,9 @@ struct MwSeg { int which; HWND wnd; const BYTE* bits; int bw, bh; RECT rc; };
 // Собрать отмеченные и видимые секции склейки с их готовыми кадрами и экранными прямоугольниками.
 static int mergeSegs(MwSeg out[3]) {
     if (!cfg.mergeDock) return 0;
+    // Поверхность-композитор работает только когда таймер на экране (виден и не скрыт).
+    // Таймер скрыт -> поверхность не собираем: оставшиеся секции рисуются обычными окнами (друзья — главный).
+    if (g_timerHidden || !(g_hwnd && IsWindowVisible(g_hwnd))) return 0;
     bool vis[3] = {g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden,
                    g_frStrip && IsWindowVisible(g_frStrip),
                    g_rsStrip && IsWindowVisible(g_rsStrip) && !g_rsHidden};
