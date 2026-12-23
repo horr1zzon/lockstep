@@ -58,6 +58,12 @@ static bool mergeHideSection(int which) {
 static void mergeCompose() {
     MwSeg seg[3];
     int n = mergeSegs(seg);
+    // Состав блока сменился (секцию скрыли/сняли/показали): форсим перерисовку всех секций.
+    // Без этого секция, вышедшая из блока, остаётся выведенной почти прозрачной (альфа 2) и «пропадает».
+    static int prevMask = -1;
+    int mask = 0;
+    if (n >= 2) for (int i = 0; i < n; ++i) mask |= (1 << seg[i].which);
+    if (mask != prevMask) { prevMask = mask; g_pnForce = true; g_stSig.clear(); g_rsSig.clear(); g_dirty = true; }
     if (n < 2) {
         if (g_mwWnd && IsWindowVisible(g_mwWnd)) ShowWindow(g_mwWnd, SW_HIDE);
         return;

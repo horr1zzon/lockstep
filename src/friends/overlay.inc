@@ -233,7 +233,7 @@ static void panelTimerHidden(bool hidden) {
         GetWindowRect(g_frStrip, &from);
         g_pnDockRestore = g_pnDock;
         g_pnDock = 0;  // без panelCfgSaveDock - в настройках остается прикрепление
-        int w = panelFreeW(), h = from.bottom - from.top;
+        int w = panelFreeW(), h = panelH();  // свободная высота (g_pnDock уже 0) - цель совпадает с тем, что потом соберёт stripTick, без скачка размера в конце
         RECT to = {from.left, from.top, from.left + w, from.top + h};
         if (g_pnHideHave) {  // уже скрывали - плавно уезжаем туда, где стояли без таймера
             to = {g_pnHidePos.x, g_pnHidePos.y, g_pnHidePos.x + w, g_pnHidePos.y + h};
@@ -1403,11 +1403,11 @@ static void stripTick(ULONGLONG now) {
             if (g_pnAnim.kind == 1) g_pnFlashT0 = now;  // встали на место - вспышка рамки
             else { g_pnX = to.left; g_pnY = to.top; panelCfgSave(); }
         }
-    } else if (cfg.mergeDock && g_merge.fIn) {  // единая панель: позицию держит mergeLayout
+    } else if (cfg.mergeDock) {  // единая панель: позицию держит mergeLayout
         if (g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && cfg.mergeTimer)
-            { RECT tr; GetWindowRect(g_hwnd, &tr); w = tr.right - tr.left; }  // таймер в блоке - ширина от него
+            { RECT tr; GetWindowRect(g_hwnd, &tr); w = tr.right - tr.left; }  // таймер виден и отмечен - ширина от него
         else
-            w = panelFreeW();  // таймер скрыт/не в блоке - друзья якорь, своя ширина (без скачка к ширине скрытого таймера)
+            w = panelFreeW();  // таймер скрыт/снят - друзья якорь, своя ширина (без скачка к ширине скрытого таймера)
         RECT cr; GetWindowRect(g_frStrip, &cr);
         ax = cr.left; ay = cr.top;
         placed = true;
@@ -2303,12 +2303,14 @@ static void raidTick(ULONGLONG now) {
 
     bool docked = g_rsDock && raidAnchorOk(g_rsDockTo) && !g_rsDragging;  // прикреплён и якорь на экране
     int w, h, x, y;
-    if (cfg.mergeDock && g_merge.rIn) {  // единая панель: позицию держит mergeLayout
+    if (cfg.mergeDock) {  // единая панель: позицию держит mergeLayout, ширина общая
         if (g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && cfg.mergeTimer) {
             RECT tr; GetWindowRect(g_hwnd, &tr);
-            w = max(60, (int)(tr.right - tr.left));  // таймер в блоке - ширина от него
+            w = max(60, (int)(tr.right - tr.left));  // таймер виден и отмечен - ширина от него
+        } else if (g_frStrip && IsWindowVisible(g_frStrip) && g_stW > 0) {
+            w = max(60, g_stW);  // таймер скрыт/снят - ширина как у списка друзей (один размер)
         } else {
-            w = max(60, (int)(280 * raidFreeK()));  // таймер скрыт/не в блоке - своя ширина (без скачка к ширине скрытого таймера)
+            w = max(60, (int)(280 * raidFreeK()));  // нет и друзей - своя ширина
         }
         k = w / 280.0f;
         h = max(20, (int)((RS_TOP + g_rsRowsU * 22 + 6) * k));
