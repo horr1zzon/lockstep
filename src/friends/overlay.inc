@@ -1400,7 +1400,10 @@ static void stripTick(ULONGLONG now) {
         RECT& f = g_pnAnim.from;
         ax = L(f.left, to.left);
         ay = L(f.top, to.top);
-        w = max((int)(60 * panelDpi() / 96.0f), L(f.right - f.left, to.right - to.left));
+        // kind 3/4 (скрыли таймер): ширина сразу свободная (цель), в полёте меняется только позиция -
+        // раньше ширина интерполировалась от док-ширины таймера -> панель ехала «уменьшенной» и в конце прыгала к размеру
+        if (g_pnAnim.kind == 3 || g_pnAnim.kind == 4) w = to.right - to.left;
+        else w = max((int)(60 * panelDpi() / 96.0f), L(f.right - f.left, to.right - to.left));
         if (g_pnAnim.kind == 2) g_pnAlpha = (BYTE)lround(255 * (1.0 - 0.35 * sin(t * 3.14159)));  // открепление: легкое "мерцание"
         if (g_pnAnim.kind == 4) g_pnAlpha = (BYTE)lround(255 * (1.0 - 0.22 * sin(t * 3.14159)));  // перелет: мягко притухает в пути
         placed = true;
