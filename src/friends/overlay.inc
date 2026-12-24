@@ -1056,7 +1056,9 @@ static void panelPaint(Graphics& g, const std::vector<FrRow>& rows, int total, i
         RectF fr(floorf(5 * k) + 0.5f, floorf(y + 1.5f * k) + 0.5f, floorf(w - 10 * k), floorf(rh - 3 * k));
         REAL hr = rowFxDraw(g, fr, k, g_rowFx[r.id], r.same != 0, sameC, fxNow);  // место под сердце
         frAvatar(g, P, r.av, r.nick, av, &rc, false);
-        REAL tw = min(150 * k, w * 0.5f), nx = av.GetRight() + 7 * k, nw = max(20 * k, w - nx - tw - 10 * k - hr);
+        // под статус резервируем ровно по ширине текста (+ место под точку), а не фикс. 150*k/половину окна -
+        // иначе ник сильно обрезался «до надписи в сети»; теперь ник тянется почти до самого статуса
+        REAL tw = min(w * 0.5f, textW(g, t.c_str(), &fs) + 14 * k), nx = av.GetRight() + 7 * k, nw = max(20 * k, w - nx - tw - 10 * k - hr);
         // нокнут: надпись и точка плавно становятся белыми
         float kom = rowFxKo(g_rowFx[r.id], fxNow);
         Color stc = fxMix(statC(r), Color(255, 255, 255, 255), kom), dotc = fxMix(statC(r), Color(255, 255, 255, 255), kom);
@@ -1153,12 +1155,14 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         GetCursorPos(&c);
         int dx = c.x - g_pnStartPt.x, dy = c.y - g_pnStartPt.y;
         int sw = g_pnStartRc.right - g_pnStartRc.left, sh = g_pnStartRc.bottom - g_pnStartRc.top;
-        // раздельно: левый/правый край - только ширина (независимая растяжка), верх/низ - масштаб (шрифт и высота строк)
-        if (g_pnEdges & (EDGE_L | EDGE_R)) {
-            double fH = (g_pnEdges & EDGE_R) ? (double)(sw + dx) / sw : (double)(sw - dx) / sw;
-            if (fH > 0.1) g_pnWideF = max(0.5f, min(3.5f, (float)(g_pnStartWide * fH)));
-        }
-        // верх/низ не тянем: высота списка растёт сама по числу друзей в списке (до 30)
+        // тянем за край - МАСШТАБ всего оверлея (шрифт, ширина, высота) пропорционально, как колесом,
+        // чтобы шрифт адаптировался под размер окна (раньше тянулась только ширина, шрифт не менялся)
+        double fH = 1.0;
+        if (g_pnEdges & EDGE_R)      fH = (double)(sw + dx) / sw;
+        else if (g_pnEdges & EDGE_L) fH = (double)(sw - dx) / sw;
+        else if (g_pnEdges & EDGE_B) fH = (double)(sh + dy) / sh;
+        else if (g_pnEdges & EDGE_T) fH = (double)(sh - dy) / sh;
+        if (fH > 0.1) panelSetScale(max(50, min(400, (int)lround(g_pnStartScale * fH))));
         g_pnForce = true;
         REAL k = panelFreeK();  // противоположный край держим на месте
         int nW = (int)(280 * k * g_pnWideF), nH = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
@@ -1200,8 +1204,9 @@ static LRESULT CALLBACK panelProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MBUTTONUP:  // средняя кнопка - снова как у таймера
-        if (!cfg.locked && g_pnScale) {
+        if (!cfg.locked && (g_pnScale || g_pnWideF != 1.0f)) {
             g_pnScale = 0;
+            g_pnWideF = 1.0f;  // заодно сбрасываем старую горизонтальную растяжку
             g_pnForce = true;
             panelCfgSave();
             flash(T(L"друзья: размер как у таймера"), 1200);
