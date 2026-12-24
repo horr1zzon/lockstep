@@ -83,11 +83,9 @@ static const int PN_TOP = 52;       // верх панели: строка "я" 
 static REAL panelFreeK() { return panelScale() / 100.0f * panelDpi() / 96.0f; }
 // прикреплена - масштаб целиком от ширины таймера (текст, строки, высота), иначе - свой
 static REAL panelK() {
-    if (g_pnDock && g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden) {  // таймер скрыт - его окно отдаёт старый (широкий) rect, берём свой масштаб
-        RECT t;
-        GetWindowRect(g_hwnd, &t);
-        return max(0.3f, (t.right - t.left) / 280.0f);
-    }
+    // всегда свой масштаб: прикрепление к таймеру задаёт только позицию, не размер.
+    // раньше при доке брали масштаб из ширины таймера - при скрытии/показе таймера
+    // размер панели друзей скакал, если таймер и друзья были разного размера.
     return panelFreeK();
 }
 static int panelFreeW() { return (int)(280 * panelFreeK() * g_pnWideF); }  // ширина = масштаб * независимая растяжка
@@ -1427,9 +1425,11 @@ static void stripTick(ULONGLONG now) {
         placed = true;
     } else if (g_pnDock) {
         RECT dr = panelDockRect(g_pnDock);
-        ax = dr.left;
-        ay = dr.top;
-        w = dr.right - dr.left;
+        w = panelFreeW();      // ширина своя, не от таймера - размер не меняется при скрытии/показе таймера
+        int hh = panelH();     // высота своя
+        ax = dr.left; ay = dr.top;
+        if (g_pnDock == 3) ax = dr.right - w;        // слева от таймера: правый край панели у таймера
+        else if (g_pnDock == 1) ay = dr.bottom - hh; // над таймером: низ панели у таймера
         placed = true;
     }
     // место: сохраненное, иначе - под таймером
