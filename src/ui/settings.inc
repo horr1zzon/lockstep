@@ -390,8 +390,8 @@ static void settingsUI(UI& u, int cw, int ch) {
     // слева направо: Сохранить, Применить, Отмена
     RectF bc(right - SF(100), by, SF(100), bh);
     RectF ba(bc.X - SF(10) - SF(114), by, SF(114), bh);
-    RectF bs(ba.X - SF(10) - SF(124), by, SF(124), bh);
-    uiButton(u, W_SAVE, bs, L"Сохранить", 1);  // «Плитки»: главная - синяя
+    RectF bs(ba.X - SF(10) - SF(196), by, SF(196), bh);
+    uiButton(u, W_SAVE, bs, L"Сохранить и закрыть", 1);  // «Плитки»: главная - синяя, шире под длинную надпись
     uiButton(u, W_APPLY, ba, L"Применить", 0);
     uiColorButton(u, W_CANCEL, bc, L"Отмена", Color(0xF6, 0x9E, 0x16, 0x1C), Color(255, 255, 255, 255));
     if (u.mode == UI_PAINT && g_setMsg[0] && GetTickCount64() < g_setMsgUntil) {

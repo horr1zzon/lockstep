@@ -1385,7 +1385,7 @@ static void stripTick(ULONGLONG now) {
     fxBusy |= grpLayoutUpdate(rows, now, g_fpGrp, GRP_Y0, g_pnRowsU);  // раскладка строк (рейдовых тут нет)
     if (rows.empty() && g_ovlList.empty()) g_pnRowsU = 2.7f;  // место под подсказку «Настроить список» (две строки)
     g_rowFxBusy = fxBusy;
-    int w = (int)(280 * k);  // статус вида "в сети (играет с тобой)" - шире
+    int w = panelFreeW();  // свободная ширина с учётом растяжки wideF (масштаб k считается отдельно, ниже)
     int h = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
     bool placed = false;  // место задано прикреплением или анимацией - без проверки краев экрана
     int ax = 0, ay = 0;
@@ -1441,8 +1441,11 @@ static void stripTick(ULONGLONG now) {
     int x = max((int)mi.rcWork.left, min(g_pnX, (int)mi.rcWork.right - w));
     int y = max((int)mi.rcWork.top, min(g_pnY, (int)mi.rcWork.bottom - h));
     if (placed) { x = ax; y = ay; }
-    // масштаб всегда от ширины: свободная - свой размер, прикрепленная - ширина таймера, в анимации - плавно между ними
-    k = w / 280.0f;
+    // масштаб k из ширины, но БЕЗ горизонтальной растяжки wideF: растяжка меняет только ширину w,
+    // а не размер текста/высоты. Иначе при скрытом таймере панель с растяжкой росла в полёте (баг «увеличивается раз 5»),
+    // а ресайз в покое не был виден (ширина устаканивалась к 280*k без wideF).
+    { REAL wf = g_pnDock ? 1.0f : (g_pnWideF > 0.01f ? g_pnWideF : 1.0f);
+      k = w / (280.0f * wf); }
     h = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
 
     std::wstring sig;
@@ -1689,8 +1692,15 @@ static void raidOverlayToggle() {
     flash(g_rsHidden ? T(L"оверлей рейда: скрыт") : T(L"оверлей рейда: показан"));
     g_rsSig.clear();
 }
-static HWND raidAnchorWnd() { return g_rsDockTo == 1 ? g_frStrip : g_hwnd; }
-static bool raidAnchorOk(int to) { return to == 1 ? (g_frStrip && IsWindowVisible(g_frStrip)) : (g_hwnd && IsWindowVisible(g_hwnd)); }
+static bool timerShown() { return g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden; }
+// при скрытом таймере рейд, прицеплённый к ТАЙМЕРУ, временно идёт за друзьями (друзья - якорь стопки),
+// иначе он прыгал к месту спрятанного таймера / падал в свободное место за оверлеем друзей
+static int raidEffTo() {
+    if (g_rsDockTo == 0 && !timerShown() && g_frStrip && IsWindowVisible(g_frStrip)) return 1;
+    return g_rsDockTo;
+}
+static HWND raidAnchorWnd() { return raidEffTo() == 1 ? g_frStrip : g_hwnd; }
+static bool raidAnchorOk(int to) { return to == 1 ? (g_frStrip && IsWindowVisible(g_frStrip)) : timerShown(); }
 
 // место прикрепления: ширина и масштаб как у якоря (таймер или панель друзей)
 static RECT raidDockRectFrom(const RECT& t, int side, float off) {
@@ -1717,7 +1727,7 @@ static void rsPushAway(RECT& r, int side, int pp) {  // сдвинуть пря�
 }
 static RECT raidDockRect() {
     RECT r = raidDockRectOf(raidAnchorWnd(), g_rsDock, g_rsDockOff);
-    if (g_rsDockTo == 0 && g_rsDock && g_hwnd) { RECT t; GetWindowRect(g_hwnd, &t); rsPushAway(r, g_rsDock, (int)friendsPushPx(t)); }  // друзей вставляют между - рейд отходит дальше
+    if (raidEffTo() == 0 && g_rsDock && g_hwnd) { RECT t; GetWindowRect(g_hwnd, &t); rsPushAway(r, g_rsDock, (int)friendsPushPx(t)); }  // друзей вставляют между - рейд отходит дальше
     return r;
 }
 
@@ -1949,12 +1959,13 @@ static void dockFollowTimer(const RECT& t) {
         frRect = want; haveFr = true;
     }
     if (g_rsDock && g_rsStrip && IsWindowVisible(g_rsStrip) && !g_rsDragging) {
+        int eto = raidEffTo();
         RECT anchor;
-        if (g_rsDockTo == 0) anchor = t;                        // рейд прикреплён к таймеру
+        if (eto == 0) anchor = t;                               // рейд прикреплён к таймеру
         else if (haveFr) anchor = frRect;                       // к друзьям - к их новому месту
         else GetWindowRect(g_frStrip, &anchor);
         RECT want = raidDockRectFrom(anchor, g_rsDock, g_rsDockOff);
-        if (g_rsDockTo == 0) rsPushAway(want, g_rsDock, (int)friendsPushPx(t));  // друзей вставляют между - рейд отходит дальше
+        if (eto == 0) rsPushAway(want, g_rsDock, (int)friendsPushPx(t));  // друзей вставляют между - рейд отходит дальше
         SetWindowPos(g_rsStrip, nullptr, want.left, want.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
@@ -2313,7 +2324,7 @@ static void raidTick(ULONGLONG now) {
     fxBusy |= grpLayoutUpdate(rows, now, g_rsGrp, RS_TOP, g_rsRowsU);
     if (rows.empty()) g_rsRowsU = 2.7f;  // пустая заглушка - две строки подсказки
 
-    bool docked = g_rsDock && raidAnchorOk(g_rsDockTo) && !g_rsDragging;  // прикреплён и якорь на экране
+    bool docked = g_rsDock && raidAnchorOk(raidEffTo()) && !g_rsDragging;  // прикреплён и якорь на экране (при скрытом таймере - друзья)
     int w, h, x, y;
     if (cfg.mergeDock) {  // единая панель: позицию держит mergeLayout, ширина общая
         if (g_hwnd && IsWindowVisible(g_hwnd) && !g_timerHidden && cfg.mergeTimer) {

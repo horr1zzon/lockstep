@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockstep: значок «Не беспокоить» — вариант 7 (Zzz)</title>
+<style>
+  :root{ --bg:#101113; }
+  *{box-sizing:border-box}
+  body{margin:0;background:
+      radial-gradient(600px 420px at 18% 8%, #090b16cc, transparent),
+      radial-gradient(235px 1200px at 100% 50%, #0e111a14, transparent),
+      var(--bg);
+    color:#e7e9ee;font:14px/1.4 "Segoe UI",system-ui,sans-serif;padding:30px 24px 60px}
+  h1{font-size:19px;font-weight:650;margin:0 0 4px}
+  .sub{color:#9aa0ab;font-size:13px;margin:0 0 26px;max-width:640px}
+  .panel{max-width:400px;background:linear-gradient(180deg,#15131a,#0e0f13);
+    border:1px solid #ffffff14;border-radius:16px;padding:10px;box-shadow:0 20px 60px #0007}
+  .h{font-size:12px;color:#f5c542;font-weight:700;letter-spacing:.4px;margin:8px 8px 4px}
+  /* строка списка «Друзья» */
+  .row{display:flex;align-items:center;gap:11px;padding:8px;border-radius:10px;cursor:default}
+  .row:hover{background:#ffffff08}
+  .av{width:40px;height:40px;border-radius:10px;flex:0 0 auto;
+    background:linear-gradient(135deg,#3a4152,#232733);border:1px solid #ffffff1f}
+  .fr{min-width:0}
+  .line1{display:flex;align-items:center;gap:6px}
+  /* обёртка значка + подсказка */
+  .iw{position:relative;display:inline-flex;align-items:center}
+  .ic{width:17px;height:17px;display:block}
+  .nick{font-weight:600;font-size:15px;color:#f1f3f7;letter-spacing:.2px;white-space:nowrap}
+  .line2{display:flex;align-items:center;gap:6px;margin-top:3px}
+  .sdot{width:7px;height:7px;border-radius:50%;background:#3f8bff;flex:0 0 auto}
+  .stat{color:#9aa0ab;font-size:12.5px}
+  /* подсказка в нашем стиле, минимально */
+  .tip{position:absolute;left:50%;bottom:100%;transform:translateX(-50%) translateY(-8px);
+    background:linear-gradient(180deg,#1b1e27,#131620);border:1px solid #ffffff20;
+    color:#eef0f4;font-size:12px;font-weight:500;letter-spacing:.2px;
+    padding:5px 10px;border-radius:9px;white-space:nowrap;
+    box-shadow:0 8px 22px #0009, inset 0 1px 0 #ffffff10;
+    opacity:0;pointer-events:none;transition:opacity .12s ease, transform .12s ease}
+  .tip::after{content:"";position:absolute;top:100%;left:50%;transform:translateX(-50%);
+    border:5px solid transparent;border-top-color:#131620}
+  .iw:hover .tip{opacity:1;transform:translateX(-50%) translateY(-6px)}
+  .hint{margin:22px 0 4px;color:#9aa0ab;font-size:13px}
+  .ctx{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px}
+  .mini{background:linear-gradient(180deg,#15131a,#0e0f13);border:1px solid #ffffff14;
+    border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px}
+  .mtag{color:#5f646d;font-size:11px;margin-bottom:6px}
+</style>
+</head>
+<body>
+  <h1>Значок «Не беспокоить» — вариант 7 (Zzz), белый</h1>
+  <p class="sub">Значок стоит слева от ника. Наведи на него, появится подсказка «Не беспокоить». Текст строки остаётся «в сети». В оверлее «В твоём рейде» значок не показывается.</p>
+
+  <div class="panel">
+    <div class="h">В СЕТИ · 1</div>
+    <div class="row">
+      <span class="av"></span>
+      <span class="fr">
+        <span class="line1">
+          <span class="iw">
+            <svg class="ic" viewBox="0 0 24 24" id="z1"></svg>
+            <span class="tip">Не беспокоить</span>
+          </span>
+          <span class="nick">Qwesper</span>
+        </span>
+        <span class="line2"><span class="sdot"></span><span class="stat">в сети</span></span>
+      </span>
+    </div>
+    <div class="row">
+      <span class="av"></span>
+      <span class="fr">
+        <span class="line1">
+          <span class="iw">
+            <svg class="ic" viewBox="0 0 24 24" id="z2"></svg>
+            <span class="tip">Не беспокоить</span>
+          </span>
+          <span class="nick">Menma1</span>
+        </span>
+        <span class="line2"><span class="sdot"></span><span class="stat">в сети</span></span>
+      </span>
+    </div>
+  </div>
+
+  <p class="hint">Так же выглядит в других местах: мини-профиль, профиль, шапка чата, группа.</p>
+  <div class="ctx">
+    <div>
+      <div class="mtag">шапка чата</div>
+      <div class="mini">
+        <span class="iw"><svg class="ic" viewBox="0 0 24 24" id="z3"></svg><span class="tip">Не беспокоить</span></span>
+        <span class="nick">Qwesper</span>
+      </div>
+    </div>
+    <div>
+      <div class="mtag">мини-профиль</div>
+      <div class="mini">
+        <span class="av"></span>
+        <span class="iw"><svg class="ic" viewBox="0 0 24 24" id="z4"></svg><span class="tip">Не беспокоить</span></span>
+        <span class="nick">Menma1</span>
+      </div>
+    </div>
+  </div>
+
+<script>
+const c="#f1f3f7";
+const zzz = `<defs><filter id="gl" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`
+  + `<g filter="url(#gl)" fill="${c}" font-family="Segoe UI,sans-serif" font-weight="700">`
+  + `<text x="4" y="13" font-size="9">Z</text>`
+  + `<text x="10" y="17" font-size="8">z</text>`
+  + `<text x="15.5" y="20" font-size="6.5">z</text></g>`;
+['z1','z2','z3','z4'].forEach(id=>document.getElementById(id).innerHTML=zzz);
+</script>
+</body>
+</html>

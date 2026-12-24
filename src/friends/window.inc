@@ -58,7 +58,7 @@ static REAL g_frUmX = 0;    // левый край меню своего ник�
 static void grpShowSettings(bool create);
 static void grpJoinByCode();
 enum { FA_NONE, FA_CLOSE, FA_TAB0, FA_TAB1, FA_LOGIN_STEAM, FA_LOGIN_DISCORD, FA_CANCEL, FA_ADD, FA_ACCEPT, FA_DECLINE, FA_REMOVE, FA_CANCELREQ,
-       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN, FA_CHAT, FA_DND, FA_UMENU };
+       FA_SUGADD, FA_CODE, FA_LINK, FA_UNLINK, FA_LOGOUT, FA_TOGSTRIP, FA_TOGRAID, FA_TOGSAMPLES, FA_OPENSAMPLES, FA_NICK, FA_MENU, FA_SECTION, FA_PROFILE, FA_PROFBACK, FA_COPYNICK, FA_REMOVEF, FA_PLINK, FA_PLINKADD, FA_AVATAR, FA_ROW, FA_MIN, FA_MAX, FA_FAVHINT, FA_SEARCH, FA_PADD, FA_PACCEPT, FA_PCANCEL, FA_GROUP, FA_BADGE, FA_GJOIN, FA_CHAT, FA_DND, FA_UMENU, FA_DNDTIP };
 enum { AD_CLOSE = 300, AD_PROF, AD_ADD, AD_ACCEPT, AD_CANCEL, AD_ROW };  // поиск игроков (profile.inc): отдельное окно и панель в окне друзей
 struct FrHit { RectF r; int act; std::wstring arg; };
 static std::vector<FrHit> g_frHits;
@@ -258,6 +258,13 @@ static void frBadgeTip(Graphics& g, const Pal& P, REAL W0) {  // подсказ�
     std::wstring k = g_frHotArg.substr(0, g_frHotArg.find(L'|'));
     bdTipDraw(g, bdTitle(k), bdDesc(k), *rp, W0, 0, true);  // в списке друзей - всегда над значком (в шапке), не уводим вниз
 }
+static void frDndTip(Graphics& g, REAL W0) {  // подсказка над значком «не беспокоить»
+    if (g_frHotAct != FA_DNDTIP) return;
+    const RectF* rp = nullptr;
+    for (auto& h : g_frHits) if (h.act == FA_DNDTIP && h.arg == g_frHotArg) rp = &h.r;
+    if (!rp) return;
+    bdTipDraw(g, T(L"Не беспокоить"), L"", *rp, W0, 0, true);
+}
 static bool frIsHot(int act, const std::wstring& arg = L"") {
     return g_frHotAct != 0 && g_frHotAct == act && g_frHotArg == arg;
 }
@@ -317,7 +324,8 @@ static std::wstring frStText(const FrRow& r) {
     };
     // в игре "в сети" не пишем - и так понятно: "в рейде · 12 мин", "в Сперанце", "играет с тобой"
     if (r.same && r.ss != 2 && !r.idle) return T(L"играет с тобой");
-    if (r.st && r.ss == 2) return on(L"не беспокоить");  // статус Steam
+    // «не беспокоить» в тексте не пишем: показываем значком Zzz слева от ника (в окнах), в рейд-оверлее не показываем;
+    // текст статуса остаётся по реальной активности (в сети / в рейде / играет с тобой)
     if (r.idle && r.st) return r.st == 2 || r.same ? std::wstring(T(L"бездействует")) : on(L"нет на месте");
     if (r.same) return T(L"играет с тобой");
     if (r.st == 2 && r.loc == 2 && r.rt >= 0) {  // "в рейде · 12 мин"
@@ -848,15 +856,18 @@ static void frLayout(Graphics* g) {
             }
             std::wstring myBd; accLock(); myBd = g_accBd; accUnlock();
             REAL bdW = bdList(myBd).size() * FS(26);
-            REAL tw = W0 - tx - FS(126) - (me.idle && sub.empty() ? FS(24) : 0) - bdW;  // до кнопок свернуть/развернуть/закрыть
-            REAL bx = tx + min(tw, frMeasure(title, &fh)) + FS(6);
+            REAL dndW = (sub.empty() && frIsDnd(me)) ? FS(22) : 0;  // значок «не беспокоить» слева от своего ника
+            REAL ttx = tx + dndW;
+            REAL tw = W0 - ttx - FS(126) - (me.idle && sub.empty() ? FS(24) : 0) - bdW;  // до кнопок свернуть/развернуть/закрыть
+            REAL bx = ttx + min(tw, frMeasure(title, &fh)) + FS(6);
             if (sub.empty()) {
                 frHit(RectF(av.GetRight() + FS(4), FS(10), bx - FS(4) - av.GetRight() - FS(4), FS(26)), FA_UMENU, L"");  // ник до значков
                 frHit(RectF(av.GetRight() + FS(4), FS(36), min(tw, frMeasure(frStText(me), &fs) + FS(17)) + tx - av.GetRight() - FS(4), FS(22)), FA_UMENU, L"");  // статус
             }
             bx += frBadges(g, myBd, bx, FS(25), FS(22), L"me");
             if (g) {
-                drawTextFit(*g, title.c_str(), &fh, P.text, RectF(tx, FS(13), tw, FS(24)), 0);
+                if (dndW) drawZzz(*g, tx + FS(1), FS(24), FS(16), Color(255, 241, 243, 247));  // «не беспокоить» - белый Zzz слева от своего ника
+                drawTextFit(*g, title.c_str(), &fh, P.text, RectF(ttx, FS(13), tw, FS(24)), 0);
                 if (me.idle && sub.empty()) drawZzz(*g, bx, FS(26), FS(16), withA(P.muted, 200));
                 if (sub.empty()) {  // свой статус: нажатие включает и выключает «Не беспокоить»
                     std::wstring stt = frStText(me);
@@ -1160,10 +1171,13 @@ static void frLayout(Graphics* g) {
             }
             // после ника: значки (место для подсказки - и без отрисовки), zzz, звездочка
             REAL nx = rr.X + FS(56);
+            REAL dndW = frIsDnd(r) ? FS(22) : 0;   // значок «не беспокоить» слева от ника
+            REAL nnx = nx + dndW;                   // ник сдвигается вправо на значок (статус-строка остаётся на nx)
             REAL bdW = bdList(r.bd).size() * FS(26);
-            REAL nickW = rr.GetRight() - FS(48) - FS(36) - nx - (frIsFav(r.id) ? FS(20) : 0) - (r.idle ? FS(22) : 0) - bdW;  // ник - до кнопок чата и «⋯»
-            REAL ax = nx + min(nickW, frMeasure(r.nick, &fln)) + FS(5);
+            REAL nickW = rr.GetRight() - FS(48) - FS(36) - nnx - (frIsFav(r.id) ? FS(20) : 0) - (r.idle ? FS(22) : 0) - bdW;  // ник - до кнопок чата и «⋯»
+            REAL ax = nnx + min(nickW, frMeasure(r.nick, &fln)) + FS(5);
             if (bdW && !dragged && !g) frBadges(nullptr, r.bd, ax, rr.Y + FS(16.5f), FS(22), r.id);
+            if (dndW && !dragged) frHit(clipHit(RectF(nx - FS(2), rr.Y + FS(5), dndW, FS(21))), FA_DNDTIP, r.id);  // наведение - подсказка «Не беспокоить»
             if (g && !dragged) {
                 Color gold = lSame;
                 if (frIsHot(FA_AVATAR, r.id)) fillRound(*g, withA(P.text, 30), RectF(avr.X - FS(3), avr.Y - FS(3), avr.Width + FS(6), avr.Height + FS(6)), FS(9));
@@ -1179,7 +1193,8 @@ static void frLayout(Graphics* g) {
                     if (r.idle) sx += FS(22);
                     drawStar(*g, sx, rr.Y + FS(9), FS(11), FR_GOLD);
                 }
-                drawTextFit(*g, r.nick.c_str(), &fln, r.st ? lNick : withA(lNick, 150), RectF(nx, rr.Y + FS(6), nickW, FS(21)), 0);
+                if (dndW) drawZzz(*g, nx + FS(1), rr.Y + FS(16), FS(15), Color(255, 241, 243, 247));  // «не беспокоить» - белый Zzz слева от ника
+                drawTextFit(*g, r.nick.c_str(), &fln, r.st ? lNick : withA(lNick, 150), RectF(nnx, rr.Y + FS(6), nickW, FS(21)), 0);
                 if (r.idle) drawZzz(*g, ax + bw, rr.Y + FS(17), FS(14), withA(P.muted, 200));
                 Color tc = r.st ? sc : withA(P.muted, 190);
                 Color stc = lStatOwn && r.st && !r.same ? Color(g_look[E_FL_STAT].color) : tc;  // свой цвет статуса - и у точки
@@ -1367,7 +1382,7 @@ static void frLayout(Graphics* g) {
             }
     }
     if (g && !g_miniId.empty()) frDrawMini(*g, P, fr, W0);
-    if (g) frBadgeTip(*g, P, W0);
+    if (g) { frBadgeTip(*g, P, W0); frDndTip(*g, W0); }
     drawMsg();
 }
 
@@ -2074,9 +2089,11 @@ static void frDrawMiniCard(Graphics& g, const Pal& P, const std::vector<FrRow>& 
     if (!fmOk) frAvatar(g, P, r->av, r->nick, RectF(c.X + FS(22), c.Y + FS(22), FS(54), FS(54)), r->st ? &sc : nullptr, !r->st);
     else frFramed(g, P, r->av, r->nick, RectF(c.X + FS(22), c.Y + FS(22), FS(54), FS(54)), nullptr, !r->st, d.fmUrl);  // рамка вокруг аватарки
     REAL ty = c.Y + fy / 2, tx = c.X + fx;
-    drawTextIn(g, r->nick.c_str(), &fh, P.text, RectF(tx + FS(80), ty + FS(16), w - FS(92) - fx, FS(22)));
+    REAL mdnd = frIsDnd(*r) ? FS(22) : 0;  // значок «не беспокоить» слева от ника
+    if (mdnd) drawZzz(g, tx + FS(81), ty + FS(26), FS(15), Color(255, 241, 243, 247));
+    drawTextIn(g, r->nick.c_str(), &fh, P.text, RectF(tx + FS(80) + mdnd, ty + FS(16), w - FS(92) - fx - mdnd, FS(22)));
     {  // значки после ника
-        REAL bx = tx + FS(80) + min(w - FS(120) - fx, frMeasure(r->nick, &fh)) + FS(6);
+        REAL bx = tx + FS(80) + mdnd + min(w - FS(120) - fx - mdnd, frMeasure(r->nick, &fh)) + FS(6);
         for (auto& k : bdList(r->bd)) { RectF br(bx, ty + FS(15), FS(22), FS(22)); bdShadow(g, br, true); bdDraw(g, k, br); bx += FS(28); }  // на баннере - с тенью
     }
     fillCircle(g, sc, tx + FS(84), ty + FS(46), FS(3.3f));
@@ -2195,6 +2212,7 @@ static void frClick(int idx) {
     case FA_SECTION: { int k = _wtoi(h.arg.c_str()); if (k >= 0 && k < 6) g_frCollapsed[k] = !g_frCollapsed[k]; frCfgSave(); break; }
     case FA_PROFILE: case FA_AVATAR: g_miniId.clear(); frOpenProfile(h.arg); break;
     case FA_BADGE: return;  // значок - только подсказка
+    case FA_DNDTIP: return;  // значок «не беспокоить» - только подсказка
     case FA_DND: dndSet(!g_dnd); return;
     case FA_UMENU: {  // меню своего ника: под шапкой, по левому краю аватарки
         POINT a = {(LONG)g_frUmX, (LONG)FS(6)}, b = {(LONG)(g_frUmX + FS(228)), (LONG)FS(62)};

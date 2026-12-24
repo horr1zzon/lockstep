@@ -976,6 +976,7 @@ static void pfLayout(Graphics* g) {
             // правка (15.12): каждый значок в плашке - сплошная обводка, серая полупрозрачная подложка, справа кисточка
             auto plW = [&](const Sl& x) { return x.k.empty() ? FS(46) : FS(72); };
             if (edit) { bw = FS(4); for (auto& x : sl) bw += plW(x) + FS(8); }
+            REAL pdnd = (!stranger && frIsDnd(st)) ? FS(24) : 0;  // значок «не беспокоить» слева от ника
             REAL nw = 0;
             {   // ширина ника - только при смене ника или масштаба (раскладка считается на каждое движение мыши)
                 static std::wstring mNick; static REAL mSize = 0, mW = 0;
@@ -988,10 +989,11 @@ static void pfLayout(Graphics* g) {
                     if (mdc) ReleaseDC(nullptr, mdc);
                     mNick = nick; mSize = FS(26); mW = bb.Width;
                 }
-                nw = min(mW, max(FS(40), tw - bw));
+                nw = min(mW, max(FS(40), tw - bw - pdnd));
             }
-            if (g) drawTextFit(*g, nick.c_str(), &fNick, P.text, RectF(tx, avr.Y + FS(4), nw + FS(2), FS(34)), 0);
-            REAL bx = tx + nw + FS(8), by = avr.Y + FS(4) + FS(17) - bdS / 2;
+            if (g && pdnd) drawZzz(*g, tx + FS(1), avr.Y + FS(21), FS(18), Color(255, 241, 243, 247));  // «не беспокоить» - белый Zzz слева от ника
+            if (g) drawTextFit(*g, nick.c_str(), &fNick, P.text, RectF(tx + pdnd, avr.Y + FS(4), nw + FS(2), FS(34)), 0);
+            REAL bx = tx + pdnd + nw + FS(8), by = avr.Y + FS(4) + FS(17) - bdS / 2;
             if (edit) bx = tx + nw + FS(14);
             for (auto& x : sl) {
                 RectF r(bx, by, bdS, bdS);
@@ -1508,7 +1510,7 @@ static void pfLayout(Graphics* g) {
                         REAL bx = rr.X + FS(40) + min(mx, frMeasure(m.nick, &fs)) + FS(5);
                         for (auto& k : bl) { bdDraw(*g, k, RectF(bx, rr.Y + FS(1.5f), bs, bs)); bx += bs + FS(3); }
                     }
-                    std::wstring sl = m.st == 2 ? T(L"в рейде") : m.st == 3 ? T(L"не беспокоить") : m.st == 1 ? T(L"в сети") : (m.seen > 0 ? std::wstring(T(L"был ")) + frAgo(m.seen / 1000.0) : std::wstring(T(L"не в сети")));
+                    std::wstring sl = m.st == 2 ? T(L"в рейде") : m.st == 3 ? T(L"в сети") : m.st == 1 ? T(L"в сети") : (m.seen > 0 ? std::wstring(T(L"был ")) + frAgo(m.seen / 1000.0) : std::wstring(T(L"не в сети")));
                     drawTextFit(*g, sl.c_str(), &fx, m.st == 2 ? P.go : P.muted, RectF(rr.X + FS(40), rr.Y + FS(17), rr.Width - FS(44), FS(15)), 0);
                 }
             }
@@ -2721,7 +2723,7 @@ static void pflDraw(HDC mdc, HWND w) {
                     REAL bx = rr.X + FS(42) + min(mx, frMeasure(m.nick, &fs)) + FS(5);
                     for (auto& k : bl) { bdDraw(g, k, RectF(bx, rr.Y + FS(3.5f), bs, bs)); bx += bs + FS(3); }
                 }
-                std::wstring sl = m.st == 2 ? T(L"в рейде") : m.st == 3 ? T(L"не беспокоить") : m.st == 1 ? T(L"в сети") : (m.seen > 0 ? std::wstring(T(L"был ")) + frAgo(m.seen / 1000.0) : std::wstring(T(L"не в сети")));
+                std::wstring sl = m.st == 2 ? T(L"в рейде") : m.st == 3 ? T(L"в сети") : m.st == 1 ? T(L"в сети") : (m.seen > 0 ? std::wstring(T(L"был ")) + frAgo(m.seen / 1000.0) : std::wstring(T(L"не в сети")));
                 drawTextFit(g, sl.c_str(), &fx, m.st == 2 ? P.go : P.muted, RectF(rr.X + FS(42), rr.Y + FS(21), rr.Width - FS(46), FS(16)), 0);
                 pfStagFade(g, RectF(rr.X - FS(2), rr.Y - FS(1), rr.Width + FS(4), rr.Height + FS(2)), sk);
             }

@@ -1479,7 +1479,9 @@ static void gwPaint(HWND w, Graphics& g) {
         gHit(g_gHits, row, GA_MEMBER, m.id);
         Color ring = frStColor(P, m.st, m.same);
         frAvatar(g, P, m.av, m.nick, RectF(row.X + FS(6), row.Y + FS(7), FS(34), FS(34)), &ring, m.st == 0);
-        gNick(g, m.nick, m.ld != 0, m.me ? std::wstring(L"(") + T(L"вы") + L")" : L"", &fn, m.ld ? FR_GOLD : P.text, RectF(row.X + FS(48), row.Y + FS(6), row.Width - FS(90), FS(18)));
+        REAL gdnd = frIsDnd(m) ? FS(20) : 0;  // значок «не беспокоить» слева от ника
+        if (gdnd) drawZzz(g, row.X + FS(49), row.Y + FS(15), FS(14), Color(255, 241, 243, 247));
+        gNick(g, m.nick, m.ld != 0, m.me ? std::wstring(L"(") + T(L"вы") + L")" : L"", &fn, m.ld ? FR_GOLD : P.text, RectF(row.X + FS(48) + gdnd, row.Y + FS(6), row.Width - FS(90) - gdnd, FS(18)));
         drawTextIn(g, frStText(m).c_str(), &ft, ring, RectF(row.X + FS(48), row.Y + FS(26), row.Width - FS(90), FS(16)), 0);
         // готовность: зеленая галочка; во время проверки - часы у тех, кто не ответил
         RectF rr(row.GetRight() - FS(30), row.Y + FS(12), FS(24), FS(24));

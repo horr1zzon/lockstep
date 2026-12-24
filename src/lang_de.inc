@@ -200,6 +200,7 @@
 {L"Таймер и оверлей", L"Timer und Overlay"},
 {L"По умолчанию", L"Standard"},
 {L"Сохранить", L"Speichern"},
+{L"Сохранить и закрыть", L"Speichern und schließen"},
 {L"Применить", L"Übernehmen"},
 {L"Отмена", L"Abbrechen"},
 {L"Заняты другой программой: %ls - назначьте другие", L"Von einem anderen Programm belegt: %ls - andere zuweisen"},

@@ -1388,6 +1388,9 @@ static void drawZzz(Graphics& g, REAL x, REAL cy, REAL h, Color c) {
     drawTextIn(g, L"z", &f2, c, RectF(x + h * 0.32f, cy - h * 0.42f, h, h * 0.6f));
     drawTextIn(g, L"z", &f, c, RectF(x + h * 0.62f, cy - h * 0.62f, h, h * 0.7f));
 }
+// «Не беспокоить»: в сети + статус Steam 2. Показываем белым значком Zzz слева от ника (в окнах),
+// текст «(не беспокоить)» убран из frStText; в рейд-оверлее значок не рисуем.
+static bool frIsDnd(const FrRow& r) { return r.st && r.ss == 2; }
 
 // ---------- бездействие ----------
 // Мышь/клавиатура - GetLastInputInfo; геймпад Windows не учитывает, поэтому смотрим XInput отдельно.
