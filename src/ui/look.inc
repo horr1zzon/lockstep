@@ -232,6 +232,20 @@ static void lookLoad() {
         ARGB c;
         if (parseHex(tok, c)) g_recent[n++] = c;
     }
+    // одноразовая миграция: размер шрифта ников и статусов в списке друзей -> 69% по умолчанию
+    // (срабатывает один раз для обновившихся и новых; кто уже менял размер - не трогаем)
+    if (!readInt(L"look", L"frsize69", 0)) {
+        int fe[2] = { E_FR_NICK, E_FR_STAT };
+        for (int i = 0; i < 2; ++i) {
+            if (g_look[fe[i]].size == 100) {
+                g_look[fe[i]].size = 69;
+                wchar_t k[64];
+                swprintf(k, 64, L"%ls.size", ELEM[fe[i]].key);
+                WritePrivateProfileStringW(L"look", k, L"69", g_cfgPath);
+            }
+        }
+        WritePrivateProfileStringW(L"look", L"frsize69", L"1", g_cfgPath);
+    }
 }
 
 static void lookSave() {
