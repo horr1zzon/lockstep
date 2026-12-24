@@ -18,6 +18,7 @@ static RECT g_pnStartRc;
 static int g_pnStartScale = 0;
 static float g_pnWideF = 1.0f;      // независимая растяжка ширины списка друзей (левый/правый край)
 static float g_pnStartWide = 1.0f;
+static int g_pnDockRestore = 0;     // куда были прикреплены до скрытия таймера (объявлено тут, нужно panelK ниже)
 static int panelScale() { return g_pnScale ? g_pnScale : cfg.scale; }
 static int panelDpi() {
     HDC d = GetDC(nullptr);
@@ -81,14 +82,25 @@ static float g_pnRowsU = 1;        // высота списка в строка�
 static const int PN_TOP = 52;       // верх панели: строка "я" (ник и мой статус) + заголовок "ДРУЗЬЯ"
 
 static REAL panelFreeK() { return panelScale() / 100.0f * panelDpi() / 96.0f; }
+static int panelFreeW() { return (int)(280 * panelFreeK() * g_pnWideF); }  // ширина = масштаб * независимая растяжка
+// ширина окна таймера (сохраняется и у скрытого таймера - окно живёт, только не видно)
+static int panelTimerWidth() {
+    if (!g_hwnd) return 0;
+    RECT t; GetWindowRect(g_hwnd, &t);
+    int w = t.right - t.left;
+    return w > 40 ? w : 0;
+}
+// друзья «привязаны» к таймеру: прикреплены сейчас (g_pnDock) или были до скрытия таймера (g_pnDockRestore)
+static bool panelBoundToTimer() { return (g_pnDock || g_pnDockRestore) && panelTimerWidth() > 0; }
 // прикреплена - масштаб целиком от ширины таймера (текст, строки, высота), иначе - свой
 static REAL panelK() {
-    // всегда свой масштаб: прикрепление к таймеру задаёт только позицию, не размер.
-    // раньше при доке брали масштаб из ширины таймера - при скрытии/показе таймера
-    // размер панели друзей скакал, если таймер и друзья были разного размера.
+    // пока друзья привязаны к таймеру - масштаб от его ширины, в т.ч. когда таймер скрыт
+    // (иначе при скрытии панель схлопывалась до своего размера и выглядела иначе).
+    if (panelBoundToTimer()) return panelTimerWidth() / 280.0f;
     return panelFreeK();
 }
-static int panelFreeW() { return (int)(280 * panelFreeK() * g_pnWideF); }  // ширина = масштаб * независимая растяжка
+// фактическая ширина панели: от таймера, пока привязана; иначе своя
+static int panelW() { return panelBoundToTimer() ? panelTimerWidth() : panelFreeW(); }
 static bool g_pnGrpDrag = false;   // прикреплена: тащим вместе с таймером
 static POINT g_pnGrpPt;
 static RECT g_pnGrpRc;
@@ -206,7 +218,6 @@ static void panelUndock() {
 // их можно двигать и менять размер. Показали таймер - всегда прикрепляются обратно (та же сторона и место).
 // Размер и место, выставленные без таймера, запоминаются как размер/место отдельной панели (для ручного открепления).
 // Временное открепление в config.ini не пишется: закрыли программу без таймера - после запуска друзья прикреплены.
-static int g_pnDockRestore = 0;  // куда были прикреплены до скрытия таймера
 static bool g_pnHideHave = false;  // место панели без таймера (запоминается при показе таймера, только в памяти)
 static POINT g_pnHidePos = {};
 // место без таймера хранится и в config.ini [friends] hx/hy: после перезапуска или обновления друзья уезжают туда же (12.12)
@@ -231,7 +242,7 @@ static void panelTimerHidden(bool hidden) {
         GetWindowRect(g_frStrip, &from);
         g_pnDockRestore = g_pnDock;
         g_pnDock = 0;  // без panelCfgSaveDock - в настройках остается прикрепление
-        int w = panelFreeW(), h = panelH();  // свободная высота (g_pnDock уже 0) - цель совпадает с тем, что потом соберёт stripTick, без скачка размера в конце
+        int w = panelW(), h = panelH();  // ширина от таймера (g_pnDockRestore уже задан) - панель при скрытии таймера сохраняет его размер, не схлопывается
         RECT to = {from.left, from.top, from.left + w, from.top + h};
         if (g_pnHideHave) {  // уже скрывали - плавно уезжаем туда, где стояли без таймера
             to = {g_pnHidePos.x, g_pnHidePos.y, g_pnHidePos.x + w, g_pnHidePos.y + h};
@@ -1388,7 +1399,7 @@ static void stripTick(ULONGLONG now) {
     fxBusy |= grpLayoutUpdate(rows, now, g_fpGrp, GRP_Y0, g_pnRowsU);  // раскладка строк (рейдовых тут нет)
     if (rows.empty() && g_ovlList.empty()) g_pnRowsU = 2.7f;  // место под подсказку «Настроить список» (две строки)
     g_rowFxBusy = fxBusy;
-    int w = panelFreeW();  // свободная ширина с учётом растяжки wideF (масштаб k считается отдельно, ниже)
+    int w = panelW();  // ширина: от таймера пока друзья привязаны, иначе своя (масштаб k считается отдельно, ниже)
     int h = (int)(PN_TOP * k + g_pnRowsU * 22 * k + 6 * k);
     bool placed = false;  // место задано прикреплением или анимацией - без проверки краев экрана
     int ax = 0, ay = 0;
@@ -1424,12 +1435,10 @@ static void stripTick(ULONGLONG now) {
         ax = cr.left; ay = cr.top;
         placed = true;
     } else if (g_pnDock) {
-        RECT dr = panelDockRect(g_pnDock);
-        w = panelFreeW();      // ширина своя, не от таймера - размер не меняется при скрытии/показе таймера
-        int hh = panelH();     // высота своя
-        ax = dr.left; ay = dr.top;
-        if (g_pnDock == 3) ax = dr.right - w;        // слева от таймера: правый край панели у таймера
-        else if (g_pnDock == 1) ay = dr.bottom - hh; // над таймером: низ панели у таймера
+        RECT dr = panelDockRect(g_pnDock);  // ширина и место как у таймера
+        ax = dr.left;
+        ay = dr.top;
+        w = dr.right - dr.left;
         placed = true;
     }
     // место: сохраненное, иначе - под таймером
