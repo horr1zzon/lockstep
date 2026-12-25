@@ -4,7 +4,7 @@ static const int GL_W = 10, GL_H = 14;
 struct Glyph { wchar_t c; unsigned char bits[GL_W * GL_H]; bool user = false; };  // user - выучен у этого пользователя
 static std::vector<Glyph> g_glyphs;
 static bool g_glyphsLoaded = false;
-// теневой ридер (ocrCode2): банк эталонов из JetBrains Mono в большем разрешении 20x28.
+// теневой ридер (ocrCode2): банк букв из кадров игры в большем разрешении 20x28.
 // Только для сравнения в админке (поле read2 снимка), на боевое чтение и рейд не влияет.
 static const int GL2_W = 20, GL2_H = 28;
 struct Glyph2 { wchar_t c; const char* bits; };
@@ -705,58 +705,133 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     return s;
 }
 // ===== теневой ридер (ocrCode2) =====
-// Экспериментальное чтение в большем разрешении 20x28 по банку из JetBrains Mono.
+// Экспериментальное чтение в большем разрешении 20x28 по буквам, вырезанным из кадров игры (glyphbank2.inc).
 // Только для сравнения в админке: ничего не возвращает в боевой путь, на рейд/таймер не влияет.
-// Симметричное покрытие с допуском в 1 точку (как у карт): min(покрытие кандидата шаблоном, шаблона кандидатом).
-static float glyph2Score(const unsigned char* c, const char* t) {
-    auto T = [&](int y, int x) { return t[y * GL2_W + x] == '1'; };
-    auto C = [&](int y, int x) { return c[y * GL2_W + x] != 0; };
-    auto nearT = [&](int y, int x) { for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) { int yy = y + dy, xx = x + dx; if (yy < 0 || yy >= GL2_H || xx < 0 || xx >= GL2_W) continue; if (T(yy, xx)) return true; } return false; };
-    auto nearC = [&](int y, int x) { for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) { int yy = y + dy, xx = x + dx; if (yy < 0 || yy >= GL2_H || xx < 0 || xx >= GL2_W) continue; if (C(yy, xx)) return true; } return false; };
-    int nc = 0, nt = 0, hc = 0, ht = 0;
-    for (int y = 0; y < GL2_H; ++y) for (int x = 0; x < GL2_W; ++x) {
-        if (C(y, x)) { ++nc; if (nearT(y, x)) ++hc; }
-        if (T(y, x)) { ++nt; if (nearC(y, x)) ++ht; }
+// Буквы двух последних групп кода: проверено по 180 с лишним разным кодам, 0, 1, 3, гласных и y в них не бывает
+// (тот же набор, что у случайных имён Kubernetes). Поэтому 0 на месте 9 - всегда ошибка чтения
+static const wchar_t* CODE_ABC = L"bcdfghjklmnpqrstvwxz2456789";
+// маска «светлая серая точка, рядом (до 2 точек) есть точка темнее на d»: у текста кода тёмная обводка, на снегу и небе
+// видно только её. То же, что последний проход ocrCodeAll; отдельной функцией, чтобы боевое чтение не трогать
+static void code2Outline(const BYTE* px, int w, int h, int lb, int d, std::vector<BYTE>& m) {
+    size_t n = (size_t)w * h;
+    std::vector<BYTE> L(n), S(n);
+    for (size_t i = 0; i < n; ++i) {
+        const BYTE* q = px + i * 4;
+        int mx = max(q[0], max(q[1], q[2])), mn = min(q[0], min(q[1], q[2]));
+        L[i] = (BYTE)((q[0] + q[1] + q[2]) / 3); S[i] = (BYTE)(mx - mn);
     }
-    if (!nc || !nt) return 0;
-    return min((float)hc / nc, (float)ht / nt);
-}
-static std::wstring ocrCode2(const BYTE* px, int w, int h, int* confOut) {
-    if (confOut) *confOut = 0;
-    if (g_glyphs2N <= 0) return L"";
-    int savedInk = t_inkMin, savedSat = t_satMax;
-    t_inkMin = 190; t_satMax = 45;  // детерминированно, как первый проход боевого чтения
-    int y0, y1;
-    std::vector<Seg> segs;
-    std::wstring s;
-    if (segmentText(px, w, h, y0, y1, segs, false)) {
-        bool fixedDash = segs.size() == 17;
-        int minConf = 100;
-        for (size_t si = 0; si < segs.size(); ++si) {
-            auto& sg = segs[si];
-            if (fixedDash && (si == 5 || si == 11)) { s += L'-'; continue; }
-            if (isDash(px, w, y0, y1, sg)) { s += L'-'; continue; }
-            unsigned char b[GL2_W * GL2_H];
-            glyphBits2(px, w, y0, y1, sg, b);
-            float best = 0;
-            wchar_t bc = L'?';
-            bool digitOnly = fixedDash && si >= 1 && si <= 4;
-            for (int i = 0; i < g_glyphs2N; ++i) {
-                if (digitOnly && !(g_glyphs2[i].c >= L'0' && g_glyphs2[i].c <= L'9')) continue;
-                float sc = glyph2Score(b, g_glyphs2[i].bits);
-                if (sc > best) { best = sc; bc = g_glyphs2[i].c; }
+    m.assign(n * 4, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            size_t i = (size_t)y * w + x;
+            bool ink = false;
+            if (L[i] >= lb && S[i] <= 60) {
+                int lim = L[i] - d;
+                for (int yy = max(0, y - 2); yy <= min(h - 1, y + 2) && !ink; ++yy)
+                    for (int xx = max(0, x - 2); xx <= min(w - 1, x + 2); ++xx)
+                        if (L[(size_t)yy * w + xx] <= lim) { ink = true; break; }
             }
-            if (fixedDash && si == 0) bc = L'p';  // код всегда начинается с p
-            bool key = !fixedDash || si >= 12;    // рейд решают последние 5 символов
-            if (key) minConf = min(minConf, (int)(best * 100 + 0.5f));
-            s += bc;
+            m[i * 4] = m[i * 4 + 1] = m[i * 4 + 2] = ink ? 255 : 0; m[i * 4 + 3] = 255;
         }
-        while (!s.empty() && s.back() == L'-') s.pop_back();
-        while (!s.empty() && s[0] == L'-') s.erase(0, 1);
-        if (confOut) *confOut = s.empty() ? 0 : minConf;
+    std::vector<int> st, comp; std::vector<char> seen(n, 0);  // крошки шума до 12 точек убираем, кроме дефиса
+    for (size_t i0 = 0; i0 < n; ++i0) {
+        if (seen[i0] || !m[i0 * 4]) continue;
+        st.assign(1, (int)i0); comp.clear(); seen[i0] = 1;
+        while (!st.empty()) {
+            int i = st.back(); st.pop_back(); comp.push_back(i);
+            int x = i % w, y = i / w;
+            for (int yy = max(0, y - 1); yy <= min(h - 1, y + 1); ++yy) for (int xx = max(0, x - 1); xx <= min(w - 1, x + 1); ++xx) {
+                size_t j = (size_t)yy * w + xx;
+                if (!seen[j] && m[j * 4]) { seen[j] = 1; st.push_back((int)j); }
+            }
+        }
+        if (comp.size() > 12) continue;
+        int bx0 = w, bx1 = -1, by0 = h, by1 = -1;
+        for (int i : comp) { bx0 = min(bx0, i % w); bx1 = max(bx1, i % w); by0 = min(by0, i / w); by1 = max(by1, i / w); }
+        int bw = bx1 - bx0 + 1;
+        if (!(bw >= 3 && bw >= (by1 - by0 + 1) * 2)) for (int i : comp) { BYTE* q = &m[(size_t)i * 4]; q[0] = q[1] = q[2] = 0; }
+    }
+}
+// Проходы теневого чтения (25.12): один порог 190 на 1080p рвал тонкие буквы на куски (0 из 93 кадров), поэтому пороги
+// перебираются. Проход годится, если нашлись ровно 17 частей подряд с дефисами на 6-м и 12-м месте (лишнее по краям -
+// значки микрофона и компаса - отбрасывается, верх и низ строки берутся только по этим 17). f(кадр, y0, y1, 17 частей, номер прохода)
+template <class F> static void code2Passes(const BYTE* px, int w, int h, F f) {
+    int savedInk = t_inkMin, savedSat = t_satMax;
+    auto run = [&](const BYTE* q, int no) {
+        for (bool trim : {false, true}) {
+            int y0, y1; std::vector<Seg> sg;
+            if (!segmentText(q, w, h, y0, y1, sg, trim) || sg.size() < 17) continue;
+            for (size_t i = 0; i + 17 <= sg.size(); ++i) {
+                if (!isDash(q, w, y0, y1, sg[i + 5]) || !isDash(q, w, y0, y1, sg[i + 11])) continue;
+                int a = y1, b = y0; bool ok = true;
+                for (size_t k = 0; k < 17; ++k) {
+                    auto& c = sg[i + k];
+                    if (k != 5 && k != 11 && isDash(q, w, y0, y1, c)) { ok = false; break; }
+                    if (c.yb >= c.yt) { a = min(a, c.yt); b = max(b, c.yb); }
+                }
+                if (!ok || b - a + 1 < 6) continue;
+                std::vector<Seg> v(sg.begin() + i, sg.begin() + i + 17);
+                f(q, a, b, v, no);
+                return;
+            }
+        }
+    };
+    struct P { int sat, thr; } pass[] = {{45, 190}, {45, 205}, {20, 180}, {20, 165}, {20, 150}, {45, 140}, {30, 120}};
+    int no = 0;
+    for (auto& p : pass) { t_inkMin = p.thr; t_satMax = p.sat; run(px, no++); }
+    if (w > 0 && h > 0 && (size_t)w * h <= 4000000) {
+        struct O { int lb, d; } op[] = {{170, 70}, {150, 60}, {190, 80}, {140, 50}};
+        std::vector<BYTE> m;
+        for (auto& o : op) { code2Outline(px, w, h, o.lb, o.d, m); t_inkMin = 128; t_satMax = 255; run(m.data(), no++); }
     }
     t_inkMin = savedInk; t_satMax = savedSat;
-    return s;
+}
+// Уверенность - худшая из последних 5 букв (они решают рейд), берётся проход, где она выше. На кодах, которых не было
+// в обучении (328 кадров, 25.12): при уверенности >= 92 верно 250, неверно 0; ниже 92 верить нельзя
+static std::wstring ocrCode2(const BYTE* px, int w, int h, int* confOut) {
+    if (confOut) *confOut = 0;
+    const int N = GL2_W * GL2_H;
+    struct Tpl { wchar_t c; int n; unsigned char b[GL2_W * GL2_H], d[GL2_W * GL2_H]; };
+    auto dilate = [](const unsigned char* a, unsigned char* o) {
+        for (int y = 0; y < GL2_H; ++y) for (int x = 0; x < GL2_W; ++x) {
+            unsigned char v = 0;
+            for (int yy = max(0, y - 1); yy <= min(GL2_H - 1, y + 1); ++yy) for (int xx = max(0, x - 1); xx <= min(GL2_W - 1, x + 1); ++xx) v |= a[yy * GL2_W + xx];
+            o[y * GL2_W + x] = v;
+        }
+    };
+    static const std::vector<Tpl> tpl = [&] {
+        std::vector<Tpl> v(g_glyphs2N);
+        for (int i = 0; i < g_glyphs2N; ++i) {
+            v[i].c = g_glyphs2[i].c; v[i].n = 0;
+            for (int k = 0; k < N; ++k) { v[i].b[k] = g_glyphs2[i].bits[k] == '1'; v[i].n += v[i].b[k]; }
+            dilate(v[i].b, v[i].d);
+        }
+        return v;
+    }();
+    std::wstring res; float resConf = -1;
+    code2Passes(px, w, h, [&](const BYTE* q, int y0, int y1, const std::vector<Seg>& sg, int) {
+        std::wstring s; float conf = 1;
+        for (int k = 0; k < 17; ++k) {
+            if (k == 5 || k == 11) { s += L'-'; continue; }
+            if (k == 0) { s += L'p'; continue; }
+            unsigned char b[GL2_W * GL2_H], bd[GL2_W * GL2_H];
+            glyphBits2(q, w, y0, y1, sg[k], b); dilate(b, bd);
+            int nc = 0; for (int i = 0; i < N; ++i) nc += b[i];
+            float best = 0; wchar_t bc = L'?';
+            for (auto& t : tpl) {
+                if (k < 5 ? !(t.c >= L'0' && t.c <= L'9') : !wcschr(CODE_ABC, t.c)) continue;
+                int hc = 0, ht = 0;  // симметричное покрытие с допуском в 1 точку
+                for (int i = 0; i < N; ++i) { hc += b[i] & t.d[i]; ht += t.b[i] & bd[i]; }
+                float sc = nc && t.n ? min((float)hc / nc, (float)ht / t.n) : 0;
+                if (sc > best) { best = sc; bc = t.c; }
+            }
+            s += bc;
+            if (k >= 12) conf = min(conf, best);
+        }
+        if (conf > resConf) { resConf = conf; res = s; }
+    });
+    if (confOut && resConf > 0) *confOut = (int)(resConf * 100);
+    return res;
 }
 // обучение: снимок + код, который пользователь видит сам
 static int learnFromShot(const std::wstring& code) {
