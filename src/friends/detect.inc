@@ -757,10 +757,12 @@ static void code2Outline(const BYTE* px, int w, int h, int lb, int d, std::vecto
 // значки микрофона и компаса - отбрасывается, верх и низ строки берутся только по этим 17). f(кадр, y0, y1, 17 частей, номер прохода)
 template <class F> static void code2Passes(const BYTE* px, int w, int h, F f) {
     int savedInk = t_inkMin, savedSat = t_satMax;
-    auto run = [&](const BYTE* q, int no) {
+    // над кодом бывают пинг и уголок рамки: они слипались с кодом в одну высокую строку (26.12), поэтому кроме всего
+    // снимка пробуется только его низ (код всегда у нижнего края)
+    auto one = [&](const BYTE* q, int hh, int no) {
         for (bool trim : {false, true}) {
             int y0, y1; std::vector<Seg> sg;
-            if (!segmentText(q, w, h, y0, y1, sg, trim) || sg.size() < 17) continue;
+            if (!segmentText(q, w, hh, y0, y1, sg, trim) || sg.size() < 17) continue;
             for (size_t i = 0; i + 17 <= sg.size(); ++i) {
                 if (!isDash(q, w, y0, y1, sg[i + 5]) || !isDash(q, w, y0, y1, sg[i + 11])) continue;
                 int a = y1, b = y0; bool ok = true;
@@ -776,6 +778,9 @@ template <class F> static void code2Passes(const BYTE* px, int w, int h, F f) {
             }
         }
     };
+    auto run = [&](const BYTE* q, int no) {
+        for (int pc : {0, 50, 56, 62}) { int cut = h * pc / 100; one(q + (size_t)cut * w * 4, h - cut, no); }
+    };
     struct P { int sat, thr; } pass[] = {{45, 190}, {45, 205}, {20, 180}, {20, 165}, {20, 150}, {45, 140}, {30, 120}};
     int no = 0;
     for (auto& p : pass) { t_inkMin = p.thr; t_satMax = p.sat; run(px, no++); }
@@ -787,7 +792,7 @@ template <class F> static void code2Passes(const BYTE* px, int w, int h, F f) {
     t_inkMin = savedInk; t_satMax = savedSat;
 }
 // Уверенность - худшая из последних 5 букв (они решают рейд), берётся проход, где она выше. На кодах, которых не было
-// в обучении (328 кадров, 25.12): при уверенности >= 92 верно 250, неверно 0; ниже 92 верить нельзя
+// в обучении (441 кадр, 26.12): при уверенности >= 95 верно 346, неверно 0; ниже верить нельзя
 static std::wstring ocrCode2(const BYTE* px, int w, int h, int* confOut) {
     if (confOut) *confOut = 0;
     const int N = GL2_W * GL2_H;
@@ -1994,13 +1999,33 @@ static int healthBarState(HWND gw) {
                 if (kind == 0 && mn > 200) ++n;                                        // белый
                 if (kind == 1 && r > 150 && g < 120 && b < 120 && r - g > 60) ++n;    // красный
                 if (kind == 2 && mn > 95 && mx < 215 && mx - mn < 35) ++n;             // серые рамки полос
+                if (kind == 3 && b > 140 && b - r > 60) ++n;                           // синие блоки щита
             }
         return (double)n / max(1, (x1 - x0) * (y1 - y0));
     };
     // имя игрока: верх снимка (0.875..0.905 H), x до 0.16 H; полоса здоровья: 0.905..0.96 H
     double name = count(0, 0.353, 0.039, 0.49, 0), barW = count(0.353, 1, 0, 1, 0), barR = count(0.353, 1, 0, 1, 1),
            edge = count(0.353, 1, 0, 1, 2);
-    if (name < 0.02 || edge < 0.03) return -1;
+    if (edge < 0.03) return -1;
+    if (name < 0.02) {
+        // без щита полосы брони нет, и ник стоит ниже, сразу над полосой ХП (26.12). Чтобы не принять за неё кнопки меню,
+        // сама полоса проверяется строго: от своего левого края, по своей наклонной линии, тонкая (выше и ниже не белое)
+        if (barW < 0.01 || count(HUD_DY / 0.085, HUD_DY / 0.085 + 0.353, 0.039, 0.49, 0) < 0.02) return -1;
+        if (count(0.30, 0.80, 0.12, 0.95, 3) > 0.03) return -1;  // щит есть, но строка не на своём месте (4:3) - лучше не читать
+        auto white = [&](int x, int y) {
+            if (x < 0 || y < 0 || x >= w || y >= h) return false;
+            const BYTE* q = &px[((size_t)y * w + x) * 4];
+            return min(q[0], min(q[1], q[2])) > 200;
+        };
+        int x0 = (int)((HUD_U0 - 0.035) / 0.255 * w), x1 = (int)((HUD_U1 - 0.035) / 0.255 * w), off = max(3, (int)(h * 0.09)), n = 0, thin = 0, gap = 0;
+        for (int x = x0; x <= x1 && gap <= 3; ++x) {
+            double u = 0.035 + 0.255 * x / w;
+            int y = (int)lround((HUD_A2 * u * u + HUD_A1 * u + HUD_A0 - 0.875) / 0.085 * h);
+            if (white(x, y) || white(x, y - 1) || white(x, y + 1)) { ++n; gap = 0; if (!white(x, y - off) && !white(x, y + off)) ++thin; }
+            else ++gap;
+        }
+        return n * 20 >= x1 - x0 && thin * 10 >= n * 8 ? 0 : -1;
+    }
     if (barW >= 0.01) return 0;
     return barR >= 0.03 ? 2 : 1;
 }
@@ -2443,6 +2468,7 @@ static DWORD WINAPI raidThread(LPVOID) {
                     if (!g_inMenu && g_raidHash[0] && !down && hs >= 0) {
                         int hp = 0, arF = 0, arN = 0;
                         bool vok = hudVitals(gw, hp, arF, arN);
+                        if (hs == 0 && hp <= 0) vok = false;  // белое есть, а полосы ХП нет - это кнопка меню, не 0 здоровья (26.12)
                         if (!vok) hpShot(gw, "fail", -1, 0, 0, hs);
                         else hpShot(gw, "ok", hp, arF, arN, hs);
                         if (vok) {

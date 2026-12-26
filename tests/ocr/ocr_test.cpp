@@ -743,10 +743,12 @@ static void code2Outline(const BYTE* px, int w, int h, int lb, int d, std::vecto
 // значки микрофона и компаса - отбрасывается, верх и низ строки берутся только по этим 17). f(кадр, y0, y1, 17 частей, номер прохода)
 template <class F> static void code2Passes(const BYTE* px, int w, int h, F f) {
     int savedInk = t_inkMin, savedSat = t_satMax;
-    auto run = [&](const BYTE* q, int no) {
+    // над кодом бывают пинг и уголок рамки: они слипались с кодом в одну высокую строку (26.12), поэтому кроме всего
+    // снимка пробуется только его низ (код всегда у нижнего края)
+    auto one = [&](const BYTE* q, int hh, int no) {
         for (bool trim : {false, true}) {
             int y0, y1; std::vector<Seg> sg;
-            if (!segmentText(q, w, h, y0, y1, sg, trim) || sg.size() < 17) continue;
+            if (!segmentText(q, w, hh, y0, y1, sg, trim) || sg.size() < 17) continue;
             for (size_t i = 0; i + 17 <= sg.size(); ++i) {
                 if (!isDash(q, w, y0, y1, sg[i + 5]) || !isDash(q, w, y0, y1, sg[i + 11])) continue;
                 int a = y1, b = y0; bool ok = true;
@@ -762,6 +764,9 @@ template <class F> static void code2Passes(const BYTE* px, int w, int h, F f) {
             }
         }
     };
+    auto run = [&](const BYTE* q, int no) {
+        for (int pc : {0, 50, 56, 62}) { int cut = h * pc / 100; one(q + (size_t)cut * w * 4, h - cut, no); }
+    };
     struct P { int sat, thr; } pass[] = {{45, 190}, {45, 205}, {20, 180}, {20, 165}, {20, 150}, {45, 140}, {30, 120}};
     int no = 0;
     for (auto& p : pass) { t_inkMin = p.thr; t_satMax = p.sat; run(px, no++); }
@@ -773,7 +778,7 @@ template <class F> static void code2Passes(const BYTE* px, int w, int h, F f) {
     t_inkMin = savedInk; t_satMax = savedSat;
 }
 // Уверенность - худшая из последних 5 букв (они решают рейд), берётся проход, где она выше. На кодах, которых не было
-// в обучении (328 кадров, 25.12): при уверенности >= 92 верно 250, неверно 0; ниже 92 верить нельзя
+// в обучении (441 кадр, 26.12): при уверенности >= 95 верно 346, неверно 0; ниже верить нельзя
 static std::wstring ocrCode2(const BYTE* px, int w, int h, int* confOut) {
     if (confOut) *confOut = 0;
     const int N = GL2_W * GL2_H;
