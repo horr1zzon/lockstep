@@ -513,6 +513,9 @@ static bool isDash(const BYTE* px, int w, int y0, int y1, const Seg& s) {
     int mid = (top + bot) / 2;
     return gh * 4 <= bh && mid > y0 + bh / 4 && mid < y1 - bh / 6;
 }
+// Буквы двух последних групп кода: проверено по 180 с лишним разным кодам, 0, 1, 3, гласных и y в них не бывает
+// (тот же набор, что у случайных имён Kubernetes). Поэтому 0 на месте 9 - всегда ошибка чтения
+static const wchar_t* CODE_ABC = L"bcdfghjklmnpqrstvwxz2456789";
 static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim);
 static std::wstring ocrCodeAll(const BYTE* px, int w, int h) {
     // сначала как раньше; не вышло - светлый фон (песок 205), затем снег и голубой фон: строже по цвету, ниже по яркости
@@ -631,6 +634,7 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
         bool noAsc = top > y0 + bh * 15 / 100;  // нет палочки вверх: не цифра и не b d f h k l t
         for (auto& g : g_glyphs) {
             if (digitOnly && !(g.c >= L'0' && g.c <= L'9')) continue;
+            if (fixedDash && si >= 6 && !wcschr(CODE_ABC, g.c)) continue;  // 0, 1, 3 и гласных там не бывает (26.12)
             if (noDesc && wcschr(L"gjpqy", g.c)) continue;
             if (noAsc && (wcschr(L"bdfhklt", g.c) || (g.c >= L'0' && g.c <= L'9'))) continue;
             int d = 0;
@@ -690,12 +694,9 @@ static std::wstring ocrCode1(const BYTE* px, int w, int h, bool trim) {
     if (s.substr(12).find_first_of(L"aeiouy") != std::wstring::npos) return L"";
     return s;
 }
-// ===== теневой ридер (ocrCode2) =====
-// Экспериментальное чтение в большем разрешении 20x28 по буквам, вырезанным из кадров игры (glyphbank2.inc).
-// Только для сравнения в админке: ничего не возвращает в боевой путь, на рейд/таймер не влияет.
-// Буквы двух последних групп кода: проверено по 180 с лишним разным кодам, 0, 1, 3, гласных и y в них не бывает
-// (тот же набор, что у случайных имён Kubernetes). Поэтому 0 на месте 9 - всегда ошибка чтения
-static const wchar_t* CODE_ABC = L"bcdfghjklmnpqrstvwxz2456789";
+// ===== новое чтение кода (ocrCode2) =====
+// В большем разрешении 20x28 по буквам, вырезанным из кадров игры (glyphbank2.inc). До 2.9.19 было теневым (только админка),
+// с 2.9.20 главное: при уверенности от CODE2_SURE решает рейд, ниже - прежнее чтение (ocrCodeBest).
 // маска «светлая серая точка, рядом (до 2 точек) есть точка темнее на d»: у текста кода тёмная обводка, на снегу и небе
 // видно только её. То же, что последний проход ocrCodeAll; отдельной функцией, чтобы боевое чтение не трогать
 static void code2Outline(const BYTE* px, int w, int h, int lb, int d, std::vector<BYTE>& m) {
@@ -823,6 +824,33 @@ static std::wstring ocrCode2(const BYTE* px, int w, int h, int* confOut) {
     });
     if (confOut && resConf > 0) *confOut = (int)(resConf * 100);
     return res;
+}
+static const int CODE2_SURE = 97;
+// чтение кода для рейда: уверенное новое (sure), иначе прежнее
+static std::wstring ocrCodeBest(const BYTE* px, int w, int h, bool* sure) {
+    int cf = 0;
+    std::wstring c = ocrCode2(px, w, h, &cf);
+    *sure = c.size() == 17 && cf >= CODE2_SURE;
+    return *sure ? c : ocrCode(px, w, h);
+}
+// последние 5 символов, где похожие знаки сведены к одному (их путает мелкий шрифт): два игрока, прочитавшие один код
+// чуть по-разному, всё равно совпадут. Разных вариантов остаётся около 5 млн
+static std::wstring codeSim(const std::wstring& c) {
+    std::wstring k = c.size() >= 5 ? c.substr(c.size() - 5) : c;
+    for (auto& ch : k) {
+        if (wcschr(L"08635", ch)) ch = L'9';
+        else if (ch == L'l') ch = L't';
+        else if (ch == L'g') ch = L'q';
+    }
+    return k;
+}
+// отличие - ошибка чтения того же кода, а не другой рейд: похожие знаки или не больше двух неверных
+static bool codeNear(const std::wstring& a, const std::wstring& b) {
+    std::wstring x = codeSim(a), y = codeSim(b);
+    if (x.size() != 5 || y.size() != 5) return false;
+    int d = 0;
+    for (int i = 0; i < 5; ++i) d += x[i] != y[i];
+    return d <= 2;
 }
 // обучение: снимок + код, который пользователь видит сам
 static bool grabCorner(HWND gw, std::vector<BYTE>& px, int& w, int& h) {

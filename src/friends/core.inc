@@ -349,6 +349,7 @@ static int g_frCfgStrip = 1, g_frCfgRaid = 1, g_frCfgSamples = 1;
 static volatile LONG g_gameOn = 0;       // окно игры найдено
 static volatile LONG g_idle = 0;         // бездействует: нет мыши/клавиатуры/геймпада больше 5 минут
 static wchar_t g_raidCode[32];           // последний подтвержденный код (для показа)
+static char g_raidHash2[65], g_raidPrev[65];  // 26.12: хеш кода с похожими знаками, сведёнными к одному; прежний хеш того же рейда, если код исправлен
 static char g_raidHash[65];              // SHA-256 последних двух групп; пусто - не в рейде
 static ULONGLONG g_raidStartAt = 0;      // когда появился текущий код (начало рейда, экран загрузки)
 static ULONGLONG g_raidSeenAt = 0;       // когда код последний раз был виден
@@ -1012,6 +1013,7 @@ static void accHeartbeat0() {
     std::string body = std::string("{\"game\":") + (g_gameOn ? "1" : "0") + ",\"idle\":" + (g_idle ? "1" : "0") + ",\"loc\":" + (!g_gameOn ? "0" : g_inMenu ? "1" : g_raidHash[0] ? (g_polygon ? "3" : "2") : "0") +
                        ",\"down\":" + (g_downed && g_gameOn && !g_inMenu ? "1" : "0") +
                        (g_gameOn && g_raidHash[0] && g_hp >= 0 ? ",\"hp\":" + std::to_string((long)g_hp) + ",\"ar\":" + std::to_string((long)g_arF) + ",\"an\":" + std::to_string((long)g_arN) : std::string()) + ",\"raid\":\"" + (g_inMenu ? "" : g_raidHash) +
+                       "\",\"raid2\":\"" + (g_inMenu ? "" : g_raidHash2) + (g_raidPrev[0] && !g_inMenu ? std::string("\",\"rprev\":\"") + g_raidPrev : std::string()) +
                        "\",\"v\":\"" + u8(APP_VERSION + 1) + "\",\"b\":" + std::to_string(APP_BUILD) + ",\"gm\":" + std::to_string(g_grpLastMsg) + (g_dnd ? ",\"dnd\":1" : "") + ",\"gr\":" + std::to_string((long long)g_grpReactAt);
     {   // облегченный сигнал: ig - я в группе, gv - известная версия группы, gf - полный ответ (раз в 30 с и после своих действий)
         ULONGLONG t = GetTickCount64();

@@ -100,7 +100,7 @@ static std::wstring otDecode(const BYTE* px, int w, int h, int hd, float& score)
         nb.clear();
         for (auto& b : beams)
             for (auto& t : g_ot) {
-                if ((i == 5) != (t.c == '-')) continue;
+                if ((i == 5) != (t.c == '-') || (i != 5 && !wcschr(CODE_ABC, (wchar_t)t.c))) continue;  // 0, 1, 3 там не бывает
                 if (g_otForce && t.c != g_otForce[6 + i]) continue;
                 float bb = -9; int bxe = b.x, px0 = b.x, py0 = by;
                 for (int dy = -1; dy <= 1; ++dy)
