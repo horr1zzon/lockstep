@@ -972,6 +972,7 @@ static void setRaidCode(const std::wstring& code, bool manual) {
     if (changed && !resumed) {
         g_raidStartAt = GetTickCount64();
         g_compassMiss = 0;  // новый код - новый рейд
+        InterlockedExchange(&g_hp, -1);  // ХП прошлого рейда не показывать: пока не прочиталось, полосок у друзей нет
         // новый код появляется уже при поиске матча, пока человек еще в Сперанце: если меню видно прямо сейчас,
         // остаемся "в Сперанце" - "в рейде" поставит компас на карте (2 проверки подряд)
         bool menuNow = g_menuSeenAt && GetTickCount64() - g_menuSeenAt < 4000;
@@ -1341,6 +1342,7 @@ static const double HUD_A2 = 0.135259, HUD_A1 = -0.158911, HUD_A0 = 0.955098, HU
 // g_hudS - выше, у ocrShot           // найденный масштаб (0 - еще не найден)
 static int g_hudSW = 0, g_hudSH = 0;  // для какого размера окна
 static int g_hudMiss = 0;           // сколько проверок подряд полос не видно
+static bool g_hudConf = false;      // с найденным масштабом ХП уже прочиталось; пока нет - ложную находку сбрасываем быстро
 static ULONGLONG g_hudSearchAt = 0;
 static double hudScale(HWND gw, int W, int H) {
     if (W != g_hudSW || H != g_hudSH) { g_hudS = 0; g_hudSW = W; g_hudSH = H; g_hudMiss = 0; g_hudKy = 1.0; g_hudC = 0.0; }
@@ -1369,12 +1371,16 @@ static double hudScale(HWND gw, int W, int H) {
         int x0 = (int)(He * HUD_U0), x1 = (int)(He * HUD_U1), n = x1 - x0 + 1;
         if (n < 40) return 1e9;
         auto ycf = [&](int x) { double u = x / He; return H - (1 - (HUD_A2 * u * u + HUD_A1 * u + HUD_A0)) * He; };
-        int half = max(3, (int)lround(He * 5 / 1439)), reach = half * 3;
+        int half = max(3, (int)lround(He * 5 / 1439)), reach = half * 3, tMin = max(3, (int)(He * 4 / 1080));
         // левый край заливки: ищем первый белый рядом с расчетным x0
         int first = -1;
         for (int x = x0 - half * 2; x <= x0 + half * 2 && first < 0; ++x) {
-            int y = (int)lround(ycf(x));
-            if (white(x, y) || white(x, y - 1) || white(x, y + 1)) first = x;
+            bool ok = true;  // подряд несколько столбцов: белая рамка слева от заливки шириной 2-3 точки не подходит
+            for (int i = 0; i < half && ok; ++i) {
+                int y = (int)lround(ycf(x + i));
+                ok = white(x + i, y) || white(x + i, y - 1) || white(x + i, y + 1);
+            }
+            if (ok) first = x;
         }
         if (first < 0) return 1e9;
         // идем вдоль расчетной линии, меряем середину белого по высоте
@@ -1382,8 +1388,15 @@ static double hudScale(HWND gw, int W, int H) {
         int cnt = 0, gap = 0, last = first;
         for (int x = first; x <= x1; x += 2) {
             int yc = (int)lround(ycf(x)), top = 99999, bot = -99999;
-            for (int d = -reach; d <= reach; ++d)
-                if (white(x, yc + d)) { top = min(top, d); bot = max(bot, d); }
+            // ближайший к линии белый отрезок. Не всё белое вокруг: рамки полос тоже бывают чисто белыми (4K, 26.12)
+            for (int d = 0; d <= reach && bot < top; ++d)
+                for (int sg = 1; sg >= -1 && bot < top; sg -= 2)
+                    if (white(x, yc + d * sg)) {
+                        top = bot = d * sg;
+                        while (top > -reach * 2 && white(x, yc + top - 1)) --top;
+                        while (bot < reach * 2 && white(x, yc + bot + 1)) ++bot;
+                        if (bot - top + 1 < tMin) { top = 99999; bot = -99999; }  // тонкая линия - рамка, не заливка
+                    }
             if (bot < top || bot - top > half * 4) { if (++gap > 3) break; continue; }  // нет белого или слишком толсто
             gap = 0;
             last = x;
@@ -1417,7 +1430,8 @@ static double hudScale(HWND gw, int W, int H) {
     }
     // не 16:9: полоса ХП та же кривая, но растянута по высоте и сдвинута. Идём вдоль самой белой полосы от левого края
     // и подбираем растяжение и сдвиг (наименьшие квадраты): y = a - Hy * (1 - v(u)), u = x / He
-    {
+    // На 16:9 растяжения не бывает: там сюда попадали посторонние белые линии (altai 26.12: x0.972, сдвиг 33 px)
+    if (abs(W * 9 - H * 16) > H * 0.2) {
         std::vector<std::vector<std::pair<float, int>>> runs(w);  // по столбцам: середина белого отрезка и толщина
         for (int x = 0; x < w; ++x) {
             int st = -1;
@@ -2006,26 +2020,31 @@ static int healthBarState(HWND gw) {
     // имя игрока: верх снимка (0.875..0.905 H), x до 0.16 H; полоса здоровья: 0.905..0.96 H
     double name = count(0, 0.353, 0.039, 0.49, 0), barW = count(0.353, 1, 0, 1, 0), barR = count(0.353, 1, 0, 1, 1),
            edge = count(0.353, 1, 0, 1, 2);
-    if (edge < 0.03) return -1;
-    if (name < 0.02) {
-        // без щита полосы брони нет, и ник стоит ниже, сразу над полосой ХП (26.12). Чтобы не принять за неё кнопки меню,
-        // сама полоса проверяется строго: от своего левого края, по своей наклонной линии, тонкая (выше и ниже не белое)
-        if (barW < 0.01 || count(HUD_DY / 0.085, HUD_DY / 0.085 + 0.353, 0.039, 0.49, 0) < 0.02) return -1;
-        // не 16:9: щит есть, но строка не на своём месте - лучше не читать. На 16:9 не проверяем: голубой снег похож на щит
-        if (fabs(W * 9 - H * 16) > H * 0.2 && count(0.30, 0.80, 0.12, 0.95, 3) > 0.03) return -1;
+    // строгая проверка полосы ХП: белое от своего левого края, по своей наклонной линии, тонкое (выше и ниже не белое)
+    auto lineOk = [&]() {
         auto white = [&](int x, int y) {
             if (x < 0 || y < 0 || x >= w || y >= h) return false;
             const BYTE* q = &px[((size_t)y * w + x) * 4];
             return min(q[0], min(q[1], q[2])) > 200;
         };
-        int x0 = (int)((HUD_U0 - 0.035) / 0.255 * w), x1 = (int)((HUD_U1 - 0.035) / 0.255 * w), off = max(3, (int)(h * 0.09)), n = 0, thin = 0, gap = 0;
+        int x0 = (int)((HUD_U0 - 0.035) / 0.255 * w), x1 = (int)((HUD_U1 - 0.035) / 0.255 * w), off = max(3, (int)lround(h * 0.074)), n = 0, thin = 0, gap = 0;  // off - темный промежуток между заливкой и рамкой
         for (int x = x0; x <= x1 && gap <= 3; ++x) {
             double u = 0.035 + 0.255 * x / w;
             int y = (int)lround((HUD_A2 * u * u + HUD_A1 * u + HUD_A0 - 0.875) / 0.085 * h);
             if (white(x, y) || white(x, y - 1) || white(x, y + 1)) { ++n; gap = 0; if (!white(x, y - off) && !white(x, y + off)) ++thin; }
             else ++gap;
         }
-        return n * 20 >= x1 - x0 && thin * 10 >= n * 8 ? 0 : -1;
+        return n * 20 >= x1 - x0 && thin * 10 >= n * 8;
+    };
+    // серого на экране может не быть вовсе: рамки чисто белые, ХП и броня полные (altai, 4K, 26.12)
+    if (edge < 0.03) return name >= 0.02 && barW >= 0.01 && lineOk() ? 0 : -1;
+    if (name < 0.02) {
+        // без щита полосы брони нет, и ник стоит ниже, сразу над полосой ХП (26.12). Чтобы не принять за неё кнопки меню,
+        // сама полоса проверяется строго
+        if (barW < 0.01 || count(HUD_DY / 0.085, HUD_DY / 0.085 + 0.353, 0.039, 0.49, 0) < 0.02) return -1;
+        // не 16:9: щит есть, но строка не на своём месте - лучше не читать. На 16:9 не проверяем: голубой снег похож на щит
+        if (fabs(W * 9 - H * 16) > H * 0.2 && count(0.30, 0.80, 0.12, 0.95, 3) > 0.03) return -1;
+        return lineOk() ? 0 : -1;
     }
     if (barW >= 0.01) return 0;
     return barR >= 0.03 ? 2 : 1;
@@ -2071,7 +2090,7 @@ static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
     // броня: B - синий, g - пустое место полосы (серое или штриховка "можно вылечить"), остальное - зазор/фон
     std::vector<char> cls(n);
     std::vector<float> L(n);  // яркость, усредненная по высоте полосы (сглаживает диагональную штриховку)
-    int cover = 0;
+    int cover = 0, teal = 0;  // teal - именно бирюзовый щита, голубой снег не считается
     for (int i = 0; i < n; ++i) {
         int x = x0 + i, y = yc(x, DY), r = 0, g = 0, b = 0, k = 0, ls = 0, lk = 0;
         for (int d = -2; d <= 2; ++d) {
@@ -2085,7 +2104,7 @@ static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
         if (!k) { cls[i] = '.'; continue; }
         r /= k; g /= k; b /= k;
         char c = '.';
-        if (b > 140 && b - r > 60) c = 'B';
+        if (b > 140 && b - r > 60) { c = 'B'; if (g - r > 50) ++teal; }
         else if (abs(r - g) < 22 && abs(b - g) < 32 && g > 40 && g < 180) c = 'g';
         cls[i] = c;
         if (c != '.') ++cover;
@@ -2118,7 +2137,11 @@ static bool hudVitals(HWND gw, int& hp, int& arF, int& arN) {
     for (int t = 1; t < 3; ++t) if (score[t] > score[bt]) bt = t;
     float second = 0;
     for (int t = 0; t < 3; ++t) if (t != bt) second = max(second, score[t]);
-    if (cover * 10 >= n * 8 && score[bt] >= 25 && score[bt] >= 2 * second) {  // полоса брони есть
+    bool armor = cover * 10 >= n * 8 && score[bt] >= 25 && score[bt] >= 2 * second;
+    // щит синеет, а зазоров между блоками не разобрать (белый снег во весь экран, altai 26.12): это не «брони нет»,
+    // и ХП на таком фоне сливается с ним - чтению не верить, у друзей останется прежнее значение
+    if (!armor && teal * 2 >= n) return false;
+    if (armor) {  // полоса брони есть
         int N = kinds[bt];
         arN = N;
         // точно, с частью блока: по каждому блоку - доля синего между зазорами (края у зазоров не берем)
@@ -2443,7 +2466,8 @@ static DWORD WINAPI raidThread(LPVOID) {
                     if (!g_inMenu && g_raidHash[0]) {
                         hs = healthBarState(gw);
                         // строки отряда долго (30 с) не видно, хотя в рейде - возможно, масштаб интерфейса найден неверно
-                        if (hs < 0) { if (++g_hudMiss > 60) { g_hudS = 0; g_hudMiss = 0; } }
+                        // масштаб, с которым ХП ни разу не прочиталось, - после 4 промахов ищем заново (altai 26.12: ложный 0.92 держался)
+                        if (hs < 0) { if (++g_hudMiss > (g_hudS > 0 && !g_hudConf ? 4 : 60)) { g_hudS = 0; g_hudKy = 1.0; g_hudC = 0.0; g_hudMiss = 0; g_hudConf = false; } }
                         else g_hudMiss = 0;
                         if (hs == 2) { down = 1; okHits = 0; downRedAt = now; }
                         else if (hs == 0) { if (++okHits >= 2) down = 0; }
@@ -2469,6 +2493,7 @@ static DWORD WINAPI raidThread(LPVOID) {
                     if (!g_inMenu && g_raidHash[0] && !down && hs >= 0) {
                         int hp = 0, arF = 0, arN = 0;
                         bool vok = hudVitals(gw, hp, arF, arN);
+                        if (vok && hp > 0) g_hudConf = true;
                         if (hs == 0 && hp <= 0) vok = false;  // белое есть, а полосы ХП нет - это кнопка меню, не 0 здоровья (26.12)
                         if (!vok) hpShot(gw, "fail", -1, 0, 0, hs);
                         else hpShot(gw, "ok", hp, arF, arN, hs);
