@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.normpath(os.path.join(HERE,'..','..'))
 OCR=os.path.join(ROOT,'tests','ocr'); INC=os.path.join(ROOT,'src','friends','glyphbank2.inc')
-ABC='bcdfghjklmnpqrstvwxz2456789'; W,H=20,28; OK=95
+ABC='bcdfghjklmnpqrstvwxz2456789'; W,H=20,28; OK=97
 subprocess.run([sys.executable,'-I','gen_test.py'],cwd=OCR,check=True)
 src=open(os.path.join(OCR,'ocr_test.cpp'),encoding='utf-8').read(); tmp=tempfile.mkdtemp()
 open(tmp+'/d.cpp','w',encoding='utf-8').write(src[:src.index('int main(')]+r'''

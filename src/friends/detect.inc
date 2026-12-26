@@ -792,7 +792,7 @@ template <class F> static void code2Passes(const BYTE* px, int w, int h, F f) {
     t_inkMin = savedInk; t_satMax = savedSat;
 }
 // Уверенность - худшая из последних 5 букв (они решают рейд), берётся проход, где она выше. На кодах, которых не было
-// в обучении (441 кадр, 26.12): при уверенности >= 95 верно 346, неверно 0; ниже верить нельзя
+// в обучении (455 кадров, 26.12): при уверенности >= 97 верно 337, неверно 0; при 95 на живом кадре уже была ошибка (8 -> 6)
 static std::wstring ocrCode2(const BYTE* px, int w, int h, int* confOut) {
     if (confOut) *confOut = 0;
     const int N = GL2_W * GL2_H;
